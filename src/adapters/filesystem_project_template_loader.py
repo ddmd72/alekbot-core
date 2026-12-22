@@ -36,8 +36,8 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 import yaml
 
-from ..domain.course_map import COURSE_MAP_FILE
-from ..domain.course_pack import PACK_FILE, CoursePack, check_pack_names, parse_course_pack
+from ..domain.coaching_types.learning.course_map import COURSE_MAP_FILE
+from ..domain.coaching_types.learning.course_pack import PACK_FILE, CoursePack, check_pack_names, parse_course_pack
 from ..domain.project_composition import ModuleSpec, ParamValue, module_refused, parse_module_spec, parse_type_pack
 from ..domain.project_fold import check_state
 from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage

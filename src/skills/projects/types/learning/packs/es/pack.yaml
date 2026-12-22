@@ -1,4 +1,5 @@
-# The Spanish (Spain) course pack of the Learning type (src/domain/course_pack.py). A Learning project whose profile
+# The Spanish (Spain) course pack of the Learning type (src/domain/coaching_types/learning/course_pack.py). A Learning
+# project whose profile
 # names its language by one of `names` (the profile's whole language field, case folded) gets this pack's course map as
 # course_map.md, and the phrase stages below as topics of topics.md: each stage a topic, its blocks in the order they
 # are worked, the first stage first, since repairing a conversation is what every later stage leans on. The block names

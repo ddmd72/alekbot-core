@@ -12,7 +12,7 @@ The outcome's shape is the host's neutral `VoiceBinding` (`domain/voice_binding.
 Public interface:
     TutorBinding(bound, previous)     = VoiceBinding
 """
-from .voice_binding import VoiceBinding
+from ...voice_binding import VoiceBinding
 
 TutorBinding = VoiceBinding
 

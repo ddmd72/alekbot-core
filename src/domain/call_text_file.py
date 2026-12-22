@@ -11,7 +11,7 @@ call's end (`entries_from_turns`), so a lesson reaches the project word for word
 button, or asking Lelik during the call). A body for it may carry the page's entries (the app still sends them); they
 are not read. The request's `opening` and `started` are never the body's either: the main service sets them from what
 the call opened with (`domain.call_opening.CallOpening`, the type's own value: Learning's
-`domain.tutor_lesson_opening`), so the call review scores the list the call was given.
+`domain.coaching_types.learning.tutor_lesson_opening`), so the call review scores the list the call was given.
 
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Tupl
 
 from ..config.environment import EnvironmentConfig
 from ..domain.inbox_secretary import SecretaryBox
-from ..domain.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID
+from ..domain.coaching_types.learning.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID
 from ..domain.money_inbox_skill_texts import default_money_inbox_skill
 from ..domain.money_transaction import MONEY_TRANSACTION_INTAKE, MONEY_TRANSACTION_POLICY, MONEY_TRANSACTION_TYPE_ID
 from ..domain.owner_inbox_intake import IntakeBox, InboxIntakeSpec

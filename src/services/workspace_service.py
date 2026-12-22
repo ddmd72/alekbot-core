@@ -53,7 +53,7 @@ from ..domain.coaching_hooks import ReadRoot, ReadRootsHook, no_read_roots, with
 from ..domain.playbook import PLAYBOOK_ROOT, Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
-from ..domain.learner_record_texts import (
+from ..domain.coaching_types.learning.learner_record_texts import (
     LEARNER_RECORD_TOOL,
     OP_DUE_TODAY,
     OP_SEND_SHEET,
@@ -61,7 +61,7 @@ from ..domain.learner_record_texts import (
     SHEET_EMPTY,
     SHEET_NOT_IN_CHAT,
 )
-from ..domain.learner_record_write import (
+from ..domain.coaching_types.learning.learner_record_write import (
     due_today_result,
     learner_kind,
     send_sheet_result,
@@ -69,8 +69,8 @@ from ..domain.learner_record_write import (
     word_origin_for,
     write_learner_record,
 )
-from ..domain.phrase_sheet import sheet_delivery_item
-from ..domain.topic_map import BLOCK_FIELD
+from ..domain.coaching_types.learning.phrase_sheet import sheet_delivery_item
+from ..domain.coaching_types.learning.topic_map import BLOCK_FIELD
 from ..domain.project_catalogue_write import (
     CHAT_ORIGIN,
     drop_records_of,

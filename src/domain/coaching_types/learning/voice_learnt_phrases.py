@@ -34,9 +34,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Collection, Dict, Final, Optional, Set, Tuple
 
-from .call_local_tool import DAYS_BACK, FOLDED, ListFilter, ListItem, ServeList, serve
-from .project_registry import read_registry
-from .project_template import LedgerFile
+from ...call_local_tool import DAYS_BACK, FOLDED, ListFilter, ListItem, ServeList, serve
+from ...project_registry import read_registry
+from ...project_template import LedgerFile
 from .topic_map import block_id_of, read_blocks
 from .word_schedule import WordResult, clock_from_fields
 

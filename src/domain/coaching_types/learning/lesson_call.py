@@ -32,11 +32,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
-from .owner_inbox_cabinet_view import InboxCardLine, Speaker
-from .owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
+from ...call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
+from ...owner_inbox_cabinet_view import InboxCardLine, Speaker
+from ...owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
 from .tutor_lesson_opening import LessonOpening
-from .voice_mode import VoiceMode
+from ...voice_mode import VoiceMode
 
 LESSON_CALL_TYPE_ID = "lesson_call"
 LESSON_CALL_KEEP = timedelta(days=7)          # an unsent call is dropped a week after it happened (owner, 2026-12-18)

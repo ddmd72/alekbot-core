@@ -43,8 +43,8 @@ from datetime import date
 from enum import Enum
 from typing import Final, Optional, Sequence, Tuple
 
-from .project_registry import read_registry
-from .project_template import BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD, BLOCK_TOPIC_FIELD, LedgerFile, canonical_id
+from ...project_registry import read_registry
+from ...project_template import BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD, BLOCK_TOPIC_FIELD, LedgerFile, canonical_id
 from .word_schedule import ORIGIN, ORIGIN_CALL, WordClock, clock_from_fields
 
 LESSON_NEW_PHRASES: Final[int] = 3

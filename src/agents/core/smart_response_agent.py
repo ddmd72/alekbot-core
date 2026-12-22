@@ -42,7 +42,7 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.learner_record_texts import (
+from ...domain.coaching_types.learning.learner_record_texts import (
     LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
 )
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused

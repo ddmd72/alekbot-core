@@ -38,9 +38,9 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Final, Mapping, Optional, Sequence, Tuple
 
-from . import code_signal as _general
-from .code_signal import SIGNAL_VALUE_MAX, CodeSignal, signal_value
-from .playbook import PLAYBOOK_ROOT
+from ... import code_signal as _general
+from ...code_signal import SIGNAL_VALUE_MAX, CodeSignal, signal_value
+from ...playbook import PLAYBOOK_ROOT
 
 __all__ = [
     "MAX_FACTS_PER_KIND", "SIGNAL_CARDS", "SIGNAL_VALUE_MAX",

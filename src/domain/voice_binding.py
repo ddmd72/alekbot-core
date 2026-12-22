@@ -4,7 +4,7 @@ Pure: stdlib only.
 The binding is one pointer field on the user's record (`UserProfile.tutor_project`, the stored name kept as it is), so
 two bindings at once are impossible by construction, not by a check: binding project B releases project A, and the
 answer names A. Which project types bind, and what a bound call does, is the type's (Learning's voice tutor today,
-`domain/tutor_binding.py`); the host knows only the pointer and this outcome.
+`domain/coaching_types/learning/tutor_binding.py`); the host knows only the pointer and this outcome.
 
 Public interface:
     VoiceBinding(bound, previous)

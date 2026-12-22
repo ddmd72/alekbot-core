@@ -22,7 +22,7 @@ from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, 
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff
 from ..domain.code_signal import SignalCards
-from ..domain.learning_signal import SIGNAL_CARDS
+from ..domain.coaching_types.learning.learning_signal import SIGNAL_CARDS
 from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
 from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook

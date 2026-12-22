@@ -42,7 +42,7 @@ from typing import Any, Collection, Dict, FrozenSet, List, Mapping, Optional, Se
 
 from . import project_catalogue_texts as texts
 from .external_task_entry import REMINDER_RUN_ORIGIN
-from .learner_record_texts import LEARNER_RECORD_TOOL
+from .coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
 from .playbook import WORKER_RESULT_RUN_ORIGIN
 from .project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from .project_fold_inputs import next_free_id

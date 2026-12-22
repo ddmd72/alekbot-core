@@ -47,8 +47,8 @@ from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import learner_record_texts as texts
-from . import project_catalogue_texts as record_texts
-from .project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
+from ... import project_catalogue_texts as record_texts
+from ...project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
 from .phrase_sheet import (
     SHEET_SCOPES,
     PhraseSheet,
@@ -59,8 +59,8 @@ from .phrase_sheet import (
     read_sheet_phrases,
     topic_sheet,
 )
-from .project_fold_inputs import next_free_id
-from .project_registry import (
+from ...project_fold_inputs import next_free_id
+from ...project_registry import (
     RecordEdit,
     RecordOp,
     apply_record_edit,
@@ -68,7 +68,7 @@ from .project_registry import (
     read_registry,
     set_code_fields,
 )
-from .project_template import (
+from ...project_template import (
     BLOCK_NAME_FIELD,
     BLOCK_PLAN_FIELD,
     BLOCK_TOPIC_FIELD,

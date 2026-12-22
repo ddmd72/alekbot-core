@@ -44,12 +44,12 @@ from datetime import date, datetime
 from enum import Enum
 from typing import Final, Iterable, List, Optional, Sequence
 
-from .call_text_markdown import call_project_file_day
-from .local_time import local_date
-from .project import Project
+from ...call_text_markdown import call_project_file_day
+from ...local_time import local_date
+from ...project import Project
 from .tutor_call_review_texts import TUTOR_CALL_ORIGIN, is_call_file_path
 from .word_schedule import ROUND_CAP
-from .workspace import WorkspaceEntry
+from ...workspace import WorkspaceEntry
 
 CUT_AFTER_FULL_DAYS: Final[int] = 2
 CUT_ROUND_CAP: Final[int] = 15

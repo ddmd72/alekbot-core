@@ -7,7 +7,8 @@ again on later turns), so it names only what started the run and where the call'
 open. The event header, keyed for this run alone, says what the run is, how the file's lines read and which skill to
 work by; the event's lines are the file itself, so the run needs no read round. The file's layout is
 `call_text_markdown`'s, plus one last part `with_must_say` appends when the call's opening list is known
-(`domain.tutor_lesson_opening`): the call's must_say_today as the call began, the only words the review scores. The
+(`domain.coaching_types.learning.tutor_lesson_opening`): the call's must_say_today as the call began, the only words the
+review scores. The
 review runs only on a kept file: the worker task reads its text from the workspace.
 
 Public interface:
@@ -27,8 +28,8 @@ from __future__ import annotations
 import json
 from typing import Final, Sequence
 
-from .project_fold_inputs import project_file_path
-from .project_turn_keys import RECORD_DAY_KEY, record_day_of
+from ...project_fold_inputs import project_file_path
+from ...project_turn_keys import RECORD_DAY_KEY, record_day_of
 from .tutor_call_block import MustSayWord
 
 TUTOR_CALL_ORIGIN: Final[str] = "tutor_call"

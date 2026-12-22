@@ -33,9 +33,9 @@ from datetime import date
 from enum import Enum
 from typing import Dict, Final, List, Optional, Sequence, Tuple
 
-from .agent import DeliveryItem
-from .project_registry import read_registry
-from .project_template import LedgerFile
+from ...agent import DeliveryItem
+from ...project_registry import read_registry
+from ...project_template import LedgerFile
 from .topic_map import Block, Lesson, Phrase, latest_lesson, read_phrases
 
 _MEANING_FIELD = "meaning"

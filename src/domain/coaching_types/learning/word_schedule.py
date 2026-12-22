@@ -56,7 +56,7 @@ from datetime import date, timedelta
 from enum import Enum
 from typing import Dict, Final, Mapping, Optional, Sequence, Tuple
 
-from .coaching_types.learning.ledger_rules import (
+from .ledger_rules import (
     ADDED,
     DROPPED,
     DUE,

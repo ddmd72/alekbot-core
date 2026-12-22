@@ -24,7 +24,7 @@ from typing import Final, List, Sequence
 from .learner_record_write import MEASURE_FIELD, WORD_FIELD, last_measure_on
 from .learning_signal import MAX_FACTS_PER_KIND, CodeSignal, SignalKind, in_card_order
 from .learning_signal_texts import leech_fact
-from .project_registry import RegistryRecord
+from ...project_registry import RegistryRecord
 from .word_leech import leech_finding
 from .word_schedule import DueWord, clock_from_fields, out_of_rounds
 

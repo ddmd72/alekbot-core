@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, List, Mapping, Sequence, Tuple
 
 from .course_map import COURSE_MAP_FILE, CourseMapError, parse_course_map
-from .project_template import FIELD_SEPARATOR, TemplateError, breaks_fields
+from ...project_template import FIELD_SEPARATOR, TemplateError, breaks_fields
 
 PACK_FILE: Final[str] = "pack.yaml"
 _CODE = re.compile(r"[a-z]{2,3}(?:-[a-z]{2,4})?")

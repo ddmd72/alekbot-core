@@ -8,7 +8,8 @@ The call's text is the server's own record: the turns the relay reported at the 
 (`/voice/submit-transcript`), never the page's lines, so a lesson reaches the project word for word either way and the
 app's body needs no change (its entries are not read, `parse_call_text_request`). Every tutor call bound to a project
 (its opening names one) that said anything is kept as an owner inbox item of the `lesson_call` type for a week
-(`domain/lesson_call`), one item per call (its source id is digested from the call's ticket, `lesson_call_source`), so a
+(`domain/coaching_types/learning/lesson_call`), one item per call (its source id is digested from the call's ticket,
+`lesson_call_source`), so a
 second call never overwrites the first. Sending is the inbox's `send_one`, one call per press, whoever presses: it hands
 on only an item not sent yet, under the type's run lock, and the project file is kept first, so no call is posted twice.
 
@@ -42,11 +43,11 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 
 from ..domain.call_text_file import CallTextFileOutcome, entries_from_turns
-from ..domain.lesson_call import (
+from ..domain.coaching_types.learning.lesson_call import (
     LESSON_CALL_KEEP, LESSON_CALL_TYPE_ID, call_span, lesson_call_payload, payload_hash,
 )
 from ..domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
-from ..domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from ..domain.voice_mode import VoiceMode
 from ..domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
 from ..ports.ephemeral_store import EphemeralStore

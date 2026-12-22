@@ -33,8 +33,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Dict, Final, List, Mapping, Optional, Sequence, Tuple
 
-from .project_registry import read_registry
-from .project_template import LedgerFile
+from ...project_registry import read_registry
+from ...project_template import LedgerFile
 from .topic_map import BlockStatus, block_states, latest_lesson, read_blocks, read_phrases
 from .word_schedule import ROUND_CAP, DueWord, WordResult, clock_from_fields, due_today
 

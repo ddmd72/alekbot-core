@@ -5,10 +5,11 @@ and the call runs exactly as before.
 
 Two moments:
 - `call_context(user_id)`, at call start: the bound project's slug, the block the call's session config carries
-  (`domain/tutor_call_block`): the project's mode, the must-say words with their meanings, the
+  (`domain/coaching_types/learning/tutor_call_block`): the project's mode, the must-say words with their meanings, the
   latest lesson's phrases, the words already answered today and the open topics, read from the project's files and
   drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
-  `learnt_phrases` from (`domain/voice_learnt_phrases`). The block's learner fields (language, minutes, how to talk)
+  `learnt_phrases` from (`domain/coaching_types/learning/voice_learnt_phrases`). The block's learner fields (language,
+  minutes, how to talk)
   are empty: the profile they were read from went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3
   P5b2), and the call config's feed fills them from the store's facts from P16. A failure is logged and answers None:
   a call is never refused for a missing block.
@@ -45,10 +46,10 @@ from ..domain.project import Project
 from ..domain.project_awaiting_answers import local_today
 from ..domain.project_fold_inputs import project_file_path
 from ..domain.project_template import ProjectTemplate, RegistryRole
-from ..domain.tutor_call_block import MustSayWord, lesson_lists, render_tutor_block
-from ..domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
-from ..domain.tutor_lesson_opening import LessonOpening
-from ..domain.voice_learnt_phrases import LearntList, learnt_from_words
+from ..domain.coaching_types.learning.tutor_call_block import MustSayWord, lesson_lists, render_tutor_block
+from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
+from ..domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
+from ..domain.coaching_types.learning.voice_learnt_phrases import LearntList, learnt_from_words
 from ..domain.workspace import BackgroundWrite
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.project_store_port import ProjectStorePort
