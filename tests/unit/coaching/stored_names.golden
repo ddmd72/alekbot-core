@@ -356,6 +356,9 @@ field:sitting record
 field:sitting recorded_on
 field:sitting seq
 field:sitting status
+field:sitting.amendment by
+field:sitting.amendment on
+field:sitting.amendment record
 field:sitting.line attempt
 field:sitting.line line
 field:sitting.line plan

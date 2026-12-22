@@ -9,7 +9,8 @@ This module holds the frozen shapes of one concept, the stored records, waiving 
 
 Public interface:
     ValueRecord, EvidenceSource, EvidenceRecord, NoteRecord, PlanRecord        the coach's kinds, through the tool
-    SittingLine, SittingRecord                                                 sittings, written by code
+    SittingLine, Amendment, SittingRecord                                      sittings, written by code
+    amendment_problems(amendment, record_fields) -> tuple                      an amendment against its box's fields
     PlanFinding, PackCopy, EpochRecord, DayClaim, ReturnMark, ContactIn        the code kinds
     ProgrammeRoot                                                              `coaching_programme/root`
     stored_fields(cls) -> tuple                                                a record's stored field names
@@ -21,7 +22,8 @@ from datetime import date, datetime
 from typing import Any, Mapping, Optional, Tuple, Union
 
 from .envelope import Envelope
-from .names import Outcome, SittingStatus
+from .extension.vocabulary import FieldSpec, field_problems
+from .names import Actor, Outcome, SittingStatus
 
 _FOR = {"stored_name": "for"}
 
@@ -98,9 +100,28 @@ class SittingLine:
 
 
 @dataclass(frozen=True)
+class Amendment:
+    """A later addition to a sitting's "what was done" (§5.2.3, §5.3.2): the client day it was added on, who added it
+    (the coach's amendment re-runs the box's outcome rule, which ends a `sitting_outcome_unknown` due), and the
+    fields, the box's record fields."""
+
+    on: date
+    by: Actor
+    record: Mapping[str, Any]
+
+
+def amendment_problems(amendment: Amendment, record_fields: Tuple[FieldSpec, ...]) -> Tuple[str, ...]:
+    """What is wrong with `amendment` against its box's record fields: nothing added, an undeclared field, a value
+    not of its field's kind."""
+    if not amendment.record:
+        return ("an amendment adds at least one field",)
+    return field_problems(record_fields, amendment.record)
+
+
+@dataclass(frozen=True)
 class SittingRecord:
     """One sitting of one box (key `<day>:<box>:<seq>`, the envelope's id). `record` holds the type's "what was
-    done"; `amendments` the later additions of a late report, each dated, in the shape the caller gives."""
+    done", in its box's record fields; `amendments` the later additions, each dated."""
 
     envelope: Envelope
     box: str
@@ -115,7 +136,7 @@ class SittingRecord:
     closed_by: Optional[str] = None
     outcome: Optional[Outcome] = None
     record: Mapping[str, Any] = field(default_factory=dict)
-    amendments: Tuple[Mapping[str, Any], ...] = ()
+    amendments: Tuple[Amendment, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -18,7 +18,7 @@ from src.domain.coaching.envelope import ENVELOPE_FIELDS, TURN_FIELDS
 from src.domain.coaching.extension.vocabulary import FieldKind, Vocabulary
 from src.domain.coaching.ids import RECORD_PREFIXES
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from src.domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
+from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
                                          NoteRecord, PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark,
                                          SittingLine, SittingRecord, ValueRecord, stored_fields)
 
@@ -78,6 +78,7 @@ def generated() -> Set[str]:
         add(f"field:{kind.value}", stored_fields(cls))
     add("field:evidence.source", [f.name for f in dc_fields(EvidenceSource)])
     add("field:sitting.line", [f.name for f in dc_fields(SittingLine)])
+    add("field:sitting.amendment", [f.name for f in dc_fields(Amendment)])
     add("field:root", stored_fields(ProgrammeRoot))
     add("field:client_day", n.CLIENT_DAY_FIELDS)
     for vocabulary in SHIPPED_VOCABULARIES:
