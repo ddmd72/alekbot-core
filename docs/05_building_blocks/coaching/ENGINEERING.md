@@ -45,6 +45,11 @@ the engine (P13) follow.
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads, `TypeFacts`, and the provider's runtime check |
 
+Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until the switch, P18) and
+`build_coaching_kernel`, which joins each descriptor with its package's `coaching/` data, validates it and refuses
+startup on any problem. `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
+`tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
+
 Not built in P9, by the RFC's plan: the store and its port (P10); the write tool, the sitting interface and `settle`'s
 service (P11); pages, the summary, the step at work and the anchor lines (P12); the fixed reader, the day tick and
 task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's due-kind evaluators (P19, the

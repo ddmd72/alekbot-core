@@ -14,10 +14,15 @@ that calls it is built.
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
+| `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor joined with its package's `coaching/` data, validated (§5.5.10); any problem refuses startup (§7.5) | `build_project_basis` |
 """
-from typing import Any, Dict, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from ..adapters.filesystem_project_template_loader import load_yaml_text
+from ..domain.coaching.descriptor import TypeDescriptor
+from ..domain.coaching.registry import CoachingRegistry, TypeRegistration
+from ..domain.coaching.validation import TypeAssets
 from ..domain.coaching_hooks import (
     Feed,
     FeedHook,
@@ -38,7 +43,7 @@ from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
 from ..domain.project import Project
 from ..domain.project_packages import ProjectPackages
-from ..domain.project_template import ProjectType
+from ..domain.project_template import ProjectType, TemplateError
 from ..domain.voice_mode import VoiceMode
 from ..infrastructure.coaching_types.learning.learner_tool import (
     build_learner_record_declaration,
@@ -51,6 +56,44 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_registry_guard import ProjectRegistryGuard
+from ..utils.logger import logger
+
+
+@dataclass(frozen=True)
+class TypeEntry:
+    """One coaching type as composition registers it (RFC §4.1: `TypeEntry("learning", descriptor, services,
+    tools)`): its package id and its descriptor factory, and the skills and texts its descriptor names. The services
+    and tools factories join when their protocols are wired (P11, P16)."""
+
+    package: str
+    descriptor: Callable[[], TypeDescriptor]
+    assets: TypeAssets = TypeAssets()
+
+
+# The coaching types composition registers. Empty until the switch registers Learning (P18).
+COACHING_TYPES: Tuple[TypeEntry, ...] = ()
+
+
+def _package_data(packages: ProjectPackages, package: str) -> Mapping[str, str]:
+    """The `coaching/` text the host loaded for `package`; a package id maps to a `ProjectType` only here, at the
+    host edge, so a type with no member (the toy) has none."""
+    project_type = next((t for t in packages.types if t.value == package), None)
+    return packages.types[project_type].coaching_files if project_type is not None else {}
+
+
+def build_coaching_kernel(packages: ProjectPackages,
+                          types: Optional[Sequence[TypeEntry]] = None) -> CoachingRegistry:
+    """The kernel's registry over `types` (default `COACHING_TYPES`), each descriptor joined with its package's
+    data and validated (RFC §5.5.10, §7.5). TemplateError (startup refused) naming every problem."""
+    entries = COACHING_TYPES if types is None else tuple(types)
+    registry = CoachingRegistry.build([TypeRegistration(entry.descriptor(), _package_data(packages, entry.package),
+                                                        entry.assets) for entry in entries])
+    problems = registry.problems()
+    if problems:
+        logger.error("[Coaching] startup refused: %d problem(s) in the coaching types: %s", len(problems),
+                     "; ".join(problems))
+        raise TemplateError("coaching types refused: " + "; ".join(problems))
+    return registry
 
 
 def learning_packs(packages: ProjectPackages) -> Tuple[CoursePack, ...]:
