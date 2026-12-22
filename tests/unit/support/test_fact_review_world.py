@@ -70,7 +70,7 @@ async def test_an_overflow_over_the_window_is_cut_in_batches_and_reported(world)
     store = world.session_store
     await store.append_messages_batch("u:c", [Message(role="user", parts=[MessagePart(text=f"m{i}")]) for i in range(200)], "u")
     await store.append_messages_batch("u:c", pair("new"), "u")
-    await asyncio.sleep(0)
+    await asyncio.gather(*list(store._pending_tasks))    # the background hand-off and its cut, however many ticks
     [(owner, session_id, batch)] = store.overflow
     assert (owner, session_id, len(batch)) == ("u", "u:c", 100)
     assert len(await store.messages("u:c")) == 102
