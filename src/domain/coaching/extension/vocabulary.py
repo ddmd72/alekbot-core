@@ -41,27 +41,42 @@ FROM_UNIT_KINDS, FROM_BREAK_KINDS = "unit_kinds", "break_kinds"
 @dataclass(frozen=True)
 class FieldSpec:
     """One typed field: its stored name, its kind and, for an enumeration (or a list of ids drawn from one), its fixed
-    values, or `values_from`, the registered set its values come from."""
+    values, or `values_from`, the registered set its values come from; for a number, the least and the greatest value it
+    takes (`minimum`, `maximum`; both ends included); for a text, `maximum` is its greatest length in characters."""
 
     name: str
     kind: FieldKind = FieldKind.TEXT
     values: Tuple[str, ...] = ()
     values_from: str = ""
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
 
 
 TEXT_FIELD = FieldSpec("text")   # a text attribute has one field `text` (§5.2.3)
 VALUE_FIELD = "value"             # a one-enumeration attribute's one field (the tool's `value`, §5.3.1)
 
 
+def _within(value: float, spec: FieldSpec) -> bool:
+    return ((spec.minimum is None or value >= spec.minimum) and (spec.maximum is None or value <= spec.maximum))
+
+
+def _taken(spec: FieldSpec) -> str:
+    """What the field takes beyond its kind, in words: its values, or its bounds."""
+    bounds = [f"{word} {bound:g}" for word, bound in (("from", spec.minimum), ("to", spec.maximum))
+              if bound is not None]
+    unit = " characters" if bounds and spec.kind is FieldKind.TEXT else ""
+    return (f" of {', '.join(spec.values)}" if spec.values else "") + "".join(f" {bound}" for bound in bounds) + unit
+
+
 def _of_kind(value: Any, spec: FieldSpec) -> bool:
     if spec.kind is FieldKind.TEXT:
-        return isinstance(value, str)
+        return isinstance(value, str) and (spec.maximum is None or len(value) <= spec.maximum)
     if spec.kind is FieldKind.ENUM:
         return isinstance(value, str) and (not spec.values or value in spec.values)
     if spec.kind is FieldKind.NUMBER:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and _within(value, spec)
     if spec.kind is FieldKind.INTEGER:
-        return isinstance(value, int) and not isinstance(value, bool)
+        return isinstance(value, int) and not isinstance(value, bool) and _within(value, spec)
     if spec.kind is FieldKind.DATE:
         return isinstance(value, date) and not isinstance(value, datetime)
     if spec.kind is FieldKind.TIME:
@@ -74,7 +89,7 @@ def _of_kind(value: Any, spec: FieldSpec) -> bool:
 
 def field_problems(specs: Tuple[FieldSpec, ...], values: Mapping[str, Any]) -> Tuple[str, ...]:
     """What is wrong with `values` against the declared fields: an undeclared name, or a value not of its field's kind
-    (an enumeration with declared values takes only those). A field left out is not a problem; `None` clears one."""
+    (an enumeration with declared values takes only those, bounds hold a number or a text's length). A field left out is not a problem; `None` clears one."""
     by_name = {spec.name: spec for spec in specs}
     problems = []
     for name, value in values.items():
@@ -82,8 +97,7 @@ def field_problems(specs: Tuple[FieldSpec, ...], values: Mapping[str, Any]) -> T
         if spec is None:
             problems.append(f"field '{name}' is not declared")
         elif value is not None and not _of_kind(value, spec):
-            problems.append(f"field '{name}' takes {spec.kind.value}"
-                            + (f" of {', '.join(spec.values)}" if spec.values else "") + f", got {value!r}")
+            problems.append(f"field '{name}' takes {spec.kind.value}{_taken(spec)}, got {value!r}")
     return tuple(problems)
 
 

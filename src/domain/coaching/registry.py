@@ -1,5 +1,5 @@
 """The coaching registry (COACHING_PLATFORM_RFC §5.5.1, §4.1): the registered types keyed by package id, each with
-its descriptor, its data half and its resolved switches, and every problem startup validation found. Pure.
+its descriptor and its resolved switches, and every problem startup validation found. Pure.
 
 Composition builds it once at startup from its `COACHING_TYPES` list and refuses to start when `problems()` is not
 empty. The registry maps a package id to `ProjectType` only at the host edge, so a test-only type is no enum member.
@@ -7,14 +7,14 @@ empty. The registry maps a package id to `ProjectType` only at the host edge, so
 This module holds the registry and its entry, one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
-    TypeRegistration(descriptor, data, assets)    what composition hands in for one type
-    RegisteredType(descriptor, data, switches)
+    TypeRegistration(descriptor, assets)    what composition hands in for one type
+    RegisteredType(descriptor, switches)
     CoachingRegistry.build(registrations) -> CoachingRegistry
     registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Tuple
 
 from .descriptor import TypeDescriptor
@@ -25,14 +25,12 @@ from .validation import TypeAssets, descriptor_problems
 @dataclass(frozen=True)
 class TypeRegistration:
     descriptor: TypeDescriptor
-    data: Mapping[str, str] = field(default_factory=dict)   # the type package's coaching files, as text
     assets: TypeAssets = TypeAssets()
 
 
 @dataclass(frozen=True)
 class RegisteredType:
     descriptor: TypeDescriptor
-    data: Mapping[str, str]
     switches: Switches
 
 
@@ -56,7 +54,7 @@ class CoachingRegistry:
             except TypeError as exc:
                 problems.append(f"{package}: policy override refused: {exc}")
                 switches = Switches()
-            entries[package] = RegisteredType(reg.descriptor, reg.data, switches)
+            entries[package] = RegisteredType(reg.descriptor, switches)
         return cls(entries, tuple(problems))
 
     def entry(self, package: str) -> RegisteredType:

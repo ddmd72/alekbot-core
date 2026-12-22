@@ -55,7 +55,7 @@ GROUND_RULES, HOW_COACHED, GOALS_ATTR, DIRECTION = "ground_rules", "how_coached"
 SITUATIONS, REQUESTS, MATERIAL, INTERESTS, SELF_VIEW = "situations", "requests", "material", "interests", "self_view"
 PHASE, BOUND_FOR, FRAME, SETTING = "phase", "bound_for", "frame", "setting"
 PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT = "programme_plan", "unit", "unit_plan", "unit_result"
-LAST_SITTING, LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR = "last_sitting", "last_replan", "replan_trigger", "plan_check"
+LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR = "last_replan", "replan_trigger", "plan_check"
 FINDING, AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS = ("finding", "agreed_dates", "pauses", "last_return",
                                                               "check_progress")
 
@@ -63,7 +63,7 @@ BELIEF_ATTRIBUTES: Tuple[str, ...] = (PATTERNS, ENGAGEMENT)
 GIVEN_ATTRIBUTES: Tuple[str, ...] = (RHYTHM, AVAILABILITY, TIME_OUTSIDE, EVENTS, SPAN, GROUND_RULES, HOW_COACHED,
                                      GOALS_ATTR, DIRECTION, SITUATIONS, REQUESTS, MATERIAL, INTERESTS, SELF_VIEW)
 PROCESS_ATTRIBUTES: Tuple[str, ...] = (PHASE, BOUND_FOR, FRAME, SETTING, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
-                                       UNIT_RESULT, LAST_SITTING, LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR, FINDING,
+                                       UNIT_RESULT, LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR, FINDING,
                                        AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS)
 KERNEL_ATTRIBUTES: Tuple[str, ...] = BELIEF_ATTRIBUTES + GIVEN_ATTRIBUTES + PROCESS_ATTRIBUTES
 # Computed on every read, never stored: a type may not store a name of these either.

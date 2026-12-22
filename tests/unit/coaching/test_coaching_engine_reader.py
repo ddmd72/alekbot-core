@@ -83,7 +83,8 @@ async def test_the_readers_document_count_for_a_small_programme(world):
     # too), the pointer, the sittings, the return marks and the contacts in the look-back. Reviewed in P14: `finding` is
     # keyed by the finding it answers (`set attribute=finding key=find-2`, §5.3.6 item 3), so its one document left the
     # fixed read (§5.2.5: a keyed-open attribute's documents are read only when a due kind declares them), 45 to 44.
-    assert world.kit.meter.take() == 44
+    # Reviewed in P16a: the attribute `last_sitting`, with no writer and no reader, left the vocabulary, 44 to 43.
+    assert world.kit.meter.take() == 43
 
 
 

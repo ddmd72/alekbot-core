@@ -4,25 +4,27 @@
 # notes; blank lines are ignored. Namespaces:
 #   collection, document   the Firestore collections and the fixed documents under them (§5.2.2);
 #   step, attribute, attribute_part (`<attribute>.<part>`), record_kind, span_kind, evidence_kind, source, origin,
-#   break_kind, due_kind, card, milestone;
+#   break_kind, due_kind, card, milestone, box, closer;
+#   type_fact, pack_part   a type's computed facts and the parts a pack is copied in (`<half>`: a half-level);
 #   reserved:<what>        names kept for a deferred shape (the fitness-only break-kind fields, ruling 18);
 #   id_prefix:<owner>      the id prefix of a record kind or a list attribute's entries;
 #   key_shape:<key>        how a keyed document's key is shaped;
 #   value:<owner>.<field>  the values of each enumeration field with a fixed list (`<owner>.standing`: a belief's
-#                          standings; an attribute part's owner is `<attribute>.<part>`);
-#   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line, a
+#                          standings; an attribute part's owner is `<attribute>.<part>`; a type's own values of a
+#                          kernel field end with the type's package id, `value:frame.value:<package>`);
+#   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a box, a line, a
 #                          record kind, the envelope, a nested shape (`evidence.source`, `sitting.line`,
 #                          `sitting.amendment`) or a small document (`_claims`, `_mirror`)
-#                          (generated from `src/domain/coaching/names.py`, the records and the vocabularies).
+#                          (generated from `src/domain/coaching/names.py`, the records and the shipped descriptors).
 # A token may appear in two namespaces only with one meaning (the step `plan_check` and the attribute `plan_check`).
 # A type's names carry its package prefix (`<package>:<name>`); the kernel's have none. Ids from the concept (I1,
 # PP-1, R4, ...) never appear here: they are not stored.
 #
-# Lifecycle: P1 added this scaffold with no names; P9 filled it from `src/domain/coaching/names.py` and the shipped
-# vocabularies (the kernel's: no type ships one before P16) with its test (`test_coaching_stored_names_frozen.py`);
-# P18, the switch, freezes it. Where the RFC is silent the names follow the kernel concept's step contracts and state
-# model (the milestones, the kernel attributes' typed fields). From P18 a line may be added, and a changed or removed
-# line fails: renaming a stored name is then a migration, never an edit.
+# Lifecycle: P1 added this scaffold with no names; P9 filled it from `src/domain/coaching/names.py` and the kernel's
+# vocabulary with its test (`test_coaching_stored_names_frozen.py`); P16 added the first type's names; P18, the switch,
+# freezes it. Where the RFC is silent the names follow the kernel concept's step contracts and state model (the
+# milestones, the kernel attributes' typed fields). From P18 a line may be added, and a changed or removed line fails:
+# renaming a stored name is then a migration, never an edit.
 # Before P18 a change is a design correction. The run line is a log line and is not in this file.
 #
 # The client-day boundary (§5.4.1), since every record's `on` is stored for ever: `on` is the client day, the client's
@@ -61,6 +63,11 @@ step client_message
 step finish
 step goals
 step intake
+step learning:early_check
+step learning:homework_load
+step learning:level_change
+step learning:level_check
+step learning:skill_check
 step pause
 step plan
 step plan_check
@@ -88,7 +95,16 @@ attribute how_coached
 attribute interests
 attribute last_replan
 attribute last_return
-attribute last_sitting
+attribute learning:can_do
+attribute learning:first_language
+attribute learning:homework
+attribute learning:item_label
+attribute learning:language
+attribute learning:lesson_length
+attribute learning:level
+attribute learning:level_certified
+attribute learning:return_pace
+attribute learning:stage
 attribute material
 attribute patterns
 attribute pauses
@@ -110,6 +126,12 @@ attribute_part availability.daily_message
 attribute_part availability.limit
 attribute_part availability.sittings
 attribute_part availability.window
+attribute_part learning:homework.load
+attribute_part learning:homework.rules
+attribute_part learning:level.listening
+attribute_part learning:level.reading
+attribute_part learning:level.speaking
+attribute_part learning:level.writing
 record_kind contact_in
 record_kind day_claim
 record_kind epoch
@@ -123,6 +145,14 @@ record_kind sitting
 record_kind value
 span_kind end
 span_kind pause
+evidence_kind learning:call_result
+evidence_kind learning:can_do_attempt
+evidence_kind learning:check_task
+evidence_kind learning:error
+evidence_kind learning:homework_done
+evidence_kind learning:sample
+evidence_kind learning:task_step
+evidence_kind learning:verdict
 source code
 source file_quote
 source role_agent
@@ -132,6 +162,7 @@ origin call
 origin chat
 origin fallback
 origin intake
+origin learning:sent_call
 break_kind illness_or_loss
 break_kind ordinary
 due_kind date_passed
@@ -150,8 +181,26 @@ due_kind unit_end_pending
 due_kind unit_plan_pending
 milestone after_reintake
 milestone first_plan
+milestone learning:next_level
+milestone learning:re_aim
 milestone plateau_option
 milestone setting_change
+box learning:lesson
+box learning:practice
+box learning:sent_call
+closer sheet
+closer tutor
+type_fact content_due
+type_fact word_ids_due
+type_fact words_due
+type_fact words_stuck
+pack_part cando-<half>
+pack_part checks
+pack_part errors-<layer>-<half>
+pack_part grammar-<half>
+pack_part lists
+pack_part phrases
+pack_part sounds
 reserved:break_kind_field check_ons
 reserved:break_kind_field ends_on
 reserved:break_kind_field return
@@ -208,12 +257,123 @@ value:envelope.flags uncited_conclusion
 value:envelope.flags yes_kept_partial
 value:finding.status accepted
 value:finding.status rejected
+value:frame.value:learning A1
+value:frame.value:learning A2
+value:frame.value:learning B1
+value:frame.value:learning B2
 value:goals.outcome dropped
 value:goals.outcome open
 value:goals.outcome past
 value:goals.outcome reached
 value:last_replan.mode review
 value:last_replan.mode triggered
+value:learning:can_do.value alone
+value:learning:can_do.value not_done
+value:learning:can_do.value with_help
+value:learning:can_do_attempt.help alone
+value:learning:can_do_attempt.help with_help
+value:learning:can_do_attempt.prompt p1
+value:learning:can_do_attempt.prompt p2
+value:learning:can_do_attempt.prompt p3
+value:learning:can_do_attempt.skill listening
+value:learning:can_do_attempt.skill reading
+value:learning:can_do_attempt.skill speaking
+value:learning:can_do_attempt.skill writing
+value:learning:check_task.skill listening
+value:learning:check_task.skill reading
+value:learning:check_task.skill speaking
+value:learning:check_task.skill writing
+value:learning:error.skill listening
+value:learning:error.skill reading
+value:learning:error.skill speaking
+value:learning:error.skill writing
+value:learning:first_language.value other
+value:learning:first_language.value ru
+value:learning:first_language.value uk
+value:learning:homework_done.outcome done
+value:learning:homework_done.outcome not
+value:learning:homework_done.outcome partly
+value:learning:item_label.value assumed
+value:learning:item_label.value known_paper
+value:learning:item_label.value known_use
+value:learning:item_label.value shaky
+value:learning:item_label.value too_early
+value:learning:item_label.value unknown
+value:learning:language.value es
+value:learning:language.value other
+value:learning:lesson.ran cut_short
+value:learning:lesson.ran yes
+value:learning:level.listening.value A1
+value:learning:level.listening.value A1+
+value:learning:level.listening.value A2
+value:learning:level.listening.value A2+
+value:learning:level.listening.value B1
+value:learning:level.listening.value B1+
+value:learning:level.listening.value B2
+value:learning:level.listening.value beyond
+value:learning:level.listening.value pre_A1
+value:learning:level.reading.value A1
+value:learning:level.reading.value A1+
+value:learning:level.reading.value A2
+value:learning:level.reading.value A2+
+value:learning:level.reading.value B1
+value:learning:level.reading.value B1+
+value:learning:level.reading.value B2
+value:learning:level.reading.value beyond
+value:learning:level.reading.value pre_A1
+value:learning:level.speaking.value A1
+value:learning:level.speaking.value A1+
+value:learning:level.speaking.value A2
+value:learning:level.speaking.value A2+
+value:learning:level.speaking.value B1
+value:learning:level.speaking.value B1+
+value:learning:level.speaking.value B2
+value:learning:level.speaking.value beyond
+value:learning:level.speaking.value pre_A1
+value:learning:level.standing confirmed
+value:learning:level.standing measured
+value:learning:level.standing provisional
+value:learning:level.writing.value A1
+value:learning:level.writing.value A1+
+value:learning:level.writing.value A2
+value:learning:level.writing.value A2+
+value:learning:level.writing.value B1
+value:learning:level.writing.value B1+
+value:learning:level.writing.value B2
+value:learning:level.writing.value beyond
+value:learning:level.writing.value pre_A1
+value:learning:level_certified.level A1
+value:learning:level_certified.level A2
+value:learning:level_certified.level B1
+value:learning:level_certified.level B2
+value:learning:level_certified.status done
+value:learning:level_certified.status not_done
+value:learning:return_pace.value lifted
+value:learning:return_pace.value on
+value:learning:sample.help alone
+value:learning:sample.help with_help
+value:learning:sample.skill listening
+value:learning:sample.skill reading
+value:learning:sample.skill speaking
+value:learning:sample.skill writing
+value:learning:stage.value learning-grammar
+value:learning:stage.value learning-independent
+value:learning:stage.value learning-sentences
+value:learning:stage.value learning-words
+value:learning:task_step.help alone
+value:learning:task_step.help with_help
+value:learning:task_step.skill listening
+value:learning:task_step.skill reading
+value:learning:task_step.skill speaking
+value:learning:task_step.skill writing
+value:learning:task_step.step repeat
+value:learning:task_step.step run
+value:learning:verdict.skill listening
+value:learning:verdict.skill reading
+value:learning:verdict.skill speaking
+value:learning:verdict.skill writing
+value:learning:verdict.verdict right
+value:learning:verdict.verdict wrong
 value:pack_copy.serves start
 value:patterns.standing confirmed
 value:patterns.standing provisional
@@ -231,6 +391,9 @@ value:plan_check.status failed
 value:plan_check.status findings_in
 value:plan_check.status pending
 value:plan_check.status retry
+value:setting.value:learning book_led
+value:setting.value:learning mixed
+value:setting.value:learning task_led
 value:sitting.closed_by day_end
 value:sitting.closed_by pause
 value:sitting.line trial
@@ -239,8 +402,11 @@ value:sitting.outcome partial
 value:sitting.outcome unknown
 value:sitting.status closed
 value:sitting.status open
+value:size_unit:learning lesson
 value:source.modality spoken
 value:source.modality typed
+value:unit.kind:learning book
+value:unit.kind:learning task
 value:unit_result.result met
 value:unit_result.result not_met
 value:unit_result.result unscored
@@ -332,7 +498,63 @@ field:last_replan triggers
 field:last_return conclusion
 field:last_return entry
 field:last_return exit
-field:last_sitting text
+field:learning:call_result task
+field:learning:can_do excused
+field:learning:can_do value
+field:learning:can_do_attempt can_do
+field:learning:can_do_attempt help
+field:learning:can_do_attempt pack_version
+field:learning:can_do_attempt prompt
+field:learning:can_do_attempt skill
+field:learning:check_task max
+field:learning:check_task pack_version
+field:learning:check_task score
+field:learning:check_task skill
+field:learning:check_task task
+field:learning:error item
+field:learning:error skill
+field:learning:first_language name
+field:learning:first_language value
+field:learning:homework.load text
+field:learning:homework.rules text
+field:learning:homework_done outcome
+field:learning:item_label check
+field:learning:item_label excused
+field:learning:item_label next_check
+field:learning:item_label value
+field:learning:language name
+field:learning:language value
+field:learning:lesson can_dos
+field:learning:lesson homework
+field:learning:lesson items
+field:learning:lesson next_line
+field:learning:lesson phrases
+field:learning:lesson ran
+field:learning:lesson words
+field:learning:lesson_length minutes
+field:learning:level.listening value
+field:learning:level.reading value
+field:learning:level.speaking value
+field:learning:level.writing value
+field:learning:level_certified level
+field:learning:level_certified status
+field:learning:return_pace value
+field:learning:sample help
+field:learning:sample skill
+field:learning:stage value
+field:learning:task_step can_do
+field:learning:task_step help
+field:learning:task_step pack_version
+field:learning:task_step skill
+field:learning:task_step step
+field:learning:verdict item
+field:learning:verdict pack_version
+field:learning:verdict skill
+field:learning:verdict verdict
+field:line call
+field:line can_dos
+field:line check_tasks
+field:line items
 field:material text
 field:note about
 field:note text

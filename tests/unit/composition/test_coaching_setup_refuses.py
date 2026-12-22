@@ -20,9 +20,15 @@ ASSETS = TypeAssets(skills=toy.SKILLS, texts=toy.TEXTS)
 NO_PACKAGES = ProjectPackages(types={}, modules={})
 
 
+@pytest.fixture(autouse=True)
+def toy_assets(monkeypatch):
+    # The host computes a type's assets from the shipped system skills; the toy ships none.
+    monkeypatch.setattr(coaching_setup, "type_assets", lambda package, coaching, skills: ASSETS)
+
+
 def _entry(descriptor=None):
     made = descriptor if descriptor is not None else toy.descriptor()
-    return TypeEntry(toy.PACKAGE, lambda: made, ASSETS)
+    return TypeEntry(toy.PACKAGE, lambda data: made)
 
 
 def test_no_type_is_registered_before_the_switch():
@@ -32,9 +38,11 @@ def test_no_type_is_registered_before_the_switch():
 
 
 def test_the_toy_registers_clean_with_its_resolved_switches():
-    registry = build_coaching_kernel(NO_PACKAGES, [_entry()])
+    given = []
+    entry = TypeEntry(toy.PACKAGE, lambda data: given.append(data) or toy.descriptor())
+    registry = build_coaching_kernel(NO_PACKAGES, [entry])
     assert registry.is_coaching("toy") and registry.entry("toy").switches.day_ladder == (3, 9)
-    assert registry.entry("toy").data == {}            # no `ProjectType` member: no host package data
+    assert [(data.coaching, data.packs) for data in given] == [({}, {})]    # no `ProjectType` member: no package data
 
 
 @pytest.mark.parametrize("name, descriptor, problem", NEGATIVE, ids=[n for n, _, _ in NEGATIVE])

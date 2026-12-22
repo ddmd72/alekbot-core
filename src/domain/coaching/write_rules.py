@@ -13,8 +13,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
 - **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
   scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
-- **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's, and so is the
-  plan check (`plan_check`: code writes it pending at a milestone and the checker's task its result, and I7 reads it,
+- **What the coach never writes** (§5.3.1): the unit a unit plan opens is code's, and so is the plan check
+  (`plan_check`: code writes it pending at a milestone and the checker's task its result, and I7 reads it,
   so a coach write could open or close a check; one form is the coach's, the re-queue after a failure,
   `status=retry`, X11: `check_run.retry_target`); a programme plan comes into force by
   `set programme_plan` naming a saved version or by `plan … in_force`, a unit plan only by the latter (§5.3.6 item 4);
@@ -53,11 +53,11 @@ from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
 from .kernel_vocabulary import KERNEL_VOCABULARY
-from .names import (INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
+from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT)
 from .projection import ProjectionDoc
 
-CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING, PLAN_CHECK_ATTR)
+CODE_WRITTEN: Tuple[str, ...] = (UNIT, PLAN_CHECK_ATTR)
 IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
 CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt"),
                                               PROGRAMME_PLAN: ("version",)}

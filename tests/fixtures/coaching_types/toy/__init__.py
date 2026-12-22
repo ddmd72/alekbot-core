@@ -13,7 +13,8 @@ What it declares (the RFC's list):
   goals) and `toy:regoal` (exits to `goals`); one milestone of its own with a checker input (`toy:after_shift`);
 - one break kind of its own with no practice (`toy:travel`);
 - two boxes with different `activity` and `presence` (`toy:session`, held; `toy:checkin`) and one origin override
-  (`toy:phone`, presence no); one opener through the sitting interface (`toy:start_slip`);
+  (`toy:phone`, presence no); one opener through the sitting interface (`toy:start_slip`), one closer of its own
+  (`toy:close`) and one pack part (`drills-<side>`);
 - a fact provider with one typed fact (`toy:due_count`) and a `return_sign`; one `after_write` (`toy:level`); one
   client wait (`intake`, `toy:drill`); one policy override (`day_ladder`); one kernel milestone turned off
   (`setting_change`).
@@ -28,7 +29,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Milestone,
-    Opener, Outcome, Page, RankedCard, SittingRecord, SittingRule, StepUse, StepsSpec, SummarySection,
+    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Views, parse_vocabulary)
 
 PACKAGE = "toy"
@@ -98,10 +99,6 @@ def _advance(pointer: Optional[str], outcome: Outcome, record: Mapping[str, Any]
     return LINES[index + 1] if index + 1 < len(LINES) else "u1:l9"
 
 
-def _unit_complete(unit: str, records: Tuple[SittingRecord, ...]) -> bool:
-    return sum(1 for r in records if r.outcome is Outcome.DONE) >= len(LINES)
-
-
 def _compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     """One fixed line per row, unlike Learning's word round; `smaller` lists the provider's items."""
     if plan.row is DayRow.PRACTICE and plan.smaller:
@@ -110,11 +107,11 @@ def _compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
 
 
 RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),),
-                   outcome=_outcome, record=_record, advance=_advance, unit_complete=_unit_complete)
+                   outcome=_outcome, record=_record, advance=_advance)
 
 BOXES = (
     Box(SESSION, texts=("toy-session",), activity=True, presence=True, held=True, makes_sittings=True,
-        evidence_kinds=("toy:drill", "toy:remark"), origins=("chat", "toy:phone"), rule=RULE,
+        evidence_kinds=("toy:drill", "toy:remark"), origins=("chat", "toy:phone"), closers=("toy:close",), rule=RULE,
         record_fields=(FieldSpec("drills", FieldKind.INTEGER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky"))),
         compose=_compose),
     Box(CHECKIN, texts=("toy-checkin",), activity=True, presence=False, compose=_compose),
@@ -138,12 +135,14 @@ def descriptor() -> TypeDescriptor:
                           dues=DuesSpec(due_kinds=(DueKind("toy:retest", _retest, "toy:check_result"),),
                                         cards=(CardKind("toy:streak", _streak, "cards/streak.md"),),
                                         return_sign=_return_sign),
-                          boxes=BOXES, views=VIEWS, policies=POLICY_OVERRIDES, predicates={"toy.shifted": _shifted})
+                          boxes=BOXES, views=VIEWS, policies=POLICY_OVERRIDES,
+                          pack=PackSpec(parts=("drills-<side>",)), predicates={"toy.shifted": _shifted})
 
 
 class ToyServices:
     """The toy's I/O half (`TypeServices`): a fact provider over an in-memory ledger, and one `after_write`."""
 
+    fact_names: Tuple[str, ...] = ("toy:due_count", "toy:intake_done")
     after_write_kinds: Tuple[str, ...] = ("toy:level",)
 
     def __init__(self, due_items: Tuple[str, ...] = ()) -> None:
