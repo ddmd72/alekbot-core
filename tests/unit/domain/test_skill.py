@@ -7,6 +7,7 @@ from src.domain.skill import (
     MAX_SKILL_MD_BYTES,
     Skill,
     body_marker,
+    skill_bodies_in,
     fold_skill_contexts,
     render_catalog,
     render_skill_md,
@@ -142,3 +143,9 @@ class TestVisibleInProjectTurn:
     def test_a_user_message_with_the_prefix_cannot_fake_it(self):
         msgs = [Message(role="user", parts=[MessagePart(text=TOOL_RESULT_PREFIX + body_marker("toy-intake", 1))])]
         assert visible_skill_names(msgs) == {}
+
+    def test_a_runs_own_activity_names_the_skills_it_loaded_once_each_sorted(self):
+        activity = "\n".join([TOOL_RESULT_PREFIX + body_marker("toy-retest", 1), "body",
+                              TOOL_RESULT_PREFIX + body_marker("toy-intake", 2), "Tool call: " + body_marker("toy-x", 1),
+                              TOOL_RESULT_PREFIX + body_marker("toy-intake", 3)])
+        assert skill_bodies_in(activity) == ("toy-intake", "toy-retest") and skill_bodies_in("") == ()

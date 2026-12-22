@@ -1,0 +1,103 @@
+"""The read-only `client/` root of the workspace service (COACHING_PLATFORM_RFC §5.3.3): served from the root's pages
+for the run's own project alone. `view` of a page shows it, of a folder its listing, `grep` searches the pages a path
+names, `history client/<page>` asks the pages; every other command is refused, and so is any `client/` path in a run
+of no project. A service without the root answers a `client/` path as any workspace path. Over a page set of its own
+with invented "toy …" text."""
+from typing import Tuple
+
+import pytest
+
+from src.domain.coaching_hooks import CLIENT_ROOT, ClientPages, ReadRoot
+from src.domain.exceptions import WorkspaceRefused
+from src.domain.run_project import run_project_scope
+from src.domain.workspace import WorkspaceCall
+from src.services.workspace_service import WorkspaceService
+from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
+
+USER, ROOM = "usr-1", "toy-room"
+PAGES = {"index.md": "index line\n", "now.md": "toy summary line\ntoy second line\n",
+         "evidence/2027-03.md": "ev-1 evidence toy:drill · toy answer\n"}
+
+
+class _Pages:
+    """A programme's pages for (USER, ROOM) only, recording what each call asked."""
+
+    def __init__(self) -> None:
+        self.asked: list = []
+
+    def _check(self, user_id: str, slug: str) -> None:
+        if (user_id, slug) != (USER, ROOM):
+            raise WorkspaceRefused("no programme here", reason="not_found")
+
+    async def read(self, user_id: str, slug: str, path: str) -> str:
+        self._check(user_id, slug)
+        self.asked.append(("read", slug, path))
+        if path not in PAGES:
+            raise WorkspaceRefused(f"client/{path} is no page", reason="not_found")
+        return PAGES[path]
+
+    async def listing(self, user_id: str, slug: str, folder: str) -> Tuple[str, ...]:
+        self._check(user_id, slug)
+        return tuple(p for p in PAGES if p.startswith(folder) and "/" not in p[len(folder):])
+
+    async def history(self, user_id: str, slug: str, path: str, pattern: str) -> str:
+        self._check(user_id, slug)
+        self.asked.append(("history", slug, path, pattern))
+        return f"history of {path} for {pattern}\n"
+
+
+def _service() -> Tuple[WorkspaceService, _Pages]:
+    pages = _Pages()
+    root = ReadRoot(CLIENT_ROOT, pages=ClientPages(read=pages.read, listing=pages.listing, history=pages.history))
+    return WorkspaceService(InMemoryWorkspaceStore()).with_root(root), pages
+
+
+async def _run(service: WorkspaceService, command: str, room=ROOM, **args: object):
+    with run_project_scope(room):
+        return await service.run(WorkspaceCall(user_id=USER, origin="chat", fire_key=None), command, dict(args))
+
+
+async def test_a_page_is_shown_for_the_runs_project():
+    service, pages = _service()
+    result = await _run(service, "view", path="client/now.md")
+    assert "toy summary line" in result.text and not result.failed
+    assert pages.asked == [("read", ROOM, "now.md")]
+
+
+@pytest.mark.parametrize("path", ["client", "client/"])
+async def test_the_root_lists_its_pages(path):
+    result = await _run(_service()[0], "view", path=path)
+    assert "client/index.md" in result.text and "client/now.md" in result.text and "read-only" in result.text
+
+
+async def test_grep_searches_the_named_pages_and_history_asks_the_pages():
+    service, pages = _service()
+    found = await _run(service, "grep", path="client/evidence/", pattern="toy:drill")
+    assert "client/evidence/2027-03.md" in found.text and "ev-1" in found.text
+    history = await _run(service, "history", path="client/about.md", pattern="toy")
+    assert history.text == "history of about.md for toy\n" and pages.asked[-1] == ("history", ROOM, "about.md", "toy")
+
+
+@pytest.mark.parametrize("command,args", [
+    ("create", {"path": "client/new.md", "file_text": "x"}),
+    ("str_replace", {"path": "client/now.md", "old_str": "toy", "new_str": "y"}),
+    ("delete", {"path": "client/now.md"}),
+    ("move", {"path": "notes/a.md", "new_path": "client/a.md"}),
+])
+async def test_every_other_command_is_refused_as_read_only(command, args):
+    result = await _run(_service()[0], command, **args)
+    assert result.failed and "nothing changes it" in result.text
+
+
+async def test_a_run_of_no_project_and_a_missing_page_are_refused():
+    service, _ = _service()
+    alone = await _run(service, "view", room=None, path="client/now.md")
+    assert alone.failed and "its own project's runs" in alone.text
+    missing = await _run(service, "view", path="client/none.md")
+    assert missing.failed and "is no page" in missing.text
+
+
+async def test_a_service_without_the_root_answers_a_client_path_as_any_path():
+    plain = WorkspaceService(InMemoryWorkspaceStore())
+    result = await _run(plain, "view", path="client/now.md")
+    assert result.failed and "toy summary line" not in result.text
