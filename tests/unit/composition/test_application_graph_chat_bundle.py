@@ -124,3 +124,26 @@ async def test_the_project_drafts_are_one_store_one_save_and_one_drafter_over_th
     save = app.worker_handler._interactive_choice._handlers["project_draft_save"]
     assert save._drafts is drafts and save._store is app.projects.store
     assert slack._task_send_buttons is app.worker_handler._interactive_choice._interactive
+
+
+async def test_the_project_commands_lifecycle_is_learnings_releasing_the_graphs_tutor_binding(prod_graph: ProdGraph,
+                                                                                               monkeypatch):
+    # Hook 5 (P8): the `$project` service's lifecycle is Learning's part over the Projects bundle's one tutor binding: a
+    # close releases it for that project, a create or a reopen does not. The no-op default releases nothing.
+    from src.domain.coaching_hooks import LifecycleEvent
+    app = prod_graph.app
+    commands = app.slack_adapter.conversation_handler._project_commands
+    binding = app.projects.tutor_binding
+    assert commands is not None and binding is not None
+    released = []
+
+    async def release(user_id, slug):
+        released.append((user_id, slug))
+        return True
+    monkeypatch.setattr(binding, "release", release)
+
+    await commands._lifecycle(LifecycleEvent.CREATED, "u-life", "garden-shed", "goal")
+    await commands._lifecycle(LifecycleEvent.REOPENED, "u-life", "garden-shed", "goal")
+    assert released == []
+    await commands._lifecycle(LifecycleEvent.CLOSED, "u-life", "garden-shed", "goal")
+    assert released == [("u-life", "garden-shed")]
