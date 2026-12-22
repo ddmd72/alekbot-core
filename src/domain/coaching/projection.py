@@ -19,7 +19,8 @@ What is in force (kernel concept §4.2, §4.3):
 Anchors are updated for every value record written, in force or not: an anchor is the latest record a step wrote for
 that attribute and key, which is what a due's end reads (§5.2.5). The record-kind exits (the plan record, a sitting's
 close, `EXIT_WRITES`) have anchors of their own, written by the store beside the record (`with_exit`): a plan record
-anchors its `on` and `at`, a sitting its client day and its `closed_at`.
+anchors its `on` and `at`, a sitting its client day and its `closed_at`. A note is no exit, but its newest one per
+step is anchored the same way (`_last_note`): a note-only call is a coaching call the step at work follows.
 
 Unknown content is kept (§5.2.8): a projection document carries `kept`, the stored keys and entries this version
 cannot read, which the store writes back unchanged on every read-modify-write.
@@ -34,9 +35,9 @@ Public interface:
     doc_name(attribute, record) -> DocName              the document a value record lands in
     fold_value(doc, record, attribute) -> ProjectionDoc
     with_exit(anchors, step, anchor) -> Anchors         a record-kind exit's anchor (the plan, a sitting's close)
-    exit_of(record) -> Optional[Anchor]                 the anchor a plan record or a closed sitting gives its step
+    exit_of(record) -> Optional[Anchor]                 the anchor a plan record, a note or a closed sitting gives
     with_evidence(latest, record) -> dict               the newest evidence per kind (`_latest_evidence`)
-    rebuild_projection(values, attribute_of, plans, sittings) -> Rebuilt
+    rebuild_projection(values, attribute_of, plans, sittings, evidence, notes) -> Rebuilt
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ from .anchors import Anchor, Anchors, with_record
 from .extension.vocabulary import Attribute, KeyKind
 from .merge import Standing, m3_replaces
 from .names import EntryStatus, RecordKind, SittingStatus
-from .records import EvidenceRecord, PlanRecord, SittingRecord, ValueRecord
+from .records import EvidenceRecord, NoteRecord, PlanRecord, SittingRecord, ValueRecord
 
 CLOSED_KEPT = 50
 KEYS_SEPARATOR = "/"            # `Facts.anchors` names a keyed document `<attribute>/<key>` (the stored path's shape)
@@ -123,11 +124,12 @@ def with_exit(anchors: Anchors, step: str, anchor: Anchor) -> Anchors:
     return Anchors(by_step={**anchors.by_step, step: anchor}, by_value=anchors.by_value)
 
 
-def exit_of(record: Union[PlanRecord, SittingRecord]) -> Optional[Anchor]:
-    """The anchor a record-kind exit gives the step that wrote it: a plan record's own `on` and `at`; a sitting's
-    client day and its `closed_at`, once it is closed (an open sitting is no exit)."""
+def exit_of(record: Union[PlanRecord, SittingRecord, NoteRecord]) -> Optional[Anchor]:
+    """The anchor a record-kind document gives the step that wrote it: a plan record's or a note's own `on` and `at`
+    (a note is no exit: its anchor marks a coaching call, which the step at work follows); a sitting's client day and
+    its `closed_at`, once it is closed (an open sitting is no exit)."""
     env = record.envelope
-    if isinstance(record, PlanRecord):
+    if isinstance(record, (PlanRecord, NoteRecord)):
         return Anchor(env.id, env.on, env.at)
     if record.status is SittingStatus.CLOSED and record.closed_at is not None:
         return Anchor(env.id, env.on, record.closed_at)
@@ -159,7 +161,7 @@ class Rebuilt:
 
 def rebuild_projection(values: Iterable[ValueRecord], attribute_of: Callable[[str], Optional[Attribute]],
                        plans: Iterable[PlanRecord] = (), sittings: Iterable[SittingRecord] = (),
-                       evidence: Iterable[EvidenceRecord] = ()) -> Rebuilt:
+                       evidence: Iterable[EvidenceRecord] = (), notes: Iterable[NoteRecord] = ()) -> Rebuilt:
     """The fold of the log in written order (`on`, then `at`): what `rebuild_projection(programme)` writes, and what
     the projection the store kept must equal."""
     docs: Dict[DocName, ProjectionDoc] = {}
@@ -172,7 +174,9 @@ def rebuild_projection(values: Iterable[ValueRecord], attribute_of: Callable[[st
         name = doc_name(attribute, record)
         docs[name] = fold_value(docs.get(name, ProjectionDoc(name)), record, attribute)
     exits: Dict[str, Anchors] = {}
-    for kind, records in ((RecordKind.PLAN, plans), (RecordKind.SITTING, sittings)):
+    kinds: Tuple[Tuple[RecordKind, Iterable[Union[PlanRecord, SittingRecord, NoteRecord]]], ...] = (
+        (RecordKind.PLAN, plans), (RecordKind.SITTING, sittings), (RecordKind.NOTE, notes))
+    for kind, records in kinds:
         for exit_record in records:
             anchor = exit_of(exit_record)
             if anchor is not None:

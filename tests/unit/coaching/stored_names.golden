@@ -51,6 +51,7 @@ document _claims
 document _exit_plan
 document _exit_sitting
 document _ids
+document _last_note
 document _latest_evidence
 document _mirror
 document _pointer
@@ -251,6 +252,7 @@ value:value.status taken
 field:_claims last_claimed_on
 field:_exit_plan anchors
 field:_exit_sitting anchors
+field:_last_note anchors
 field:_latest_evidence by_kind
 field:_mirror day
 field:_mirror generation
