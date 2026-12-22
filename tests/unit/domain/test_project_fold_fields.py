@@ -176,6 +176,28 @@ class TestClosestSpan:
     def test_a_quote_longer_than_the_turn_takes_the_whole_turn(self):
         assert closest_span("Roof waits.", "the roof waits for spring") == "Roof waits."
 
+    @pytest.mark.parametrize("turn, quote, span", [
+        ("The roof waits — then the shed.", "waits then the", "waits — then the"),
+        ("Paint - tomorrow the shed", "paint tomorrow", "Paint - tomorrow"),
+        ("Paint it - blue - then\n— wait.", "it blue then wait", "it - blue - then — wait."),
+    ])
+    def test_an_exact_quote_across_a_dash_keeps_every_word_and_the_dash(self, turn, quote, span):
+        assert closest_span(turn, quote) == span
+
+    def test_a_misspelt_quote_across_a_dash_keeps_every_word_and_the_dash(self):
+        assert closest_span("The roof waits — then the shed.", "waits than the") == "waits — then the"
+        assert closest_span("Paint - tomorrow the shed", "pant tomorrow") == "Paint - tomorrow"
+
+    def test_a_dash_in_the_quote_is_not_counted_as_a_word(self):
+        assert closest_span("The roof waits, then the shed.", "waits — then the") == "waits, then the"
+
+    def test_a_dash_beside_the_span_is_not_copied(self):
+        assert closest_span("The roof - the shed waits - for spring", "the shed waits") == "the shed waits"
+
+    def test_a_turn_or_quote_of_dashes_only_is_none(self):
+        assert closest_span("— - —", "the roof") is None
+        assert closest_span("The roof waits.", "—") is None
+
     def test_quoted_picks_marks_the_span_does_not_hold(self):
         assert quoted("plain") == '"plain"'
         assert quoted('say "go"') == "“say \"go\"”"
