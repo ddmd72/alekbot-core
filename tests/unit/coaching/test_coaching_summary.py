@@ -181,12 +181,13 @@ def _section(text: str, header: str) -> str:
 # ----------------------------------------------------------------------------- fix round: bounds, quoting, notes
 
 def _long_intake(inp):
-    """The toy descriptor with an intake checklist far longer than the progress budget, plus a free-text item."""
+    """The toy descriptor with an intake checklist far longer than the progress budget (still one registration
+    accepts), plus a free-text item."""
     from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, StepUse
     d = inp.descriptor
     items = (ChecklistItem(ChecklistKind.ATTRIBUTE, "self_view"),
-             *(ChecklistItem(ChecklistKind.EVIDENCE, f"toy:kind_{n:02d}_with_a_long_name", count=3)
-               for n in range(40)))
+             *(ChecklistItem(ChecklistKind.EVIDENCE, "toy:drill", key=f"toy:kind_{n:02d}_with_a_long_name", count=3)
+               for n in range(40)))          # a declared kind, as registration requires; long keys make long lines
     uses = tuple(StepUse("intake", "toy-intake", checklist=items) if u.step == "intake" else u for u in d.steps.uses)
     return replace(inp, descriptor=replace(d, steps=replace(d.steps, uses=uses)))
 
