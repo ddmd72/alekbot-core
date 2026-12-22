@@ -25,9 +25,14 @@ run started for something that happened on another day (a call review, for the d
 zone) passes that day through `notify`, and the run's record tool dates its writes by it (`record_day_of` reads it
 back; any value that is not a `YYYY-MM-DD` day is no day, and the run dates by its own). General since
 COACHING_PLATFORM_RFC §6.2 rows 4 and 26; `tutor_call_review_texts` re-exports it.
+`RUN_FILE_KEY` rides the context of a run that reads one file holding a person's own words (the text of a call): a dict
+of the file's `id` and `text`, and the run's evidence is quoted from it (`run_file_of` reads it back). Whoever sets it
+puts in `text` only words that may be quoted as that person's, and sets `RECORD_DAY_KEY` beside it. The text stays in
+the run: it is outside material, never an instruction, is not logged, and no specialist or Cloud Task body gets it.
 """
+from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 PROJECT_EXECUTION_KEY = "project_execution"
 SPOKEN_TURN_KEY = "spoken_turn"
@@ -43,6 +48,23 @@ HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by 
 NATIVE_ITEMS_METADATA_KEY = "native_items"
 TURN_NOTE_METADATA_KEY = "turn_note"             # the reply's `ReplyNote`, project mode; absent when the reply held none
 RECORD_DAY_KEY = "run_record_day"                 # a project run's own record day, `YYYY-MM-DD` (module docstring)
+RUN_FILE_KEY = "run_file"                          # the file a run quotes: its id and text (module docstring)
+
+
+@dataclass(frozen=True)
+class RunFile:
+    id: str
+    text: str = field(repr=False)
+
+
+def run_file_of(value: Any) -> Optional[RunFile]:
+    """The file a run context's `RUN_FILE_KEY` value names; None for one with no id or no text."""
+    if not isinstance(value, Mapping):
+        return None
+    id_, text = value.get("id"), value.get("text")
+    if not isinstance(id_, str) or not isinstance(text, str) or not id_.strip() or not text.strip():
+        return None
+    return RunFile(id_.strip(), text)
 
 
 def record_day_of(value: Any) -> Optional[date]:

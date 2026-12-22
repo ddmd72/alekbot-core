@@ -161,6 +161,8 @@ class CoachingWriteService:
             problem = self._envelope_problem(run, item, ctx, steps)
             if problem:
                 return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
+            if prepared.already is not None:
+                return (ItemAnswer(item.index, op, texts.no_op_file(prepared.already)), Label(prepared.already), False)
             kept = await self._kept(run, prepared)
             if kept is not None:
                 return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False

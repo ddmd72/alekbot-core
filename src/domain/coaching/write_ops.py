@@ -24,8 +24,19 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   refused. A `last_replan` marks the open re-plan triggers its field `triggers` names `taken`, in the same
   transaction (code's records, by the engine); a trigger there is no entry of refuses the write.
 - **add** writes a new entry of a list attribute under the next entry id of that attribute (`<prefix>-<n>`).
-- **observe** writes evidence of a registered kind from the client's words of this turn: the whole turn, or the span a
-  `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's. A kind with a
+- **observe** writes evidence of a registered kind from the client's own words, which the run holds and the coach only
+  points at. Where they are taken from, checked against what the kind takes (`evidence_sources.py`):
+
+  | The run has | `quote` | Source, and what is stored |
+  |---|---|---|
+  | a file (`file_text`) | given | `file_quote`: the span it matches in the file (`quote.py`), the file's id |
+  | a file | left out | refused: the file is not the client's turn, and never stored whole |
+  | no file, the turn's words | given | `turn_quote`: the span it matches in the turn, the turn, its modality |
+  | no file, the turn's words | left out | `turn`: the turn's words whole, the turn, its modality |
+  | neither | | refused |
+
+  A `file_quote` already in the record with the same file, kind, fields and words is not written again, whatever turn
+  or run reads the file now (`PreRead.filed`; `Prepared.already`). A kind with a
   `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
 - **note** writes a free note on a one-word topic; code reads no note.
 - **plan** writes a plan version, counted per plan kind and `for`; at the milestones that hold
@@ -83,10 +94,11 @@ from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
 from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
-from .names import (BOUND_FOR, ENGINE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES, MAX_EVIDENCE_NOTE,
-                    MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
-                    PROVISIONAL, REPLAN_TRIGGER, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT,
-                    Actor, EntryStatus, Flag, KernelCloser, PlanCheckStatus, PlanKind, RecordKind)
+from .names import (BOUND_FOR, ENGINE, FILE_QUOTE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES,
+                    MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
+                    PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER, TURN, TURN_QUOTE, UNCHECKED, UNDER_CHECK, UNIT,
+                    UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag, KernelCloser, PlanCheckStatus,
+                    PlanKind, RecordKind)
 from .pack_copies import copy_point, names_version, version_in_force, with_copy
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
@@ -105,7 +117,6 @@ from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fi
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
                                                             RecordKind.PLAN, RecordKind.EPOCH))
-_TURN, _TURN_QUOTE = "turn", "turn_quote"
 _TRIGGER_PREFIX = LIST_PREFIXES[REPLAN_TRIGGER]
 UNIT_OPENED_WHY = "the unit plan came into force"
 CHECK_PENDING_WHY = "the plan was saved at the milestone {milestone}, so its plan check is pending"
@@ -133,7 +144,7 @@ class PreRead:
     form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
-    a pack version (`copies`); and what the day's open sittings are judged over, by key, for a pause that starts today
+    a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
@@ -148,6 +159,7 @@ class PreRead:
     attempts: Tuple[unit_end.UnitAttemptId, ...] = ()
     units: Tuple[ValueRecord, ...] = ()
     copies: Tuple[PackCopy, ...] = ()
+    filed: Tuple[EvidenceRecord, ...] = ()
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
 
 
@@ -183,12 +195,14 @@ class Prepared:
     attempt; `prepare` puts the call's step first, since I2 and §5.3.7 tell two steps' calls apart) and `loose`
     (in a later attempt: the same plan or the same observation whatever its wording, the same entry value of an `add`
     whatever its cites, standing and reason; None for `set` and `note`, whose exact key already holds only what the
-    RFC keys them on)."""
+    RFC keys them on). `already` is the id of the stored record that is this item (a file's quote): nothing is
+    written."""
 
     names: CommitNames
     apply: Callable[[CommitReads], CommitWrites]
     exact: Tuple[Any, ...]
     loose: Optional[Tuple[Any, ...]] = None
+    already: Optional[str] = None
 
 
 def _refused(reason: str) -> CommitWrites:
@@ -534,6 +548,15 @@ def _prepare_retry(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
 # ----------------------------------------------------------------------------- observe and note
 
 
+def _filed(record: EvidenceRecord, file: str) -> Optional[Tuple[Any, ...]]:
+    """What a stored quote of `file` is known by when the file is read again: its kind, its fields but the pack version
+    code gave it, and its words; None for any other evidence."""
+    if record.source.kind != FILE_QUOTE or record.source.file != file:
+        return None
+    fields = {k: v for k, v in record.fields.items() if k != PACK_VERSION}
+    return record.evidence_kind, normalised(fields), record.answer_text
+
+
 def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     kind_id = str(args.get("kind") or "").strip()
@@ -542,10 +565,12 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         registered = tuple(e.id for e in ctx.descriptor.vocabulary.evidence_kinds)
         return texts.evidence_kind_unknown(kind_id, registered)
     run = ctx.run
-    if not run.turn_text.strip():
-        return texts.TURN_TEXT_MISSING
     quote = str(args.get("quote") or "").strip()
-    source = _TURN_QUOTE if quote else _TURN
+    if run.file_text and not quote:
+        return texts.FILE_NEEDS_QUOTE
+    if not run.file_text and not run.turn_text.strip():
+        return texts.TURN_TEXT_MISSING
+    source = FILE_QUOTE if run.file_text else TURN_QUOTE if quote else TURN
     if not source_taken(kind, source):
         return texts.source_refused(kind_id, source, kind.sources)
     modality = run.modality.value
@@ -563,16 +588,18 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         by = kind.sources_by.field if kind.sources_by is not None else ""
         return texts.source_by_refused(kind_id, by, values.get(by), source, taken)
     span: Optional[Tuple[int, int]] = None
-    words = run.turn_text
+    words = run.file_text or run.turn_text
     if quote:
-        found = find_quote(run.turn_text, quote)
+        found = find_quote(words, quote, in_file=bool(run.file_text))
         if isinstance(found, str):
             return found
         span, words = (found.start, found.end), found.text
     about = _refs(ctx, args.get("about"))
     note = cut(str(args.get("note") or "").strip(), MAX_EVIDENCE_NOTE)
     turn_ids = (run.turn.id,) if run.turn is not None else ()
-    source_record = EvidenceSource(kind=source, modality=modality, turn_ids=turn_ids, span=span)
+    source_record = (EvidenceSource(kind=source, file=run.file_id, span=span) if run.file_text
+                     else EvidenceSource(kind=source, modality=modality, turn_ids=turn_ids, span=span))
+    asked = "" if run.file_text else cut(run.asked_text, MAX_QUOTED_TEXT)
 
     def apply(reads: CommitReads) -> CommitWrites:
         rid = record_id(RecordKind.EVIDENCE, reads.allocate(_EVIDENCE))
@@ -580,13 +607,17 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         version = version_in_force(ctx.pre.copies, frame.fields.get("value") if frame is not None else None)
         fields = {**values, PACK_VERSION: version} if versioned and version is not None else values
         record = EvidenceRecord(envelope=_env(ctx, rid, _EVIDENCE, why), evidence_kind=kind_id, fields=fields,
-                                source=source_record, asked_text=cut(run.asked_text, MAX_QUOTED_TEXT),
+                                source=source_record, asked_text=asked,
                                 answer_text=cut(words, MAX_QUOTED_TEXT), about=about, note=note)
         return CommitWrites(records=(record,), answer=Applied(texts.written_as(kind_id, rid), (rid,),
                                                               label=Label(rid)))
 
-    exact = (Op.OBSERVE.value, kind_id, normalised(values), about, normalised(quote), normalised(note))
     names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))
+    if run.file_text:
+        same = (kind_id, normalised(values), cut(words, MAX_QUOTED_TEXT))
+        return Prepared(names, apply, (Op.OBSERVE.value, run.file_id) + same,
+                        already=next((e.envelope.id for e in ctx.pre.filed if _filed(e, run.file_id) == same), None))
+    exact = (Op.OBSERVE.value, kind_id, normalised(values), about, normalised(quote), normalised(note))
     return Prepared(names, apply, exact, loose=(Op.OBSERVE.value, kind_id, about))
 
 
