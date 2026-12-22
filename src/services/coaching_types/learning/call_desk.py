@@ -111,6 +111,9 @@ class CallDesk(LessonDesk):
                                            call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True)
         return self._closed(self._took(done), standing, written)
 
+    def _still_open(self, line: str) -> str:
+        return texts.call_beside_open(line)
+
     def _lesson_of_line(self, standing: SittingStanding) -> Optional[SittingRecord]:
         """The latest lesson of the call's day that runs the task's line, of the plan version the call had it from."""
         return next((s for s in reversed(standing.sittings) if self._task is not None

@@ -311,6 +311,10 @@ def call_fed_open(line: str) -> str:
             "and not by the call.")
 
 
+def call_beside_open(line: str) -> str:
+    return f" Today's lesson on {line} is still open in the chat, and is closed there."
+
+
 def call_recorded(line: str) -> str:
     return (f"The call was given the task of {line}. If the task was held in the call, send close with line_ran, and the "
             "call is on record as a lesson of that line, resting on this evidence.")

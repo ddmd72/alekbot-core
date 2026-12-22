@@ -159,6 +159,7 @@ async def test_a_lesson_open_on_another_line_stays_open_beside_the_calls(world):
     await world.wrote((await world.turn()).lesson("open", line="u1:l2", evidence=[verdict("G04")]))
     done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
     assert "is closed: done" in done.result_str
+    assert texts.call_beside_open("u1:l2") in done.result_str and texts.still_open("u1:l2") not in done.result_str
     found = {lesson["line"]["line"]: lesson["outcome"] and outcome(lesson) for lesson in world.lessons()}
     assert found == {"u1:l1": "done", "u1:l2": None}
 

@@ -278,13 +278,16 @@ class LessonDesk:
                 after += texts.taught_already(after_it.line, taught.performed_on.isoformat())
         held = standing.open_now
         if held is not None and held.envelope.id != record.envelope.id:
-            after += texts.still_open(_name(held.line))
+            after += self._still_open(_name(held.line))
         if wanted and wanted != (done.pointer.line if done.pointer is not None else stays):
             after += texts.line_by_hand(wanted)
         return texts.closed(
             _named(record), record.outcome.value if record.outcome is not None else "unknown", amended=amended,
             ran=record.record.get("ran"), missing=lacks, nothing_tonight=not record.record.get("items"),
             spoken=self._run.modality.value == SPOKEN, pointer=after) + self._beside_line(view, written, standing)
+
+    def _still_open(self, line: str) -> str:
+        return texts.still_open(line)
 
     @staticmethod
     def _beside_line(view: Optional[SittingView], written: Written, standing: SittingStanding) -> str:
