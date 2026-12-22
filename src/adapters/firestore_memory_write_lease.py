@@ -8,13 +8,13 @@ an expired lease stays until the next acquire overwrites it.
 from datetime import datetime
 from typing import Any
 
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.lease import lease_held
 from ..ports.memory_write_lease import MemoryWriteLeasePort
 from ..utils.logger import logger
 from ..domain.account_log_id import short_account_id
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
@@ -33,7 +33,6 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
             raise ValueError("until must be later than now")
         ref = self._leases.document(account_id)
 
-        @firestore.async_transactional
         async def _take(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             held_until = (snap.to_dict() or {}).get("lease_until") if snap.exists else None
@@ -42,7 +41,7 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
             transaction.set(ref, {"lease_owner": owner, "lease_until": until, "acquired_at": now})
             return True
 
-        taken = await _take(self._db.transaction())
+        taken = await run_transaction(self._db, _take, what="write lease acquire")
         if not taken:
             logger.info(f"[MemoryWriteLease] busy for account {short_account_id(account_id)}")
         return taken
@@ -52,7 +51,6 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
             return
         ref = self._leases.document(account_id)
 
-        @firestore.async_transactional
         async def _release(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -62,6 +60,6 @@ class FirestoreMemoryWriteLease(MemoryWriteLeasePort):
             transaction.delete(ref)
             return True
 
-        if not await _release(self._db.transaction()):
+        if not await run_transaction(self._db, _release, what="write lease release"):
             logger.warning(f"[MemoryWriteLease] release found another owner for account {short_account_id(account_id)}; "
                            f"its own lease had expired and was taken over")
