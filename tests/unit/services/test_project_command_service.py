@@ -1715,3 +1715,39 @@ async def test_project_mode_is_refused_where_the_programme_keeps_the_mode(world)
     assert (await world.store.get_project("u1", SLUG)).mode == "area-standard"
     _coaching_area(world)                                  # a coaching type without a mode owner: the command sets it
     assert (await world.run("project mode area-topic")).messages()[0] is M.PROJECT_MODE_SET
+
+
+# ------------------------------------------------------------------------------------ plan checks in the spend line
+
+# The line of a project whose plans were never checked, as each language showed it before plan checks were counted.
+LINE_WITHOUT_CHECKS = {
+    "en": 'Spent: $3.50 in the last 7 days, $3.50 since 2026-12-09 (turns $2.00, cache pings $0.50, folds $1.00).',
+    "uk": 'Витрачено: $3.50 за останні 7 днів, $3.50 з 2026-12-09 (репліки $2.00, підтримка кешу $0.50, підсумки сесії $1.00).',
+    "fr": 'Dépensé : $3.50 sur les 7 derniers jours, $3.50 depuis le 2026-12-09 (échanges $2.00, maintien du cache $0.50, synthèses $1.00).',
+    "es": 'Gastado: $3.50 en los últimos 7 días, $3.50 desde el 2026-12-09 (turnos $2.00, mantenimiento de caché $0.50, resúmenes $1.00).',
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "uk", "fr", "es"])
+async def test_a_project_with_no_plan_check_shows_the_line_it_always_showed(world, lang):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    for kind, amount in ((ProjectSpendKind.TURN, 2.0), (ProjectSpendKind.KEEPALIVE, 0.5), (ProjectSpendKind.FOLD, 1.0)):
+        await _spend(world, kind, amount, date(2026, 12, 9))
+    assert _render(await world.run("project"), lang).split("\n\n")[1] == LINE_WITHOUT_CHECKS[lang]
+
+
+@pytest.mark.parametrize("lang, label", [("en", "plan checks"), ("uk", "перевірки плану"),
+                                         ("fr", "vérifications de plan"), ("es", "revisiones del plan")])
+async def test_a_project_that_paid_for_a_plan_check_shows_it_beside_the_other_kinds(world, lang, label):
+    await _created(world)
+    world.service._clock = lambda: SPEND_TODAY
+    await _spend(world, ProjectSpendKind.TURN, 2.0, date(2026, 12, 9))
+    await _spend(world, ProjectSpendKind.PLAN_CHECK, 0.25, date(2026, 12, 1))
+    reply = await world.run("project")
+    assert reply.messages() == (M.PROJECT_STATUS, M.PROJECT_SPEND_CHECKS)
+    assert fields(reply, M.PROJECT_SPEND_CHECKS) == {
+        "week": "$2.00", "total": "$2.25", "since": "2026-12-01", "turns": "$2.00", "keepalive": "$0.00",
+        "folds": "$0.00", "checks": "$0.25"}
+    line = _render(reply, lang).split("\n\n")[1]
+    assert f"{label} $0.25" in line and "{" not in line

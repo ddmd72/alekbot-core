@@ -295,13 +295,15 @@ def render_project_spend(spend: ProjectSpend) -> str:
     def both(kind: ProjectSpendKind) -> str:
         return f"{format_usd(total[kind])} in all, {format_usd(week[kind])} in the last 7 days"
 
+    checks = (f"; plan checks, where a second reader looks over a coaching plan before it counts, "
+              f"{both(ProjectSpendKind.PLAN_CHECK)}") if total[ProjectSpendKind.PLAN_CHECK] else ""
     return (f"Spend, in US dollars, of this project's own model calls, counted since {spend.since.isoformat()} (the day "
             f"counting began; earlier work was never counted): {format_usd(spend.all_time.total)} in all, "
             f"{format_usd(spend.last_week.total)} in the last 7 days (today and the 6 days before it, UTC). By kind: "
             f"turns in the project (the owner's and members' turns in its channel and its background runs, with the "
             f"specialists they called) {both(ProjectSpendKind.TURN)}; prompt-cache keep-alive pings, which keep the "
             f"project's cached history warm between turns, {both(ProjectSpendKind.KEEPALIVE)}; folds, which summarise "
-            f"the session into the project's state, {both(ProjectSpendKind.FOLD)}. An amount shown as <$0.01 is "
+            f"the session into the project's state, {both(ProjectSpendKind.FOLD)}{checks}. An amount shown as <$0.01 is "
             f"above zero but under a cent.")
 
 

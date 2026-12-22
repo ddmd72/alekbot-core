@@ -868,7 +868,8 @@ outermost execution sets (from its `history_session_id`, or the fold and keep-al
 under it keeps. `$project` status adds the last 7 days, the total since counting began and the split by kind, and the
 projects specialist's `get_project` carries the same facts. Owner decisions: the breakdown by kind; "since" is the
 deploy of this slice (no backfill); the week rolls (today and the 6 days before); display only, no caps. Map:
-`ENGINEERING.md` § 11.
+`ENGINEERING.md` § 11. A fourth kind, `plan_check`, is a coaching programme's plan check
+(`COACHING_PLATFORM_RFC.md` §5.3.6), shown only in a project that paid for one.
 
 ### 5.7 Templates: project types and modules
 

@@ -124,3 +124,9 @@ class TestTheSummary:
 ])
 def test_format_usd(amount, shown):
     assert format_usd(amount) == shown
+
+
+def test_a_plan_check_is_a_kind_of_its_own_and_its_stored_name_stays():
+    spend = summarize_project_spend({TODAY: day(3.0, turn=2.0, plan_check=1.0)}, TODAY)
+    assert K.PLAN_CHECK.value == "plan_check" and spend.all_time.by_kind[K.PLAN_CHECK] == 1.0
+    assert summarize_project_spend({TODAY: day(2.0, turn=2.0)}, TODAY).all_time.by_kind[K.PLAN_CHECK] == 0.0

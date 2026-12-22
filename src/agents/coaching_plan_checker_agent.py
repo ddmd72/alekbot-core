@@ -23,6 +23,8 @@ other model serves a check, neither another provider's nor a sibling the adapter
 (`LLMRequest.no_model_fallback`): it would not be the one the owner chose. An unavailable model fails the call, and the
 task retries it.
 
+**The cost** is the project's own (PROJECT_CHANNELS_RFC S6), of the kind `plan_check`.
+
 **Retries** (the output-format standard): an answer `read_answer` refuses (`ValueError`: not JSON, or not the shape) is
 asked for again in the same request, up to `MAX_PARSE_RETRIES` times, with the answer and what was wrong with it. An
 answer cut at the output limit or stopped by the provider's filter fails at once. Every message is request-local:
@@ -35,11 +37,12 @@ kernel but the host hooks (RFC §7.1). Never routed: no intent, no manifest entr
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
 from ..domain.llm import PROMPT_CACHE_BOUNDARY, FinishReason, LLMRequest, Message, MessagePart
-from ..domain.project import ProjectExecutionSetting
+from ..domain.project import ProjectExecutionSetting, is_valid_slug
+from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..infrastructure.agent_config import COACHING_PLAN_CHECKER
 from ..infrastructure.task_execution_resolver import project_execution_override
 from ..ports.llm_port import AgentExecutionContext
@@ -102,6 +105,13 @@ class CoachingPlanCheckerAgent(BaseAgent):
         self._on_agent_success(len(found), tokens)
         return AgentResponse.success(task_id=message.task_id, agent_id=self.agent_id, result=found,
                                      metadata={"tokens": tokens})
+
+    def _project_billing_tag(self, message: AgentMessage) -> Optional[ProjectBillingTag]:
+        """The check is its project's work of kind `plan_check`: the payload's slug, the context's user."""
+        user_id, slug = message.context.get("user_id"), message.payload.get("slug")
+        if not user_id or not is_valid_slug(slug):
+            return None
+        return ProjectBillingTag(user_id=str(user_id), slug=str(slug), kind=ProjectSpendKind.PLAN_CHECK)
 
     # -- implementation -------------------------------------------------------------------------------------------
 

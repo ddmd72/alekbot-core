@@ -75,7 +75,7 @@ reads as nothing. The increment is lock-free so that concurrent executions do no
 the alert fires exactly once, on the crossing, never again for a day already over.
 
 **A project's own record.** Beside the account's counters, an execution that is a project's work (a turn in a project
-channel with every specialist it calls, the project's fold, its cache pings) also adds its cost to that project's spend
+channel with every specialist it calls, the project's fold, its cache pings, the check of a coaching plan) also adds its cost to that project's spend
 record, per day and per kind of work, with the same lock-free increments. Which project and kind is decided once, by the
 outermost execution, and inherited by everything under it, so each execution still counts once. A failed write there is
 logged and lost, never touching the account's record. It only feeds the project's status; it limits nothing. Details:

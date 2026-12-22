@@ -1932,3 +1932,13 @@ async def test_a_fold_keeps_the_note_and_so_does_a_model_switchs_new_fold(kit):
     assert await _cut(kit, "u1:demo-project:1", 1, cut_by=FoldTrigger.NEW) is True
     project = await kit.store.get_project("u1", "demo-project")
     assert project.execution == eco and project.turn_note == kept and project.session.note_cleared_at is None
+
+
+async def test_a_plan_checks_spend_is_kept_under_its_own_kind_and_a_record_without_one_still_reads(kit):
+    await _seed(kit)
+    d = date(2026, 12, 4)
+    await kit.store.record(_tag(ProjectSpendKind.TURN), 0.5, d)
+    assert (await kit.store.get_spend("u1", "demo-project"))[d].by_kind == {ProjectSpendKind.TURN: 0.5}
+    await kit.store.record(_tag(ProjectSpendKind.PLAN_CHECK), 0.25, d)
+    assert await kit.store.get_spend("u1", "demo-project") == {
+        d: DaySpend(0.75, {ProjectSpendKind.TURN: 0.5, ProjectSpendKind.PLAN_CHECK: 0.25})}

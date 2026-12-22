@@ -1561,3 +1561,16 @@ async def test_a_mode_save_is_refused_once_the_programme_keeps_the_mode_and_writ
         await moded.saves.save(U, stored.code)
     assert refused.value.reason is SaveRefusal.STALE
     assert (await moded.store.get_project(U, SLUG)).mode == "goal-shaping"
+
+
+async def test_a_projects_plan_checks_are_named_in_its_spend_only_once_one_was_paid_for(world, monkeypatch):
+    pin_datetime(monkeypatch, management_module, datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc))
+    await world.existing(bound_channel=P2)
+    await world.store.record(ProjectBillingTag(U, SLUG, ProjectSpendKind.FOLD), 1.0, date(2026, 12, 10))
+    before = await world.service.project_view(U, primary(), SLUG)
+    assert "plan check" not in before
+    assert "into the project's state, $1.00 in all, $1.00 in the last 7 days. An amount shown as" in before
+    await world.store.record(ProjectBillingTag(U, SLUG, ProjectSpendKind.PLAN_CHECK), 0.5, date(2026, 11, 20))
+    after = await world.service.project_view(U, primary(), SLUG)
+    assert "$1.00 in all, $1.00 in the last 7 days; plan checks, where" in after
+    assert "$0.50 in all, $0.00 in the last 7 days. An amount shown as" in after
