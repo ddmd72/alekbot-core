@@ -89,7 +89,8 @@ async def test_a_pause_in_the_middle_keeps_the_evening_and_the_line_goes_on_afte
     assert (outcome(cut), cut["closed_by"], cut["record"]["items"]) == ("partial", "pause", ["G01", "G02"])
     turn = await world.turn()
     refused = await turn.lesson("open")
-    assert refused.failed and "resumes_on" in refused.result_str and len(world.lessons()) == 1
+    assert refused.failed and len(world.lessons()) == 1
+    assert "set resumes_on of the entry of pauses" in refused.result_str and "step `pause`" in refused.result_str
     world.night()
     turn = await world.turn()
     alone = await world.phrase(turn, "Toy phrase one")
@@ -106,7 +107,7 @@ async def test_a_lesson_told_of_the_next_morning_is_written_for_its_day(world):
     world.night()
     turn = await world.turn()
     unsaid = await turn.lesson("report", day="2027-03-08", evidence=[verdict("G01")])
-    assert unsaid.failed and texts.REASON_SAY_LINE_RAN in unsaid.result_str and "do not send it again" in unsaid.result_str
+    assert unsaid.failed and texts.REASON_SAY_LINE_RAN in unsaid.result_str and "do not ask the learner again" in unsaid.result_str
     told = await turn.lesson("report", day="2027-03-08", line_ran="cut_short", homework="Toy homework")
     assert not told.failed and "of 2027-03-08 is closed: partial" in told.result_str
     [lesson] = world.lessons()

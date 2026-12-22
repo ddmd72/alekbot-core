@@ -92,16 +92,19 @@ REASON_LEARNER_AWAY: Final[str] = ("a lesson is opened, closed and reported in a
 REASON_NO_EVIDENCE: Final[str] = "record carries evidence, one item per answer"
 REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one; write the unit's plan "
                               "first, then open the lesson")
-REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught, so there is no next one: end the unit and plan "
-                              "the next, or name in line the one to go over again")
+REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
+                              "`unit_end`. To go over a line again first, name it in line")
 REASON_NO_TRIAL: Final[str] = "the trial lesson belongs to the intake; leave line out for the next line of the plan"
 REASON_SAY_LINE_RAN: Final[str] = "say line_ran, whether the line was run to its end that day"
 REASON_STORE: Final[str] = "the lesson's record could not be written right now; send the same call once more, without its evidence"
 
 
 def reason_not_active(status: str) -> str:
-    return (f"the course is {status} today, and a lesson opens only while it is active. If the learner is back, end the "
-            "pause first: with coaching, set the pause's resumes_on")
+    """Why no lesson opens in a break, and the one write that ends it, as the summary says it (`steps_wait_line`): a
+    `resumes_on` opens a stopped course again too, and a break ends on the day after its start at the earliest."""
+    return (f"the course is {status} today, and a lesson opens only while it is active. Only if the learner wants to go on "
+            "with the course, set resumes_on of the entry of pauses the summary names, with coaching, as step `pause`; a "
+            "lesson opens from that day on. A lesson held today all the same is kept with report")
 
 
 def reason_other_open(line: str, wanted: str) -> str:
@@ -125,7 +128,8 @@ _NOTE: Final[str] = "Tool note: "
 
 
 def not_done(reason: str, evidence_written: bool) -> str:
-    kept = (" What was written above stays written: do not send it again, and do not ask the learner again."
+    kept = (" What was written above stays written: do not ask the learner again, and send an answer again only "
+            "where its own line above asks for it."
             if evidence_written else "")
     return f"The lesson's record was not changed: {reason}.{kept}"
 
@@ -191,7 +195,7 @@ def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missi
 
 def pointer_moved(line: Optional[str]) -> str:
     return (f"The next line is {line}." if line else
-            "It was the last line of the unit's plan: the unit's end comes next.")
+            "It was the last line of the unit's plan: the unit's end comes next, written by step `unit_end`.")
 
 
 def pointer_stays(line: Optional[str]) -> str:
