@@ -331,9 +331,9 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   fold and the keep-alive use. No other model serves a check: no other provider is asked, and the request forbids the
   Claude adapter's own step to a sibling model (`LLMRequest.no_model_fallback`). An unavailable model is a failed
   delivery.
-- **Time and length.** The output ceiling is Smart's 64,000 tokens, thinking included. A call is cut at 600 s and the
-  whole run, its re-asks included, at 1,320 s, inside the queue's and the service's 1,800 s. A model that writes
-  slower than about 107 tokens a second meets the 600 s before the ceiling.
+- **Time and length.** The output ceiling is Smart's 64,000 tokens, thinking included. A call is cut at 1,200 s and
+  the whole run, its re-asks included, at 1,320 s, inside the queue's and the service's 1,800 s. A model that writes
+  slower than about 53 tokens a second meets the 1,200 s before the ceiling.
 - **The cost** goes to the account and to the project's own spend record as the kind `plan_check`.
 - **The prompt log is flushed** before the task answers, on a failure too: the CPU is throttled after the response.
 - **Due** is asked before the call and again inside the commit: the record is the latest status of an open check, waits

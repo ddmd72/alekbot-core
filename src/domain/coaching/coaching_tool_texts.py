@@ -74,8 +74,9 @@ PARAMS: Final = {
     "derived_from": "plan: the plan version this one revises, by id or $label.",
     "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object with the plan's line "
                 "fields, in order; code numbers them. Misses are counted over a unit's lineage: a unit of a programme "
-                "plan that carries on an earlier plan's unit under another number names it in lineage; left out, the "
-                "lineage is the unit's own id."),
+                "plan that carries on an earlier plan's unit under another number names it in lineage; a new unit "
+                "under a number an earlier unit had names a lineage of its own; left out, the lineage is the unit's "
+                "own id."),
     "in_force": ("plan: true to bring this version into force when it is saved; a version under an open plan check "
                  "stays out of force until its findings are answered and the accepted ones cited. A saved programme "
                  "plan is brought into force later by set on programme_plan with its plan id."),
