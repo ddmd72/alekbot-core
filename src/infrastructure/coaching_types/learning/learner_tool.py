@@ -1,7 +1,7 @@
 """`learner_record`, a Learning project's own record tool (COACHING_PLATFORM_RFC §5.6.2; decision
 `project_catalogue_tool.md`): it writes the project's words and topic blocks (its reads `due_today` and `topic_map`
 write nothing; `send_sheet` returns the phrase sheet code renders as a delivery item the reply carries out;
-`bind_tutor` is answered by Smart's handler). The model gives what the record is about; code builds the line
+`bind_tutor` binds the voice tutor through `tutor_bind`). The model gives what the record is about; code builds the line
 (`domain/coaching_types/learning/learner_record_write.py`) and `WorkspaceService.catalogue_record` writes it. Moved
 here from `infrastructure/project_catalogue_tools.py` in P7, unchanged; the general record tools (`catalogue`,
 `learning`) and the record handler stay there.
@@ -21,6 +21,7 @@ Public interface:
     build_learner_record_declaration(registries) -> Optional[dict]
     make_learner_record_handler(records, bind, *, spoken=False) -> LocalToolHandler
     spoken_learning_turn(project_type, owner_present, context) -> Tuple[bool, bool]
+    tutor_bind(bind, user_id, slug) -> TutorBind     `bind_tutor` for a run (moved from `SmartResponseAgent` in P8)
 """
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -45,9 +46,11 @@ from ....domain.coaching_types.learning.learner_record_texts import (
     SCOPE_PARAM,
     field_description,
     records_outcome,
+    tutor_bound,
 )
 from ....domain.coaching_types.learning.learner_record_write import learner_kind, learner_model_fields, learner_registries
 from ....domain.coaching_types.learning.phrase_sheet import SHEET_SCOPES
+from ....domain.coaching_types.learning.tutor_binding import TutorBinding
 from ....domain.llm import ToolCall
 from ....domain.project_catalogue_texts import refused
 from ....domain.project_catalogue_write import field_form
@@ -59,6 +62,8 @@ from ...delegation_engine import LocalToolHandler, ToolResult
 
 # `learner_record`'s bind_tutor: binds the voice tutor to the run's project and returns the tool's text.
 TutorBind = Callable[[], Awaitable[str]]
+# The voice tutor's binding write (`TutorBindingService.bind`): binds the user's tutor to the project (user_id, slug).
+BindTutor = Callable[[str, str], Awaitable[TutorBinding]]
 
 
 def _string(description: str, enum: Optional[Sequence[str]] = None) -> Dict[str, Any]:
@@ -182,3 +187,13 @@ def spoken_learning_turn(project_type: Optional[str], owner_present: bool,
     spoken_results_refused = spoken_learning and not any(
         item.source.kind is InboxSourceKind.VOICE for item in items_from_context(context)[:SHOW_MAX])
     return spoken_learning, spoken_results_refused
+
+
+def tutor_bind(bind: BindTutor, user_id: str, slug: str) -> TutorBind:
+    """`learner_record`'s bind_tutor for this run: binds the voice tutor to `slug` and says which project lost it; a
+    binding that did not take is refused as unavailable."""
+
+    async def bound() -> str:
+        outcome = await bind(user_id, slug)
+        return tutor_bound(slug, outcome.previous) if outcome.bound else refused(REASON_TUTOR_UNAVAILABLE)
+    return bound

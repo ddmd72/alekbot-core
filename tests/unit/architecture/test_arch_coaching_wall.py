@@ -1,8 +1,11 @@
-"""The coaching import wall (COACHING_PLATFORM_RFC §7.1, rules 1, 2, 4, 5, 6 and 7; rule 3 lands in P8).
+"""The coaching import wall (COACHING_PLATFORM_RFC §7.1, rules 1 to 7).
 
 1. The kernel never imports `coaching_types` or a module on the Learning list.
 2. A type package imports from the kernel only `src.domain.coaching.api`, and never another type package (the gap
    REQ-ARCH-22 leaves: it compares only the first segment after `services/`).
+3. (P8, with nothing allowed: no allowlist exists.) No file outside `src/composition/`, its own type's folders
+   (`src/*/coaching_types/<own type>/`) and `tests/` imports a type package or a module on the Learning list. Scanned:
+   `src/`, the root entry points and `scripts/` (the rule names every file outside those three places).
 4. Inside `src/services/coaching/`, one direction: the engine modules never import the write or sitting service, the
    write service never imports an engine module, and the store is reached only through the port (no adapter, no
    Google client). The rest of rule 4 ("`settle` and the inbound contact are the only writes the reader's callers run
@@ -99,6 +102,21 @@ def rule2(root: Path) -> List[str]:
                 found.append(_say(ref, f"a type reaches the kernel only through {API_MODULE}"))
             elif other is not None and other != own:
                 found.append(_say(ref, f"type package {own!r} imports type package {other!r}"))
+    return found
+
+
+def rule3(root: Path) -> List[str]:
+    found = []
+    for rel in _host_files(root) + py_files(root, "scripts"):
+        if rel.startswith("src/composition/"):
+            continue
+        own = type_package_of_file(rel)
+        for ref in _imports(root, rel):
+            other = type_package_of_module(ref.module) if is_coaching_types_module(ref.module) else None
+            if is_coaching_types_module(ref.module) and (own is None or other != own):
+                found.append(_say(ref, "a type package is imported only by composition and its own folders"))
+            elif is_learning_module(ref.module):
+                found.append(_say(ref, "a module on the Learning list is imported only by composition"))
     return found
 
 
@@ -241,7 +259,8 @@ def rule7(root: Path) -> List[str]:
     return found
 
 
-RULES = {"rule 1": rule1, "rule 2": rule2, "rule 4": rule4, "rule 5": rule5, "rule 6": rule6, "rule 7": rule7}
+RULES = {"rule 1": rule1, "rule 2": rule2, "rule 3": rule3, "rule 4": rule4, "rule 5": rule5, "rule 6": rule6,
+         "rule 7": rule7}
 
 
 # ----------------------------------------------------------------------------- the checks on the tree
@@ -433,6 +452,45 @@ def test_rule2_lets_a_type_import_the_api_and_its_own_folders_across_layers(tmp_
         "src/infrastructure/coaching_types/toy/tools.py": "from src.services.coaching_types.toy import svc\n",
     })
     assert rule2(root) == []
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/services/project_command_service.py", "from src.domain.coaching_types.toy import vocabulary\n"),
+    ("src/agents/core/smart_response_agent.py", "from src.domain.coaching_types.toy.vocabulary import Word\n"),
+    ("src/services/workspace_service.py", "import src.domain.coaching_types\n"),
+    ("src/infrastructure/playbook_pilot.py", "def f():\n    from src.domain.coaching_types.toy import vocabulary\n"),
+    ("src/infrastructure/coaching/coaching_tool.py",   # a literal load counts in a coaching file (§7.1)
+     "import importlib\nM = importlib.import_module('src.domain.coaching_types.toy.vocabulary')\n"),
+    ("src/services/coaching_types/toy/svc.py", "from src.domain.coaching_types.other import vocabulary\n"),
+    ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching_types import other\n"),
+    ("main.py", "from src.services.coaching_types.toy.svc import Svc\n"),
+    ("scripts/rehearsal.py", "from src.domain.coaching_types.toy import vocabulary\n"),
+])
+def test_rule3_fails_when_a_file_outside_composition_and_the_types_own_folders_imports_a_type(tmp_path, rel, text):
+    found = rule3(_with(tmp_path, {rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:")
+
+
+def test_rule3_lets_composition_a_types_own_folders_tests_and_type_checking_imports_through(tmp_path):
+    guarded = ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
+               "    from src.domain.coaching_types.toy import vocabulary\n")
+    root = _with(tmp_path, {
+        "src/composition/coaching_setup.py": "from src.services.coaching_types.toy.svc import Svc\n",
+        "src/services/coaching_types/toy/svc.py": "from src.domain.coaching_types.toy import vocabulary\n",
+        "src/infrastructure/coaching_types/toy/tools.py": "from src.services.coaching_types.toy import svc\n",
+        "tests/unit/coaching_types/toy/test_svc.py": "from src.services.coaching_types.toy.svc import Svc\n",
+        "src/services/project_command_service.py": guarded,
+    })
+    assert rule3(root) == []
+
+
+def test_rule3_fails_on_a_module_on_the_learning_list_outside_composition(tmp_path, listed):
+    found = rule3(_with(tmp_path / "host", {**LISTED, "src/agents/core/smart_response_agent.py":
+                                            "from src.services.tutor_call_service import TutorCallService\n"}))
+    assert len(found) == 1 and found[0].endswith("(a module on the Learning list is imported only by composition)")
+    wired = {**LISTED, "src/composition/tutor_call_setup.py":
+             "from src.services.tutor_call_service import TutorCallService\n"}
+    assert rule3(_with(tmp_path / "composition", wired)) == []
 
 
 @pytest.mark.parametrize("rel,text", [

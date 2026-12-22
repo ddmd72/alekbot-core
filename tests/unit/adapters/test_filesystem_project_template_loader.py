@@ -193,6 +193,21 @@ def test_present_text_files_are_carried_whole(tmp_path):
     assert packages.types[ProjectType.AREA].skill_text == ""
 
 
+def test_a_types_packs_and_coaching_folders_are_carried_as_plain_text_and_parsed_by_none_of_the_host(tmp_path):
+    root = _copy(tmp_path)
+    (root / "types/learning/coaching").mkdir()
+    (root / "types/learning/coaching/steps.yaml").write_text("not: [parsed", encoding="utf-8")
+    (root / "types/learning/packs/xx").mkdir()
+    (root / "types/learning/packs/xx/anything.txt").write_text("plain text\n", encoding="utf-8")
+    packages = load_project_packages(root)
+    learning, goal = packages.types[ProjectType.LEARNING], packages.types[ProjectType.GOAL]
+    assert learning.coaching_files == {"steps.yaml": "not: [parsed"}
+    assert learning.pack_files["xx/anything.txt"] == "plain text\n"
+    shipped = root / "types/learning/packs/es/pack.yaml"
+    assert learning.pack_files["es/pack.yaml"] == shipped.read_text(encoding="utf-8")
+    assert (goal.pack_files, goal.coaching_files) == ({}, {})
+
+
 def test_the_common_text_is_read_whole_and_reads_as_empty_without_its_file(tmp_path):
     root = _copy(tmp_path)
     (root / "common/SKILL.md").write_text("Common line one.\n", encoding="utf-8")
@@ -297,6 +312,10 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "not utf-8 text": _write("types/goal/FOLD.md", b"\xff\xfe\x00"),
     "not utf-8 skeleton": _write("modules/learning/skeleton/review.md", b"\xff\xfe\x00"),
     "unknown common file": _write("common/NOTES.md", b"x"),
+    # A type's own data folders are carried as text (COACHING_PLATFORM_RFC §6.2 row 1): what the loader refuses there
+    # is what it refuses in a skeleton.
+    "not utf-8 pack file": _write("types/learning/packs/es/course_map.md", b"\xff\xfe\x00"),
+    "symlink in the packs": _link("types/learning/packs/es/extra.md"),
     "not utf-8 common text": _write("common/SKILL.md", b"\xff\xfe\x00"),
     "template missing": _remove("types/area/template.yaml"),
     "module file missing": _remove("modules/catalogue/module.yaml"),
@@ -314,6 +333,12 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "type code unknown": _edit("types/learning/template.yaml", "code: learning\n", "code: nosuch\n"),
     "type code not a package name": _edit("types/learning/template.yaml", "code: learning\n", "code: ../learning\n"),
     "ledger rules without a code": _edit("types/learning/template.yaml", "code: learning\n", ""),
+    # A type's own record tools (COACHING_PLATFORM_RFC §6.2 row 9): a declaration that does not parse names the file;
+    # one that clashes with a general tool names the types folder.
+    "tools not parsed": _edit("types/learning/template.yaml", "learner_record: [words, blocks]",
+                              "learner_record: [sentences]"),
+    "tools clash": lambda root: [*_edit("types/learning/template.yaml", "learner_record: [words, blocks]",
+                                        "catalogue: [words]")(root)[:0], "types"],
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],

@@ -497,6 +497,8 @@ import logging  # noqa: E402
 
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files  # noqa: E402
 from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa: E402
+from src.domain.code_signal import SignalCards  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS  # noqa: E402
 from src.domain.moment_cut import Contour, cut  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
 from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
@@ -535,6 +537,7 @@ class Ranker:
 def _ranked(ranker=None, **kw) -> PlaybookPilot:
     kw.setdefault("clock", lambda: NOW)
     kw.setdefault("event_pointers", MOMENT_EVENT_POINTERS)
+    kw.setdefault("signal_cards", SignalCards(SIGNAL_CARDS.items()))   # as composition registers Learning's cards
     return PlaybookPilot(MOMENT_TREE, ranker=ranker or Ranker(),
                          slicer=functools.partial(moment_tree, _FILES, _UPDATED), **kw)
 
@@ -841,6 +844,15 @@ class TestTypedEvents:
         trace = await self._begin(pilot, project_type, generation=3)
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
         assert trace.event_pointers == pointers
+
+    @pytest.mark.parametrize("gap, days, fires", [(3, 2, False), (3, 3, True), (None, 3, False), (None, 14, True)])
+    async def test_a_gap_the_runs_start_gives_wins_over_the_hosts(self, gap, days, fires):
+        # Hook 1's `RunStart.return_gap_days` (COACHING_PLATFORM_RFC §5.7, P8): handed to `begin` by Smart; None keeps
+        # the host's knob (14 days).
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
+        trace = await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=3, run_origin="chat",
+                                  owner_turn=True, title="Lessons", description=PURPOSE, return_gap_days=gap)
+        assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if fires else [])
 
     async def test_a_goal_run_keeps_the_general_texts_with_the_overrides_installed(self):
         pilot = self._pilot(TestRunStartEvents._stored(False))
@@ -1642,6 +1654,17 @@ class TestCodeSignalsRanked:
         head = lines.index(f"### 1 of 2 · {_LEECH}")
         assert lines[head + 1:head + 4] == [FACTS_PREAMBLE, *(f"- {s.line()}" for s in signals)]
         assert placement.text.count(FACTS_PREAMBLE) == 1 and placement.text.count(signals[0].line()) == 1
+
+    async def test_a_ranked_card_carries_facts_only_when_the_registry_it_was_given_names_its_kind(self):
+        # The host names no kind: the card -> kind registry comes from composition. A pilot given none carries no
+        # facts under the same ranked card.
+        leech = _signal_chain(_LEECH)
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(leech,))), signal_cards=SignalCards())
+        signal = _leech_signal()
+        trace = await _begin_learning(pilot, [signal])
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        placement = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        assert _LEECH in placement.text and FACTS_PREAMBLE not in placement.text and signal.fact not in placement.text
 
     async def test_an_unranked_signal_card_is_not_placed_and_its_facts_reach_nothing(self):
         overload = _learning_chains("owner-message")[0]

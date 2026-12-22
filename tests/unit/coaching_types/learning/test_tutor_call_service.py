@@ -22,8 +22,9 @@ from src.domain.voice_mode import VoiceMode
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
-from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
+from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
+from src.composition.coaching_setup import learning_feed
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
 from tests.support.recording_task_queue import make_task_queue
@@ -54,7 +55,8 @@ class Files:
 
 class Projects:
     def __init__(self, archived=None):
-        self.project = SimpleNamespace(slug="vokabeln", archived=archived, modes=[SimpleNamespace(mode="learning-practice")])
+        self.project = SimpleNamespace(user_id="u1", slug="vokabeln", template="learning", archived=archived,
+                                       modes=[SimpleNamespace(mode="learning-practice")])
 
     async def get_project(self, user_id, slug):
         return self.project if slug == "vokabeln" else None
@@ -66,25 +68,19 @@ class Users:
 
 
 def _service(bound="vokabeln", archived=None, files=None):
-    async def bound_project(user_id):
-        return bound
-
     async def template_of(user_id, slug):
         return TEMPLATE
     files = files if files is not None else {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", use="say")}
     delivery = CallDelivery(notifications=None, files=None, queue=None, review_deadline_s=0)  # type: ignore[arg-type]  # unused by call_context
-    return TutorCallService(bound_project, Projects(archived), template_of, Files(files), Users(), delivery=delivery,
-                            now=lambda: NOW)
+    projects = Projects(archived)
+    service = TutorCallService(projects, template_of, Files(files), Users(), delivery=delivery, now=lambda: NOW)
+    # The host's read of the voice binding (`VoiceBoundProject`, P8): the open project `bound` names, or None.
+    service.host_bound = None if bound is None or archived is not None else projects.project
+    return service
 
 
-async def test_an_unbound_user_has_no_context():
-    service = _service(bound=None)
-    assert await service.call_context("u1") is None
-
-
-async def test_a_closed_bound_project_has_no_context():
-    service = _service(archived=SimpleNamespace(outcome="stopped"))
-    assert await service.call_context("u1") is None
+# The open project the voice binding names, as the host hands it to hook 6 (P8)
+OPEN = Projects().project
 
 
 def _files_with_meaning():
@@ -94,7 +90,7 @@ def _files_with_meaning():
 async def test_a_bound_open_project_gives_its_block():
     service = _service(files=_files_with_meaning())
 
-    context = await service.call_context("u1")
+    context = await service.call_context(OPEN)
 
     assert context is not None and context.slug == "vokabeln"
     # the learner fields are empty: the profile went with the old ledgers (COACHING_PLATFORM_RFC §6.3 P5b2) until P16
@@ -108,7 +104,7 @@ async def test_the_block_carries_an_empty_how_to_talk_and_the_words_already_answ
                                  today=date(2026, 3, 2)).text.encode()
     service = _service(files={"projects/vokabeln/words.md": words})
 
-    context = await service.call_context("u1")
+    context = await service.call_context(OPEN)
 
     assert context is not None and context.words == ()
     assert 'how_to_talk: ""' in context.block
@@ -118,7 +114,7 @@ async def test_the_block_carries_an_empty_how_to_talk_and_the_words_already_answ
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
     service = _service(files={})
     service._workspace = SimpleNamespace(read=_raise)
-    assert await service.call_context("u1") is None
+    assert await service.call_context(OPEN) is None
 
 
 async def _raise(*args, **kwargs):
@@ -135,8 +131,11 @@ def _setup(tutor):
 
     async def provider(user_id):
         return _Agent()
+    async def bound_project(user_id):
+        return tutor.host_bound
     return VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
-                                 tutor_calls=tutor), store
+                                 feed=learning_feed(tutor),  # hook 6's Learning part, as composition wires it
+                                 bound_project=bound_project), store
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
@@ -188,8 +187,11 @@ class _LessonAgent:
 def _lesson_setup(store, tutor, agent):
     async def provider(user_id):
         return agent
+    async def bound_project(user_id):
+        return tutor.host_bound
     return VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
-                                 tutor_calls=tutor)
+                                 feed=learning_feed(tutor),   # hook 6's Learning part, as composition wires it
+                                 bound_project=bound_project)
 
 
 @pytest.mark.parametrize("bound,lesson", [("vokabeln", True), (None, False)], ids=["bound", "unbound"])
@@ -224,7 +226,7 @@ def _lesson_files():
 
 
 async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_topics():
-    context = await _service(files=_lesson_files()).call_context("u1")
+    context = await _service(files=_lesson_files()).call_context(OPEN)
 
     assert context is not None and context.words == ()
     new_part = context.block.split("    new_phrases: [", 1)[1].split("    ]", 1)[0]
@@ -236,7 +238,7 @@ async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_to
 
 
 async def test_the_context_carries_the_learnt_list_weakest_first():
-    context = await _service(files=_lesson_files()).call_context("u1")
+    context = await _service(files=_lesson_files()).call_context(OPEN)
 
     assert context is not None and context.learnt is not None
     assert context.learnt.day == date(2026, 3, 2)
@@ -250,9 +252,11 @@ async def test_a_bound_call_declares_learnt_phrases_and_carries_its_list_togethe
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     ticket = store.data[ticket_key("t1")]
-    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
-    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
-    assert learnt is not None and [p.word for p in learnt.phrases] == ["die Praxis", "der Termin"]
+    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]                          # the tool and its list ride one entry (§6.6, P8)
+    tool = tool_from_config(local)
+    assert tool is not None and tool.name == LEARNT_PHRASES
+    assert [item.key for item in tool.items] == ["die Praxis", "der Termin"]
+    assert ticket["tools"] == [] and LEARNT_FIELD not in ticket       # the older keys are no longer written
 
 
 async def test_an_unbound_tutor_calls_ticket_is_exactly_what_it_was_before_the_lesson_lists():
@@ -315,12 +319,7 @@ class Alerts:
 
 def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHANNEL, **notifications):
     """A `TutorCallService` able to send a call: the bound project, the real workspace service over the in-memory store,
-    recorded notifications and alerts."""
-    async def bound_project(user_id):
-        if isinstance(bound, Exception):
-            raise bound
-        return bound
-
+    recorded notifications and alerts. `bound` is the binding now (the send never reads it)."""
     async def template_of(user_id, slug):
         return TEMPLATE
 
@@ -328,7 +327,7 @@ def sending_world(bound="vokabeln", archived=None, channel: Optional[str] = CHAN
     queue, tasks = make_task_queue()
     delivery = CallDelivery(notifications=notes, files=WorkspaceService(store), queue=queue,  # type: ignore[arg-type]
                             review_deadline_s=REVIEW_DEADLINE_S, alerts=alerts)
-    service = TutorCallService(bound_project, BoundProjects(archived, channel), template_of, store, Users(),
+    service = TutorCallService(BoundProjects(archived, channel), template_of, store, Users(),
                                delivery=delivery, now=lambda: NOW)
     return SimpleNamespace(service=service, notes=notes, store=store, alerts=alerts, tasks=tasks)
 
@@ -460,7 +459,7 @@ async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_lea
                                  today=day).text
     files = {"projects/vokabeln/words.md": words.encode()}
 
-    context = await _service(files=files).call_context("u1")
+    context = await _service(files=files).call_context(OPEN)
 
     assert context is not None and [w.record_id for w in context.words] == ["W1"]
     assert context.learnt is not None and context.learnt.phrases == ()
@@ -578,21 +577,21 @@ async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_s
     assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
 
 
-async def test_a_bound_call_carries_its_list_in_both_config_shapes():
-    # The older keys for a relay a release behind, the call-local tool for this release's relay: the same list.
+async def test_a_bound_call_carries_its_list_in_the_call_local_shape_alone():
+    # P8 (§6.6): the relay reads `call_local_tools` alone, so the older keys (`tutor_learnt`, the `learnt_phrases`
+    # declaration under `tools`) are no longer written; the call-local tool carries the call context's list exactly.
     service = _service(files=_lesson_files())
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     ticket = store.data[ticket_key("t1")]
-    learnt = LearntList.from_config(ticket[LEARNT_FIELD])
-    context = await service.call_context("u1")
-    assert learnt is not None and context is not None and context.learnt is not None
+    context = await service.call_context(OPEN)
+    assert context is not None and context.learnt is not None
     (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
     assert local == learnt_phrases_tool(context.learnt).to_config()
-    assert tool_from_config(local) == learnt_phrases_tool(learnt)
-    assert [tool["name"] for tool in ticket["tools"]] == [LEARNT_PHRASES]
+    assert tool_from_config(local) == learnt_phrases_tool(context.learnt)
+    assert LEARNT_FIELD not in ticket and ticket["tools"] == []
 
 
 async def test_an_unbound_tutor_call_carries_no_call_local_tools():
@@ -601,3 +600,20 @@ async def test_an_unbound_tutor_call_carries_no_call_local_tools():
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert CALL_LOCAL_TOOLS_FIELD not in store.data[ticket_key("t1")]
+
+
+# -- hook 6's Learning part (P8): the call config carries the call-local tool alone ----------------------------------
+
+async def test_learnings_feed_answers_only_a_tutor_call_and_never_reads_for_another():
+    reads = []
+
+    class _Counting:
+        async def call_context(self, project):
+            reads.append(project.user_id)
+            return None
+    feed = learning_feed(_Counting())
+    assert await feed(OPEN, VoiceMode.LELIK.value) is None and await feed(OPEN, VoiceMode.INTERPRETER.value) is None
+    assert reads == []
+    assert await feed(OPEN, VoiceMode.TUTOR.value) is None and reads == ["u1"]
+    from src.domain.coaching_hooks import no_feed
+    assert learning_feed(None) is no_feed

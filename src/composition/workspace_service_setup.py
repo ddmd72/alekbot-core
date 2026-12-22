@@ -1,6 +1,7 @@
 """The container's one `WorkspaceService` (AGENT_WORKSPACE_RFC): over the workspace store, the copy sources of the file
 conversion service and, when the projects are built, the registry guard (a registry line is checked when written, the
-record tools find their registries, `due_today` is told the project's mode). No workspace store: no service."""
+general record tools find their registries). No workspace store: no service. Learning's `learner_record` writes
+through its own service (`coaching_setup.build_words_ledger`)."""
 from typing import Optional
 
 from ..ports.workspace_store_port import WorkspaceStorePort
@@ -16,5 +17,4 @@ def build_workspace_service(*, store: Optional[WorkspaceStorePort], file_convers
     return WorkspaceService(
         store=store, file_conversion=file_conversion,
         registry_ledger=registry_guard.ledger_for if registry_guard else None,
-        registry_template=registry_guard.catalogues if registry_guard else None,
-        project_mode=registry_guard.mode_of if registry_guard else None)
+        registry_template=registry_guard.catalogues if registry_guard else None)

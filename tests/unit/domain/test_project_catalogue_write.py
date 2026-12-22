@@ -63,6 +63,19 @@ def test_the_catalogues_are_the_catalogue_tools_and_learnings_files_the_learning
     assert {record_tool_for(r) for r in TEMPLATE.registries()} == {CATALOGUE_TOOL, LEARNING_TOOL}
 
 
+def test_a_types_own_tool_on_a_ledger_wins_and_tool_registries_follows_it():
+    # COACHING_PLATFORM_RFC §6.2 row 9: the host table holds the general tools only; a type's tool rides the ledger.
+    from dataclasses import replace
+    from src.domain.project_template import RegistryRole
+    blocks = LedgerFile(path="topics.md", id_prefix="B", role=RegistryRole.BLOCKS, fields=TEMPLATE.registries()[0].fields)
+    assert record_tool_for(blocks) is None
+    owned = replace(blocks, tool="toy_record")
+    registries = (*TEMPLATE.registries(), owned)
+    assert record_tool_for(owned) == "toy_record"
+    assert tool_registries(registries, "toy_record") == (owned,)
+    assert [r.path for r in tool_registries(registries, CATALOGUE_TOOL)] == ["materials.md", "suppliers.md"]
+
+
 # --- catalogue: add ---------------------------------------------------------------------------------------------------
 
 def test_an_add_of_a_material_writes_its_fields_in_order_with_code_owned_ones_filled():

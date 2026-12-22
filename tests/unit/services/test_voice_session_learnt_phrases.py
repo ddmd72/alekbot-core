@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 from src.domain.coaching_types.learning.voice_learnt_phrases import (
     ANSWER_CAP, LEARNT_FIELD, LEARNT_PHRASES, LearntList, LearntPhrase, answer, learnt_phrases_tool,
 )
+from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.ports.realtime_session_port import RealtimeSessionEvent as E
 from src.services.voice_session_service import VoiceSessionService, _CallState
@@ -24,8 +25,13 @@ LEARNT = LearntList(DAY, tuple(LearntPhrase(f"das Training {n}", "the workout", 
 
 async def _run(session, learnt: Optional[dict]):
     control = AsyncMock()
+    # The call's list as the call-local tool the main service writes (COACHING_PLATFORM_RFC §6.6; the older key is no
+    # longer written nor read, P8).
+    # A list that does not read is carried as an unreadable entry of the same data.
+    parsed = LearntList.from_config(learnt) if learnt is not None else None
+    entry = learnt_phrases_tool(parsed).to_config() if parsed is not None else {"kind": "serve_list", **(learnt or {})}
     config = {"instructions": "you are Lelik", "user_id": "u1", "account_id": "a1", "tools": _TOOLS, "mode": "tutor",
-              "voice": _XAI.to_dict(), **({LEARNT_FIELD: learnt} if learnt is not None else {})}
+              "voice": _XAI.to_dict(), **({CALL_LOCAL_TOOLS_FIELD: [entry]} if learnt is not None else {})}
     control.fetch_session_config.return_value = config
     control.delegate.side_effect = AsyncMock(return_value="an answer")
     states: List[_CallState] = []

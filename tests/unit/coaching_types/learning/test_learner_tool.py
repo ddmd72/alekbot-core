@@ -10,7 +10,7 @@ from src.infrastructure.coaching_types.learning.learner_tool import build_learne
 from src.infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from src.infrastructure.workspace_tools import WorkspaceSession
 from tests.unit.infrastructure.test_project_catalogue_tools import TEMPLATE
-from tests.unit.services.test_workspace_service_catalogue_record import SETTING, TODAY, USER, World
+from tests.unit.coaching_types.learning.test_words_ledger_service import SETTING, TODAY, USER, World
 
 
 # --- learner_record (a Learning project's own tool) -------------------------------------------------------------------
@@ -116,7 +116,7 @@ def test_records_takes_items_with_the_single_calls_parameters_and_neither_shape_
 
 @pytest.fixture
 async def learner_world():
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     w = World()
     await w.sessions.create_project(USER, LEARNING_SLUG, "learning", SETTING)
     return w
@@ -125,11 +125,11 @@ async def learner_world():
 def _learner_handler(world, session, bind=None):
     from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     from src.infrastructure.coaching_types.learning.learner_tool import make_learner_record_handler
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     call = world.call(tools={LEARNER_RECORD_TOOL})
 
     async def record(name, args):
-        return await world.service.catalogue_record(call, LEARNING_SLUG, name, args, TODAY)
+        return await world.words.learner_record(call, LEARNING_SLUG, name, args, TODAY)
     return make_learner_record_handler(make_record_handler(record, session), bind)
 
 
@@ -139,7 +139,7 @@ def _learner_call(**args):
 
 
 def _learner_text(world, name):
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     return world.store.live_text(USER, f"projects/{LEARNING_SLUG}/{name}")
 
 
@@ -373,3 +373,19 @@ def test_a_spoken_learning_turn_gets_the_note_and_its_word_results_are_refused_u
     if inbox:
         context[PROJECT_INBOX_KEY] = items_to_context([_tutor_summary()])
     assert spoken_learning_turn(project_type, owner_present, context) == expected
+
+
+def test_learnings_hook_2_declares_learner_record_only_with_its_registries_and_its_writer():
+    # P8: Smart declares every tool hook 2 returns (COACHING_PLATFORM_RFC §5.7 row 2), so Learning's part gives
+    # `learner_record` only for a project with Learning's registries and only when the words ledger's service exists
+    # (built with the workspace store, which also gives the run its record binding).
+    from src.composition.coaching_setup import learning_run_hooks
+    from src.domain.coaching_hooks import ProjectView
+    from src.services.coaching_types.learning.words_ledger_service import WordsLedgerService
+    registries = tuple(_learning_registries())
+    learning = ProjectView(slug="vokabeln", project_type="learning", registries=registries)
+    words = WordsLedgerService(None, None)   # never called here: the declaration reads the view alone
+    [declaration] = learning_run_hooks(words, None).project_tools(learning)
+    assert declaration == build_learner_record_declaration(registries)
+    assert learning_run_hooks(None, None).project_tools(learning) == ()
+    assert learning_run_hooks(words, None).project_tools(ProjectView(slug="shed", project_type="goal")) == ()

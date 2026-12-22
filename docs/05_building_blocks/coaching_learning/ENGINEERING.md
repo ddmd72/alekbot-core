@@ -18,8 +18,11 @@ project behaves today (its modes, its ledgers, the word clock, the tutor calls) 
 Learning is the first coaching type. Its code is being gathered out of the general folders into the type's own
 package, so that the host ends up naming no type (COACHING_PLATFORM_RFC §6, wall rule 3 in §7.1). That happens in
 steps: the type's ledger rules were its first file (P5b2), its domain modules moved in P6, its services and its record
-tool `learner_record` in P7, and P8 turns on the wall rule that forbids host files to import the package. Until then
-the modules below are imported by host files exactly as before the moves: P6 and P7 changed paths, not behaviour.
+tool `learner_record` in P7, and P8 moved the last Learning code out of the host (the learner cases of the workspace
+service, Smart's wiring of the tool, the tool's registry roles, the voice call's feed) and turned on the wall rule that
+forbids host files to import the package. The host now reaches Learning only through the hooks of
+`src/domain/coaching_hooks.py`, which `src/composition/coaching_setup.py` fills with Learning's parts. None of the moves
+changed behaviour.
 
 ## What lives where
 
@@ -46,31 +49,48 @@ paths (a host service they name is imported under `TYPE_CHECKING` only, as befor
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
   `tutor_call_review` worker task), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
 - `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type.
+- `words_ledger_service.py` (P8): `learner_record`'s writes and reads (`WordsLedgerService.learner_record`: a word or a
+  block written by kind, `due_today` with each word's asking direction from the project's mode, `topic_map`,
+  `send_sheet` on a chat turn only), cut unchanged from `WorkspaceService`. It repeats the workspace's registry write
+  loop (read, build, write under the generation read, one re-read on a conflict) and its `[Workspace] op=` log line,
+  since a service imports no other service (REQ-ARCH-22).
 
 **Tools, `src/infrastructure/coaching_types/learning/learner_tool.py`.** The `learner_record` tool, moved here in P7
 from `src/infrastructure/project_catalogue_tools.py` (which keeps `catalogue`, `learning` and the record handler, and
 imports no Learning module): its declaration (`build_learner_record_declaration`, texts unchanged), its handler
 (`make_learner_record_handler`: `bind_tutor`, a turn's `records`, the spoken refusal) and the spoken-turn rule
 (`spoken_learning_turn`, moved whole from Smart: a Learning project's owner turn that came as a voice note gets a note
-and gives no word result unless a voice tutor call's account is shown). Smart still wires the tool itself: it appends
-the declaration after the general record tools, builds the handler over the record handler and asks the rule; that
-wiring leaves Smart in P8, with the hooks.
+and gives no word result unless a voice tutor call's account is shown), and `tutor_bind` (P8: the `bind_tutor` answer
+over the binding service). Smart no longer names the tool: since P8 it asks the `ProjectRunHooks` pair, and Learning's
+part (`coaching_setup.learning_run_hooks`) declares the tool for a project with Learning's registries (hook 2) and, at
+the run's start (hook 1), binds its handler to the run's record write and workspace session, with the tutor binding on
+the owner's turn and the spoken turn's note as the run's summary.
 
-**Still outside the package** (moved in P8, where the hooks pair gives the type's handlers a carrier; the
-`_TOOL_ROLES` entry in P16): the learner
-cases of `src/services/workspace_service.py` (`learner_record`'s writes, `due_today`, `topic_map`, `send_sheet`, the
-`project_mode` parameter), still reached through `WorkspaceService.catalogue_record`; and the `learner_record` entry of
-`_TOOL_ROLES` in `src/domain/project_catalogue_write.py`, which still selects the words and blocks files for the tool.
-The composition of the moved services stays where it was until `wire_learning` (P8) (`project_setup`, `tutor_call_setup`, `companion_setup`,
-`owner_inbox_types`, `worker_setup`, `voice_call_end_setup`).
+**What the package declares as data.** `template.yaml`'s `tools:` names the type's own record tools and the registry
+roles each writes (`learner_record: [words, blocks]`). The loader carries it as `TypePackage.tool_roles`,
+`ProjectPackages.type_tool_roles()` merges every loaded type's and refuses at startup a type tool that takes a general
+tool's name or role or a role another tool claims, and `compose` stamps the tool on each such ledger (`LedgerFile.tool`),
+so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds `catalogue` and `learning`). The packs
+(`packs/`) and the `coaching/` folder reach composition as plain text (`TypePackage.pack_files`, `coaching_files`);
+`coaching_setup.learning_packs` parses the packs at startup.
+
+**Composition.** `src/composition/coaching_setup.py` holds Learning's adapters to the hooks, each built where its host
+service is built (its docstring's table): the packs, hook 5 (a close releases the tutor binding), hooks 1 and 2, the
+words-ledger service and hook 6 (a tutor call's block, opening and `learnt_phrases`, for the open project the host's
+voice-binding read hands over). P16 makes them one Learning `services(deps)` (COACHING_PLATFORM_RFC §6.2 ratchet note).
+The other composition files that
+build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `owner_inbox_types`, `worker_setup`,
+`voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
 skeleton) and the box skills `src/skills/smart/lang-*`.
 
 **Tests:** the moved modules' own tests are in `tests/unit/coaching_types/learning/` (the services' four files and
 `test_learner_tool.py` among them); the host tests that import a Learning module stay next to the host code they test
-(the Smart-level spoken-turn test is `tests/unit/agents/core/test_smart_learning_spoken_turn.py`). The ledger rules'
-test is `tests/unit/domain/test_ledger_rules.py`.
+(the Smart-level spoken-turn test is `tests/unit/agents/core/test_smart_learning_spoken_turn.py`). The words ledger's
+cases are `tests/unit/coaching_types/learning/test_words_ledger_service.py`; Smart's hook call sites are tested with a
+toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger rules' test is
+`tests/unit/domain/test_ledger_rules.py`.
 
 ## Invariants and traps
 
@@ -88,8 +108,13 @@ test is `tests/unit/domain/test_ledger_rules.py`.
   (`tests/unit/composition/wiring_instance_ledger.txt`) names the moved service classes by their new module paths.
 - **The wall.** The kernel never imports this package (`tests/unit/architecture/test_arch_coaching_wall.py`, rule 1,
   through its ban on `coaching_types`; the Learning list of `tests/support/coaching_wall.py` is empty since P7); the
-  package imports from the kernel only `src.domain.coaching.api` (rule 2). Host files still import it until P8
-  (rule 3).
+  package imports from the kernel only `src.domain.coaching.api` (rule 2); no file outside `src/composition/`, the
+  package's own folders and `tests/` imports it (rule 3, P8, with nothing allowed). A host file that needs Learning's
+  behaviour gets it through a hook composition fills, never by an import.
+- **A tool the type declares must have a handler.** Smart declares hook 2's tools on every run of the project and
+  answers a call with hook 1's handler for that name; a tool hook 1 gave no handler is answered by the engine as an
+  unknown tool. The words-ledger service is built only with the workspace store, which is also what gives Smart its
+  record binding, so the two are absent together.
 
 ## Where to start reading
 
@@ -100,4 +125,5 @@ test is `tests/unit/domain/test_ledger_rules.py`.
   `src/services/coaching_types/learning/tutor_call_service.py` — what a tutor call is given at its start, and the call
   sent to its project.
 - `src/infrastructure/coaching_types/learning/learner_tool.py` — the `learner_record` tool and the spoken-turn rule.
+- `src/composition/coaching_setup.py` — what Learning gives each hook.
 - `tests/support/coaching_wall.py` — where the kernel and the types live.

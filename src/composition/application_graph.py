@@ -40,6 +40,9 @@ from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
+from src.domain.coaching_hooks import FeedHook
+from src.services.voice_bound_project import VoiceBoundProject
+from src.composition.coaching_setup import build_words_ledger, learning_feed, learning_run_hooks
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -189,6 +192,8 @@ class ApplicationGraph:
     companion_extractor_runner: CompanionExtractorRunner
     call_text_files: CallTextFileService    # the web call's "keep as a file" (VOICE_CALL_LIVE_TEXT_RFC §4.11)
     tutor_calls: Optional[TutorCallService]  # a tutor call on its bound Learning project's words; None without the workspace
+    call_feed: FeedHook     # hook 6 for the web call's setup: Learning's tutor call render (`coaching_setup.learning_feed`)
+    call_bound_project: VoiceBoundProject   # what hook 6 is asked about: the open project the voice binding names
     geo_marks: Optional[GeoMarkService]     # the `$geo` page's routes (GEO_MARKS_RFC §4.5); None without a task queue
     external_tasks: Optional[ExternalTaskService]    # the external task queue (EXTERNAL_TASK_QUEUE_RFC); None without a task queue
     config_admin: ConfigAdminService         # the administration area's write service (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7)
@@ -267,7 +272,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_awaiting_answers, container.tutor_binding = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), projects.tutor_binding
+    container.history_reader, container.project_awaiting_answers, container.project_run_hooks = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), learning_run_hooks(build_words_ledger(container.workspace_store, project_basis.registry_guard), projects.tutor_binding)   # hooks 1-2: Learning's part (COACHING_PLATFORM_RFC §5.7)
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -383,7 +388,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         task_dispatch=jobs.task_dispatch, file_token_service=delivery.file_token_service,
         media_storage=delivery.media_storage, short_link_service=delivery.short_link_service,
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
-        tutor_calls=companions.tutor_calls, geo_marks=chat.geo_mark_service,
+        tutor_calls=companions.tutor_calls, call_feed=learning_feed(companions.tutor_calls), call_bound_project=VoiceBoundProject(identity.user_repo, projects.store), geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox, owner_inbox=owner_inbox,
         config_admin=config_admin, provider_catalogue=container.config_service.built_in.catalogue,

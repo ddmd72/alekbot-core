@@ -4,7 +4,8 @@ TutorCallService — a tutor call (`VoiceMode.TUTOR`) on the words of the Learni
 and the call runs exactly as before.
 
 Two moments:
-- `call_context(user_id)`, at call start: the bound project's slug, the block the call's session config carries
+- `call_context(project)`, at call start, for the open project the user's voice binding names (the host reads the
+  binding and asks hook 6 with the project, `voice_bound_project`; P8): the project's slug, the block the call's session config carries
   (`domain/coaching_types/learning/tutor_call_block`): the project's mode, the must-say words with their meanings, the
   latest lesson's phrases, the words already answered today and the open topics, read from the project's files and
   drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
@@ -30,8 +31,8 @@ The module also holds the two small value objects of the service's moments (`Tut
 one-public-class rule is waived on purpose, they are the service's own arguments and answers.
 
 Public interface:
-    TutorCallService(bound_project, projects, template_of, workspace, users, *, delivery, now=...)
-    call_context(user_id) -> Optional[TutorCallContext]
+    TutorCallService(projects, template_of, workspace, users, *, delivery, now=...)
+    call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
 """
 from __future__ import annotations
@@ -95,7 +96,6 @@ class CallDelivery:
 class TutorCallService:
     def __init__(
         self,
-        bound_project: Callable[[str], Awaitable[Optional[str]]],
         projects: ProjectStorePort,
         template_of: Callable[[str, str], Awaitable[Optional[ProjectTemplate]]],
         workspace: WorkspaceStorePort,
@@ -104,7 +104,6 @@ class TutorCallService:
         delivery: CallDelivery,
         now: Callable[[], datetime] = _utcnow,
     ) -> None:
-        self._bound_project = bound_project
         self._projects = projects
         self._template_of = template_of
         self._workspace = workspace
@@ -125,12 +124,11 @@ class TutorCallService:
             return ""
         return blob.data.decode("utf-8", errors="replace")
 
-    async def call_context(self, user_id: str) -> Optional[TutorCallContext]:
-        """The bound, open project and the call's block; None when the call has none (or the read failed)."""
+    async def call_context(self, project: Project) -> Optional[TutorCallContext]:
+        """The call's block from `project`, the open project the user's voice binding names (the host reads it, hook 6);
+        None when the call has none (no words registry, or the read failed)."""
+        user_id = project.user_id
         try:
-            project = await self._open_project(user_id, await self._bound_project(user_id))
-            if project is None:
-                return None
             template = await self._template_of(user_id, project.slug)
             words = next(iter(template.ledgers_with_role(RegistryRole.WORDS)), None) if template else None
             if words is None:

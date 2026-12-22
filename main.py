@@ -450,7 +450,7 @@ async def main():
                         cabinet_sessions=cabinet_sessions,
                         call_setup=VoiceCallSetupService(
                             voice_ephemeral_store, app.alert_sink, app.agent_factory.get_lelik,
-                            digest_key=app.digest_key, tutor_calls=app.tutor_calls,
+                            digest_key=app.digest_key, feed=app.call_feed, bound_project=app.call_bound_project,
                         ),
                         media_room=voice_media_room,
                         ephemeral_store=voice_ephemeral_store,

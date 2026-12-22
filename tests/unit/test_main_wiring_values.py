@@ -13,6 +13,7 @@ adds recorders around the things `main()` builds itself, then asserts:
 """
 import ast
 import inspect
+from types import SimpleNamespace
 from typing import Any, Dict, List, NamedTuple, Optional
 
 import pytest
@@ -523,4 +524,22 @@ async def test_the_voice_call_setup_gets_the_tutor_call_service(booted):
     [(_, kwargs, setup)] = booted.setups
 
     assert booted.app.tutor_calls is not None
-    assert setup._tutor is booted.app.tutor_calls
+    assert setup._feed is booted.app.call_feed       # hook 6: Learning's feed over the graph's tutor call service (P8)
+
+
+async def test_the_voice_call_setups_feed_is_learnings_over_the_graphs_tutor_call_service(booted, monkeypatch):
+    # Hook 6 (P8): the call setup's feed asks the graph's one TutorCallService for a tutor call's context, and only for a
+    # tutor call. The no-op default (`no_feed`, also what `learning_feed(None)` gives) asks nothing, so it fails here.
+    [(_, _, setup)] = booted.setups
+    tutor_calls = booted.app.tutor_calls
+    assert tutor_calls is not None
+    asked = []
+
+    async def call_context(project):
+        asked.append(project.user_id)
+        return None
+    monkeypatch.setattr(tutor_calls, "call_context", call_context)
+    bound = SimpleNamespace(user_id="u-feed", slug="vokabeln", template="learning")   # the host's read (P8)
+
+    assert await setup._feed(bound, "lelik") is None and asked == []
+    assert await setup._feed(bound, "tutor") is None and asked == ["u-feed"]

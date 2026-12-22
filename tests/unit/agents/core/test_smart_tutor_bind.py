@@ -5,6 +5,7 @@ never binds."""
 from src.domain.agent import AgentStatus
 from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE
 from src.domain.coaching_types.learning.tutor_binding import TutorBinding
+from src.composition.coaching_setup import learning_run_hooks
 from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
 from tests.support.tool_e2e import smart_rig
@@ -35,7 +36,8 @@ async def _run(users, message, binding="service"):
     service = TutorBindingService(users) if binding == "service" else None
     agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
                       user_timezone=ZONE, project_prompts=world.prompts, workspace_service=world.service,
-                      turn_key_source=lambda: KEY, tutor_binding=service)
+                      turn_key_source=lambda: KEY,
+                      project_run_hooks=learning_run_hooks(world.words, service))   # as composition wires it (P8)
     response = await agent.execute(message)
     assert response.status == AgentStatus.SUCCESS
     return dict(tool_results(llm))[LEARNER_RECORD_TOOL]
@@ -64,8 +66,3 @@ async def test_a_background_run_never_binds():
 async def test_a_run_without_the_binding_service_never_binds():
     result = await _run(None, _owner_message(OWN[0]), binding=None)
     assert "only the learner binds" in result
-
-
-async def test_a_bind_made_without_a_service_is_refused():
-    bind = smart_rig(ScriptedLLM([]), user_id=USER)._tutor_bind(USER, SLUG)
-    assert REASON_TUTOR_UNAVAILABLE in await bind()

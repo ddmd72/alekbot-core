@@ -1,7 +1,6 @@
-"""The relay reads a call's call-local tools from whichever config shape its main service wrote
-(COACHING_PLATFORM_RFC §6.6): the call-local tools key alone when present (its tools declared to the session when the
-session's tools lack them), the older keys otherwise; so the relay and the main service deploy in either order without
-a call losing its tools. The new-shape tools here carry no project type's name: the relay answers what the config
+"""The relay reads a call's call-local tools from the call-local tools key (COACHING_PLATFORM_RFC §6.6), declaring
+each to the session when the session's tools lack it; the older keys, written by main services before P8, are no
+longer read (the relay has read the new key since P2). The new-shape tools here carry no project type's name: the relay answers what the config
 carries."""
 import asyncio
 import json
@@ -79,18 +78,17 @@ def _declared(session) -> List[str]:
     return [tool["name"] for tool in session.open.await_args.kwargs["tools"]]
 
 
-async def test_a_config_with_only_the_old_keys_answers_as_before():
+async def test_a_config_with_only_the_old_keys_has_no_call_local_tool():
+    # P8: the older keys are no longer written nor read, `lesson_note` included (it was answered by name).
     order: List[str] = []
     session = _session(_events(_call(LEARNT_PHRASES)), order)
 
     control, state = await _run(session, {LEARNT_FIELD: LEARNT.to_config()},
                                 tools=[*_TOOLS, learnt_phrases_tool_declaration()])
 
-    first, _ = serve(learnt_phrases_tool(LEARNT), "{}", set())
-    assert order == ["create", f"result l1={first}", "create"]
-    control.delegate.assert_not_awaited()
-    assert set(state.collects) == {LESSON_NOTE}                        # the older relay answered lesson_note by name
-    assert _declared(session) == ["delegate_to_specialist", LEARNT_PHRASES]   # nothing declared twice
+    assert state.serve_lists == {} and state.collects == {}
+    control.delegate.assert_awaited()                                   # the name goes the delegation's way
+    assert _declared(session) == ["delegate_to_specialist", LEARNT_PHRASES]   # the session's own tools, unchanged
 
 
 async def test_a_config_with_only_the_new_key_declares_its_tools_and_answers_them():

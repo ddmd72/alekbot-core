@@ -23,7 +23,6 @@ from src.domain.call_local_tool import (
     CALL_LOCAL_TOOLS_FIELD, Collect, ServeList, collect as collect_note, serve as serve_list,
     tools_from_config,
 )
-from src.domain.call_local_tool_legacy import legacy_tools
 from src.domain.voice_errand import delegation_arguments, is_errand
 from src.domain.voice_language_pair import (
     INTERPRETER_LANGUAGES_FIELD, PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair,
@@ -1036,12 +1035,12 @@ class VoiceSessionService:
     @staticmethod
     def _take_local_tools(config: dict, state: _CallState) -> dict:
         """Read the call's call-local tools into `state` and answer the config the call opens with
-        (COACHING_PLATFORM_RFC §6.6). A config carrying `CALL_LOCAL_TOOLS_FIELD` is read from it alone, and each of its
-        tools the session's `tools` does not declare yet is declared from it; any other config is read by its older
-        keys (`call_local_tool_legacy`), whose tools the session already declares. An unreadable entry is logged and its
-        tool is not answered in this call; nothing else changes."""
+        (COACHING_PLATFORM_RFC §6.6): they are read from `CALL_LOCAL_TOOLS_FIELD`, and each the session's `tools` does
+        not declare yet is declared from it; a config without the key has none (the older keys are no longer written
+        since P8, nor read). An unreadable entry is logged and its tool is not answered in this call; nothing else
+        changes."""
         new_shape = CALL_LOCAL_TOOLS_FIELD in config
-        tools, problems = tools_from_config(config[CALL_LOCAL_TOOLS_FIELD]) if new_shape else legacy_tools(config)
+        tools, problems = tools_from_config(config[CALL_LOCAL_TOOLS_FIELD]) if new_shape else ((), ())
         for problem in problems:
             logger.error(f"voice call {fingerprint(state.ticket)}: {problem}")
         for tool in tools:

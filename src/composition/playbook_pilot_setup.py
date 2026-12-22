@@ -139,6 +139,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
     generation_reader = project_generation_reader(sessions) if sessions is not None else None
+    # The open code-signal card registry (`code_signal.SignalCards`): Learning's kinds and cards, registered here.
+    signal_cards = SignalCards(SIGNAL_CARDS.items())
     if playbook_ranking_enabled():
         if not gemini_api_key:
             raise ValueError("PROJECT_PLAYBOOK_RANKING is on but GEMINI_API_KEY is empty")
@@ -146,8 +148,6 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
         tree = moment_tree(files, updated)
         primary = GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
                                               timeout_s=_RANKER_TIMEOUT_S)
-        # The open code-signal card registry (`code_signal.SignalCards`): Learning's kinds and cards, registered here.
-        signal_cards = SignalCards(SIGNAL_CARDS.items())
         if fallback_llm is None:
             logger.warning("[PlaybookPilot] chain ranking has no fallback engine (no Anthropic key): "
                            "a failed ranking places nothing")
@@ -164,7 +164,7 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,
                                history_reader=history_reader,
-                               generation_reader=generation_reader)
+                               generation_reader=generation_reader, signal_cards=signal_cards)
         if container.workspace_service is not None:
             container.workspace_service = container.workspace_service.with_playbook(tree)
         container.playbook_pilot = ranked
@@ -172,7 +172,7 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
                        len(tree.files), moment_root)
         return PlaybookPilotBundle(playbook=tree, pilot=ranked)
     playbook = load_playbook(root)
-    pilot = PlaybookPilot(playbook, history_reader=history_reader)
+    pilot = PlaybookPilot(playbook, history_reader=history_reader, signal_cards=signal_cards)
     if container.workspace_service is not None:
         container.workspace_service = container.workspace_service.with_playbook(playbook)
     container.playbook_pilot = pilot
