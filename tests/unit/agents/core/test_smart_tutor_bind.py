@@ -5,7 +5,7 @@ never binds."""
 from src.domain.agent import AgentStatus
 from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE
 from src.domain.coaching_types.learning.tutor_binding import TutorBinding
-from src.services.tutor_binding_service import TutorBindingService
+from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
 from tests.support.tool_e2e import smart_rig
 from tests.unit.agents.core.test_smart_project_catalogue import _World

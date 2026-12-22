@@ -59,7 +59,7 @@ from src.services.project_prefix_service import ProjectPrefixService
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from src.services.project_session_target import ProjectSessionTarget
-from src.services.tutor_call_review_task import CALL_REVIEW_KIND as TUTOR_CALL_KIND
+from src.services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND as TUTOR_CALL_KIND
 from src.services.user_notification_service import UserNotificationService
 from src.services.voice_note_wake import WAKE_KIND as VOICE_NOTES_WAKE_KIND
 from tests.support.denied_profile import coordinator_denying

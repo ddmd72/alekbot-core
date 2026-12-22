@@ -213,7 +213,7 @@ async def test_a_send_asked_during_the_call_is_not_cut_when_the_relay_goes_away(
 
 @pytest.mark.asyncio
 async def test_a_failed_tutor_handoff_is_alerted_and_the_marker_is_still_released():
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from src.services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
     store, alerts = _Store({"call_kind": "web", "mode": "tutor", "tutor_opening": _OPENING}), AsyncMock()
     handoff = TutorCallHandoff(store, _Files(), digest_key=DIGEST_KEY, wait_s=0.0)
 
@@ -227,7 +227,7 @@ async def test_a_failed_tutor_handoff_is_alerted_and_the_marker_is_still_release
 async def test_a_failed_tutor_handoff_whose_alert_fails_too_is_logged_and_the_marker_is_still_released(caplog):
     import logging
 
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from src.services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
     caplog.set_level(logging.ERROR)
     store = _Store({"call_kind": "web", "mode": "tutor", "tutor_opening": _OPENING})
     handoff = TutorCallHandoff(store, _Files(), digest_key=DIGEST_KEY, wait_s=0.0)

@@ -11,8 +11,8 @@ from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import NotifyResult
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
-from src.services.tutor_call_review_task import TutorCallReviewTask
-from tests.unit.services.test_tutor_call_service import CALL_TEXT, KEPT, Notifications
+from src.services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
+from tests.unit.coaching_types.learning.test_tutor_call_service import CALL_TEXT, KEPT, Notifications
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 PAYLOAD = {"user_id": "u1", "slug": "vokabeln", "path": KEPT}

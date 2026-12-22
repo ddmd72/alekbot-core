@@ -33,7 +33,7 @@ from src.services.user_drive_service import UserDriveService
 from src.services.user_notification_service import UserNotificationService
 from tests.support.drive_connection_repo import FakeDriveConnectionRepository
 from tests.support.fake_drive_adapter import FakeDriveAdapter
-from tests.unit.services.test_tutor_call_service import sending_world
+from tests.unit.coaching_types.learning.test_tutor_call_service import sending_world
 
 NOW = datetime(2025, 8, 10, 12, 10, tzinfo=timezone.utc)   # 14:10 in Rome; the call lasted 600 s
 ENTRIES = (CallTextEntry("We have a booking under RM-55120.", "Abbiamo una prenotazione con il codice RM-55120."),)

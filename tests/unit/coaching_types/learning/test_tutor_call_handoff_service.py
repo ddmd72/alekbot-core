@@ -20,7 +20,7 @@ from tests.support.lesson_call_world import (
 )
 from tests.support.voice_tickets import DIGEST_KEY
 from tests.unit.services.test_call_text_file_service import ProjectTitleLocalization, World
-from tests.unit.services.test_tutor_call_service import sending_world
+from tests.unit.coaching_types.learning.test_tutor_call_service import sending_world
 
 START = NOW - timedelta(minutes=10)
 
@@ -282,7 +282,7 @@ async def test_an_unbound_or_empty_call_is_not_kept(kind_record, reported):
 
 
 async def test_without_an_owner_inbox_the_call_is_not_kept_and_the_button_answers_failed():
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from src.services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
     from tests.support.lesson_call_world import MemoryStore
     handoff = TutorCallHandoff(MemoryStore(), None, digest_key=DIGEST_KEY, now=lambda: NOW)
     await handoff._store.set(call_kind_key(DIGEST_KEY, "t1"), BOUND, ttl_s=60)

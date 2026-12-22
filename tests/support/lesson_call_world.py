@@ -20,10 +20,10 @@ from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIEL
 from src.domain.user import UserBotConfig, UserProfile
 from src.domain.voice_ticket_keys import lesson_call_source
 from src.services.inactive_user_check import InactiveUserCheck
-from src.services.lesson_call_item_type import LessonCallItemType
+from src.services.coaching_types.learning.lesson_call_item_type import LessonCallItemType
 from src.services.owner_inbox_service import OwnerInboxService
 from src.services.owner_timezone_resolver import OwnerTimezoneResolver
-from src.services.tutor_call_handoff_service import TutorCallHandoff
+from src.services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from tests.support.owner_inbox_store import owner_inbox_store
 from tests.support.recording_task_queue import make_task_queue
 from tests.support.voice_tickets import DIGEST_KEY

@@ -164,6 +164,11 @@ src.services.chain_ranking_service.ChainRankingService 1  # by-design the one ch
 src.services.channel_binding_service.ChannelBindingService 1  # by-design single instance
 src.services.channel_link_service.ChannelLinkService 1  # by-design the one check a Cabinet channel link needs, over the device session store and FactsPinService (identity_setup.py, CABINET_DEVICE_SESSIONS_RFC 7.3)
 src.services.channel_session_handoff.ChannelSessionHandoff 1  # by-design the one hand-off of a bound channel's session over the container's session store and the overflow route, built by build_project_commands and held by the one $project service (PROJECT_CHANNELS_RFC 5.6)
+src.services.coaching_types.learning.lesson_call_item_type.LessonCallItemType 1  # by-design the one lesson_call owner inbox type, built by _build_lesson_call (owner_inbox_types.py) in build_owner_inbox over the one CallTextFileService and held by the OwnerInbox bundle, its OwnerInboxService and OwnerInboxCabinet (decisions/lesson_calls_in_owner_inbox.md)
+src.services.coaching_types.learning.tutor_binding_service.TutorBindingService 1  # by-design the one tutor binding, built once by build_projects (project_setup.py) and held by the Projects bundle, the container (learner_record's bind_tutor), the ProjectCommandService (a close releases it) and the TutorCallService (tutor_call_setup.py)
+src.services.coaching_types.learning.tutor_call_review_task.TutorCallReviewTask 1  # by-design the one call review runner, built once by build_worker_tasks as the `tutor_call_review` worker task (worker_setup.py)
+src.services.coaching_types.learning.tutor_call_service.CallDelivery 1  # by-design the TutorCallService's one bundle of what sending a call to its project needs, built by build_tutor_calls (tutor_call_setup.py)
+src.services.coaching_types.learning.tutor_call_service.TutorCallService 1  # by-design the graph's one, a tutor call's project block and the call sent to its project, held by the Companions bundle and the CallTextFileService
 src.services.config_admin_service.ConfigAdminService 1  # by-design single instance (config_admin_setup.py)
 src.services.command_confirmation.drive_note_erase.DriveNoteEraseConfirmation 1  # by-design the one confirmation of $drive-notes erase and erase-all, in the one registry built by build_command_confirmations and shared by both chat handlers and ConfirmCommandChoice (decisions/confirm_command_button.md)
 src.services.command_confirmation.memory_save.MemorySaveConfirmation 1  # by-design the one confirmation of $memory save, in the one registry built by build_command_confirmations and shared by both chat handlers and ConfirmCommandChoice (decisions/confirm_command_button.md)
@@ -229,7 +234,6 @@ src.services.integration_reconnect_service.IntegrationReconnectService 1  # by-d
 src.services.invite_code_service.InviteCodeService 1  # by-design single instance
 src.services.language_preference_service.LanguagePreferenceService 1  # by-design single instance
 src.services.language_resolver.LanguageResolver 1  # by-design the one language read side, shared by the notification service, the agent factory and the writer (language_setup.py, localization_system README, Flows: UI language per request)
-src.services.lesson_call_item_type.LessonCallItemType 1  # by-design the one lesson_call owner inbox type, built by _build_lesson_call (owner_inbox_types.py) in build_owner_inbox over the one CallTextFileService and held by the OwnerInbox bundle, its OwnerInboxService and OwnerInboxCabinet (decisions/lesson_calls_in_owner_inbox.md)
 src.services.llm_ranker.LlmRanker 1  # by-design the one fallback chain-ranking engine, built once by install_playbook_pilot in ranked mode over the container's one ClaudeAdapter (claude_service) and held by the one ChainRankingService (playbook_pilot_setup.py, application_graph.py:252)
 src.services.localization_service.LocalizationService 1  # by-design single instance
 src.services.long_turn_service.LongTurnService 1  # by-design single instance
@@ -295,10 +299,6 @@ src.services.start_daily_email_review_task.StartDailyEmailReviewTask 1  # by-des
 src.services.task_dispatch_service.TaskDispatchService 1  # by-design single instance
 src.services.task_indexing_service.TaskIndexingService 1  # by-design single instance
 src.services.task_setup_service.TaskSetupService 1  # by-design single instance
-src.services.tutor_binding_service.TutorBindingService 1  # by-design the one tutor binding, built once by build_projects (project_setup.py) and held by the Projects bundle, the container (learner_record's bind_tutor), the ProjectCommandService (a close releases it) and the TutorCallService (tutor_call_setup.py)
-src.services.tutor_call_review_task.TutorCallReviewTask 1  # by-design the one call review runner, built once by build_worker_tasks as the `tutor_call_review` worker task (worker_setup.py)
-src.services.tutor_call_service.CallDelivery 1  # by-design the TutorCallService's one bundle of what sending a call to its project needs, built by build_tutor_calls (tutor_call_setup.py)
-src.services.tutor_call_service.TutorCallService 1  # by-design the graph's one, a tutor call's project block and the call sent to its project, held by the Companions bundle and the CallTextFileService
 src.services.user_data_export_service.UserDataExportService 1  # by-design the graph's one, behind GET /api/user/export
 src.services.user_data_import_service.UserDataImportService 1  # by-design the graph's one, behind POST /api/user/import
 src.services.user_drive_service.UserDriveService 1  # by-design single instance

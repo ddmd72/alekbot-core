@@ -148,7 +148,7 @@ APP_BODY = {"target": "project", "mode": "tutor", "duration_s": 30, "entries": [
 
 
 async def test_a_project_send_with_no_call_kept_is_409_no_call():
-    from src.services.tutor_call_handoff_service import TutorCallHandoff
+    from src.services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
     service = _service()
     handoff = TutorCallHandoff(MemoryStore(), service, digest_key=b"k" * 32, wait_s=0.0)
 
