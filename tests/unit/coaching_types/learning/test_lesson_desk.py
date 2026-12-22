@@ -2,6 +2,7 @@
 `learner_record` over the real hooks, kernel and store kit (`lesson_world.py`), each asserting what is stored, where the
 course goes next and what the tutor is told, and the desk's table of what a call does in each state."""
 import logging
+from datetime import datetime, timezone
 
 import pytest
 
@@ -170,7 +171,102 @@ async def test_the_trial_lesson_is_the_intakes(kit_db):
     assert (lesson["line"], lesson["origin"], outcome(lesson)) == ("trial", "intake", "done")
 
 
+async def _finish(world, turn, *items):
+    await world.wrote(turn.lesson("open", evidence=[verdict(i) for i in items]))
+    return await world.wrote(turn.lesson("close", line_ran="yes"))
+
+
+async def test_a_day_with_no_lesson_told_of_later_gets_its_own_record_beside_its_neighbours(world):
+    await _finish(world, await world.turn(), "G01", "G02", "G03")
+    world.night(2)
+    turn = await world.turn()
+    told = await turn.lesson("report", day="2027-03-09", line_ran="yes", evidence=[verdict("G04"), verdict("G05")])
+    assert "The lesson on u1:l2 of 2027-03-09 is closed: done" in told.result_str
+    assert [(str(s["performed_on"])[:10], s["line"]["line"]) for s in world.lessons()] == [
+        ("2027-03-08", "u1:l1"), ("2027-03-09", "u1:l2")]
+    alone = await turn.lesson("record", evidence=[verdict("G01")])          # today has none, whatever stood before it
+    assert texts.RECORDED_ALONE in alone.result_str and len(world.lessons()) == 2
+
+
+async def test_a_lesson_past_midnight_is_one_evening_with_its_phrases_and_its_sheet(world):
+    """The words' day changes at midnight, the course's at four: the sheet of either closes the lesson of the evening."""
+    world.clock.now = datetime(2027, 3, 8, 22, 30, tzinfo=timezone.utc)
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02")]))
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+    world.clock.now = datetime(2027, 3, 8, 23, 40, tzinfo=timezone.utc)
+    turn = await world.turn()
+    await world.wrote(world.phrase(turn, "Toy phrase two"))
+    await world.wrote(turn.lesson("record", evidence=[verdict("G03")]))
+    sent = await turn.tool(**SHEET)
+    assert "of 2027-03-08 is closed: done" in sent.result_str
+    [lesson] = world.lessons()
+    assert (lesson["closed_by"], lesson["record"]["words"], world.next_line()) == ("sheet", ["W1", "W2"], "u1:l2")
+
+
+async def test_a_sheet_sent_after_midnight_for_phrases_added_before_it_closes_the_evening(world):
+    world.clock.now = datetime(2027, 3, 8, 22, 30, tzinfo=timezone.utc)
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+    world.clock.now = datetime(2027, 3, 8, 23, 40, tzinfo=timezone.utc)
+    turn = await world.turn()
+    await world.wrote(turn.tool(**SHEET))
+    [lesson] = world.lessons()
+    assert (outcome(lesson), lesson["closed_by"]) == ("done", "sheet")
+
+
+async def test_a_second_attempt_at_the_unit_runs_its_own_lines_and_counts_none_of_the_first(world):
+    await _finish(world, await world.turn(), "G01", "G02", "G03")
+    turn = await world.turn()
+    await world.wrote(turn.coaching("unit_end", item("set", attribute="unit_result", fields={
+        "result": "not_met", "part": "toy part"}, why="the toy task was not managed")))
+    await world.plan(LINES)
+    assert world.kit.raw("coaching_current")["_pointer"]["attempt"] == 2
+    turn = await world.turn()
+    opened = await world.wrote(turn.lesson("open"))
+    assert "The lesson on u1:l1 is open." in opened.result_str and "G01, G02, G03" in opened.result_str
+    assert world.lessons()[-1]["line"]["attempt"] == 2
+
+
+async def test_a_line_revised_in_the_evening_is_opened_by_the_new_version(world):
+    await _finish(world, await world.turn(), "G01", "G02", "G03")
+    await world.plan(({"items": ["G07"]},))
+    turn = await world.turn()
+    opened = await world.wrote(turn.lesson("open"))
+    assert "no answer yet: G07." in opened.result_str
+    unknown = await turn.lesson("open", line="u1:l3")
+    assert unknown.failed and world.lessons()[-1]["line"]["version"] == 2
+
+
 # ----------------------------------------------------------------------------- the desk's table
+
+
+async def test_a_trial_told_of_later_is_the_intakes_too(kit_db):
+    world = await LessonWorld(kit_db).begin(lines=(), bound_for="intake")
+    turn = await world.turn()
+    sample = {"kind": "sample", "fields": {"skill": "writing", "help": "alone"}}
+    await world.wrote(turn.lesson("report", line_ran="yes", evidence=[sample]))
+    [lesson] = world.lessons()
+    assert (lesson["line"], lesson["origin"], outcome(lesson)) == ("trial", "intake", "done")
+
+
+async def test_a_close_sent_again_with_an_answer_alone_is_judged_with_it_and_keeps_what_was_said(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02")]))
+    await world.wrote(turn.lesson("close", line_ran="yes", homework="Toy homework"))
+    again = await turn.lesson("close", evidence=[verdict("G03")])
+    assert "judged again: done. The next line is u1:l2." in again.result_str
+    assert world.lessons()[0]["record"]["homework"] == "Toy homework"
+
+
+async def test_homework_told_after_tonights_lesson_is_about_the_one_before(world):
+    await _finish(world, await world.turn(), "G01", "G02", "G03")
+    world.night()
+    await _finish(world, await world.turn(), "G04", "G05")
+    turn = await world.turn()
+    await world.wrote(turn.lesson("record", evidence=[{"kind": "homework_done", "fields": {"outcome": "done"}}]))
+    assert world.evidence()[-1]["about"] == ["2027-03-08:learning:lesson:1"]
 
 
 async def test_a_second_line_is_refused_while_one_is_open_and_the_same_one_is_open_already(world):
