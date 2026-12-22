@@ -36,6 +36,10 @@ class _Pages:
             raise WorkspaceRefused(f"client/{path} is no page", reason="not_found")
         return PAGES[path]
 
+    async def texts(self, user_id: str, slug: str, path: str) -> Tuple[Tuple[str, str], ...]:
+        names = await self.listing(user_id, slug, path) if path == "" or path.endswith("/") else (path,)
+        return tuple([(name, await self.read(user_id, slug, name)) for name in names if not name.endswith("/")])
+
     async def listing(self, user_id: str, slug: str, folder: str) -> Tuple[str, ...]:
         self._check(user_id, slug)
         return tuple(p for p in PAGES if p.startswith(folder) and "/" not in p[len(folder):])
@@ -48,7 +52,8 @@ class _Pages:
 
 def _service() -> Tuple[WorkspaceService, _Pages]:
     pages = _Pages()
-    root = ReadRoot(CLIENT_ROOT, pages=ClientPages(read=pages.read, listing=pages.listing, history=pages.history))
+    root = ReadRoot(CLIENT_ROOT, pages=ClientPages(
+        read=pages.read, texts=pages.texts, listing=pages.listing, history=pages.history))
     return WorkspaceService(InMemoryWorkspaceStore()).with_root(root), pages
 
 

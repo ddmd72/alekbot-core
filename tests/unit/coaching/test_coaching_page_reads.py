@@ -21,7 +21,7 @@ from src.domain.project_template import TemplateError
 from src.domain.exceptions import WorkspaceRefused
 from src.services.coaching import client_pages, page_reads
 from src.services.coaching.client_pages import ClientPagesService
-from src.services.coaching.page_reads import read_page_extra
+from src.services.coaching.page_reads import Once, read_page_extra
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, drill, env, value
@@ -154,8 +154,8 @@ async def test_a_failed_read_fails_the_page(world):
         await _open(world)
     facts = (await ProgrammeReader(world.store, REGISTRY).read(USER, SLUG, toy.PACKAGE, DAY, DAY)).facts
     with pytest.raises(ValueError, match="no services read the ledger 'log'"):
-        await read_page_extra(world.store, None, COURSE, toy.SIDES_PAGE.reads, facts, DAY)
-    assert await read_page_extra(world.store, None, COURSE, (), facts, DAY) == PageExtra()
+        await read_page_extra(world.store, None, COURSE, toy.SIDES_PAGE.reads, facts, DAY, Once())
+    assert await read_page_extra(world.store, None, COURSE, (), facts, DAY, Once()) == PageExtra()
 
 
 # ----------------------------------------------------------------------------- the declaration
