@@ -28,6 +28,7 @@ Public interface:
     resolved(name, record_id) -> str
     cited_ids(refs) -> tuple of ids, cited_findings(refs) -> tuple of finding ids
     latest_sitting(sittings, day, box) -> Optional[SittingRecord]
+    outline_unit(programme, unit_id) -> the outline's entry of a unit, empty for none
     unit_line(ref, programme, unit_plan, unit_in_force) -> Optional[str]      a plan line's stored form
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple
 
 from .records import PlanRecord, SittingRecord, ValueRecord
 
@@ -97,6 +98,14 @@ def latest_sitting(sittings: Sequence[SittingRecord], day: date, boxes: Tuple[st
     """The client day's latest sitting of one of `boxes` (any box when empty), or None."""
     today = [s for s in sittings if s.performed_on == day and (not boxes or s.box in boxes)]
     return max(today, key=lambda s: (s.opened_at, s.seq), default=None)
+
+
+def outline_unit(programme: Optional[PlanRecord], unit_id: str) -> Mapping[str, Any]:
+    """What `programme`'s outline says of `unit_id`: `u<n>` is its n-th unit; empty for any other id, or for none."""
+    named = _PLAN_LINE.fullmatch(unit_id)
+    if programme is None or named is None or named.group(2) or len(programme.outline) < int(unit_id[1:]):
+        return {}
+    return programme.outline[int(unit_id[1:]) - 1]
 
 
 def unit_line(ref: Reference, programme: Optional[PlanRecord], unit_plan: Optional[PlanRecord],

@@ -68,6 +68,7 @@ Public interface:
     check_state(plan_check, findings, answers) -> CheckState
     CheckLog(descriptor, records, plans, forced)        the cycle's rules over what was read
     frame_in_force(frame, programme_in_force, plans) -> Optional[str]
+    programme_of(frame, programme_in_force, plans) -> Optional[PlanRecord]     the programme plan a unit stands in
     milestone_kind(descriptor, milestone) -> Optional[str]
     Triggers(setting_changed)                           what the write service read of a kernel milestone's trigger
     held_milestones(pending) -> tuple of milestone ids  every milestone that held at a pending record's save
@@ -212,6 +213,17 @@ def frame_in_force(frame: Optional[str], programme_in_force: Optional[ValueRecor
         return frame
     named = plans.get(str(programme_in_force.fields.get("plan") or "")) if programme_in_force is not None else None
     return named.for_ if named is not None else None
+
+
+def programme_of(frame: Optional[str], programme_in_force: Optional[ValueRecord],
+                 plans: Mapping[str, PlanRecord]) -> Optional[PlanRecord]:
+    """The programme plan the frame's units stand in: the one in force when it is the frame's, else the frame's newest
+    saved one (PP-34), else None."""
+    named = plans.get(str(programme_in_force.fields.get("plan") or "")) if programme_in_force is not None else None
+    if named is not None and named.for_ == frame:
+        return named
+    return max((p for p in plans.values() if p.plan_kind == PROGRAMME_PLAN and p.for_ == frame),
+               key=lambda p: p.version, default=None)
 
 
 @dataclass(frozen=True)

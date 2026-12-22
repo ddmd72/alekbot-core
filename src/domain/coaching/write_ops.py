@@ -26,7 +26,7 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   record, by the call's step, naming the first milestone and the others that held). `in_force` brings it into
   force (`programme_plan` or `unit_plan` set to it, a code-read value held to I2 like any `set`: a second one by the
   same step on the same client day is refused, plan and all, unless its reason is a correction, which supersedes the
-  first); a unit plan in force opens its unit (written by `unit_plan`, attempt counted by `write_rules.unit_attempt`)
+  first); a unit plan in force opens its unit (written by `unit_plan`, attempt counted by `unit_end.opened_attempt`)
   and points the pointer at its first line.
 - **Coming into force** (`set programme_plan` naming a saved version, or `plan … in_force`) is held to I7 by the check
   that gates the version (`plan_check.gate_of`, `in_force_problem`): a held version is kept, not in force, and the
@@ -79,7 +79,7 @@ from .names import (BOUND_FOR, ENGINE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST
                     UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag,
                     PlanCheckStatus, PlanKind, RecordKind)
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
-                         milestones_at_save, second_unit_problem)
+                         milestones_at_save, programme_of, second_unit_problem)
 from .projection import DocName, ProjectionDoc
 from .quote import find_quote
 from .records import EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PlanFinding, PlanRecord, ValueRecord
@@ -90,7 +90,7 @@ from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
 from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps, is_code_read,
                           is_correction, line_ids, normalised, placed_beliefs, registered_sets, same_day_record,
-                          topic_slug, unit_attempt, unplaced)
+                          topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
                                                             RecordKind.PLAN, RecordKind.EPOCH))
@@ -118,8 +118,9 @@ class PreRead:
     (`checks`; `check_id` is the projection's value it was read with, which the commit compares again) and the
     findings of the checks the item may meet; the type milestones whose `when` held on the projection and the kernel
     milestones' triggers; the saved plan a `set programme_plan` names; each reference name resolved to its stored
-    form; the gate windows of the unit attempt in force, each a path and the ids it shows; and the log of
-    `unit_result`, oldest first (`results`)."""
+    form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
+    oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); and the log of `unit`, oldest
+    first, for a unit plan to bring into force (`units`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -130,6 +131,8 @@ class PreRead:
     refs: Mapping[str, str] = field(default_factory=dict)
     windows: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     results: Tuple[ValueRecord, ...] = ()
+    attempts: Tuple[unit_end.UnitAttemptId, ...] = ()
+    units: Tuple[ValueRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -399,7 +402,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         text += texts.uncited_tail(uncited) if uncited else ""
         if name == UNIT_RESULT and fields.get("unit"):
             text += texts.unit_end_tail(str(fields.get("result") or ""), str(fields.get("part") or ""),
-                                        str(fields.get("unit") or ""), unit_end.misses(ctx.pre.results, fields))
+                                        str(fields.get("unit") or ""), unit_end.misses(ctx.pre.results, fields, ctx.pre.attempts))
         if answered is not None:
             ended = _unchecked_ended(ctx, reads, answered, record)
             records.extend(ended)
@@ -622,11 +625,14 @@ def _into_force(ctx: WriteContext, reads: CommitReads, plan: PlanRecord, why: st
     pointer: Optional[PointerMark] = None
     tail = texts.in_force_tail(under_check=under)
     if kind == PlanKind.UNIT_PLAN.value:
-        attempt = unit_attempt(in_force_of(UNIT), in_force_of(UNIT_RESULT), plan.for_)
+        programme = programme_of(_frame(reads, log), in_force_of(PROGRAMME_PLAN), log.plans)
+        lineage = unit_end.lineage_of(programme, plan.for_)
+        attempt = unit_end.opened_attempt(ctx.pre.units, in_force_of(UNIT_RESULT), plan.for_,
+                                          (programme.for_ if programme is not None else None, lineage), log.plans)
         uid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
         records.append(ValueRecord(envelope=_code_env(ctx, uid, _VALUE, UNIT_PLAN, UNIT_OPENED_WHY),
-                                   attribute=UNIT, fields={"id": plan.for_, "lineage": plan.for_, "attempt": attempt},
-                                   cites=(pid,)))
+                                   attribute=UNIT, fields={"id": plan.for_, "lineage": lineage, "attempt": attempt},
+                                   cites=(pid, programme.envelope.id) if programme is not None else (pid,)))
         lines = line_ids(plan.for_, plan.outline)
         pointer = PointerMark(lines[0] if lines else None)
         tail = texts.in_force_tail(plan.for_, attempt, lines[0] if lines else "", under_check=under,

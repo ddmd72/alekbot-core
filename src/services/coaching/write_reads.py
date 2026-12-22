@@ -17,8 +17,11 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 - **references by name** (`cites`, `about`; `references.py`): the projection of the attributes named, the client
   day's sittings for `sitting:today`, and for a plan line the programme plan and unit plan in force, the unit and the
   frame, and the saved versions; a name that resolves to nothing is counted (`unresolved`);
+- **the units** (a unit `plan` with `in_force`): the log of `unit`, which numbers the attempt it opens
+  (`unit_end.opened_attempt`);
 - **the gate windows** (a `set unit_result`): the unit attempt in force, from the log of `unit` and `unit_result`, and
-  its evidence by the type's `page_by`; the log of `unit_result` too, for the lineage's misses (`unit_end.py`).
+  its evidence by the type's `page_by`; the log of `unit_result` and the programme plans too, for the misses of the
+  unit's lineage (`unit_end.py`).
 
 A failed read raises: the write service answers the item as a store failure.
 
@@ -36,12 +39,13 @@ from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import (FINDING, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT, UNIT_PLAN_ATTR,
                                       UNIT_RESULT, PlanKind, RecordKind)
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
-from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force
+from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanFinding, PlanRecord, ValueRecord
 from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
+from ...domain.coaching.unit_end import lineage_attempts
 from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
@@ -89,14 +93,18 @@ class WriteReads:
             derived = (named.derived_from if named is not None
                        else str(args.get("derived_from") or "").strip() if item.op is Op.PLAN else None)
             found.update(await self._check(run, descriptor, plans, (named.envelope.id if named else None, derived)))
+        if kind == UNIT_PLAN_ATTR and args.get("in_force") is True:
+            found["units"] = await self._units(run)
         if item.op is Op.PLAN:
             found["holding"] = await self._holding(run, descriptor, kind, day)
             if kind == PROGRAMME_PLAN:
                 found["triggers"] = Triggers(await self._setting_changed(run))
         if setting and attribute == UNIT_RESULT:
             results = (await self._store.history(run.user_id, run.slug, UNIT_RESULT)).records
+            units = await self._units(run)
             found["results"] = oldest_first(results)
-            found["windows"] = await self._windows(run, descriptor, results)
+            found["attempts"] = lineage_attempts(units, await self._programmes(run)) if units else ()
+            found["windows"] = await self._windows(run, descriptor, units, results)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -147,9 +155,16 @@ class WriteReads:
                 holding.append(milestone.id)
         return tuple(holding)
 
-    async def _windows(self, run: CoachingRun, d: TypeDescriptor,
+    async def _units(self, run: CoachingRun) -> Tuple[ValueRecord, ...]:
+        """The log of `unit`, oldest first: every attempt of every unit."""
+        return oldest_first((await self._store.history(run.user_id, run.slug, UNIT)).records)
+
+    async def _programmes(self, run: CoachingRun) -> Dict[str, PlanRecord]:
+        plans = (await self._store.plan_versions(run.user_id, run.slug)).records
+        return {p.envelope.id: p for p in plans if p.plan_kind == PROGRAMME_PLAN}
+
+    async def _windows(self, run: CoachingRun, d: TypeDescriptor, units: Tuple[ValueRecord, ...],
                        results: Tuple[Any, ...]) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
-        units = (await self._store.history(run.user_id, run.slug, UNIT)).records
         if not units:
             return ()
         attempt = unit_attempts(units, results)[-1]
@@ -211,9 +226,7 @@ class WriteReads:
         value = read.docs[DocName(FRAME)].value()
         frame = frame_in_force(str(value.fields.get("value") or "") if value is not None else "",
                                read.docs[DocName(PROGRAMME_PLAN)].value(), by_id)
-        programme = in_force(PROGRAMME_PLAN)
-        if programme is None or programme.for_ != frame:    # none in force for the frame in force (PP-34)
-            programme = newest(PROGRAMME_PLAN, frame)
+        programme = programme_of(frame, read.docs[DocName(PROGRAMME_PLAN)].value(), by_id)
         unit_plan = in_force(UNIT_PLAN_ATTR)
         found: Dict[str, str] = {}
         for ref in lines:

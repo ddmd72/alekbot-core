@@ -1281,3 +1281,70 @@ def test_a_record_whose_envelope_is_not_valid_stops_the_whole_item():
     prepared = Prepared(CommitNames(), lambda reads: CommitWrites(records=(value("val-1", "unit", {}, by="nap"),)), ())
     writes = CoachingWriteService._guarded(prepared, ("intake",))(None)
     assert writes.records == () and writes.answer.refused
+
+
+# ----------------------------------------------------------------------------- a unit's attempts and its lineage
+
+
+async def _programme_in_force(world: World, plan: str, frame: str, day: int, *outline, **fields) -> None:
+    """Version `plan` of `frame`'s programme plan, checked with no finding and brought into force."""
+    saved = await world.write("plan", item("plan", kind="programme_plan", for_=frame, outline=list(outline), **fields),
+                              run=world.run(f"t-s{plan}", days=day))
+    assert not saved.failed, saved.text
+    if any(v["attribute"] == "plan_check" and v["fields"]["plan"] == plan for v in world.values().values()):
+        version = world.raw("coaching_plans")[plan]["version"]
+        await findings_in(world, plan=plan, version=version)
+    bound = await world.write("plan", _bind(plan), run=world.run(f"t-b{plan}", days=day))
+    assert not bound.failed, bound.text
+
+
+async def _ran(world: World, unit: str, outcome: str, day: int) -> str:
+    """The unit planned in force and ended with `outcome`, on a day of its own; the result's answer."""
+    world.clock.day(1)
+    planned = await world.write("unit_plan", item("plan", kind="unit_plan", for_=unit, in_force=True,
+                                                  outline=[{"drill": f"toy stand {day}"}]),
+                                run=world.run(f"t-p{day}", days=day))
+    assert not planned.failed, planned.text
+    ended = await world.write("unit_end", item("set", attribute="unit_result", fields={
+        "result": outcome, **({} if outcome == "met" else {"part": "toy hold"})}), run=world.run(f"t-e{day}", days=day))
+    assert not ended.failed, ended.text
+    return ended.text
+
+
+async def test_the_same_unit_id_in_another_frame_is_another_unit(world):
+    """§5.2.3: a programme plan is `for` one frame value, so an outline's `u1` is that frame's."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    await _ran(world, "u1", "not_met", 1)
+    await _ran(world, "u1", "not_met", 2)
+    await _programme_in_force(world, "plan-4", FRAME_B, 2, {"drill": "toy block two"})
+    said = await _ran(world, "u1", "not_met", 3)
+    assert "plan the unit again, carrying that part" in said and "in a row" not in said
+    unit = await world.current("unit")
+    assert dict(unit.fields) == {"id": "u1", "lineage": "u1", "attempt": 3} and unit.cites == ("plan-5", "plan-4")
+
+
+async def test_a_unit_that_goes_on_under_another_id_keeps_its_lineages_misses(world):
+    """§5.3.6 item 6: the lineage comes from the outline, so a re-plan that numbers the unit anew loses no miss."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one", "lineage": "toy hold work"})
+    await _ran(world, "u1", "not_met", 1)
+    await _ran(world, "u1", "not_met", 2)
+    await _programme_in_force(world, "plan-4", FRAME_A, 2, {"drill": "toy warm up"},
+                              {"drill": "toy block one again", "lineage": "toy hold work"}, derived_from="plan-1")
+    assert "3 times in a row" in await _ran(world, "u2", "not_met", 3)
+    assert dict((await world.current("unit")).fields) == {"id": "u2", "lineage": "toy hold work", "attempt": 1}
+
+
+async def test_the_log_of_units_is_read_for_a_units_plan_and_its_result_only(world, monkeypatch):
+    """§5.2.5: the attempts are counted on the coach's write; no other write and no summary reads that log."""
+    read, history = [], world.store.history
+
+    async def spied(user_id, slug, attribute, *args, **kwargs):
+        read.append(attribute)
+        return await history(user_id, slug, attribute, *args, **kwargs)
+
+    monkeypatch.setattr(world.store, "history", spied)
+    await world.write("plan", programme_item())
+    await world.write("intake", item("note", topic="footing", text="toy note text"), run=world.run("t-2"))
+    assert "unit" not in read
+    await _ran(world, "u1", "met", 1)
+    assert read.count("unit") == 2

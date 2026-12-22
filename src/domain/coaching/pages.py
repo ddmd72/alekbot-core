@@ -228,10 +228,16 @@ class UnitAttempt:
         return f"unit-{self.unit}-a{self.attempt}"
 
 
+def _within(record: Union[ValueRecord, EvidenceRecord], since: Tuple[date, datetime],
+            until: Optional[Tuple[date, datetime]]) -> bool:
+    at = (record.envelope.on, record.envelope.at)
+    return at >= since and (until is None or at < until)
+
+
 def unit_attempts(units: Sequence[ValueRecord], results: Sequence[ValueRecord]) -> Tuple[UnitAttempt, ...]:
     """Every attempt of every unit, oldest first, from the log of `unit` and of `unit_result` (any order): an attempt
     starts at its first `unit` value (a unit value rewritten within one attempt opens no new attempt) and runs to the
-    next attempt's start; its conclusion is its latest `unit_result`."""
+    next attempt's start; its conclusion is the latest `unit_result` stamped with it and written while it ran."""
     ordered = sorted(units, key=lambda v: (v.envelope.on, v.envelope.at))
     starts: List[Tuple[str, int, Tuple[date, datetime]]] = []
     for value in ordered:
@@ -242,15 +248,14 @@ def unit_attempts(units: Sequence[ValueRecord], results: Sequence[ValueRecord]) 
     attempts = []
     for i, (unit, attempt, since) in enumerate(starts):
         until = starts[i + 1][2] if i + 1 < len(starts) else None
-        conclusion = next((r for r in newest if r.fields.get("unit") == unit and r.fields.get("attempt") == attempt),
-                          None)
+        conclusion = next((r for r in newest if (r.fields.get("unit"), r.fields.get("attempt")) == (unit, attempt)
+                           and _within(r, since, until)), None)
         attempts.append(UnitAttempt(unit, attempt, since, until, conclusion))
     return tuple(attempts)
 
 
 def _in(attempt: UnitAttempt, record: EvidenceRecord) -> bool:
-    at = (record.envelope.on, record.envelope.at)
-    return at >= attempt.since and (attempt.until is None or at < attempt.until)
+    return _within(record, attempt.since, attempt.until)
 
 
 def _windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_by: Optional[str],

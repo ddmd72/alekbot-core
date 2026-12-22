@@ -40,7 +40,7 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import (CHECK_PROGRESS, COMMON_TEXT, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
                                       UNIT_PLAN_ATTR, RecordKind)
-from ...domain.coaching.plan_check import PLATEAU_OPTION, CheckLog, frame_in_force, held_milestones
+from ...domain.coaching.plan_check import PLATEAU_OPTION, CheckLog, frame_in_force, held_milestones, programme_of
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanRecord, ProgrammeRoot, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
@@ -190,7 +190,7 @@ class PlanCheckTask:
                                log.in_force(PROGRAMME_PLAN), log.plans)
         programme: Optional[PlanRecord] = None
         if plan.plan_kind == UNIT_PLAN_ATTR:
-            programme = self._programme(log, frame)
+            programme = programme_of(frame, log.in_force(PROGRAMME_PLAN), log.plans)
         else:
             frame = plan.for_           # a programme plan is for its frame, which may not be in force yet
         milestones = held_milestones(check.pending)
@@ -202,16 +202,6 @@ class PlanCheckTask:
         skill = use.skill if use is not None and use.skill != COMMON_TEXT else ""
         made_by = await self._checker.read_text(check.user_id, skill) if skill else None
         return CheckerFacts(check.pending, plan, facts, frame or "", programme, values, made_by, progress)
-
-    @staticmethod
-    def _programme(log: CheckLog, frame: Optional[str]) -> Optional[PlanRecord]:
-        """The programme plan a unit plan stands in: the one in force for the frame, else the frame's newest."""
-        value = log.in_force(PROGRAMME_PLAN)
-        plan = log.plans.get(str(value.fields.get("plan") or "")) if value is not None else None
-        if plan is not None and plan.for_ == frame:
-            return plan
-        return max((p for p in log.plans.values() if p.plan_kind == PROGRAMME_PLAN and p.for_ == frame),
-                   key=lambda p: p.version, default=None)
 
     async def _values(self, check: _Check, named: Tuple[str, ...],
                       read: Mapping[str, Tuple[ValueRecord, ...]]) -> Dict[str, Tuple[ValueRecord, ...]]:

@@ -27,9 +27,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a belief merged by standing counts in the current epoch, any other after intake's last exit write.
 - **The re-run keys** (§5.3.1): `normalised` is the value an `add` or a `note` is keyed on across a turn's attempts
   (case and runs of spaces folded).
-- **A unit plan in force opens its unit** (§5.3.6 item 6): the plan's `for` is the unit's id and its lineage; the
-  attempt is the unit's current one, or the next once a unit result closed it; the outline's lines are numbered
-  `<unit>:l<n>` and the pointer starts on the first.
+- **A unit plan in force opens its unit** (§5.3.6 item 6): the plan's `for` is the unit's id, its lineage and attempt are
+  `unit_end.py`'s; the outline's lines are numbered `<unit>:l<n>` and the pointer starts on the first.
 
 Public interface:
     CODE_WRITTEN, IN_FORCE_BY_PLAN, CODE_FIELDS
@@ -37,7 +36,7 @@ Public interface:
     coerce_fields(specs, raw, registered) -> (values, problems)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
-    normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline), unit_attempt(...)
+    normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
 """
 from __future__ import annotations
 
@@ -57,7 +56,6 @@ from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT)
 from .projection import ProjectionDoc
-from .records import ValueRecord
 
 CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING, PLAN_CHECK_ATTR)
 IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
@@ -264,12 +262,3 @@ def line_ids(for_: str, outline: Sequence[Mapping[str, Any]]) -> Tuple[str, ...]
     """A unit plan's line ids, numbered in outline order: `<unit>:l1`, `<unit>:l2`, ..."""
     return tuple(f"{for_}:l{n}" for n in range(1, len(outline) + 1))
 
-
-def unit_attempt(current: Optional[ValueRecord], result: Optional[ValueRecord], unit_id: str) -> int:
-    """The attempt a unit plan in force opens `unit_id` with (module docstring)."""
-    if current is None or current.fields.get("id") != unit_id:
-        return 1
-    attempt = int(current.fields.get("attempt") or 1)
-    closed = (result is not None and result.fields.get("unit") == unit_id
-              and result.fields.get("attempt") == attempt)
-    return attempt + 1 if closed else attempt

@@ -1,5 +1,14 @@
-"""The end of a unit (COACHING_PLATFORM_RFC §5.3.1, §13 P15; kernel concept §3.8, PP-28): what a `unit_result` holds
-and what follows it. Pure: stdlib and domain.
+"""A unit's attempts and its end (COACHING_PLATFORM_RFC §5.3.1, §5.3.6 item 6, §13 P15; kernel concept §3.8, PP-28):
+which lineage and attempt a unit plan in force opens, what a `unit_result` holds and what follows it. Pure: stdlib and
+domain.
+
+- **The attempt** is counted per unit id over the log of `unit`: the current one while its unit runs with no result,
+  else one more than the unit ever had, whatever units ran between. So a unit id and an attempt name one stretch of
+  work for good: its results, its evidence pages and its plan-line stamps.
+- **The lineage** comes from the outline (§5.3.6 item 6): the unit's entry in the programme plan it stands in names it
+  (`lineage`), and says nothing when the unit's id is its lineage. An outline is one frame's (a programme plan is `for`
+  a frame value, §5.2.3), so a lineage is a name within a frame: `u1` of one frame and `u1` of another are two units.
+  The unit's record cites the programme plan its lineage was read from, which tells the frame later.
 
 - **The result is of the unit attempt in force.** Code stamps the unit and the attempt; a result of an earlier attempt
   lends the new one nothing (its failing part least of all).
@@ -7,24 +16,68 @@ and what follows it. Pure: stdlib and domain.
   result without it is refused, like a span without its typed fields. `met` names none.
 - **The lineage rule.** A gate not met sends the failing part back to `unit_plan`, a second one in a row to `review`,
   a third writes a re-plan trigger; an unscored gate is run once more. The misses are counted by code from the log: the
-  attempts of this unit whose latest result is `not_met` since the last `met`; an unscored attempt counts as no miss
-  and ends no row. Nothing is stored: the answer of the write states the count and what follows.
+  attempts of this lineage whose latest result is `not_met` since the last `met`, in the order they ran; an unscored
+  attempt counts as no miss and ends no row. Nothing is stored: the answer of the write states the count and what follows.
 
 Public interface:
+    UnitAttemptId = (unit id, attempt), LineageKey = (frame, lineage)
+    lineage_of(programme, unit_id) -> str, lineage_key(unit, plans) -> LineageKey
+    opened_attempt(units, result, unit_id, key, plans) -> int
+    lineage_attempts(units, plans) -> tuple of UnitAttemptId        those of the latest unit's lineage
     result_fields(current, unit, given) -> fields
     part_problem(fields) -> Optional[str]
-    misses(results, fields) -> int
+    misses(results, fields, attempts) -> int
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
 
 from . import coaching_tool_texts as texts
 from .merge import merge_fields
-from .names import UnitResult
-from .records import ValueRecord
+from .names import PROGRAMME_PLAN, UnitResult
+from .records import PlanRecord, ValueRecord
+from .references import outline_unit
+
+UnitAttemptId = Tuple[str, int]
+LineageKey = Tuple[Optional[str], str]
 
 _NEEDS_PART = (UnitResult.NOT_MET.value, UnitResult.UNSCORED.value)
+
+
+def _attempt_id(fields: Mapping[str, Any], unit: str) -> UnitAttemptId:
+    return str(fields.get(unit) or ""), int(fields.get("attempt") or 1)
+
+
+def lineage_of(programme: Optional[PlanRecord], unit_id: str) -> str:
+    """The lineage `programme`'s outline gives the unit, or the unit's id when it names none."""
+    return str(outline_unit(programme, unit_id).get("lineage") or "").strip() or unit_id
+
+
+def lineage_key(unit: ValueRecord, plans: Mapping[str, PlanRecord]) -> LineageKey:
+    """The lineage of a `unit` value with the frame it is a name in, None when no programme plan was there."""
+    cited = (plans.get(c) for c in unit.cites)
+    frame = next((p.for_ for p in cited if p is not None and p.plan_kind == PROGRAMME_PLAN), None)
+    return frame, str(unit.fields.get("lineage") or unit.fields.get("id") or "")
+
+
+def opened_attempt(units: Sequence[ValueRecord], result: Optional[ValueRecord], unit_id: str, key: LineageKey,
+                   plans: Mapping[str, PlanRecord]) -> int:
+    """The attempt a unit plan in force opens `unit_id` with (module docstring): `units` is the log of `unit`, oldest
+    first, `result` the `unit_result` in force, `key` the lineage being opened."""
+    earlier = [_attempt_id(u.fields, "id")[1] for u in units if u.fields.get("id") == unit_id]
+    if not earlier:
+        return 1
+    running = _attempt_id(units[-1].fields, "id")
+    closed = result is not None and _attempt_id(result.fields, "unit") == running
+    if running[0] == unit_id and not closed and lineage_key(units[-1], plans) == key:
+        return running[1]
+    return max(earlier) + 1
+
+
+def lineage_attempts(units: Sequence[ValueRecord], plans: Mapping[str, PlanRecord]) -> Tuple[UnitAttemptId, ...]:
+    """Every attempt, under whatever unit id, of the lineage of the latest of `units` (not empty, oldest first)."""
+    key = lineage_key(units[-1], plans)
+    return tuple(_attempt_id(u.fields, "id") for u in units if lineage_key(u, plans) == key)
 
 
 def result_fields(current: Optional[ValueRecord], unit: Optional[ValueRecord],
@@ -45,17 +98,22 @@ def part_problem(fields: Mapping[str, Any]) -> Optional[str]:
     return texts.unit_part_missing(result) if result in _NEEDS_PART and not fields.get("part") else None
 
 
-def misses(results: Iterable[ValueRecord], fields: Mapping[str, Any]) -> int:
-    """How many attempts of the unit in a row were not met, `fields` (the result being written) the latest of them;
-    0 when it is not `not_met`. `results` is the log of `unit_result`, oldest first."""
-    latest: Dict[int, str] = {}
-    for fields_ in [r.fields for r in results if r.fields.get("unit") == fields.get("unit")] + [fields]:
-        latest[int(fields_.get("attempt") or 0)] = str(fields_.get("result") or "")
+def misses(results: Iterable[ValueRecord], fields: Mapping[str, Any],
+           attempts: Optional[Iterable[UnitAttemptId]] = None) -> int:
+    """How many attempts of the lineage in a row were not met, `fields` (the result being written) the latest of them;
+    0 when it is not `not_met`. `results` is the log of `unit_result`, oldest first; `attempts` the lineage's, every
+    attempt of the unit's id when not given."""
     if fields.get("result") != UnitResult.NOT_MET.value:
         return 0
+    own = None if attempts is None else {*attempts, _attempt_id(fields, "unit")}
+    latest: Dict[UnitAttemptId, str] = {}
+    for logged in [r.fields for r in results] + [fields]:
+        ran = _attempt_id(logged, "unit")
+        if ran in own if own is not None else logged.get("unit") == fields.get("unit"):
+            latest[ran] = str(logged.get("result") or "")
     count = 0
-    for attempt in sorted(latest, reverse=True):
-        if latest[attempt] == UnitResult.MET.value:
+    for outcome in reversed(tuple(latest.values())):        # in the order the attempts were first concluded
+        if outcome == UnitResult.MET.value:
             break
-        count += latest[attempt] == UnitResult.NOT_MET.value
+        count += outcome == UnitResult.NOT_MET.value
     return count
