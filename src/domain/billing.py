@@ -187,20 +187,16 @@ EMBEDDING_MODELS = frozenset({"gemini-embedding-2", "gemini-decision-1"})
 
 _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # --- Gemini ("latest" aliases resolve to current stable generation) ---
-    # These two price a MOVING alias, so they go stale whenever Google promotes a new
-    # generation behind it — silently UNDER-reporting spend. Corrected 2026-07-29 after
-    # `make check-pricing` resolved the aliases live and both catalogs agreed:
-    #   gemini-flash-lite-latest → gemini-3.5-flash-lite  ($0.10/$0.40 → $0.30/$2.50)
-    #   gemini-flash-latest      → gemini-3.6-flash       ($1.50/$9.00 → $1.50/$7.50)
+    # `gemini-flash-lite-latest` prices a MOVING alias, so it goes stale whenever Google promotes a new
+    # generation behind it — silently UNDER-reporting spend (corrected 2026-07-29 after `make check-pricing`
+    # resolved the alias live and both catalogs agreed: → gemini-3.5-flash-lite, $0.10/$0.40 → $0.30/$2.50).
     # Re-run the audit after any Gemini generation bump; it compares the RESOLVED id.
-    # gemini-flash-latest → gemini-3.8-flash since 2026-09: $0.75/$3.75 is PROMOTIONAL until
-    # 2026-12-31, then $1.50/$7.50. We deliberately hold the post-promo price so spend is never
-    # under-reported (reads 2x high until 2027) — price_consensus.HOLD_FINAL_PRICE.
+    # gemini-3.8-flash: $0.75/$3.75 is PROMOTIONAL until 2026-12-31, then $1.50/$7.50. We deliberately hold the
+    # post-promo price so spend is never under-reported (reads 2x high until 2027) — price_consensus.HOLD_FINAL_PRICE.
     # cache_read 0.10: the current Gemini generation bills cached input at 10% of input
     # (3.8-flash $0.075, 3.5-flash-lite $0.03, 3.1-pro $0.20 — verified 2026-10-03 on
     # ai.google.dev pricing + LiteLLM). It was 0.25 for earlier generations.
     "gemini-flash-lite-latest":          {"input": 0.30,  "output": 2.50,  "cache_read": 0.10},
-    "gemini-flash-latest":               {"input": 1.50,  "output": 7.50,  "cache_read": 0.10},
     # Explicit generation, priced the same as the alias that currently resolves to it.
     # Needed because `calculate_cost` returns 0.0 for an unknown model — SILENTLY. Pinning
     # a tier to an explicit id without adding it here makes that traffic free on the books,
@@ -209,12 +205,8 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # BALANCED pin since 2026-10-03; same hold-final-price policy as the alias that resolves to it.
     "gemini-3.8-flash":                  {"input": 1.50,  "output": 7.50,  "cache_read": 0.10},
     "gemini-pro-latest":                 {"input": 2.00,  "output": 12.00, "cache_read": 0.10},
-    "gemini-3-flash-preview":            {"input": 0.50,  "output": 3.00,  "cache_read": 0.10},
-    # cache_read 0.10 on both (was 0.25, the pre-3.x rate): ai.google.dev pricing lists 3.1 Pro
-    # cached input at $0.20 on $2.00 and bills Deep Research at standard Gemini list rates;
-    # LiteLLM agrees (0.10) for both ids. Verified 2026-12-02.
-    "deep-research-pro-preview-12-2025": {"input": 1.25,  "output": 10.00, "cache_read": 0.10},
-    "models/gemini-3-pro-preview":       {"input": 2.00,  "output": 12.00, "cache_read": 0.10},
+    # gemini-pro-latest (3.1 Pro) cache_read 0.10 (was 0.25, the pre-3.x rate): ai.google.dev pricing lists
+    # cached input at $0.20 on $2.00; LiteLLM agrees. Verified 2026-12-02.
     # --- Claude (Opus 4.8 for ULTRA tier from 2026-05-30; same pricing as 4.7) ---
     "claude-haiku-4-5-20251001":         {"input": 1.00,  "output": 5.00,  "cache_read": 0.10, "cache_write": 1.25},
     # Haiku 5.5 (ECO/BALANCED on Claude since 2026-10-08). Base rates for prompts <= 100K tokens;
@@ -272,22 +264,20 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # --- OpenAI GPT-6 family (Sept 2026) — verified 2026-10-03 on developers.openai.com pricing
     # + LiteLLM. gpt-6.1-sol reads cache at 5% ($0.10 on $2). Long-context tier (2x input) not modelled.
     "gpt-6-luna":                        {"input": 0.10,  "output": 0.50,  "cache_read": 0.10, "cache_write": 1.25},
-    "gpt-6-sol":                         {"input": 2.00,  "output": 10.00, "cache_read": 0.10, "cache_write": 1.25},
     "gpt-6.1-sol":                       {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
     # gpt-6.2-sol: the 6.1 Sol's tariff (developers.openai.com/api/docs/pricing, read 2026-12-08): $2/$10, cached input
     # $0.10 (0.05x), 30-minute write $2.50 (1.25x). Long-context tier (>272K input, 2x input) not modelled.
     "gpt-6.2-sol":                       {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6.1-terra":                     {"input": 1.00,  "output": 5.00,  "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6-astra":                       {"input": 10.00, "output": 50.00, "cache_read": 0.10, "cache_write": 1.25},
+    # gpt-6.3-astra (ULTRA since 2026-12-22; released 2026-12-11): $8/$40, cached input $0.40 (0.05x), read off
+    # developers.openai.com/api/docs/pricing 2026-12-22; cache_write 1.25 as for the other gpt-6 rows (not re-read on
+    # the page). Long-context tier not modelled. gpt-6-astra stays for the rollback lever.
+    "gpt-6.3-astra":                     {"input": 8.00,  "output": 40.00, "cache_read": 0.05, "cache_write": 1.25},
     # --- OpenAI (gpt-5.4 family, Mar 2026; gpt-5.5-pro retained for rollback/history) ---
     "gpt-5.4-nano":                      {"input": 0.20,  "output": 1.25,  "cache_read": 0.10},
-    "gpt-5.4-mini":                      {"input": 0.75,  "output": 4.50,  "cache_read": 0.10},
-    "gpt-5.4":                           {"input": 2.50,  "output": 15.00, "cache_read": 0.10},
     "gpt-5.5-pro":                       {"input": 30.00, "output": 180.00, "cache_read": 0.10},
     # legacy model IDs (gpt-5 family, Aug–Dec 2025)
-    "gpt-5.2":                           {"input": 1.75,  "output": 14.00, "cache_read": 0.10},
-    "gpt-5-nano":                        {"input": 0.05,  "output": 0.40,  "cache_read": 0.10},
-    "gpt-5-mini":                        {"input": 0.25,  "output": 2.00,  "cache_read": 0.10},
     "gpt-5":                             {"input": 1.25,  "output": 10.00, "cache_read": 0.10},
     # --- Grok (xAI) ---
     # Rates verified against the live rate card 2026-08-14. xAI caches automatically;
@@ -298,17 +288,11 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # Grok is not a default provider; revisit if it starts carrying real traffic.
     "grok-4.7":                          {"input": 2.00,  "output": 6.00,  "cache_read": 0.25},
     "grok-4.6":                          {"input": 2.00,  "output": 6.00,  "cache_read": 0.25},
-    "grok-4.5":                          {"input": 2.00,  "output": 6.00,  "cache_read": 0.15},
     "grok-4.3":                          {"input": 1.25,  "output": 2.50,  "cache_read": 0.16},
     # Embeddings: input tokens only. $0.20 / 1M input tokens (provider price list). No output tokens, no cache legs.
     "gemini-embedding-2":                {"input": 0.20,  "output": 0.0},
     # Decisions API: input tokens only, $0.10 / 1M; no output, no cache legs.
     "gemini-decision-1":                 {"input": 0.10,  "output": 0.0},
-    # Retired IDs, retained for historical rows only — xAI now silently serves
-    # grok-4.3 for these, so anything billed at these rates before 2026-08-14 is
-    # under-reported ~5-6x. Do not route new traffic here.
-    "grok-4-1-fast-non-reasoning":       {"input": 0.20,  "output": 0.50},
-    "grok-4-1-fast-reasoning":           {"input": 0.20,  "output": 0.50},
 }
 
 
@@ -533,19 +517,11 @@ _REALTIME_PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     "grok-voice-3.0": {
         "text_input_tokens": 0.004,
     },
-    # Deprecated by xAI; kept while the relay and main service may run different revisions - remove after rollout.
-    "grok-voice-think-fast-2.0": {
-        "text_input_tokens": 0.004,
-    },
 }
 # Per-second realtime legs: xAI bills audio by the minute and reports the billable seconds
 # itself on every response.done (`billable_audio_seconds`, XaiRealtimeAdapter._flatten_usage).
 _REALTIME_PRICING_PER_SECOND: Dict[str, Dict[str, float]] = {
     "grok-voice-3.0": {
-        "billable_audio_seconds": 0.08 / 60,
-    },
-    # Deprecated by xAI; kept while the relay and main service may run different revisions - remove after rollout.
-    "grok-voice-think-fast-2.0": {
         "billable_audio_seconds": 0.08 / 60,
     },
 }

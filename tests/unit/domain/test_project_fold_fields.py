@@ -8,6 +8,7 @@ import pytest
 
 from src.domain.project_fold import BasisRef, FoldCheck, apply_fold, parse_fold_output
 from src.domain.project_quote_span import closest_span, quoted
+from src.domain.project_template import split_fields
 from tests.unit.domain.test_project_fold import K_BARE, K_DAY, K_GOAL_BODIES, K_LOG, K_SECTIONS, K_SESSION, _k_state
 
 OWNER_TURNS = {2: "From now on   Decision Three holds, and the shed roof waits.", 4: "Fine."}
@@ -110,6 +111,58 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         assert result.ok, result.violations
         assert 'D3 Decision three · 2026-11-02 · "The roof waits No second-hand felt"' in result.state_text.splitlines()
 
+    @pytest.mark.parametrize("quote", ["the roof waits then the shed", "the rof waits than the shed"])
+    def test_a_quote_across_a_dash_and_an_emoji_passes_the_folds_own_check_whole(self, quote):
+        turns = {2: "Fine: the roof waits 🙂 —\nthen the shed.", 4: "Fine."}
+        result = _apply([_decision({"turn": 2, "quote": quote})], turns=turns)
+        assert result.ok, result.violations
+        assert 'D3 Decision three · 2026-11-02 · "the roof waits 🙂 — then the shed."' in result.state_text.splitlines()
+
+    @pytest.mark.parametrize("said, quote", [
+        ("Keep the roof · felt waits.", "the roof felt"),
+        ("Keep the roof · felt waits.", "the rof felt"),
+        ("Keep the roof · · felt waits.", "the roof felt waits"),
+        ("Keep the roof ·\n· felt waits.", "keep the roof felt"),
+    ])
+    def test_the_owners_middle_dot_stays_in_the_basis_and_splits_no_field(self, said, quote):
+        result = _apply([_decision({"turn": 2, "quote": quote})], turns={2: said, 4: "Fine."})
+        assert result.ok, result.violations
+        [line] = [line for line in result.state_text.splitlines() if line.startswith("D3 ")]
+        decision, since, basis = split_fields(line.removeprefix("D3 "))
+        assert (decision, since) == ("Decision three", "2026-11-02")
+        assert basis.strip('"') and " ".join(basis.strip('"').split()) in " ".join(said.split())
+        assert "roof" in basis and "felt" in basis
+
+    def test_a_basis_with_a_middle_dot_is_carried_unchanged_by_the_next_fold(self):
+        turns = {2: "The roof · felt waits.", 4: "Fine."}
+        first = _apply([_decision({"turn": 2, "quote": "the roof felt"})], turns=turns)
+        assert first.ok, first.violations
+        fold = {"status": "active", "sections": K_SECTIONS, "items": [], "log": [K_LOG], "keep": [],
+                "off_topic": []}
+        registries = {ledger.path: _empty() for ledger in K_BARE.registries()}
+        second = apply_fold(first.state_text, parse_fold_output(json.dumps(fold)), K_BARE, K_SESSION, K_DAY, registries=registries,
+                            project_name="Demo project", owner_turns_by_seq={2: "Fine.", 4: "Fine."})
+        assert second.ok, second.violations
+        line = 'D3 Decision three · 2026-11-02 · "The roof ·\u00a0felt"'
+        assert line in first.state_text.splitlines() and line in second.state_text.splitlines()
+
+    @pytest.mark.parametrize("space", ["\u00a0", " "])
+    def test_an_update_that_restates_a_basis_with_a_middle_dot_keeps_it(self, space):
+        # The fold is told to give every field on an update, a kept basis "as the line holds it"; a model reads the
+        # no-break space and may write a plain one back. The owner turns here do not hold the words any more.
+        first = _apply([_decision({"turn": 2, "quote": "the roof felt"})], turns={2: "The roof · felt waits.", 4: "Fine."})
+        assert first.ok, first.violations
+        update = {"op": "update", "id": "D3", "fields": {"decision": "Decision three, reworded", "since": "2026-11-02",
+                                                         "basis": f'"The roof ·{space}felt"'}}
+        fold = {"status": "active", "sections": K_SECTIONS, "items": [update], "log": [K_LOG], "keep": [],
+                "off_topic": []}
+        second = apply_fold(first.state_text, parse_fold_output(json.dumps(fold)), K_BARE, K_SESSION, K_DAY,
+                            registries={ledger.path: _empty() for ledger in K_BARE.registries()},
+                            project_name="Demo project", owner_turns_by_seq={2: "Fine.", 4: "Fine."})
+        assert second.ok, second.violations
+        assert ('D3 Decision three, reworded · 2026-11-02 · "The roof ·\u00a0felt"'
+                in second.state_text.splitlines())
+
     def test_a_quote_of_only_whitespace_is_a_shape_error(self):
         fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],
                 "off_topic": []}
@@ -175,6 +228,35 @@ class TestClosestSpan:
 
     def test_a_quote_longer_than_the_turn_takes_the_whole_turn(self):
         assert closest_span("Roof waits.", "the roof waits for spring") == "Roof waits."
+
+    @pytest.mark.parametrize("turn, quote, span", [
+        ("The roof waits — then the shed.", "waits then the", "waits — then the"),
+        ("Paint - tomorrow the shed", "paint tomorrow", "Paint - tomorrow"),
+        ("Paint it - blue - then\n— wait.", "it blue then wait", "it - blue - then — wait."),
+    ])
+    def test_an_exact_quote_across_a_dash_keeps_every_word_and_the_dash(self, turn, quote, span):
+        assert closest_span(turn, quote) == span
+
+    def test_a_misspelt_quote_across_a_dash_keeps_every_word_and_the_dash(self):
+        assert closest_span("The roof waits — then the shed.", "waits than the") == "waits — then the"
+        assert closest_span("Paint - tomorrow the shed", "pant tomorrow") == "Paint - tomorrow"
+
+    def test_a_dash_in_the_quote_is_not_counted_as_a_word(self):
+        assert closest_span("The roof waits, then the shed.", "waits — then the") == "waits, then the"
+
+    def test_a_dash_beside_the_span_is_not_copied(self):
+        assert closest_span("The roof - the shed waits - for spring", "the shed waits") == "the shed waits"
+
+    def test_a_dash_at_the_end_of_a_turn_shorter_than_the_quote_is_not_copied(self):
+        assert closest_span("Roof waits —", "the roof waits for spring") == "Roof waits"
+
+    @pytest.mark.parametrize("mark", ["🙂", "•", "…", "**", ">", "/", "«", "- - -"])
+    def test_any_word_with_no_letter_or_digit_is_copied_but_not_counted(self, mark):
+        assert closest_span(f"The roof waits {mark} then the shed.", "waits then the") == f"waits {mark} then the"
+
+    def test_a_turn_or_quote_of_dashes_only_is_none(self):
+        assert closest_span("— - —", "the roof") is None
+        assert closest_span("The roof waits.", "—") is None
 
     def test_quoted_picks_marks_the_span_does_not_hold(self):
         assert quoted("plain") == '"plain"'

@@ -175,6 +175,8 @@ _CHILD_FOLD_KEYS = ("sections", "items", "status")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
 _OTHER_LINE_BREAKS = re.compile("[\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+# A basis's own ` · `, as stored (`_kept`).
+_KEPT_SEPARATOR = FIELD_SEPARATOR[:-1] + "\u00a0"
 _SUPERSEDED_BY = re.compile(r"\b(?i:superseded\s+by)\s+(D\d+)\b")
 DECISION_PREFIX = "D"
 _DECISION_ID = re.compile(r"D\d+")
@@ -440,6 +442,8 @@ def _render_fields(edit: ItemEdit, template: ProjectTemplate, owner_turns_by_seq
             if resolved is None:
                 return None
             value = resolved
+        elif name == BASIS_FIELD:   # a kept basis restated: the model may write the no-break space back as a plain one
+            value = _kept(value)
         if breaks_fields(value):
             violations.append(FoldViolation(
                 FoldCheck.ITEM_FIELDS_INVALID, f"item {edit.item_id}: field {name!r} holds '·' where it separates "
@@ -467,7 +471,13 @@ def _resolve_basis(item_id: str, ref: BasisRef, owner_turns_by_seq: Optional[Map
             FoldCheck.DECISION_QUOTE_NOT_OWNERS, f"decision {item_id}: the quote shares no word with owner turn "
             f"{ref.turn}; point at the turn that holds the words"))
         return None
-    return quoted(span)
+    return quoted(_kept(span))
+
+
+def _kept(basis: str) -> str:
+    """`basis` with each ` · ` in it kept as text: its second space no-break, so the line is not split there. The words
+    stay whole, and the quote check (`_plain`) reads the two spaces alike."""
+    return basis.replace(FIELD_SEPARATOR, _KEPT_SEPARATOR)
 
 
 def _decision_lines(fold: FoldOutput, template: ProjectTemplate, fold_date: date,
