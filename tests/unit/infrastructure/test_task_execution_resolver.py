@@ -22,11 +22,14 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.domain.complexity_settings import ComplexitySettings, DEFAULT_COMPLEXITY_SETTINGS
+from src.domain.llm import CacheLifetime
+from src.domain.project import ProjectExecutionSetting
 from src.domain.task_complexity import TaskComplexity
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.task_execution_resolver import (
     ExecutionOverride,
     TaskExecutionResolver,
+    project_execution_override,
 )
 from src.ports.llm_port import (
     AgentExecutionContext,
@@ -386,3 +389,31 @@ def test_for_context_reads_the_lifetime_from_the_context():
     assert override.execution_context is long_ctx
     assert override.thinking_effort == "low"
     assert ExecutionOverride.for_context(_make_ctx()).cache_lifetime == CacheLifetime.STANDARD
+
+
+# --------------------------------------------------------------------------- #
+# A project's own execution setting (project_execution_override)              #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("effort", ["high", None])
+def test_a_projects_setting_resolves_through_smart_pinned_with_the_long_cache_lifetime(empty_user_config, effort):
+    """The one resolution every run of a project's model shares: the turn, the fold, the keep-alive and the coaching
+    plan check. A missing effort stays None (Smart's own default is the caller's)."""
+    asked = []
+
+    class Builder:
+        def resolve_for_task(self, agent_type, config, settings, **options):
+            asked.append((agent_type, config, settings, options))
+            return _make_ctx(f"resolved-{settings.tier.value}").model_copy(
+                update={"cache_lifetime": options["cache_lifetime"]})
+
+    setting = ProjectExecutionSetting(provider="grok", tier=PerformanceTier.BALANCED, thinking_effort=effort)
+
+    override = project_execution_override(Builder(), empty_user_config, setting)
+
+    assert (override.execution_context.model_name, override.thinking_effort) == ("resolved-balanced", effort)
+    assert (override.pinned, override.cache_lifetime) == (True, CacheLifetime.LONG)
+    assert asked == [("smart", empty_user_config,
+                      ComplexitySettings(tier=PerformanceTier.BALANCED, provider_override="grok"),
+                      {"cache_lifetime": CacheLifetime.LONG, "apply_model_pin": False, "project": True})]
