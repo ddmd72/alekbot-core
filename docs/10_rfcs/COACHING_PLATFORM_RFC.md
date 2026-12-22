@@ -900,7 +900,7 @@ built by `services(deps)` in composition with the host ports it needs):
   **awaited inside the tool call** (never a background task: Cloud Run throttles CPU once the response is sent; a test
   pins it, AR F28), for the kinds the type subscribed to; it may call host ports and its ledgers, never the kernel tool,
   so it cannot loop; a failure is logged and the write stands; `settle` replays it, so a lost call lags at most a day;
-- `on_created(project)`, `on_closed(project)`, `on_reopened(project)`, and `feed(name, project)`: the type's parts of
+- `on_created(project)`, `on_closed(project)`, `on_reopened(project)`, and `feed(project, name)`: the type's parts of
   hooks 5 and 6.
 
 #### 5.5.9 Deferred, with their slots
