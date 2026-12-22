@@ -419,3 +419,25 @@ async def test_same_day_order_is_written_order_when_the_clock_does_not_move(kit_
     stamps = [notes[f"note-{n}"]["at"] for n in (1, 2, 3)]
     assert stamps[0] < stamps[1] < stamps[2] and all(isinstance(s, datetime) and s.tzinfo is not None for s in stamps)
     assert stamps[0] >= MORNING.astimezone(timezone.utc)
+
+
+# ----------------------------------------------------------------------------- fix round
+
+
+async def test_a_value_sent_as_a_string_is_stored_as_its_fields_kind(world):
+    answer = await world.write("intake", item("set", attribute="toy:level", value="2", standing="stated"),
+                               item("set", attribute="availability", key="limit", value="3"),
+                               item("set", attribute="availability", key="sittings", value="monday, thursday"),
+                               item("observe", kind="toy:drill", fields={"reps": "12"}))
+    assert not answer.failed, answer.text
+    assert (await world.current("toy:level")).fields == {"grade": 2}
+    read = await world.store.read_projection(USER, SLUG, ("availability",))
+    availability = read.docs[DocName("availability")]
+    assert availability.value("limit").fields == {"value": 3}
+    assert availability.value("sittings").fields == {"value": ("monday", "thursday")}
+    assert world.raw("coaching_evidence")["ev-1"]["fields"] == {"reps": 12}
+
+
+async def test_a_value_string_that_does_not_parse_is_refused_with_its_kind(world):
+    answer = await world.write("intake", item("set", attribute="availability", key="limit", value="two"))
+    assert answer.failed and "field 'value' takes integer, got 'two'" in answer.text and world.values() == {}

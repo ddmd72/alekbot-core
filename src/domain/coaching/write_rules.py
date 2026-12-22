@@ -6,9 +6,11 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   takes only that set's values: a step id (`bound_for`, `phase`, `last_return.exit`), a frame or setting value, a unit
   kind, a registered break kind.
 - **Typed fields from a tool call.** A model sends JSON, so a date arrives as `yyyy-mm-dd`, a time as `hh:mm[:ss]`, a
-  whole number possibly as `2.0`, ids as a list; `coerce_fields` turns each into its declared kind before
-  `field_problems` checks it, and a value that does not parse is refused with its field's kind (§5.3.1: an unparsable
-  typed field).
+  whole number possibly as `2.0`, ids as a list; and any non-text field may arrive as a string (the declaration types a
+  field as a string when its owners' kinds disagree, and `value` is always one). `coerce_fields` turns each into its
+  declared kind before `field_problems` checks it: a string as a number (`2`, `2.5`; finite only), a whole number
+  (`2`, `2.0`), a flag (`true` or `false`, any case), a list of ids (a JSON array, or ids separated by commas), a date,
+  a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
 - **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's; a plan comes
   into force through `plan … in_force`; a span's end day and a unit result's stamped unit and attempt are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
@@ -33,9 +35,11 @@ Public interface:
 """
 from __future__ import annotations
 
+import json
+import math
 import re
 from datetime import date, time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .anchors import Anchor
 from .breaks import registered_break_kinds
@@ -53,6 +57,7 @@ CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT
 CORRECTION = "correction"
 _SPACES = re.compile(r"\s+")
 _TOPIC = re.compile(r"[^a-z0-9_-]+")
+_FLAGS = {"true": True, "false": False}
 
 
 def steps_run(descriptor: TypeDescriptor) -> Tuple[str, ...]:
@@ -68,14 +73,60 @@ def registered_sets(descriptor: TypeDescriptor) -> Mapping[str, Tuple[str, ...]]
             FROM_BREAK_KINDS: tuple(registered_break_kinds(vocabulary))}
 
 
+def _number(text: str) -> Union[int, float]:
+    """A finite number written as text: an int when it is written as one; ValueError otherwise."""
+    try:
+        return int(text)
+    except ValueError:
+        number = float(text)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {text!r}")
+    return number
+
+
+def _whole(number: Union[int, float]) -> int:
+    if isinstance(number, float):
+        if not number.is_integer():
+            raise ValueError(f"not a whole number: {number!r}")
+        return int(number)
+    return number
+
+
+def _parsed(text: str, kind: FieldKind) -> Any:
+    """A string sent for a non-text field, as its kind (the declaration types such a field as a string when its owners'
+    kinds disagree, and `value` is always one); ValueError for one that does not parse."""
+    text = text.strip()
+    if kind is FieldKind.DATE:
+        return date.fromisoformat(text)
+    if kind is FieldKind.TIME:
+        return time.fromisoformat(text)
+    if kind is FieldKind.NUMBER:
+        return _number(text)
+    if kind is FieldKind.INTEGER:
+        return _whole(_number(text))
+    if kind is FieldKind.FLAG:
+        if text.casefold() not in _FLAGS:
+            raise ValueError(f"not a flag: {text!r}")
+        return _FLAGS[text.casefold()]
+    if kind is FieldKind.IDS:
+        if text.startswith("["):
+            try:
+                ids = json.loads(text)
+            except json.JSONDecodeError as e:
+                raise ValueError(str(e)) from e
+            if not isinstance(ids, list):
+                raise ValueError(f"not a list of ids: {text!r}")
+            return tuple(ids)
+        return tuple(part.strip() for part in text.split(",") if part.strip())
+    return text
+
+
 def _coerced(value: Any, spec: FieldSpec) -> Any:
     """`value` as its field's kind; ValueError for one that does not parse as it."""
     if value is None:
         return None
-    if spec.kind is FieldKind.DATE and isinstance(value, str):
-        return date.fromisoformat(value.strip())
-    if spec.kind is FieldKind.TIME and isinstance(value, str):
-        return time.fromisoformat(value.strip())
+    if isinstance(value, str) and spec.kind not in (FieldKind.TEXT, FieldKind.ENUM):
+        return _parsed(value, spec.kind)
     if spec.kind is FieldKind.INTEGER and isinstance(value, float) and value.is_integer():
         return int(value)
     if spec.kind is FieldKind.IDS and isinstance(value, list):
