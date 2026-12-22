@@ -146,7 +146,7 @@ P12's (below).
 |---|---|
 | `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
 | `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines, then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
-| `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line and capped (the summary, the progress section), whole on a page; `quoted_whole` for the next line |
+| `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line and capped (the summary, the progress section), whole on a page; `quoted_whole` for the chat row's next line |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
 | `src/services/coaching/programme_reader.py` | one per graph (`ProjectBasis.coaching_reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings and the day's, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
@@ -191,7 +191,7 @@ so `now.md` dates as the run's summary does.
 the position and next line, today, the ids, the policies and the skipped count are never cut; every other section
 (the re-run note, the open sittings, each progress section, with the client, coming up, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
-the lines that fit, then one line saying so; `now.md` holds it whole. The next line is quoted whole; other free values
+the lines that fit, then one line saying so; `now.md` holds it whole. The chat row's next line is quoted whole (the reminder's `what` is capped); other free values
 are capped; a done progress item's value is quoted (`value_words`), so no value adds a line to the part.
 
 **The step at work** follows the latest coaching call, notes included: the store anchors the newest note per step in

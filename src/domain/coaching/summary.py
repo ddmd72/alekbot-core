@@ -13,7 +13,8 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 The agenda joins the chat row with its due kinds (P19), and the day message's row with the day plan (P13).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
-text a reader could take for an instruction; the next line of the unit plan is quoted whole, never capped.
+text a reader could take for an instruction; the chat row's next line of the unit plan is quoted whole, never capped
+(the reminder's `what` keeps the cap).
 `client/now.md` renders the same sections uncut (`uncut`).
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
@@ -312,7 +313,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         reminder = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
         what = inp.next_line[1].get("what") if inp.next_line else None
         if what:
-            reminder.append(f"{texts.NEXT_LINE} {_whole(what, uncut)}")
+            reminder.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
         return Summary("\n".join(reminder))
     if kind is RunKind.CALL_REVIEW:
         return Summary("\n".join([texts.SUMMARY_HEADER, _today(inp)]))
