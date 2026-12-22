@@ -9,6 +9,7 @@ import pytest
 from src.domain.coaching.names import Outcome, SittingStatus
 from src.domain.coaching.records import SittingRecord
 from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import sitting
 from tests.unit.coaching.write_world import DAY, World, item
 
 YESTERDAY = DAY - timedelta(days=1)
@@ -96,7 +97,7 @@ async def test_settle_closes_the_sittings_of_ended_days_by_the_box_rule_and_repl
     yesterday = world.run(days=-1)
     await world.write("toy:retest_check", item("set", attribute="toy:level", fields={"grade": 3}, standing="tested"),
                       run=yesterday)
-    opened = await world.sittings.open(yesterday, toy.SESSION, "chat", "u1:l1", YESTERDAY)
+    opened = await world.kit.open(sitting(1, on=YESTERDAY))
     await _drills(world, 12, days=-1)
     today = await world.sittings.open(world.run(), toy.SESSION, "toy:phone", "u1:l1", DAY)
     assert today == opened                         # one record open per box, whatever its day
@@ -109,7 +110,7 @@ async def test_settle_closes_the_sittings_of_ended_days_by_the_box_rule_and_repl
 
 
 async def test_settle_leaves_todays_open_sitting_open(world):
-    opened = await world.sittings.open(world.run(), toy.SESSION, "chat", "u1:l1", DAY)
+    opened = await world.kit.open(sitting(1, on=DAY))
     assert await world.sittings.settle(world.run()) == ()
     assert world.raw("coaching_sittings")[opened.envelope.id]["status"] == "open"
 

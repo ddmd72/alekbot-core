@@ -10,7 +10,7 @@ from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching.names import Modality
 from src.domain.coaching.projection import DocName
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import SLUG, USER
+from tests.support.coaching_store_kit import SLUG, USER, sitting
 from tests.unit.coaching.write_world import DAY, TURN_TEXT, FailingServices, World, item, lines
 
 
@@ -250,8 +250,7 @@ async def test_a_span_that_overlaps_another_is_refused(world):
 
 
 async def test_a_span_starting_today_closes_the_days_open_sittings_partial_in_its_transaction(world):
-    run = world.run()
-    opened = await world.sittings.open(run, toy.SESSION, "chat", "u1:l1", DAY)
+    opened = await world.kit.open(sitting(1, on=DAY))
     answer = await world.write("pause", item("add", attribute="pauses", fields={
         "start": "2027-03-08", "break_kind": "ordinary", "practice": "a_little", "contact": "may_write"}))
     assert f"the day's open sittings closed partial: {opened.envelope.id}" in answer.text
