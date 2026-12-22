@@ -1511,13 +1511,12 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   `bind_tutor` are refused as items; `send_sheet` is taken as an item and reads the files after the items before it, so
   a lesson's last results and its sheet go in one call, and the call carries every item's delivery items). Sent beside the reply on Claude or Grok, a failed `records` call holds the reply back for one repair round
   (smart_orchestrator `ENGINEERING.md` § 3 step 5), and the round's calls reach the stored turn's tool activity.
-- **The course packs** (`course_map`, `course_pack`, pure; alek-ops `designs/learning_cycle_plan.md` Ю1). A language
-  course pack is `packs/<code>/` of the type package: `pack.yaml` (`language`, `names` - one-word names the language
-  goes by, case folded, no name in two packs - and `stages`, the phrase stages, each a `topic` and its `blocks`, the
-  first stage first) and `course_map.md`. The loader carries the folder as plain text (`TypePackage.pack_files`) and
-  composition parses it at startup (`coaching_setup.learning_packs` → `course_pack.parse_packs`, P8; a stray file, a
-  missing file or a map with no part holding an item fails startup). It also reads a second layout, one record a line,
-  which no shipped pack has yet (`../coaching_learning/ENGINEERING.md`). Nothing seeds a
+- **The course packs** (`course_pack`, `pack_parse`, pure). A language course pack is `packs/<code>/` of the type
+  package, one record a line in its manifest, course map, half-levels, registers, checks and first-language layers; its
+  layout, its records and the older layout the parser still reads are in `../coaching_learning/ENGINEERING.md`. The
+  loader carries the folder as plain text (`TypePackage.pack_files`) and composition parses it at startup
+  (`coaching_setup.learning_packs` → `course_pack.parse_packs`, P8): a stray file, a missing file or a record the
+  parser cannot read fails startup. Nothing seeds a
   project from a pack or selects one by the learner's language: the seed on a profile
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
   (COACHING_PLATFORM_RFC §6.3 P5b2); the parse is only the startup check until the type is registered.
