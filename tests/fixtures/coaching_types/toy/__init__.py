@@ -115,7 +115,7 @@ RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),),
 BOXES = (
     Box(SESSION, texts=("toy-session",), activity=True, presence=True, held=True, makes_sittings=True,
         evidence_kinds=("toy:drill", "toy:remark"), origins=("chat", "toy:phone"), rule=RULE,
-        record_fields=(FieldSpec("drills", FieldKind.NUMBER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky"))),
+        record_fields=(FieldSpec("drills", FieldKind.INTEGER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky"))),
         compose=_compose),
     Box(CHECKIN, texts=("toy-checkin",), activity=True, presence=False, compose=_compose),
 )

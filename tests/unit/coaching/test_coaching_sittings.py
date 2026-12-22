@@ -3,11 +3,13 @@ toy's session box."""
 from dataclasses import replace
 from datetime import timedelta
 
-from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
+import pytest
+
 from src.domain.coaching.names import Actor, KernelCloser, Outcome, SittingStatus
 from src.domain.coaching.records import Amendment
-from src.domain.coaching.sittings import (NOT_ACTIVE, Amend, Feed, NewSitting, advance, amended, close_for_pause,
-                                          closed, late_report, open_decision, settle)
+from src.domain.coaching.sittings import (NOT_ACTIVE, Amend, Feed, NewSitting, advance, amended, amendment_problems,
+                                          close_for_pause, closed, late_report, open_decision, settle)
+from tests.fixtures.coaching_types import toy
 from tests.fixtures.coaching_types.toy import LINES, RULE, SESSION
 
 from .kit import DAY, NOON, sitting
@@ -62,7 +64,12 @@ def test_the_pointer_moves_only_to_a_line_of_the_unit_plan_in_force():
     assert advance(RULE, "u1:l3", Outcome.DONE, {}, LINES) == "u1:l3"      # past the plan: it stays
 
 
-FIELDS = (FieldSpec("drills", FieldKind.NUMBER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky")))
+BOX = toy.descriptor().box(SESSION)      # record fields: drills (integer), felt (steady · shaky)
+LATER = NOON + timedelta(days=1)
+
+
+def _late(record, actor=Actor.COACH_TURN, why="they said so the next day"):
+    return Amendment(DAY, LATER, actor, record, why)
 
 
 def _unknown():
@@ -70,20 +77,31 @@ def _unknown():
 
 
 def test_a_coach_amendment_reruns_the_boxs_outcome_over_what_the_sitting_holds():
-    late = Amendment(DAY, Actor.COACH_TURN, {"drills": 2, "felt": "steady"})
-    record = amended(_unknown(), RULE, FIELDS, late, (DRILL, DRILL))
+    late = _late({"drills": 2, "felt": "steady"})
+    record = amended(_unknown(), BOX, late, (DRILL, DRILL))
     assert (record.outcome, record.record, record.amendments) == (Outcome.DONE, {"drills": 2, "felt": "steady"},
                                                                   (late,))
 
 
 def test_a_code_amendment_keeps_the_outcome_and_none_clears_a_field():
-    first = amended(_unknown(), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"felt": "shaky"}), (DRILL,))
-    record = amended(first, RULE, FIELDS, Amendment(DAY, Actor.CODE, {"felt": None}), (DRILL, DRILL))
+    first = amended(_unknown(), BOX, _late({"felt": "shaky"}), (DRILL,))
+    record = amended(first, BOX, _late({"felt": None}, actor=Actor.CODE, why=""), (DRILL, DRILL))
     assert record.outcome is Outcome.PARTIAL and record.record == {"drills": 0} and len(record.amendments) == 2
 
 
+@pytest.mark.parametrize("record, why, problems", [
+    ({"drills": 2, "felt": "steady"}, "late report", ()),
+    ({"felt": None}, "late report", ()),                                     # None clears a field
+    ({}, "late report", ("an amendment adds at least one field",)),
+    ({"laps": 2}, "late report", ("field 'laps' is not declared",)),
+    ({"drills": 2.0}, "late report", ("field 'drills' takes integer, got 2.0",)),
+    ({"felt": "dizzy"}, "late report", ("field 'felt' takes enum of steady, shaky, got 'dizzy'",)),
+    ({"drills": 1}, " ", ("a coach amendment needs its why",)),
+])
+def test_an_amendment_is_checked_against_its_box(record, why, problems):
+    assert amendment_problems(_late(record, why=why), BOX) == problems
+
+
 def test_an_amendment_outside_the_boxs_fields_or_of_an_open_sitting_is_refused():
-    assert amended(_unknown(), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"laps": 3}), ()) == (
-        "field 'laps' is not declared",)
-    assert amended(sitting(SESSION, 1), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"drills": 1}), ()) == (
-        "an open sitting is fed, not amended",)
+    assert amended(_unknown(), BOX, _late({"laps": 3}), ()) == ("field 'laps' is not declared",)
+    assert amended(sitting(SESSION, 1), BOX, _late({"drills": 1}), ()) == ("an open sitting is fed, not amended",)

@@ -6,8 +6,6 @@ latest record holding that value. They are updated in the write's transaction by
 `supersedes` another takes its place: a superseded record is never an anchor (when the newer record no longer holds
 an anchor value, that value's anchor is dropped, as the fold of the log drops it), and same-day order is `at`.
 
-A plan record is anchored the same way, under its record kind (`plan`), since the plan step's exit is the plan itself.
-
 Exit writes read only the exiting step's anchor on its exit-write target (§5.3.7 item 2, `EXIT_WRITES`; R4): a write
 by another step, or the step's interim write elsewhere (its `bound_for` on the way), never takes its due off the agenda
 (`exit_anchor`). Every due kind's anchor is `max(anchor, the last intake's conclusion)`, so a re-intake restarts every
@@ -23,10 +21,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Dict, Mapping, Optional, Tuple, Union
+from typing import Dict, Mapping, Optional, Tuple
 
 from .names import EXIT_WRITES
-from .records import PlanRecord, ValueRecord
+from .records import ValueRecord
 
 
 @dataclass(frozen=True)
@@ -46,13 +44,12 @@ def _later(new: Anchor, old: Optional[Anchor]) -> bool:
     return old is None or (new.on, new.at) >= (old.on, old.at)
 
 
-def with_record(anchors: Anchors, record: Union[ValueRecord, PlanRecord],
-                anchor_values: Tuple[Tuple[str, str], ...] = ()) -> Anchors:
+def with_record(anchors: Anchors, record: ValueRecord, anchor_values: Tuple[Tuple[str, str], ...] = ()) -> Anchors:
     """`anchors` after `record` is written."""
     env = record.envelope
     new = Anchor(env.id, env.on, env.at)
-    values = record.fields if isinstance(record, ValueRecord) else {}
-    replaced = record.supersedes if isinstance(record, ValueRecord) else None
+    values = record.fields
+    replaced = record.supersedes
     by_step: Dict[str, Anchor] = {step: a for step, a in anchors.by_step.items() if a.id != replaced}
     if _later(new, by_step.get(env.by)):
         by_step[env.by] = new
@@ -68,9 +65,10 @@ def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str]
     `EXIT_WRITES`; a type step's `target` is its `StepUse.exit_write`). None while the step has not exited."""
     if target is None:
         exit_write = EXIT_WRITES.get(step)
-        if exit_write is None:
+        if exit_write is None or exit_write.record_kind is not None:
+            # A record kind's exit (the plan, a sitting's close) is anchored by the store, not here (§5.2.5; P10).
             return None
-        target = exit_write.target
+        target = exit_write.attribute
     projection = anchors.get(target)
     return projection.by_step.get(step) if projection is not None else None
 

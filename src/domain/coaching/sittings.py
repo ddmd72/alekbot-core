@@ -8,8 +8,9 @@ The kernel's tool opens no sitting: a type's opener reaches the sitting interfac
 - **A pause starting today** closes the day's open sittings with outcome `partial`.
 - **Settle** closes every sitting still open from a client day that ended, with the box's outcome rule (`day_end`).
 - **A late report** amends that day's latest record of the box, or opens and closes a new one when there is none. An
-  amendment (`Amendment(on, by, record)`) is checked against the box's record fields; the coach's re-runs the box's
-  outcome rule over what the sitting now holds (which ends a `sitting_outcome_unknown` due), code's keeps the outcome.
+  amendment (`Amendment(on, at, actor, record, why)`) is checked against its box's record fields, and the coach's
+  needs a reason (I10); the coach's re-runs the box's outcome rule over what the sitting now holds (which ends a
+  `sitting_outcome_unknown` due), code's keeps the outcome.
 - **The pointer** moves only by the box's `advance(pointer, outcome, record)`, and only to a line of the unit plan in
   force.
 
@@ -20,7 +21,8 @@ Public interface:
     settle(sittings, today, rules, at, written=None) -> tuple of closed records
     close_for_pause(sittings, day, at) -> tuple of closed records
     late_report(sittings, box, performed_on) -> Amend | NewSitting
-    amended(record, rule, record_fields, amendment, written) -> SittingRecord | tuple of problems
+    amendment_problems(amendment, box) -> tuple of problems
+    amended(record, box, amendment, written) -> SittingRecord | tuple of problems
     advance(rule, pointer, outcome, record, lines_in_force) -> Optional[str]
 """
 from __future__ import annotations
@@ -29,12 +31,12 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Iterable, Mapping, Optional, Tuple, Union
 
-from .extension.boxes import SittingRule, Written
-from .extension.vocabulary import FieldSpec
+from .extension.boxes import Box, SittingRule, Written
+from .extension.vocabulary import field_problems
 from .ids import sitting_key
 from .merge import merge_fields
 from .names import Actor, KernelCloser, Outcome, SittingStatus
-from .records import Amendment, SittingRecord, amendment_problems
+from .records import Amendment, SittingRecord
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
 
@@ -102,16 +104,28 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
     return _new(sittings, box, performed_on)
 
 
-def amended(record: SittingRecord, rule: SittingRule, record_fields: Tuple[FieldSpec, ...], amendment: Amendment,
+def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
+    """What is wrong with `amendment` against its box: nothing added, a field outside the box's record fields or not of
+    its kind, a coach amendment with no reason."""
+    problems = [] if amendment.record else ["an amendment adds at least one field"]
+    problems.extend(field_problems(box.record_fields, amendment.record))
+    if amendment.actor is Actor.COACH_TURN and not amendment.why.strip():
+        problems.append("a coach amendment needs its why")
+    return tuple(problems)
+
+
+def amended(record: SittingRecord, box: Box, amendment: Amendment,
             written: Written) -> Union[SittingRecord, Tuple[str, ...]]:
     """`record` with `amendment` added, or why it is refused. `written` is everything the sitting holds now, the late
     report's items included: a coach amendment's outcome is the box's rule over it."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
-    problems = amendment_problems(amendment, record_fields)
+    problems = amendment_problems(amendment, box)
     if problems:
         return problems
-    outcome = rule.outcome(record.line, written) if amendment.by is Actor.COACH_TURN else record.outcome
+    outcome = record.outcome
+    if amendment.actor is Actor.COACH_TURN and box.rule is not None:
+        outcome = box.rule.outcome(record.line, written)
     return replace(record, record=merge_fields(record.record, amendment.record), outcome=outcome,
                    amendments=record.amendments + (amendment,))
 

@@ -3,9 +3,8 @@ superseded record is never an anchor; same-day order is `at`."""
 from datetime import timedelta
 
 from src.domain.coaching.anchors import Anchor, Anchors, exit_anchor, not_before, with_record
-from src.domain.coaching.records import PlanRecord
 
-from .kit import DAY, env, value
+from .kit import DAY, value
 
 FLAT = (("result", "flat"),)
 
@@ -46,18 +45,12 @@ def test_every_anchor_is_read_no_earlier_than_the_last_intake():
     assert not_before(None, intake) == intake and not_before(old, None) == old
 
 
-def _plan(id, by="plan", minute=0):
-    return PlanRecord(envelope=env(id, "plan", by=by, minute=minute), plan_kind="programme", for_="toy:a",
-                      version=1, outline=())
 
-
-def test_an_interim_bound_for_does_not_end_the_plan_due_only_the_plan_record_does():
+def test_an_interim_bound_for_does_not_end_the_plan_due():
     interim = value("val-5", "bound_for", {"value": "plan_check"}, by="plan")
     anchors = {"bound_for": with_record(Anchors(), interim)}
     assert anchors["bound_for"].by_step["plan"].id == "val-5"     # the plan step wrote it on the way
-    assert exit_anchor(anchors, "plan") is None                   # its due is still on the agenda
-    anchors["plan"] = with_record(Anchors(), _plan("plan-7", minute=3))
-    assert exit_anchor(anchors, "plan").id == "plan-7"
+    assert exit_anchor(anchors, "plan") is None                   # its exit is the plan record, anchored by P10
 
 
 def test_a_due_reads_only_the_exiting_steps_anchor_on_its_exit_write():
