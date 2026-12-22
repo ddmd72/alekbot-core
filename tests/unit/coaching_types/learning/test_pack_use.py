@@ -206,6 +206,19 @@ def test_an_error_says_from_which_level_it_is_corrected_and_a_retired_one_is_lef
     assert "XL001" in text and "XL004" not in text
 
 
+def test_a_plans_check_reads_the_parts_of_its_half_levels_and_the_content_is_the_copys_own():
+    levels = facts(listening="A1", speaking="A1", reading="A1", writing="A1")
+    copy = dict(SPEC.copy("tt").parts)
+    assert set(SPEC.part_reads("A2", levels, tuple(copy))) == {
+        "sounds", "phrases", "grammar-a1", "grammar-a1plus", "cando-a1", "cando-a1plus", "errors-uk_ru-a1",
+        "errors-uk_ru-a1plus"}
+    assert SPEC.part_reads("A2", facts(**{skill: "beyond" for skill in SKILLS}), tuple(copy)) == ()
+    copy["grammar-a1"] = ({**copy["grammar-a1"][0], "text": "toy item as it was copied"},)
+    text = SPEC.part_for("A2", levels, copy)
+    assert "- G01 · A1 · toy item as it was copied · corrected from A1" in text.splitlines()
+    assert text == content(SPEC, "A2", levels).replace("toy item one", "toy item as it was copied")
+
+
 def test_a_course_with_no_pack_brings_no_content():
     assert content(SPEC, "A1", facts(language=None)) is None and content(SPEC, "A1", facts(language="other")) is None
 
