@@ -346,6 +346,20 @@ async def test_a_write_by_a_step_whose_skill_is_not_in_the_generation_is_noted_a
     assert set(kit.raw("coaching_notes")) == {"note-1", "note-2"}
 
 
+async def test_the_note_comes_once_per_step_in_a_run_and_again_in_the_next_run(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    handler = await _handler(hooks, _run())
+    refused = await handler(_call(item("note", topic="footing")))
+    assert refused.failed                                           # nothing written: the note is still to come
+    texts_of = [(await handler(_call(item("note", topic="footing", text=f"toy note {n}")))).result_str for n in range(3)]
+    assert ["is worked by the skill" in t for t in texts_of] == [True, False, False]
+    other = await handler(_call(item("note", topic="footing", text="toy note of the retest"), step="toy:retest_check"))
+    assert other.result_str.endswith(texts.skill_not_loaded("toy:retest_check", "toy-retest"))      # its own step
+    later = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "slack:ev-9"}))
+    assert "is worked by the skill" in (await later(_call(item("note", topic="footing", text="toy note 9")))).result_str
+
+
 async def test_no_note_when_the_history_shows_the_skill_or_the_step_has_none(kit):
     await kit.store.create_root(USER, SLUG, ROOT)
     hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})

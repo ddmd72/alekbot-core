@@ -27,7 +27,7 @@ return (P19, P21).
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
   history the run opened with nor what the run has loaded so far (`ProjectRun.skills_loaded`) is answered with a
-  `Tool note:` naming the skill; the write stands.
+  `Tool note:` naming the skill, once per step in a run; the write stands.
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
   package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
   it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
@@ -51,7 +51,7 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
@@ -188,12 +188,17 @@ class KernelRunHooks:
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded), kind)
         tally = _Tally()
+        noted: Set[str] = set()         # the steps this run was told of
 
         async def write(args: Mapping[str, Any]) -> WriteAnswer:
             answer = await self._write(coaching, args)
             tally.add(answer)
-            note = self._unread_step(package, run, str(args.get("step") or "").strip()) if answer.written else ""
-            return replace(answer, text=f"{answer.text}\n{note}") if note else answer
+            step = str(args.get("step") or "").strip()
+            note = self._unread_step(package, run, step) if answer.written and step not in noted else ""
+            if not note:
+                return answer
+            noted.add(step)
+            return replace(answer, text=f"{answer.text}\n{note}")
 
         async def finish(end: RunEnd) -> None:
             self._run_line(run, package, kind, summary, inp.skipped, tally, end)
