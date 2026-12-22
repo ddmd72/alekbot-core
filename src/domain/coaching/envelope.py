@@ -6,6 +6,7 @@ Code writes the envelope: the id, the kind, the shape's version, the client day 
 
 Public interface:
     TurnRef(id, generation, seq, attempt)   the turn a coach write came from
+    FORM_VERSION                            the shapes' version this build writes
     Envelope(...)                           the fields above
     envelope_problem(envelope, steps)       why the envelope cannot be stored, or None
 """
@@ -18,6 +19,7 @@ from typing import Collection, Optional, Tuple
 from .names import ENGINE, Actor, Flag
 
 ROLE_AGENT_PREFIX = f"{Actor.ROLE_AGENT.value}:"
+FORM_VERSION = 1      # the version of the record shapes this build writes (`form_version`)
 
 
 @dataclass(frozen=True)

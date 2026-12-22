@@ -1,0 +1,247 @@
+"""The `coaching` write tool's texts: its description, its fields' descriptions, and every answer it gives
+(COACHING_PLATFORM_RFC §5.3.1, §5.3.7). Pure: stdlib only. Code texts, shipped by deploy; every answer is a tool
+result and says `Tool note:` or `Tool error:` (CLAUDE.md: code-written text never claims the system's voice).
+
+The texts explain what a write is for before its rules: the programme's record is kept from these writes alone, so a
+model that knows why writes as it goes. They hold no example (a model copies an example literally); what must hold is
+enforced by code, and every refusal says what to send instead.
+
+Public interface:
+    COACHING_TOOL, COACHING_DESCRIPTION, PARAMS              the declaration's texts
+    call_refused(reason), call_answer(step, lines, written, refused), item line builders, the refusal reasons
+"""
+from __future__ import annotations
+
+from typing import Final, Iterable, Sequence
+
+COACHING_TOOL: Final[str] = "coaching"
+OPS: Final = ("set", "add", "observe", "note", "plan")
+
+COACHING_DESCRIPTION: Final[str] = (
+    "Writes what this coaching programme learns into its record, beside your reply. The record is the programme's "
+    "memory: what is in force about the client and the programme, the evidence each judgement rests on, notes and "
+    "plan versions. The summary you see on every turn, the pages under client/ and every count and due are computed "
+    "from it, and nothing you only say in a reply is kept once the conversation folds. So write each answer, sample or "
+    "estimate in the turn it arrives. One call carries the writes of one step: `step` names it, and every item of "
+    "`records` is written by it; writes of two steps are two calls. Each item is applied on its own, in the order "
+    "given, and answered on its own; a refused item writes nothing and says what to send instead. Code adds the dates, "
+    "ids, provenance, counts and quoted words: never write them yourself. Every item carries `why`, the reason in one "
+    "sentence. The ops: set (a value of an attribute, merged onto the value in force), add (a new entry of a list "
+    "attribute), observe (evidence of a registered kind from the client's words of this turn), note (a free note on a "
+    "topic, never read by code), plan (a plan version, saved out of force unless `in_force`).")
+
+PARAMS: Final = {
+    "step": ("The step every item of this call is written by: a step the programme runs. It becomes each record's "
+             "provenance, and the step's due and conclusion are read from it, so name the step you are working in, "
+             "not the one that comes next."),
+    "records": "The writes of this call, applied one by one in the order given.",
+    "op": "set, add, observe, note or plan.",
+    "as": ("A label of this item, unique in the call; a later item of the same call names this item's record by the "
+           "label with a leading $."),
+    "attribute": "set, add: the attribute written, by its stored name.",
+    "key": ("set: which value of the attribute: a part of a parted attribute, an entry id of a list (or the $label of "
+            "the item that added it), or the key of a keyed attribute; none for a single attribute."),
+    "fields": ("set, add, observe: the typed fields by name, as the attribute or the evidence kind declares them; a "
+               "date as yyyy-mm-dd, a time as hh:mm; on set a null clears a field and a field left out keeps its "
+               "value."),
+    "value": "set: the one field of an attribute that has a single field, given without its name.",
+    "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
+                 "keeps it provisional."),
+    "why": "The reason for this write, in one sentence. Every write carries one.",
+    "cites": "set, plan: the records this one rests on, by id or $label.",
+    "kind": "observe: the evidence kind. plan: programme_plan or unit_plan.",
+    "about": "observe, note: what the evidence or note is about, by id, $label or a pack id.",
+    "note": "observe: a short remark of yours on the evidence; the client's words are copied by code.",
+    "quote": ("observe: the client's words this evidence rests on, as they wrote them in this turn; code finds them "
+              "and stores them as written. Leave it out to keep the turn's words whole."),
+    "topic": "note: one word naming what the note is about.",
+    "text": "note: the note. plan: the plan's prose.",
+    "for": "plan: what the plan is for: the frame value of a programme plan, the unit id of a unit plan.",
+    "derived_from": "plan: the plan version this one revises, by id or $label.",
+    "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object with the plan's line "
+                "fields, in order; code numbers them."),
+    "in_force": "plan: true to bring this version into force when it is saved.",
+}
+
+# ----------------------------------------------------------------------------- the call
+
+
+def call_refused(reason: str) -> str:
+    return f"Tool error: nothing was written: {reason}."
+
+
+def _listed(names: Iterable[str]) -> str:
+    return ", ".join(names) or "none"
+
+
+def step_missing(steps: Sequence[str], bound_for: str) -> str:
+    return (f"the call names no step; name the step every item of the call is written by, one of: {_listed(steps)}; "
+            f"the programme is bound for {bound_for or 'no step yet'}")
+
+
+def step_unknown(step: str, steps: Sequence[str], bound_for: str) -> str:
+    return (f"this programme runs no step {step!r}; name one of: {_listed(steps)}; the programme is bound for "
+            f"{bound_for or 'no step yet'}")
+
+
+RECORDS_NOT_LIST: Final[str] = "records is a list of the call's writes, one object per write"
+RECORDS_EMPTY: Final[str] = "records holds no write"
+RUN_UNREAD: Final[str] = ("the programme's record could not be read when this run started, so nothing is written in "
+                          "it; tell the client their words are not yet recorded, and write them in a later turn")
+STORE_FAILED: Final[str] = "the record could not be written now"
+
+
+def call_answer(step: str, lines: Sequence[str], written: int, refused: int) -> str:
+    """The answer of a call that ran: a head line, then one line per item, in order."""
+    head = "Tool error" if refused and not written else "Tool note"
+    return "\n".join([f"{head}: {written} of {len(lines)} items written by step {step}"
+                      + (f"; {refused} refused, each says what to send instead." if refused else ".")] + list(lines))
+
+
+# ----------------------------------------------------------------------------- one item
+
+
+def item_line(index: int, op: str, text: str) -> str:
+    return f"{index}. {op}: {text}"
+
+
+def written_as(what: str, record_id: str) -> str:
+    return f"{what} written as {record_id}"
+
+
+def not_applied(what: str, record_id: str, reason: str) -> str:
+    return f"{what} kept as {record_id} but not applied: {reason}"
+
+
+def no_op(record_id: str) -> str:
+    return f"already written in this turn as {record_id}; nothing more was written"
+
+
+def item_refused(reason: str) -> str:
+    return f"not written: {reason}"
+
+
+ITEM_NOT_OBJECT: Final[str] = "an item of records is an object"
+OP_UNKNOWN: Final[str] = "op is one of set, add, observe, note, plan"
+WHY_MISSING: Final[str] = "every write carries why, its reason in one sentence"
+FIELDS_MISSING: Final[str] = "set gives fields, or value for an attribute with a single field"
+TEXT_MISSING: Final[str] = "a note gives its text"
+TOPIC_MISSING: Final[str] = "a note gives its topic, one word"
+FOR_MISSING: Final[str] = "a plan names what it is for: a frame value, or a unit id"
+TURN_TEXT_MISSING: Final[str] = ("this run carries no words of the client's, so there is nothing to observe; "
+                                 "write a note instead")
+STANDING_NOT_PROVISIONAL: Final[str] = "this step does not conclude the belief, so its standing is kept provisional"
+STANDING_WEAKER: Final[str] = "the value in force has a stronger standing in this epoch"
+
+
+def label_taken(label: str) -> str:
+    return f"the label {label!r} is already used in this call; give each item its own"
+
+
+def attribute_unknown(attribute: str) -> str:
+    return f"no attribute {attribute!r}; name an attribute the programme declares by its stored name"
+
+
+def attribute_by_code(attribute: str) -> str:
+    return f"{attribute} is written by code, never by a write"
+
+
+def attribute_by_plan(attribute: str) -> str:
+    return f"{attribute} comes into force through a plan saved with in_force, never by set"
+
+
+def not_a_list(attribute: str) -> str:
+    return f"add takes a list attribute and {attribute} is not one; use set"
+
+
+def key_needed(attribute: str) -> str:
+    return f"{attribute} takes a key: name which value of it is written"
+
+
+def part_unknown(attribute: str, parts: Sequence[str]) -> str:
+    return f"{attribute} has the parts {_listed(parts)}"
+
+
+def entry_unknown(attribute: str, key: str) -> str:
+    return f"{attribute} has no open entry {key!r}; add a new entry, or name one by its id"
+
+
+def takes_no_key(attribute: str) -> str:
+    return f"{attribute} has one value and takes no key"
+
+
+def span_overlaps(other: str) -> str:
+    return f"the span shares days with the span {other}; change that one, or give this one other days"
+
+
+def frame_unknown(frames: Sequence[str]) -> str:
+    return f"a programme plan is for a frame value: one of {_listed(frames)}"
+
+
+def key_invalid(key: str) -> str:
+    return f"the key {key!r} holds a slash or is empty"
+
+
+def fields_refused(problems: Sequence[str]) -> str:
+    return "; ".join(problems)
+
+
+def field_by_code(field_name: str) -> str:
+    return f"the field {field_name} is written by code, never by a write"
+
+
+def standing_unknown(attribute: str, standings: Sequence[str]) -> str:
+    return f"{attribute} takes a standing of {_listed(standings)}"
+
+
+def same_day(step: str, attribute: str, record_id: str) -> str:
+    return (f"step {step} already wrote {attribute} on this client day ({record_id}); a second value by the same step "
+            f"on the same day is refused unless it corrects the first, written with a why that starts with the word "
+            f"correction")
+
+
+def intake_open(unplaced: Sequence[str]) -> str:
+    return (f"intake does not conclude yet: these placed beliefs have neither a value nor not_shown in this intake: "
+            f"{_listed(unplaced)}; write each, then conclude")
+
+
+def evidence_kind_unknown(kind: str, kinds: Sequence[str]) -> str:
+    return f"no evidence kind {kind!r}; the programme registers {_listed(kinds)}"
+
+
+def source_refused(kind: str, source: str, allowed: Sequence[str]) -> str:
+    return f"{kind} is not taken from a {source} source; it takes {_listed(allowed)}"
+
+
+def modality_refused(kind: str, modality: str, allowed: Sequence[str]) -> str:
+    return f"{kind} is not taken from {modality} words; it takes {_listed(allowed)}"
+
+
+def plan_kind_unknown(kinds: Sequence[str]) -> str:
+    return f"a plan's kind is one of {_listed(kinds)}"
+
+
+# ----------------------------------------------------------------------------- what a written item says
+
+
+def set_what(attribute: str, key: str = "") -> str:
+    return f"{attribute}{':' + key if key else ''}"
+
+
+def entry_what(attribute: str, entry: str) -> str:
+    return f"{attribute} entry {entry}"
+
+
+def plan_what(kind: str, for_: str, version: int) -> str:
+    return f"{kind} for {for_}, version {version},"
+
+
+def in_force_tail(unit: str = "", attempt: int = 0, line: str = "") -> str:
+    tail = "; in force"
+    if unit:
+        tail += f"; unit {unit} opened, attempt {attempt}" + (f", next line {line}" if line else "")
+    return tail
+
+
+def sittings_closed(keys: Sequence[str]) -> str:
+    return f"; the day's open sittings closed partial: {_listed(keys)}" if keys else ""
