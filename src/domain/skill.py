@@ -405,6 +405,12 @@ def visible_skill_names(messages: Iterable[Message]) -> Dict[str, int]:
     return visible
 
 
+def skill_bodies_in(text: str) -> Tuple[str, ...]:
+    """The skills whose body a text shows (the same markers as `visible_skill_names`), sorted: a run's own tool
+    activity names the skills the run loaded (the coaching run line, COACHING_PLATFORM_RFC §5.4.7)."""
+    return tuple(sorted({name for name, _ in _BODY_MARKER_RE.findall(text or "")}))
+
+
 def render_catalog(skills: Sequence[Skill]) -> Optional[str]:
     if not skills:
         return None

@@ -42,12 +42,13 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RecordWrite, RunStart
+from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RecordWrite, RunEnd, RunStart
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from ...infrastructure.workspace_tools import (WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler,
                                              serialized)
 from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
-from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
+from ...domain.skill import (DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, skill_bodies_in,
+                             visible_skill_names)
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
     CANCEL_LONG_TURN_TOOL,
@@ -665,6 +666,32 @@ class SmartResponseAgent(BaseAgent):
                     WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
                                   fire_key=message.context.get("run_fire_key")),
                     project.slug, record_day_of(message.context.get(RECORD_DAY_KEY)), workspace_session)
+            # The run's history is read before hook 1: a coaching step's anchor line names whether its skill's body
+            # is in this generation (`skill_names`), and the turn's place is the seq the history read gives the
+            # next turn (COACHING_PLATFORM_RFC §5.3.7). Neutralised before anything reads it.
+            current_message_parts = message.context.get("current_message_parts", [])
+            history_marks: Dict[str, int] = {}
+            conversation_history = await self._load_conversation_context(
+                session_store=self.session_store,
+                session_id=history_session_id or session_id,
+                current_message_parts=current_message_parts,
+                context_window=self.chat_history_window,
+                history_window=history_window,
+                marks_out=history_marks if project_mode else None,
+            )
+            # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
+            # renders the same stamp and re-sends this message's bytes (PROJECT_CHANNELS_RFC §5.3).
+            live_message_at = conversation_history[-1].created_at if conversation_history else None
+            conversation_history, neutralised = neutralize_history(conversation_history)
+            if neutralised:
+                logger.warning("[SmartResponseAgent] neutralised %d system-tag look-alikes in history", neutralised)
+            if not project_mode:
+                # Inject behavioral anchor (information-gap + posture rules) into the
+                # latest user message — in-memory only, never persisted to history.
+                conversation_history = self._inject_user_turn_anchor(conversation_history)
+
+            clean_history = self._sanitize_tool_history(conversation_history)
+
             # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
             # and its own tools, from its template alone (one tool list per generation).
             run_start, type_tools = RunStart(), ()
@@ -675,7 +702,9 @@ class SmartResponseAgent(BaseAgent):
                 run_start = await self._project_run_hooks.run_start(view, ProjectRun(
                     user_id=prompt_user_id or "", owner_present=bool(message.context.get("interactive_delivery")),
                     context=message.context, record=record_binding, zone=self._user_timezone or "UTC",
-                    run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session)))
+                    run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session),
+                    skill_names=tuple(sorted(visible_skill_names(clean_history))),
+                    seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0)))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
@@ -769,16 +798,6 @@ class SmartResponseAgent(BaseAgent):
                 template_parts: List[str] = []    # the tokens' text the prompt was built from (the prefix key)
                 prompt_extra["template_out"] = template_parts
 
-            current_message_parts = message.context.get("current_message_parts", [])
-            history_marks: Dict[str, int] = {}
-            conversation_history = await self._load_conversation_context(
-                session_store=self.session_store,
-                session_id=history_session_id or session_id,
-                current_message_parts=current_message_parts,
-                context_window=self.chat_history_window,
-                history_window=history_window,
-                marks_out=history_marks if project_mode else None,
-            )
             # The one rule that explains a wrapped block to the model (a member's message in the history, an outside
             # bot's): the neutral tag's reminder as a static block, once, unless the email block carries it already.
             # A project's request sends its stored prefix whole (§5.3), which cannot follow one turn's history: its
@@ -807,19 +826,6 @@ class SmartResponseAgent(BaseAgent):
             clock = CURRENT_TURN_CLOCK.get()
             if clock is not None:
                 clock.snapshot_at = time.time()
-
-            # The instant the live user message is stamped with: a project turn stores it, so the next turn's history
-            # renders the same stamp and re-sends this message's bytes (PROJECT_CHANNELS_RFC §5.3).
-            live_message_at = conversation_history[-1].created_at if conversation_history else None
-            conversation_history, neutralised = neutralize_history(conversation_history)
-            if neutralised:
-                logger.warning("[SmartResponseAgent] neutralised %d system-tag look-alikes in history", neutralised)
-            if not project_mode:
-                # Inject behavioral anchor (information-gap + posture rules) into the
-                # latest user message — in-memory only, never persisted to history.
-                conversation_history = self._inject_user_turn_anchor(conversation_history)
-
-            clean_history = self._sanitize_tool_history(conversation_history)
 
             def end_last_user_message(text: str, third_party: bool = False) -> None:
                 # This turn's parts end the last user message, in memory only. In project mode they are marked
@@ -1110,24 +1116,29 @@ class SmartResponseAgent(BaseAgent):
                 NATIVE_FORMATS_KEY: to_plain(eff.ctx.provider.native_formats(eff.ctx.model_name)),
             }
 
-            delegation_result = await engine.execute(
-                call_llm=call_llm_for_engine,
-                base_request=base_request,
-                context=engine_context,
-                max_turns=clock.max_loop_turns if clock is not None else self.MAX_DELEGATION_TURNS,
-                terminal_tool="deliver_response",
-                intent_fanout=dict(self._descriptor.intent_fanout),
-                calling_agent_id=self.agent_id,
-                max_retries=self.MAX_AGENT_RETRIES,
-                retry_backoff=self.RETRY_BACKOFF_SECONDS,
-                local_tools=local_tools,
-                use_turn_clock=True,
-                turn_key=turn_key,
-                offered_intents=frozenset(item["name"] for item in offered),
-                # A refused call sent beside the reply holds the reply back once (a record the reply speaks of).
-                repair_refused_siblings=True,
-                **pilot_hooks,
-            )
+            run_ended: List[Any] = []     # the run's result once the engine returns, for hook 1's `finish`
+            try:
+                delegation_result = await engine.execute(
+                    call_llm=call_llm_for_engine,
+                    base_request=base_request,
+                    context=engine_context,
+                    max_turns=clock.max_loop_turns if clock is not None else self.MAX_DELEGATION_TURNS,
+                    terminal_tool="deliver_response",
+                    intent_fanout=dict(self._descriptor.intent_fanout),
+                    calling_agent_id=self.agent_id,
+                    max_retries=self.MAX_AGENT_RETRIES,
+                    retry_backoff=self.RETRY_BACKOFF_SECONDS,
+                    local_tools=local_tools,
+                    use_turn_clock=True,
+                    turn_key=turn_key,
+                    offered_intents=frozenset(item["name"] for item in offered),
+                    # A refused call sent beside the reply holds the reply back once (a record the reply speaks of).
+                    repair_refused_siblings=True,
+                    **pilot_hooks,
+                )
+                run_ended.append(delegation_result)
+            finally:
+                await self._finish_run(run_start, run_ended, len(clean_history))
 
             if delegation_result.failed:
                 return AgentResponse.failure(
@@ -1634,6 +1645,19 @@ class SmartResponseAgent(BaseAgent):
                     "HISTORY_VIOLATION: consecutive turns with same role "
                     f"({last_msg.role}) detected"
                 )
+
+    @staticmethod
+    async def _finish_run(run_start: RunStart, ended: List[Any], history_len: int) -> None:
+        """Hook 1's `finish` (COACHING_PLATFORM_RFC §5.7), once, when the run ends: the skills the run loaded (its own
+        `use_skill` results; none when the run raised). A failure there is logged and changes nothing."""
+        loaded: Tuple[str, ...] = ()
+        if ended:
+            result = ended[0]
+            loaded = skill_bodies_in(render_tool_activity([*result.messages[history_len:], *result.terminal_round]))
+        try:
+            await run_start.finish(RunEnd(skills_loaded=loaded))
+        except Exception as e:
+            logger.error("[SmartResponseAgent] run finish failed: %s: %s", type(e).__name__, e, exc_info=True)
 
     def _sanitize_tool_history(self, history: List[Message]) -> List[Message]:
         """Sanitize history to remove invalid tool interactions (shared with the project fold, which must send the
