@@ -72,6 +72,12 @@ async def test_an_active_programme_and_a_pause_that_ended_run_every_reminder(wor
     assert await _gate(world).decide(_note(made=MORNING - timedelta(days=20)), MORNING) is GateAnswer.RUN
 
 
+async def test_a_stopped_programme_opened_again_runs_every_reminder(world):
+    await world.programme()
+    await world.pause(DAY - timedelta(days=9), span_kind="end", break_kind="ordinary", resumes_on=DAY)
+    assert await _gate(world).decide(_note(made=MORNING - timedelta(days=20)), MORNING) is GateAnswer.RUN
+
+
 async def test_the_span_start_is_compared_in_the_clients_day_cut_at_four(world):
     await world.programme()
     await world.pause(DAY)

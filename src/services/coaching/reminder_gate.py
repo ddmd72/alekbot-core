@@ -13,34 +13,20 @@ Public interface:
     ReminderGate(projects, users, store, registry)
     decide(note, now) -> GateAnswer
 """
-from datetime import date, datetime, timezone
-from typing import Iterable, Optional
+from datetime import datetime, timezone
 
 from ...domain.agent_note import AgentNote
-from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_of
+from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
-from ...domain.coaching.names import PAUSES, SpanKind
+from ...domain.coaching.names import PAUSES
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
-from ...domain.coaching.status import ProgrammeStatus, current_span, programme_status
+from ...domain.coaching.status import status_span
 from ...domain.coaching_hooks import GateAnswer
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
 from ...ports.user_repository import UserRepository
 from ...utils.logger import logger
-
-
-def _held_by(spans: Iterable[PauseSpan], day: date) -> Optional[PauseSpan]:
-    """The span that makes `day` paused or stopped (the latest started), or None while active."""
-    spans = tuple(spans)
-    status = programme_status(spans, day)
-    if status is ProgrammeStatus.PAUSED:
-        return current_span(spans, day)
-    if status is ProgrammeStatus.STOPPED:
-        ends = [s for s in spans if s.span_kind is SpanKind.END and s.start <= day
-                and (s.ended_on is None or day < s.ended_on)]
-        return max(ends, key=lambda s: s.start) if ends else None
-    return None
 
 
 class ReminderGate:
@@ -69,7 +55,7 @@ class ReminderGate:
         read = await self._store.read_projection(note.user_id, project.slug, (PAUSES,))
         doc = read.docs.get(DocName(PAUSES))
         spans = spans_of(doc.values if doc is not None else (), registered_break_kinds(entry.descriptor.vocabulary))
-        span = _held_by(spans, client_day(now, zone, cutoff))
+        span = status_span(spans, client_day(now, zone, cutoff))
         created = note.created_at if note.created_at.tzinfo is not None else note.created_at.replace(tzinfo=timezone.utc)
         if span is not None and client_day(created, zone, cutoff) < span.start:
             logger.info("[CoachingGate] %s note %s held: made before the span %s", who, note.note_id, span.id)
