@@ -120,7 +120,7 @@ class OpenAIAdapter(LLMPort):
     #                             in the 2026-12-08 probe; its system prompt leads `input`, see
     #                             _INSTRUCTIONS_AFTER_INPUT_PREFIXES)
     # ULTRA:       gpt-6.3-astra ($8/$40, cache read 0.05x; gpt-6-astra until 2026-12-22, $10/$50 — the rollback
-    #                             target) — top of the family, released 2026-12-11; ULTRA saw no traffic in 14 days.
+    #                             target) — top of the family, released 2026-12-11.
     #                             Probed 2026-12-22 (two tiny requests): 200 with no `reasoning` field (answered with
     #                             no reasoning tokens) and 200 with effort "max"; its system prompt leads `input`
     #                             (_INSTRUCTIONS_AFTER_INPUT_PREFIXES, per the prompt-caching guide, not probed)
