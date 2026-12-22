@@ -31,7 +31,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 from .anchors import Anchor, Anchors, exit_anchor
 from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
-from .extension.vocabulary import MergeRule
+from .extension.vocabulary import EvidenceKind, MergeRule
 from .facts import Facts
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import ENGINE, INTAKE, NOT_SHOWN, Actor, RecordKind
@@ -114,10 +114,8 @@ def _in_window(env: Any, since: Optional[Anchor]) -> bool:
     return since is None or (env.on, env.at) > (since.on, since.at)
 
 
-def _counted(record: EvidenceRecord, descriptor: TypeDescriptor) -> bool:
-    kind = descriptor.vocabulary.evidence_kind(record.evidence_kind)
-    if kind is None:
-        return False
+def _counted(record: EvidenceRecord, kind: EvidenceKind) -> bool:
+    """Whether a record of `kind` counts: from a source, and in a modality, the kind takes."""
     if record.source.kind not in kind.sources:
         return False
     return not kind.modalities or record.source.modality in kind.modalities
@@ -144,8 +142,10 @@ def _attribute_item(item: ChecklistItem, descriptor: TypeDescriptor, facts: Fact
 def _evidence_item(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Tuple[EvidenceRecord, ...],
                    since: Optional[Anchor]) -> ProgressItem:
     name = f"{item.name}:{item.key}" if item.key else item.name
+    kind = descriptor.vocabulary.evidence_kind(item.name)
+    assert kind is not None, "registration refuses a checklist's undeclared evidence kind (validation.py)"
     have = sum(1 for e in evidence if e.evidence_kind == item.name and _in_window(e.envelope, since)
-               and (item.key is None or item.key in e.about) and _counted(e, descriptor))
+               and (item.key is None or item.key in e.about) and _counted(e, kind))
     if have >= item.count:
         return ProgressItem(name, ProgressState.DONE, f"{have} of {item.count}")
     return ProgressItem(name, ProgressState.OPEN, f"{have} of {item.count}" if have else "")

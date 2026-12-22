@@ -252,18 +252,16 @@ def _cut(block: _Block, limit: int) -> List[str]:
     line alone when nothing else fits (`_fit` reserves room for it)."""
     note = _note(block, limit)
     left = limit - len(note.encode("utf-8")) - 2
-    kept: List[str] = []
-    for line in block.lines:
-        weight = len(line.encode("utf-8")) if block.unit == BYTES else len(line)
-        if weight + 1 <= left:
-            kept.append(line)
-            left -= weight + 1
-            continue
-        if block.unit == BYTES or not kept:
-            piece = line.encode("utf-8")[:max(left, 0)].decode("utf-8", "ignore").rstrip()
-            if piece:
-                kept.append(piece)
-        break
+    weights = [len(line.encode("utf-8")) if block.unit == BYTES else len(line) for line in block.lines]
+    n = 0
+    while n < len(weights) and weights[n] + 1 <= left:      # a cut block never fits whole: line n is reached
+        left -= weights[n] + 1
+        n += 1
+    kept = list(block.lines[:n])
+    if block.unit == BYTES or not kept:
+        piece = block.lines[n].encode("utf-8")[:max(left, 0)].decode("utf-8", "ignore").rstrip()
+        if piece:
+            kept.append(piece)
     return [*kept, note]
 
 
@@ -296,7 +294,7 @@ def _fit(blocks: List[_Block], uncut: bool) -> Tuple[List[str], List[str]]:
             lines.extend(block.lines)
             continue
         space = room + reserve[i]
-        if _weight(block) + 1 <= block.budget and block.size <= space:
+        if not block.lines or (_weight(block) + 1 <= block.budget and block.size <= space):     # empty: no cut line
             shown = list(block.lines)
         else:
             shown = _cut(block, max(min(block.budget, space), 0))

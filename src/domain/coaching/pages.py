@@ -50,8 +50,7 @@ def _plain(text: Any) -> str:
 
 
 def _wrapped(head: str, body: str) -> List[str]:
-    if not body:
-        return [head]
+    """A record's physical lines; `body` is never empty (it starts with the record's attribute, kind or name)."""
     return [f"{head} {body[i:i + WRAP]}" for i in range(0, len(body), WRAP)]
 
 
