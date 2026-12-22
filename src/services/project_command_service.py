@@ -45,9 +45,11 @@ of a project; `bind_here` with `reopen` clears the close (`reopen_project`), set
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
 LIST names the closed projects apart, after the others.
 
-What a project's type does at a create, a close and a reopen is hook 5 (`lifecycle`, COACHING_PLATFORM_RFC §5.7,
-`domain/coaching_hooks.py`), told after a create's files and before its record, after a close's writes (where the voice
-tutor's binding went with its project) and after a reopen's writes; the no-op default does nothing.
+What a project's type does at a create, a close and a reopen is hook 5 (`lifecycle(event, project)`,
+COACHING_PLATFORM_RFC §5.7, `domain/coaching_hooks.py`), told after a create's files and before its record (with the
+record about to be stored), after a close's writes (where the voice tutor's binding went with its project) and before a
+reopen's writes; a refusal it answers stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason) and is logged and
+ignored at a create and a close; the no-op default does nothing and refuses nothing.
 
 A project of a coaching type whose programme is not registered (`ProjectPackages.coaching_refusal`, COACHING_PLATFORM_RFC
 §5.7) is refused at creation (`PROJECT_CREATE_REFUSED`) and at reopen (`PROJECT_REOPEN_REFUSED`), before anything is
@@ -69,7 +71,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple, Union
 
 from ..domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
-from ..domain.coaching_hooks import LifecycleEvent, LifecycleHook, no_lifecycle
+from ..domain.coaching_hooks import LifecycleEvent, LifecycleHook, LifecycleRefusal, no_lifecycle
 from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
@@ -411,13 +413,21 @@ class ProjectCommandService:
             queued = await self._folds.request(user_id, slug, FoldTrigger.CLOSE) if self._folds is not None else False
             await self._release(user_id, slug, {c for c in (channel_id, project.bound_channel) if c is not None})
             await self._clear_inbox(user_id, slug)
-            await self._lifecycle(LifecycleEvent.CLOSED, user_id, slug, project.template)
+            self._ignored(LifecycleEvent.CLOSED, project, await self._lifecycle(LifecycleEvent.CLOSED, project))
             logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
                         closed_as, outcome_of.value, queued)
             message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED
             return True, ProjectReply.of(message, slug=slug, project=display_name(slug, project.title),
                                          outcome=closed_as)
         return await self._applied(close())
+
+    @staticmethod
+    def _ignored(event: LifecycleEvent, project: Project, refusal: Optional[LifecycleRefusal]) -> None:
+        """A refusal hook 5 answers at a create or a close: the RFC names none there (§5.7 row 5), so it is logged and
+        the command goes on."""
+        if refusal is not None:
+            logger.warning("[ProjectCommand] %s of %s of %s: the type's refusal is ignored (%s)", event.value,
+                           project.slug, project.user_id[:8], refusal.reason)
 
     async def _release(self, user_id: str, slug: str, channels: Set[str]) -> None:
         """The project's channels made ordinary chats again (OFF's writes without its fold): each binding while it
@@ -616,6 +626,11 @@ class ProjectCommandService:
                 refused = self._packages.coaching_refusal(project.template)
                 if refused is not None:
                     return False, ProjectReply.of(UIMessage.PROJECT_REOPEN_REFUSED, slug=slug, reason=refused)
+                # Hook 5 before the reopen's write: a type that refuses it (RFC §5.7 row 5) leaves the project closed.
+                refusal = await self._lifecycle(LifecycleEvent.REOPENED, project)
+                if refusal is not None:
+                    logger.info("[ProjectCommand] reopen of %s of %s refused by its type", slug, user_id[:8])
+                    return False, ProjectReply.of(UIMessage.PROJECT_REOPEN_REFUSED, slug=slug, reason=refusal.reason)
                 if await self._store.reopen_project(user_id, slug) is not None:
                     reopened = await self._store.get_project(user_id, slug)
                     if reopened is None:
@@ -624,7 +639,6 @@ class ProjectCommandService:
                     first = self._first_status(project)
                     if first is not None:
                         await self._set_passport_status(user_id, project, first)
-                    await self._lifecycle(LifecycleEvent.REOPENED, user_id, slug, project.template)
                     extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug,
                                        project=display_name(slug, project.title))
                     logger.info("[ProjectCommand] project %s of %s reopened", slug, user_id[:8])
@@ -748,13 +762,14 @@ class ProjectCommandService:
                 return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
             if outcome is BackgroundWrite.TAKEN:
                 return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
-        await self._lifecycle(LifecycleEvent.CREATED, user_id, slug, project_type)
-        project = await self._sessions.create_project(
-            user_id, slug, project_type, setting, state_snapshot=files[folder + STATE_FILE], modules=attached,
+        project = self._sessions.new_project(
+            user_id, slug, project_type, setting, modules=attached,
             title=names.title if names is not None else None, aliases=names.aliases if names is not None else (),
             description=names.description if names is not None else None,
             modes=[ProjectModeEntry(mode=mode, since=self._clock(), generation=0,
                                     proposal=names.proposal if names is not None else None)] if mode else ())
+        self._ignored(LifecycleEvent.CREATED, project, await self._lifecycle(LifecycleEvent.CREATED, project))
+        project = await self._sessions.store_new_project(project, files[folder + STATE_FILE])
         logger.info("[ProjectCommand] project %s of %s created (%s)", slug, user_id[:8],
                     render_template(project_type, attached))
         return project

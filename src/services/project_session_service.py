@@ -65,11 +65,25 @@ class ProjectSessionService:
         generation's state snapshot, the attached `modules` (in attach order) and the owner's `title`, `aliases` and
         `description` and the `modes` history it starts with when it does not exist yet; an existing project is returned as stored (its key is never drawn again; the store
         draws the next generation's key at each cut)."""
+        return await self.store_new_project(
+            self.new_project(user_id, slug, template, execution, modules=modules, title=title, aliases=aliases,
+                             description=description, modes=modes), state_snapshot)
+
+    def new_project(self, user_id: str, slug: str, template: str, execution: ProjectExecutionSetting,
+                    modules: Sequence[AttachedModule] = (), title: Optional[str] = None, aliases: Sequence[str] = (),
+                    description: Optional[str] = None, modes: Sequence[ProjectModeEntry] = ()) -> Project:
+        """The record `create_project` stores, built and not stored, with its provenance key drawn: what a create tells
+        the project's type before the record exists (hook 5, COACHING_PLATFORM_RFC §5.7)."""
         key = self._draw_key()
-        project = Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
-                          provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules),
-                          title=title, aliases=list(aliases), description=description,
-                          modes=list(modes))
+        return Project(user_id=user_id, slug=slug, template=template, created_at=_now(), execution=execution,
+                       provenance_key=key, session=ProjectSessionState(generation_key=key), modules=list(modules),
+                       title=title, aliases=list(aliases), description=description,
+                       modes=list(modes))
+
+    async def store_new_project(self, project: Project, state_snapshot: str = "") -> Project:
+        """`project` (from `new_project`) stored with the first generation's state snapshot when the project does not
+        exist yet; an existing project is returned as stored."""
+        user_id, slug, template = project.user_id, project.slug, project.template
         if await self._store.create_project(project, state_snapshot):
             logger.info("[ProjectSession] created %s (template %s)", project.record_id, template)
             return project
