@@ -33,7 +33,7 @@ PRACTICE: Final[str] = "learning:practice"
 _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 
 BOXES: Tuple[Box, ...] = (
-    Box(LESSON, texts=("lang-lesson",), activity=True, presence=True, held=True, makes_sittings=True,
+    Box(LESSON, texts=("coach-lesson",), activity=True, presence=True, held=True, makes_sittings=True,
         evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
         closers=(SHEET, TUTOR), rule=LESSON_RULE,
         record_fields=(FieldSpec("items", FieldKind.IDS), FieldSpec("can_dos", FieldKind.IDS),

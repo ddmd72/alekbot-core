@@ -1,4 +1,4 @@
-"""The step texts of a Learning course (COACHING_PLATFORM_RFC §5.6.1, §5.6.3; `src/skills/smart/coach-*/SKILL.md`): each
+"""The step texts of a Learning course and its lesson's (COACHING_PLATFORM_RFC §5.6.1, §5.6.3; `src/skills/smart/coach-*/SKILL.md`): each
 ships, is served in a Learning project and nowhere else, stays within its size, and names only what the code declares.
 
 A text tells the model what to write by its stored name, and a name no code declares is refused in a live turn, so the
@@ -6,6 +6,7 @@ names are read out of the texts and looked up in the registry: a rename in code 
 a name of the code (an attribute, a kind, a value, a page, an op, a skill) and nothing else. The lookup is by name
 alone; that a value belongs to the attribute beside it is not checked. The wording is pinned nowhere."""
 import re
+from importlib.util import find_spec
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,6 +17,7 @@ from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULAR
 from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PlanKind
 from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
+from src.domain.coaching_types.learning import learner_record_texts as record_tool
 from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
 from src.domain.coaching_types.learning.pack import PACK_PARTS
 from src.ports.security_port import SecurityPort
@@ -25,16 +27,18 @@ from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 
 # The most a text may weigh, in characters (about four to a token). A text stays in the conversation from the turn it
 # is loaded to the next fold, so each has the room its step needs and a little to spare: the intake runs four steps of a
-# first week, the unit plan and the checks hold a method, the others answer one question.
+# first week, the unit plan, the checks and the lesson hold a method, the others answer one question. What every step
+# shares is not in them: it is the kernel's common text (`test_coaching_common_text.py`).
 SIZE = {
-    "coach-intake": 12_500,
-    "coach-unit-map": 7_500,
+    "coach-intake": 11_500,
+    "coach-unit-map": 7_000,
     "coach-plan-check": 4_500,
     "coach-unit-plan": 9_500,
     "coach-unit-end": 5_500,
     "coach-block-check": 9_000,
     "coach-review": 5_500,
     "coach-pause-return": 5_000,
+    "coach-lesson": 9_000,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 
@@ -45,11 +49,19 @@ OUTLINE_FIELDS = {"what", "lineage", "size", "success"}
 # the descriptor registers the pages, each named here must be one of them.
 ARRIVING_PAGES = {"levels.md", "words.md", "can-dos.md", "programme-items/"}
 ARRIVING_PARTS = {"order-<half>"}
+# The op `lesson` of `learner_record`: `coach-lesson` names its action and fields, which arrive with P16f. Once its module
+# is there, `test_the_lesson_op_is_still_awaited` fails: delete this set and take the names from that module.
+AWAITED_LESSON = {"close", "report", "line_ran", "cut_short", "day", "line", "homework"}
 CODE = re.compile(r"`([^`]+)`")
 
 
-def test_every_text_a_step_is_run_by_ships_and_no_other_is_held_to_a_size():
-    assert set(TEXTS) == {use.skill for use in LEARNING.steps.uses if use.skill.startswith("coach-")} == set(SIZE)
+def test_every_text_a_step_or_the_lesson_is_run_by_ships_and_no_other_is_held_to_a_size():
+    named = {use.skill for use in LEARNING.steps.uses} | {text for box in LEARNING.boxes if box.held for text in box.texts}
+    assert set(TEXTS) == {name for name in named if name.startswith("coach-")} == set(SIZE)
+
+
+def test_the_lesson_op_is_still_awaited():
+    assert find_spec("src.domain.coaching_types.learning.lesson_ops") is None
 
 
 @pytest.mark.parametrize("project_type, served", [("learning", set(SIZE)), ("goal", set()), ("area", set()),
@@ -83,7 +95,9 @@ def _names():
     """Every name a text may set in code font, but for the pages."""
     names = {coaching_tool_texts.COACHING_TOOL, "use_skill", "history", *coaching_tool_texts.OPS,
              *coaching_tool_texts.PARAMS, *(k.value for k in PlanKind), CONFIRMED, NOT_SHOWN, PROVISIONAL,
-             *OUTLINE_FIELDS, *PACK_PARTS, *ARRIVING_PARTS, "<item>:<skill>"}
+             *OUTLINE_FIELDS, *PACK_PARTS, *ARRIVING_PARTS, *AWAITED_LESSON, "<item>:<skill>",
+             record_tool.LEARNER_RECORD_TOOL, *record_tool.LEARNER_OPS, *record_tool.LEARNER_PARAMS,
+             *record_tool.FIELD_MEANINGS}
     names |= {skill.name for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if "learning" in skill.project_types}
     names |= {value for values in registered_sets(LEARNING).values() for value in values}
     for vocabulary in (KERNEL_VOCABULARY, LEARNING.vocabulary):

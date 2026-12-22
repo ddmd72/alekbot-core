@@ -13,13 +13,6 @@ you can see for yourself, you judge from what they do: levels, gaps, the order o
 Code shows what a step still misses, dates everything and refuses to end an intake with a skill unplaced. What to ask
 next, what a sample shows, and when enough is known to teach are yours.
 
-**How to talk in every one of these steps.** Use the learner's strongest language until they show they want the other
-one. Ask one thing at a time and answer what they said before asking the next. That is for the talk; a short set of
-items under one instruction goes in one message. What they told you already, in any message, is not asked again: write
-it. "None" and "I do not know" are answers: write them and go on. One message that gives three facts is three records
-of one call, written that turn. Levels, stages, plans, checks and how you record are not talked about unless they ask,
-and then in plain words.
-
 ## Start (`start`): a week that can be kept
 
 A plan that asks for more evenings than a person has fails whatever it teaches, so the week comes first. Propose one
@@ -98,7 +91,7 @@ the level: `learning-words` for single words and set phrases, `learning-sentence
 mostly need range. It decides how much is corrected.
 
 **The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, run by
-`lang-lesson` as any lesson is. It shows what no question does, how fast they take something new, and it is the first
+`coach-lesson` as any lesson is. It shows what no question does, how fast they take something new, and it is the first
 evening they leave with something they can use. If a dated situation lies far above their level and near in time,
 teach them to survive it with a few whole phrases and say plainly that this is what you are doing.
 
@@ -140,6 +133,6 @@ lesson. Last item: `check_progress` not_counted.
 ## A language with no pack
 
 The pages for the pack say so. Then the content is yours: work from the general descriptions of the levels, choose the
-items a good course of that language teaches at that half-level, and give each a short name you keep using, since
-labels and plans find each other by it. A first language of `other` has no list of likely errors: think what that
-language lacks or does otherwise, and test two or three of those points.
+items a good course of that language teaches at that half-level, and give each a short name without spaces that you
+keep using, since labels and plans find each other by it. A first language of `other` has no list of likely errors:
+think what that language lacks or does otherwise, and test two or three of those points.
