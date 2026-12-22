@@ -13,7 +13,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - the intake-complete fact is a declared type fact;
 - every named predicate has a function;
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
-- a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id);
+- a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
+  are the kernel's two, and it is chosen by attributes that keep one document each;
 - no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
 An unknown policy override fails when the registry resolves the switches (`registry.py`).
 
@@ -35,8 +36,8 @@ from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import Attribute, KeyKind, Vocabulary
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
-                    KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS,
-                    SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser, Modality, RecordKind)
+                    KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACKAGE_SEPARATOR,
+                    PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser, Modality, RecordKind)
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
@@ -145,6 +146,11 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"box {b.id}: closer {closer!r} is named twice")
     if d.pack.copy_points and not d.pack.parts:
         say("pack: a pack that is copied names the parts of a copy")
+    for point in sorted(set(d.pack.copy_points) - {PACK_COPY_AT_START, PACK_COPY_AT_FRAME}):
+        say(f"pack: {point!r} is no copy point")
+    for name in d.pack.select_by:       # the commit reads each attribute's one document
+        if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(v)):
+            say(f"pack: select_by {name!r} is no attribute with one document")
     for part in sorted({p for p in d.pack.parts if "/" in p or not p}):
         say(f"pack: part {part!r} is no document id")
     for part in _repeated(d.pack.parts):
