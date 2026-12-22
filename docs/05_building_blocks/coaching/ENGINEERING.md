@@ -52,7 +52,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
-| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`) and its `SittingAnswer`, what a type's services call (exported by `api.py`) |
+| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
 
@@ -171,11 +171,20 @@ open and the day's sittings. A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.
 
+**What a type's own tool gets of the kernel (P16f).** Hook 1's kernel part hands the type's part, which runs after it, the
+programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun` and the same counted write
+the `coaching` tool uses), None when the project has none. Composition gives the type the `SittingInterface`
+(`CoachingKernel.sittings`). `standing` says where a box stands (status, `bound_for`, the last weeks' sittings, the
+pointer and the unit plan's lines, stamped by the kernel, so a type never makes a stamp); `look` is the view an open
+sitting would be judged by now; `feed` merges record fields onto the open sitting and judges nothing. None of the three
+moves the pointer. A sitting opened with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads
+about 40 documents over a full window, at the call and never at a run's start.
+
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
-row and stays held, an owner question below; an open pause, or a stop, is ended by its `resumes_on`, which the tool's texts and the summary say); the types' own handlers (P16f; the startup half of the
-type-facts check is built, P16a); handing the sitting interface to a type's tool (P16f). The gate pages, the re-run
+row and stays held, an owner question below; an open pause, or a stop, is ended by its `resumes_on`, which the tool's texts
+and the summary say). The gate pages, the re-run
 note, the summary and `TurnRef.seq` are
 P12's (below).
 
