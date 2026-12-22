@@ -368,3 +368,30 @@ def test_a_line_that_is_none_of_the_plan_or_that_code_closes_with_is_not_taken()
     assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u9:l1"})) is None
     assert _pointer(_shut(_at(), *BOTH, report={**YES, "next_line": "u9:l1"})) is None
     assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u1:l2"}, closer="day_end")) is None
+
+
+def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_takes():
+    """The toy's line takes the left side alone; the trial, whose line has no fields, takes everything."""
+    asked = []
+
+    def takes(line_fields, evidence):
+        asked.append(line_fields)
+        return evidence.fields["side"] == "left"
+
+    box = replace(COVER, rule=replace(COVER.rule, takes=takes))
+    first = replace(_shut(_at(), report=YES).record, closed_at=NOON + timedelta(minutes=30))
+    second = replace(_at("u1:l2"), seq=2, opened_at=NOON + timedelta(minutes=60),
+                     envelope=replace(_at().envelope, id="second", turn=TurnRef("t-open", 1, 0, 1)))
+    said = (_side("left", minute=5), _side("right", minute=10), _side("left", minute=20, turn="t-open"),
+            _side("left", minute=40))
+
+    def sees(rule_box, before):
+        shut = closed(second, rule_box, Act("toy:close", NOON + timedelta(minutes=90), "t-close"),
+                      SittingRead(said, PLAN, (before,)))
+        return [e.id for e in shut.view.evidence]
+
+    assert sees(box, first) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
+    assert asked and all(fields == PLAN.outline[0] for fields in asked)
+    assert sees(COVER, first) == ["ev-left-0-20", "ev-left-0-40"]                # by default a line takes everything
+    assert sees(box, replace(first, line="trial")) == ["ev-left-0-20", "ev-left-0-40"]
+    assert sees(box, replace(first, line=replace(first.line, plan="plan-0"))) == ["ev-left-0-20", "ev-left-0-40"]

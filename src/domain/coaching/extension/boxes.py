@@ -10,6 +10,9 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
   every close (the type's closer, the day's end, a pause, whose outcome code keeps `partial`) and at a late report's
   amendment. `done` says that the line was gone through, never that the client has learnt it: what they can do is what
   the evidence and the type's own beliefs say;
+- `takes(line_fields, evidence)`: whether a line keeps for itself what was written before its sitting closed; what it
+  does not take stays free for a later sitting of the day (`sittings.py`, "Which evidence is a sitting's"). Everything,
+  unless the type says otherwise;
 - `advance(view, verdict)` names the line to take next: an id of `view.lines`, or None when none is left. When the
   pointer moves at all, and where it may move to, is `sittings.py`'s (its table);
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
@@ -81,11 +84,16 @@ class Verdict:
     flags: Tuple[Flag, ...] = ()
 
 
+def _everything(line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class SittingRule:
     opens_on: Tuple[Opener, ...]
     judge: Callable[[SittingView], Verdict]
     advance: Callable[[SittingView, Verdict], Optional[str]]
+    takes: Callable[[Mapping[str, Any], SittingEvidence], bool] = _everything
 
 
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:

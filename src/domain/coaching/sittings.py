@@ -15,7 +15,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 |---|---|---|---|
 | open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
-| record (evidence) | nothing is written in it; the evidence of its day is its own from the close of the box's sitting before it that day (none: from the day's start) to its close, and that of the turns that open, close and amend it | stays | same |
+| record (evidence) | nothing is written in it; the evidence of its day is its own up to its close, but for what a sitting of the box closed before its opening that day had taken; and that of the turns that open, close and amend it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
 | the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
 | the same, the report naming `next_line` | as its outcome says | from any line of the plan in force to the line named, unless a later day of the box has run | as its outcome says |
@@ -43,14 +43,16 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 4. An amendment and a late report never undo the move of a later sitting.
 5. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
 
-**Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written after
-the last close of a sitting of the box before its opening that day, or from the day's start when there is none, up to
-its own close. So an answer the coach wrote before opening the sitting, or before reporting it, is not lost: its quote
-could not be written again later. Also what the turn that opened it wrote (a turn's records are written in the order the
-coach sends them, so some of a lesson's may come before the close of the one before). Which of it says anything about
-the line is the rule's to tell. What the turns that closed and amended it write is its own too, whatever the day it
-carries: a late report is told on a later day than its sitting's. The record keeps those turns'
-ids, so a later amendment still counts it.
+**Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written up to its
+own close, but for what an earlier sitting took. So an answer the coach wrote before opening the sitting, or before
+reporting it, is not lost: its quote could not be written again later. A sitting of the box that closed before this one
+opened that day took, of what was written before its close, what the box's rule says its line takes (`SittingRule.takes`:
+everything, unless the type says otherwise); an answer to this one's line written while that one was open is this one's.
+A trial, and a line whose plan version is not the one read, took everything. Also what the turn that opened the sitting
+wrote (a turn's records are written in the order the coach sends them, so some of a lesson's may come before the close of
+the one before). Which of it says anything about the line is the rule's to tell. What the turns that closed and amended
+it write is its own too, whatever the day it carries: a late report is told on a later day than its sitting's. The record
+keeps those turns' ids, so a later amendment still counts it.
 
 **Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
 version, unit, attempt and line, before this one, back to the first of two bounds. One is the line's last `done`: a line
@@ -189,24 +191,40 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
 # ----------------------------------------------------------------------------- what a rule sees
 
 
+def _line_fields(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> Optional[Mapping[str, Any]]:
+    """The fields of `line` in `plan`; None for the trial, and when that plan holds no such line."""
+    if plan is None or not isinstance(line, SittingLine) or line.plan != plan.envelope.id:
+        return None
+    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line)
+
+
+def _seen(e: EvidenceRecord) -> SittingEvidence:
+    return SittingEvidence(e.envelope.id, e.evidence_kind, e.fields, e.about, e.envelope.at)
+
+
 def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> Tuple[SittingEvidence, ...]:
     """The sitting's evidence (module docstring), in written order. For a record not closed yet the close is `act`."""
     opened = record.envelope.turn.id if record.envelope.turn is not None else ""
     until = record.closed_at if record.closed_at is not None else act.at
     told = {act.turn, record.closed_turn, *(a.turn for a in record.amendments)}
-    since = max((s.closed_at for s in _of(read.sittings, record.box, record.performed_on)
-                 if s.seq < record.seq and s.closed_at is not None and s.closed_at <= record.opened_at), default=None)
+    before = tuple((s.closed_at, _line_fields(s.line, read.plan))
+                   for s in _of(read.sittings, record.box, record.performed_on)
+                   if s.seq < record.seq and s.closed_at is not None and s.closed_at <= record.opened_at)
+
+    def taken(e: EvidenceRecord) -> bool:
+        return any(e.envelope.at < closed_at and (fields is None or box.rule is None or box.rule.takes(fields, _seen(e)))
+                   for closed_at, fields in before)
 
     def belongs(e: EvidenceRecord) -> bool:
         turn = e.envelope.turn.id if e.envelope.turn is not None else ""
         if turn and turn in told:
             return True
-        started = since is None or e.envelope.at >= since or bool(turn and turn == opened)
-        return e.envelope.on == record.performed_on and started and e.envelope.at <= until
+        return e.envelope.on == record.performed_on and e.envelope.at <= until and (
+            bool(turn and turn == opened) or not taken(e))
 
     found = [e for e in read.evidence if e.evidence_kind in box.evidence_kinds and belongs(e)]
     found.sort(key=lambda e: (e.envelope.at, e.envelope.id))
-    return tuple(SittingEvidence(e.envelope.id, e.evidence_kind, e.fields, e.about, e.envelope.at) for e in found)
+    return tuple(_seen(e) for e in found)
 
 
 def _when(s: SittingRecord) -> Tuple[date, datetime]:
@@ -235,12 +253,9 @@ def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, .
 
 
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
-    lines: Tuple[str, ...] = ()
-    fields: Mapping[str, Any] = {}
-    if read.plan is not None and isinstance(record.line, SittingLine):
-        lines = line_ids(read.plan.for_, read.plan.outline)
-        if record.line.line in lines:
-            fields = read.plan.outline[lines.index(record.line.line)]
+    planned = read.plan is not None and isinstance(record.line, SittingLine)
+    lines = line_ids(read.plan.for_, read.plan.outline) if read.plan is not None and planned else ()
+    fields = _line_fields(record.line, read.plan) or {}
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=fields, lines=lines, evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
