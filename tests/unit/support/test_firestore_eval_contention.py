@@ -132,3 +132,76 @@ async def test_switched_off_gathered_transactions_do_not_interleave(db, monkeypa
     calls = [increment(db) for _ in range(6)]
     assert await asyncio.gather(*(call() for call in calls)) == [1, 2, 3, 4, 5, 6]
     assert [len(call.runs) for call in calls] == [1] * 6                 # each ran alone: no contention at all
+
+
+async def test_a_younger_commit_on_a_document_an_older_one_read_waits_and_commits_once(db):
+    col = db.collection("c")
+    col.docs.update({f"doc-{n}": {"n": n} for n in range(1, 7)})
+    older_runs = []
+
+    @firestore.async_transactional
+    async def older(tx):
+        older_runs.append(1)
+        for doc_id in ["doc-a"] + [f"doc-{n}" for n in range(1, 7)]:     # the younger commits while these run
+            await col.document(doc_id).get(transaction=tx)
+        tx.update(col.document("doc-b"), {"n": 7})
+
+    younger = increment(db)
+    _, landed = await asyncio.gather(older(db.transaction()), younger())
+    assert landed == 1 and len(younger.runs) == 1 and len(older_runs) == 1     # it waited, it never aborted
+    assert col.docs["doc-a"]["n"] == 1 and col.docs["doc-b"]["n"] == 7
+
+
+async def test_a_wounded_older_transaction_stops_blocking_a_younger_commit(db, monkeypatch):
+    monkeypatch.setattr(firestore_eval, "_LOCK_WAIT_S", 0.5)
+    col = db.collection("c")
+    held, younger_done = asyncio.Event(), asyncio.Event()
+
+    @firestore.async_transactional
+    async def oldest(tx):                                                # wounds the middle one through doc-b
+        snap = await col.document("doc-b").get(transaction=tx)
+        await held.wait()
+        tx.update(col.document("doc-b"), {"n": snap.to_dict()["n"] + 1})
+
+    @firestore.async_transactional
+    async def middle(tx):                                                # holds doc-a until the younger is done
+        await col.document("doc-b").get(transaction=tx)
+        await col.document("doc-a").get(transaction=tx)
+        held.set()
+        await younger_done.wait()
+        tx.update(col.document("doc-b"), {"n": 10})
+
+    younger = increment(db)
+
+    async def run_younger():
+        try:
+            return await younger()
+        finally:
+            younger_done.set()
+
+    await asyncio.gather(oldest(db.transaction()), middle(db.transaction()), run_younger())
+    assert len(younger.runs) == 1 and col.docs["doc-a"]["n"] == 1      # no wait for the wounded one's locks
+
+
+async def test_a_commit_that_waits_on_a_deadlock_aborts_after_the_bound(db, monkeypatch):
+    monkeypatch.setattr(firestore_eval, "_LOCK_WAIT_S", 0.02)
+    col = db.collection("c")
+    younger_done = asyncio.Event()
+
+    @firestore.async_transactional
+    async def older(tx):
+        await col.document("doc-a").get(transaction=tx)
+        await younger_done.wait()                                        # waits for the younger: a deadlock
+
+    younger = increment(db)
+
+    async def run_younger():
+        try:
+            return await younger()
+        finally:
+            younger_done.set()
+
+    _, outcome = await asyncio.gather(older(db.transaction()), run_younger(), return_exceptions=True)
+    assert isinstance(outcome, ValueError) and isinstance(outcome.__cause__, Aborted)
+    assert "lock wait" in str(outcome.__cause__) and len(younger.runs) == 5
+    assert col.docs["doc-a"]["n"] == 0
