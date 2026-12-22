@@ -7,7 +7,8 @@ import json
 from typing import List
 from unittest.mock import AsyncMock, MagicMock
 
-from src.domain.coaching_types.learning.voice_lesson_note import LESSON_NOTE
+from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, Collect
+from src.domain.coaching_types.learning.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, NOTE
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.ports.realtime_session_port import RealtimeSessionEvent as E
@@ -16,6 +17,9 @@ from tests.unit.services.test_voice_session_live_text import _Call, _lines
 
 _XAI = VOICE_PROVIDER_PROFILES["xai"].session
 _TOOLS = [{"name": "delegate_to_specialist", "description": "d", "parameters": {"type": "object"}}]
+# The call carries `lesson_note` as a call-local tool (COACHING_PLATFORM_RFC §6.6): the relay no longer answers it by
+# name from a config without the key (P8).
+_NOTE_CONFIG = {CALL_LOCAL_TOOLS_FIELD: [Collect({"name": LESSON_NOTE}, (NOTE,), LESSON_NOTE_OK).to_config()]}
 _NOTE_ONE = "note one"
 _NOTE_TWO = "note two"
 
@@ -50,7 +54,8 @@ async def _run(session, seconds=0.3, voice=_XAI):
     """One tutor call (xAI turns by default; `voice=None`: the legacy relay-owned session, whose barge-in cancels the
     active response); returns the control plane mock and the call's state."""
     control = AsyncMock()
-    config = {"instructions": "you are Lelik", "user_id": "u1", "account_id": "a1", "tools": _TOOLS, "mode": "tutor"}
+    config = {"instructions": "you are Lelik", "user_id": "u1", "account_id": "a1", "tools": _TOOLS, "mode": "tutor",
+              **_NOTE_CONFIG}
     if voice is not None:
         config["voice"] = voice.to_dict()
     control.fetch_session_config.return_value = config
@@ -219,7 +224,7 @@ class TestSpeech:
 
 
 async def test_the_note_reaches_the_page_as_a_note_line_after_the_reply_that_carried_it():
-    call = await _Call("tutor").start()
+    call = await _Call("tutor", extra=_NOTE_CONFIG).start()
     answered: List[tuple] = []
 
     async def submit(call_id, output):

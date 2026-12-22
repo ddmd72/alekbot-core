@@ -92,7 +92,7 @@ class _Alerts:
 class _Call:
     """One web call in `mode` with the page's control socket attached."""
 
-    def __init__(self, mode: str, provider: str = "xai") -> None:
+    def __init__(self, mode: str, provider: str = "xai", extra: Optional[dict] = None) -> None:
         self.hub = CallControlHub()
         self.provider = _Provider()
         self.playback = PlaybackTracker()
@@ -101,7 +101,7 @@ class _Call:
         config = {
             "instructions": "you are Lelik", "user_id": "usr-1", "account_id": "acc-1", "tools": [],
             "call_kind": "web", "mode": mode, "voice": VOICE_PROVIDER_PROFILES[provider].session.to_dict(),
-            "control_token_sha256": control_token_digest(TOKEN)}
+            "control_token_sha256": control_token_digest(TOKEN), **(extra or {})}
         self.service = VoiceSessionService(
             realtime_session_factory=lambda spec: self.provider, control_plane=_ControlPlane(config),
             alert_sink=_Alerts(), control=VoiceControl(self.hub), ask_tick_s=0.005, live_text_tick_s=0.005)
