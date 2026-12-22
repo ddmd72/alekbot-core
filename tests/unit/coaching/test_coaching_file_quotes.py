@@ -22,7 +22,7 @@ from src.infrastructure.agent_coordinator import _specialist_context
 from src.services.coaching.write_service import CoachingWriteService
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER
-from tests.unit.coaching.write_world import World, item
+from tests.unit.coaching.write_world import DAY, World, item
 
 FILE = "toy-file-7"
 FILE_TEXT = "Toy line one.\nLeft was marked, and then left again.\nToy line three."
@@ -37,7 +37,8 @@ async def world(kit_db):
 
 
 def _run(world, turn="call-1", text=FILE_TEXT, file=FILE, **changes):
-    return replace(world.run(turn, text="", **changes), file_id=file, file_text=text)
+    days = changes.pop("days", 0)
+    return replace(world.run(turn, text="", days=days), file_id=file, file_text=text, **changes)
 
 
 def _swing(quote=MARKED, reps=9, side="left", **fields):
@@ -96,6 +97,23 @@ async def test_other_words_fields_kind_or_file_are_another_record(world, second,
     kinds_taken = toy.descriptor().vocabulary.evidence_kind(second["kind"]).sources
     assert answer.failed is ("file_quote" not in kinds_taken)
     assert len(world.raw("coaching_evidence")) == (1 if answer.failed else 2)
+
+
+async def test_a_quote_longer_than_what_is_stored_is_known_again(world):
+    long = " ".join(f"word{n}" for n in range(500))
+    for turn in ("call-1", "call-2"):
+        answer = await world.write("intake", _swing(long), run=_run(world, turn, text=f"Before. {long} After."))
+        assert not answer.failed, answer.text
+    [kept] = world.raw("coaching_evidence").values()
+    assert len(kept["answer_text"]) <= 2000 < len(long)
+
+
+async def test_the_file_read_again_on_a_later_day_is_known_by_the_day_it_is_about(world):
+    """A call reviewed again days later: the run dates by the call's day, where the first review's records are."""
+    await world.write("intake", _swing(), run=_run(world, record_day=DAY))
+    await world.write("intake", _swing("Toy line one"), run=_run(world, "chat-9", file="toy-file-9", days=2))
+    again = await world.write("intake", _swing(), run=_run(world, "call-2", days=5, record_day=DAY))
+    assert texts.no_op_file("ev-1") in again.text and len(world.raw("coaching_evidence")) == 2
 
 
 async def test_a_turns_quote_of_the_same_words_is_no_quote_of_the_file(world):

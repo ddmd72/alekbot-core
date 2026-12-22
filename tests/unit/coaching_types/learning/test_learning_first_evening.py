@@ -1,0 +1,87 @@
+"""The first evening of a course, before any call exists (COACHING_PLATFORM_RFC §5.5.2, §5.3.7), on Learning's own
+declarations and the kernel's write tool: what the learner types counts for writing and reading, nothing they do in the
+chat counts for speaking, and the intake still concludes, with speaking not shown; a call's text gives the speaking
+sample later. Learning is not registered, so nothing here runs live. Every value is invented."""
+from dataclasses import replace
+
+import pytest
+
+from src.adapters.firestore_coaching_store import FirestoreCoachingStore
+from src.domain.coaching.envelope import TurnRef
+from src.domain.coaching.names import Modality
+from src.domain.coaching.records import ProgrammeRoot
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.run import CoachingRun
+from src.domain.coaching.step_at_work import progress
+from src.domain.coaching.store_schema import StoreSchema
+from src.domain.coaching.validation import TypeAssets
+from src.services.coaching.after_write import AfterWriteDispatch
+from src.services.coaching.programme_reader import ProgrammeReader
+from src.services.coaching.write_service import CoachingWriteService
+from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER
+from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
+from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING, OWED, SERVED
+
+TYPED = "Texto de prueba, escrito."
+SAID = "Línea uno de prueba.\nLínea dos de prueba."
+EVERYTHING = SERVED.skills | set(OWED)
+SKILLS = ("listening", "reading", "speaking", "writing")
+
+
+class Course:
+    def __init__(self, db) -> None:
+        self.db = db
+        self.registry = CoachingRegistry.build([TypeRegistration(LEARNING, assets=TypeAssets(EVERYTHING, EVERYTHING))])
+        self.store = FirestoreCoachingStore(db, PROJECTS, CLIENT_DAYS, StoreSchema.of([LEARNING]))
+        self.writes = CoachingWriteService(self.store, self.registry, AfterWriteDispatch({}).dispatch, clock=Clock())
+        self.turns = 0
+
+    async def write(self, *records, **changes):
+        self.turns += 1
+        run = CoachingRun(user_id=USER, slug=SLUG, package="learning", zone=ZONE, now=MORNING, origin="chat",
+                          turn=TurnRef(f"t-{self.turns}", 1, 0, 1), turn_text=TYPED)
+        return await self.writes.write(replace(run, **changes), {"step": "intake", "records": list(records)})
+
+    async def samples(self):
+        inp = await ProgrammeReader(self.store, self.registry, {}).read(USER, SLUG, "learning", DAY, DAY)
+        items = progress("intake", LEARNING, inp.facts, inp.epoch, inp.evidence, None)
+        return {i.name.rsplit(":", 1)[-1]: i.state.value for i in items if i.name.startswith("learning:sample:")}
+
+
+@pytest.fixture
+async def course(kit_db):
+    c = Course(kit_db())
+    await c.store.create_root(USER, SLUG, ProgrammeRoot(package="learning", form_version=1, created_at=MORNING,
+                                                        start_on=DAY))
+    opened = await c.write(item("set", attribute="bound_for", value="intake"))
+    assert not opened.failed, opened.text
+    return c
+
+
+def _sample(skill, **fields):
+    return item("observe", kind="learning:sample", fields={"skill": skill, "help": "alone"}, **fields)
+
+
+async def test_typed_words_are_a_sample_of_writing_and_reading_and_never_of_speaking(course):
+    answer = await course.write(_sample("writing"), _sample("reading"), _sample("speaking"))
+    assert answer.refused == 1
+    assert "learning:sample with skill speaking is not taken from a turn source; it takes file_quote" in answer.text
+    spoken = await course.write(*(_sample(skill) for skill in SKILLS), modality=Modality.SPOKEN)
+    assert spoken.refused == 4 and spoken.text.count("is not taken from spoken words; it takes typed") == 4
+    assert await course.samples() == {"listening": "open", "reading": "done", "speaking": "open", "writing": "done"}
+
+
+async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the_sample_later(course):
+    for skill in ("listening", "reading", "writing"):
+        placed = await course.write(item("set", attribute="learning:level", key=skill, fields={"value": "A1"}))
+        assert not placed.failed, placed.text
+    await course.write(item("set", attribute="learning:first_language", fields={"value": "other"}))
+    early = await course.write(item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
+    assert early.failed and "learning:level:speaking" in early.text
+    said = await course.write(item("set", attribute="learning:level", key="speaking", standing="not_shown"),
+                              item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
+    assert not said.failed, said.text
+    call = await course.write(_sample("speaking", quote="linea uno de prueba"),
+                              _sample("writing", quote="linea dos de prueba"), file_id="toy-call-1", file_text=SAID)
+    assert call.refused == 1 and "with skill writing is not taken from a file_quote source; it takes turn" in call.text
+    assert (await course.samples())["speaking"] == "done"

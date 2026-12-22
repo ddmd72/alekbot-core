@@ -96,7 +96,18 @@ async def test_a_read_over_its_limit_gives_the_first_and_the_page_says_so(world,
     assert "label heel-walk new" in lines and not any("one-leg" in line for line in lines)
     assert lines[-1] == texts.page_cut(("toy:skill_label",), 1) and "log row-1" in lines
     world.services.log = ({"id": "row-1"}, {"id": "row-2"})
-    assert (await _open(world))[-1] == texts.page_cut(("toy:skill_label", "log"), 1)
+    lines = await _open(world)
+    assert lines[-1] == texts.page_cut(("toy:skill_label", "log"), 1) and "log row-1" in lines and "log row-2" not in lines
+
+
+async def test_a_record_this_version_cannot_show_still_tells_a_cut_page(world, monkeypatch):
+    """The key left out may be the readable one: the page holds one label and says there are more."""
+    monkeypatch.setattr(page_reads, "PAGE_READ_LIMIT", 1)
+    monkeypatch.setattr(client_pages, "PAGE_READ_LIMIT", 1)
+    await _filled(world)
+    world.kit.raw("coaching_current/toy:skill_label/keys")["one-leg"]["values"][0]["kind"] = "a later kind"
+    lines = await _open(world)
+    assert "label heel-walk new" in lines and lines[-1] == texts.page_cut(("toy:skill_label",), 1)
 
 
 async def test_a_page_costs_its_own_reads_and_another_page_none_of_them(world):

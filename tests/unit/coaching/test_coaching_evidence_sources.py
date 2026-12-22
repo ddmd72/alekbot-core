@@ -155,3 +155,11 @@ def test_startup_refuses_a_checklist_key_no_record_can_have():
     d = replace(CLEAN, steps=replace(CLEAN.steps, uses=uses))
     assert descriptor_problems(d, TypeAssets(skills=toy.SKILLS, texts=toy.TEXTS)) == (
         "step plan: checklist: toy:swing has no side 'up'",)
+
+
+def test_a_checklist_key_is_held_against_the_fields_values_only_where_it_lists_them():
+    hop = EvidenceKind("toy:hop", (FieldSpec("side"),), ("turn",))
+    d = replace(CLEAN, vocabulary=replace(CLEAN.vocabulary, evidence_kinds=CLEAN.vocabulary.evidence_kinds + (hop,)))
+    d = replace(d, steps=replace(d.steps, uses=d.steps.uses + (
+        StepUse("plan", "common", checklist=(_wanted("anywhere", "toy:hop"),)),)))
+    assert descriptor_problems(d, TypeAssets(skills=toy.SKILLS, texts=toy.TEXTS)) == ()

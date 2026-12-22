@@ -1467,6 +1467,24 @@ async def test_a_revision_says_its_lines_are_offered_again_and_a_first_plan_does
     assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 1}
 
 
+async def test_not_shown_keeps_the_level_last_known_and_says_nothing_showed_it_now(world):
+    """The level and its standing are two things: a check or a new intake that saw nothing of a skill leaves the last
+    level where it was, unsure again, and a level given with it is the one kept."""
+    await _bound_for(world, "intake")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}))
+    await world.write("intake", item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
+    await world.write("sitting", item("set", attribute="bound_for", value="intake"), run=world.run("t-2", days=40))
+    said = await world.write("intake", item("set", attribute="toy:level", standing="not_shown"),
+                             run=world.run("t-3", days=41))
+    assert not said.failed, said.text
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields), level.epoch) == ("not_shown", {"grade": 2}, "epoch-2")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 1}, standing="not_shown",
+                                     why="Correction: the grade was read wrong"), run=world.run("t-4", days=41))
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields)) == ("not_shown", {"grade": 1})
+
+
 async def test_an_open_pause_is_ended_by_its_resumes_on_from_the_day_after_it_began(world):
     """What the tool's description and the refusals tell the coach to send (§5.3.1): today's date, and tomorrow's on the
     pause's own first day."""
