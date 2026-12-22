@@ -88,13 +88,13 @@ def test_openai_model_for_tier():
 
 
 def test_openai_model_for_tier_ultra():
-    """ULTRA tier maps to gpt-6-astra (GPT-6 model refresh 2026-10-03, from gpt-5.6-sol).
+    """ULTRA tier maps to gpt-6.3-astra (owner's decision 2026-12-22, from gpt-6-astra, which stays the rollback target).
 
     ULTRA is the top model of each provider's family.
     See docs/04_solution_strategy/decisions/model_refresh_2026_10.md.
     """
     adapter = OpenAIAdapter(api_key="test-key")
-    assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6-astra"
+    assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6.3-astra"
 
 
 def test_openai_unsupported_tier_raises():
