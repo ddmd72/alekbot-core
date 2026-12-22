@@ -31,10 +31,10 @@ from ..domain.coaching.names import ClaimState, PlanKind, RecordKind, SittingSta
 from ..domain.coaching.records import (DayClaim, EvidenceRecord, NoteRecord, PackPart, PlanRecord, ProgrammeRoot,
                                        SittingRecord, ValueRecord)
 from ..domain.coaching.store_calls import (Appended, CoachingRecord, CommitNames, CommitReads, CommitWrites,
-                                           Committed, Page, ProjectionRead, SittingChange)
+                                           Committed, Page, PointerMark, ProjectionRead, SittingChange)
 
 Apply = Callable[[CommitReads], CommitWrites]
-Change = Callable[[Optional[SittingRecord], Optional[str]], Optional[SittingChange]]
+Change = Callable[[Optional[SittingRecord], Optional[PointerMark]], Optional[SittingChange]]
 
 
 class CoachingStorePort(ABC):
@@ -51,7 +51,8 @@ class CoachingStorePort(ABC):
     async def commit(self, user_id: str, slug: str, names: CommitNames, apply: Apply) -> Committed:
         """One transaction (store_calls' module docstring): read what `names` names, run `apply`, write its records,
         projection, anchors, sittings, pointer and mirror, and a pack copy's parts with the copy (ValueError for parts
-        that are not exactly the ones the commit's one copy names). `apply` may run more than once."""
+        that are not exactly the ones the commit's one copy names). A new sitting's key is held by the transaction, so
+        a commit that another opener overtakes runs again over the day as it is then. `apply` may run more than once."""
 
     @abstractmethod
     async def read_pack_part(self, user_id: str, slug: str, copy_id: str, part: str) -> Optional[PackPart]:
