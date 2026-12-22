@@ -60,7 +60,7 @@ except for their import paths, but for the first group (P16a):
     pack ever had: a record is retired, never removed.
   - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part (the lists are
     `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them; `order-<half>` the steps a
-    half-level is taught in, read from its numbered list: items, can-dos, words and reason: the unit plan's lines are written from them, and a lesson runs a line). The
+    half-level is taught in, read from its numbered list: items, can-dos, words and reason: the unit's map and plan texts read them, a lesson does not). The
     files' other prose is in no part.
   - `packs/es/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
@@ -81,16 +81,26 @@ desk per run; its docstring is the table of every action in every state of the e
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
 - **A line is taught when** the tutor says it was run to its end and each of its items has an answer, right or wrong, in
-  this lesson or an earlier partial one of the same line. Sending the lesson's phrase sheet is that word too, and is not
-  held to the items: the answer names what has none.
+  this lesson or an earlier partial one of the same line. Sending the lesson's phrase sheet is that word too, and
+  nothing more: with an item unanswered the line stays the next one, and the answer names the item. A line that names no
+  item is covered by any answer or phrase of its lesson.
+- **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
+  tool or by `coaching`, are its own, back to the close of the lesson before it that day (the kernel's `_evidence`).
+  Answers of one evening to two lines reported one after the other go to the first alone.
+- **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a
+  record or a close of another line than the open one is refused before anything is written. An id in another case is
+  the plan's own; one the line does not name is said to be beside it, with the line that does.
 - **A phrase added for a lesson, and tonight's sheet, open a lesson nobody opened** (origin `fallback`, flag
   `fallback_open`); a phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
   lesson: it is logged and said.
 - **A lesson closed today is judged again** by a `record`, a `close` or a `report`; an amendment never moves the course
-  back, so a line cut short after its sheet is taken up by opening it by name, and the answer says so.
+  back, so a line that was done and is then said to be cut short is taken up by opening it by name, and the answer says
+  so.
 - **The op is declared only once Learning is a registered coaching type** (`learning_lessons` in
   `src/composition/coaching_setup.py`), and bound only in a run the kernel bound to a course (`ProjectRun.programme`).
   Until then the tool, its note on a spoken turn and its answers are what they were.
+- **Each parameter is described once**, at the declaration's top level; inside `records` a course's parameters keep types
+  and enums, and the item's own description says where the words are. A project with no course keeps the longer form.
 - A spoken turn's note says what of it is stored; a spoken answer is refused once and never asked for again.
 
 The tests run whole evenings over the real hooks, kernel and ledger: `test_lesson_desk.py` on `lesson_world.py`.

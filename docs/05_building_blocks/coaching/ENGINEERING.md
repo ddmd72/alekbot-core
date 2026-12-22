@@ -165,7 +165,7 @@ Rules the write path keeps:
   skill, once per step in a run; the write stands.
 
 Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
-unit's plans and the look-back's sittings, plus the open sittings (a close) or the reported day's sittings
+unit's plans and the look-back's sittings (a trial's: its day's alone), plus the open sittings (a close) or the reported day's sittings
 (a report). An opener reads the open sittings and the unit's plans, and in its commit the pauses, the pointer, the
 open and the day's sittings. A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
@@ -175,7 +175,8 @@ sitting open.
 programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun` and the same counted write
 the `coaching` tool uses), None when the project has none. Composition gives the type the `SittingInterface`
 (`CoachingKernel.sittings`). `standing` says where a box stands (status, `bound_for`, the last weeks' sittings, the
-pointer and the unit plan's lines, stamped by the kernel, so a type never makes a stamp); `look` is the view an open
+pointer and the unit plan's lines with their fields and the day the plan was saved, stamped by the kernel, so a type
+never makes a stamp); a `report` with `of_line` is of its line alone, beside the day's sittings of other lines; `look` is the view an open
 sitting would be judged by now; `feed` merges record fields onto the open sitting and judges nothing. None of the three
 moves the pointer. A sitting opened with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads
 about 40 documents over a full window, at the call and never at a run's start.
