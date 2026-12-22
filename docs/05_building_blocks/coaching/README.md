@@ -7,9 +7,12 @@ about:
 
 **Status: designed, not built yet.** The design is accepted and the work is planned as a sequence of pull requests;
 this page says what the platform is for and why its boundary is where it is. Until the kernel lands, nothing here runs.
-The first piece in the code is the seam the bot reaches the kernel through. Two of its hooks are in place: the
-read-only pages the bot may look at, and whether a project's reminder may fire. Both answer today exactly as the bot
-did before; the other hooks come with the parts of the bot that will call them. The bot also knows a type that its
+The first piece in the code is the seam the bot reaches the kernel through, and all of its hooks are now called by the
+bot: what a project's type adds when a run of the project starts, and the tools it brings; the read-only pages the bot
+may look at; whether a project's reminder may fire; a project being opened, closed or reopened; and what a voice call
+is given when it starts. Learning answers four of them with what the bot used to do in its own code (its record tool,
+the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a tutor call is given);
+the others answer exactly as the bot did before. The bot also knows a type that its
 template marks as coaching: such a type is never a part of another project, a project of it is neither started nor
 reopened until its programme is registered, a record file its template keeps for its tool is never edited as text,
 and its mode, when the template says so, is changed only by the programme. No type is marked yet, so nothing a person
@@ -47,7 +50,8 @@ points.
 
 Tests hold that boundary, so it does not depend on care:
 - **An import wall.** The kernel never imports a type; a type reaches the kernel only through one public door and never
-  imports another type; the rest of the bot reaches the kernel only through a small set of hooks it calls.
+  imports another type; the rest of the bot reaches the kernel only through a small set of hooks it calls, and no part
+  of the bot imports a type at all, except the wiring that plugs the types in at startup.
 - **No type-certain names in the kernel.** The kernel may not name a type's project kind, its prefixed names or its
   package. A bare word that a type shares with something general is not banned.
 - **No new import cycles.** The cycles that exist in the code today are listed, and the list may only shrink.
@@ -58,9 +62,11 @@ Tests hold that boundary, so it does not depend on care:
 ## How it fits
 
 - **The types' own folders.** A type's code lives in folders of its own, apart from the rest of the bot. Learning's
-  code is being gathered there step by step: its pure rules first, then its services (the voice tutor's binding, the
-  call sent to the project and its review, the lesson call kept in the inbox) and its record tool. Each step moves
-  code without changing what it does, so nothing a person uses changes.
+  code was gathered there step by step: its pure rules first, then its services (the voice tutor's binding, the
+  call sent to the project and its review, the lesson call kept in the inbox) and its record tool, and last what the
+  bot still did for it in general code (writing its words ledger, offering its record tool, the voice tutor's lesson
+  setup). A type also says in its own template which record files its tools write, so the bot keeps no list of a
+  type's tools. Each step moved code without changing what it does, so nothing a person uses changed.
 - **Project channels.** A programme is a project of a coaching type; the channel, the session and the fold are the
   project channel's. See [project channels](../project_channels/README.md).
 - **Background work.** The daily run is an hourly tick that claims each programme's day once and hands it to a queued

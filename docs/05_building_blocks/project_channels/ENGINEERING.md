@@ -1396,9 +1396,10 @@ words ledger `writer: tool` and `rules: words` (§ 17, and the ledger rules belo
 registered a Learning project is refused at creation and at reopen. Everything else in this document applies to it
 unchanged. Its code is the coaching type package (COACHING_PLATFORM_RFC §5.6): its domain code in
 `src/domain/coaching_types/learning/`, its services (the tutor binding, the tutor call, its review, its handoff, the
-lesson call's inbox type) in `src/services/coaching_types/learning/` and its record tool `learner_record` in
-`src/infrastructure/coaching_types/learning/`; what lives where in it:
-[Learning's engineering map](../coaching_learning/ENGINEERING.md).
+lesson call's inbox type, the words ledger `learner_record` writes) in `src/services/coaching_types/learning/` and its
+record tool `learner_record` in `src/infrastructure/coaching_types/learning/`. No host file imports it (wall rule 3,
+P8): the host reaches it through the hooks of § 17, which `src/composition/coaching_setup.py` fills with Learning's
+parts. What lives where in it: [Learning's engineering map](../coaching_learning/ENGINEERING.md).
 
 - **Modes.** Four, `learning-words`, `learning-sentences`, `learning-grammar`, `learning-independent`
   (`moment_vocabulary.MODES`, contour `ContourType.LEARNING`): the learner's stage, by what they can join together in
@@ -1483,8 +1484,11 @@ lesson call's inbox type) in `src/services/coaching_types/learning/` and its rec
   kind adds its finder to (over the words ledger's records and the learner's day; each signal carries its subject,
   `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
 - **`learner_record`** (Learning's tool module `infrastructure/coaching_types/learning/learner_tool.py`,
-  `learner_record_write`, `learner_record_texts`; a branch of `workspace_service`). The record tool of this type, declared on every run of a Learning project like `catalogue` and
-  `learning` (§ 8): ops `add`/`update` for `word` and `block`, the measures `park`/`drop`/`reset` (each
+  `learner_record_write`, `learner_record_texts`; its writes and reads are `WordsLedgerService.learner_record`,
+  `services/coaching_types/learning/words_ledger_service.py`, P8). The record tool of this type, declared on every run
+  of a Learning project like `catalogue` and `learning` (§ 8), through Smart's hooks 1 and 2 (§ 17); the registries it
+  writes are named by the type's `template.yaml` (`tools: learner_record: [words, blocks]`, stamped on each ledger as
+  `LedgerFile.tool`), not by the host's tool table: ops `add`/`update` for `word` and `block`, the measures `park`/`drop`/`reset` (each
   with a `measure` text that code appends to the word as a dated entry, so the next signal shows what was tried),
   `due_today` (the full round, `ROUND_CAP`) and `topic_map` (both write nothing: `topic_map` lists each topic's blocks as
   `<id> <name> · <status> · <held>/<taught> hold · plan <plan>` and the latest lesson, each phrase answered today, due
@@ -1506,14 +1510,16 @@ lesson call's inbox type) in `src/services/coaching_types/learning/` and its rec
 - **The course packs** (`course_map`, `course_pack`, pure; alek-ops `designs/learning_cycle_plan.md` Ю1). A language
   course pack is `packs/<code>/` of the type package: `pack.yaml` (`language`, `names` - one-word names the language
   goes by, case folded, no name in two packs - and `stages`, the phrase stages, each a `topic` and its `blocks`, the
-  first stage first) and `course_map.md`. The loader parses both at startup (`parse_course_pack`, `parse_course_map`;
-  a stray file or a map with no part holding an item fails startup) into `TypePackage.course_packs`. Nothing seeds a
+  first stage first) and `course_map.md`. The loader carries the folder as plain text (`TypePackage.pack_files`) and
+  composition parses it at startup (`coaching_setup.learning_packs` → `course_pack.parse_packs`, P8; a stray file, a
+  missing file or a map with no part holding an item fails startup). Nothing seeds a
   project from a pack, selects one by the learner's language or writes a map's item states: the seed on a profile
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
-  (COACHING_PLATFORM_RFC §6.3 P5b2); Learning's pack code (P8) reads the packs.
+  (COACHING_PLATFORM_RFC §6.3 P5b2); the parse is only the startup check until the type's pack code reads them.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run (Learning's rule,
-  `learner_tool.spoken_learning_turn`, which Smart calls) Smart then ends the turn with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
+  `learner_tool.spoken_learning_turn`, asked by Learning's hook 1, which hands the note back as its run summary) Smart
+  then ends the turn with the keyed note `SPOKEN_TURN_NOTE` (turn-local, never stored), and `learner_record` refuses an `update` carrying a
   `result` with a `Tool note:` (`REASON_RESULT_SPOKEN`), unless the turn shows a `voice`-source inbox item (an
   account of a voice call, whose results are the call's). Typed answers and the tutor call are the judged paths; the
   call review run is a `notify` run, not a voice-note turn, so the guard never applies to it.
@@ -1589,10 +1595,10 @@ lesson call's inbox type) in `src/services/coaching_types/learning/` and its rec
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`; the bind's outcome is the host's neutral
   `voice_binding.VoiceBinding`, which Learning names `TutorBinding`), so two bindings are
-  impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Smart
-  wires only in a run with the owner present: `SmartResponseAgent._tutor_bind`) replaces a previous binding in one
+  impossible by construction. `TutorBindingService.bind` (called through `learner_record`'s `bind_tutor`, which Learning's
+  hook 1 wires only in a run with the owner present: `learner_tool.tutor_bind`) replaces a previous binding in one
   transaction and the tool answers which project lost it; closing the bound project clears the pointer
-  (`ProjectCommandService`). `TutorCallService.call_context` adds to a call's session config the block drawn by code
+  (`ProjectCommandService`'s hook 5, `LifecycleEvent.CLOSED`: Learning's part releases it). `TutorCallService.call_context` adds to a call's session config the block drawn by code
   (`tutor_call_block`: the learner fields `language`, `minutes_per_day` and `how_to_talk` (capped at 400 characters),
   empty since the profile they were read from was deleted (COACHING_PLATFORM_RFC §6.3 P5b2; from P16 the call
   config's feed fills them from the store's facts), the project's mode;
@@ -1616,18 +1622,18 @@ lesson call's inbox type) in `src/services/coaching_types/learning/` and its rec
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
   `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
-  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` appends its declaration to the session's tools together with its data,
-  the learnt list (`TutorCallContext.learnt`, config field `tutor_learnt`: every word not dropped with at least one
+  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` asks hook 6 (`feed(user_id, mode)`, Learning's
+  part `coaching_setup.learning_feed`, P8), whose `Feed` brings the block, the opening and the tool with its data,
+  the learnt list (`TutorCallContext.learnt`: every word not dropped with at least one
   result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
   its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
   its last result failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an
-  unbound call has neither, and its ticket is unchanged. The ticket carries the list in both shapes
-  (COACHING_PLATFORM_RFC §6.6): the older keys (the declaration in `tools`, the list under `tutor_learnt`) for a relay a
-  release behind, and the neutral call-local tool under `call_local_tools` (`learnt_phrases_tool`, a `serve_list` of
-  `domain/call_local_tool.py`: the declaration, the items in serving order, a `folded` filter on `topic`, a `days_back`
-  filter on `days`, the cap and every answer text). The relay reads `call_local_tools` alone when it is there and the
-  older keys otherwise (`call_local_tool_legacy`, a frozen copy of what those keys meant, pinned to Learning's originals
-  by a test, gone once no main service writes them); it imports no Learning module. The relay answers the tool itself,
+  unbound call has neither, and its ticket is unchanged. The ticket carries the tool only as the neutral call-local tool
+  under `call_local_tools` (`learnt_phrases_tool`, a `serve_list` of `domain/call_local_tool.py`: the declaration, the
+  items in serving order, a `folded` filter on `topic`, a `days_back` filter on `days`, the cap and every answer text;
+  COACHING_PLATFORM_RFC §6.6). The older keys (the declaration in `tools`, the list under `tutor_learnt`) are no longer
+  written (P8), and the relay reads `call_local_tools` alone (`call_local_tool_legacy` is deleted); a config with only
+  the older keys has no call-local tool. It imports no Learning module. The relay answers the tool itself,
   at once and without a round trip (`VoiceSessionService._answer_list`, `call_local_tool.serve`, beside
   `send_call_to_project`): at most twelve phrases, the weakest first,
   filtered by `topic` (any area the project names, not only the open ones in `topics`) and `days` (first learnt, that
@@ -1727,17 +1733,34 @@ lesson call's inbox type) in `src/services/coaching_types/learning/` and its rec
 
 The host knows the coaching kernel only through `src/domain/coaching_hooks.py` (wall rule 6: outside composition, the
 kernel, the types and the tests, no file imports anything else of the kernel). Each hook is a callable injected alone
-into the one host service that calls it, with a no-op default that answers as the host did before. Two hooks have a
-host call site today:
+into the one host service that calls it, with a no-op default that answers as the host did before. Every hook has its
+host call site since P8:
 
 | # | Hook | Host | Today |
 |---|---|---|---|
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart, before the pilot's turn (`ProjectRunHooks.run_start`) | Learning's part (`coaching_setup.learning_run_hooks`): a spoken owner turn's note as the summary, `learner_record`'s handler bound to the run |
+| 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | Learning's part: `learner_record`'s declaration for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel adds `client/` with its pages |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
+| 5 | `lifecycle(event, user_id, slug, project_type)` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its session, in place of a close's release, after a reopen's status write | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding |
+| 6 | `feed(user_id, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=)`, `name` the call's mode | Learning's part (`coaching_setup.learning_feed`): a tutor call bound to an open Learning project |
 
-No composition passes a kernel answer yet: both hosts take the domain default, so a host built without the kernel
-behaves as before. Hooks 1 and 2 (Smart), 5 (project lifecycle) and 6 (the voice call setup) join the module with the
-PR that gives each its call site.
+- **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
+  set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
+  whether the owner is in it, its context (read, never written), the skill names (empty until a type reads them) and
+  `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
+  the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
+  run writes no record (no registries, no workspace). The declarations of hook 2 are added on every run of the project
+  inside the same gate as `catalogue` and `learning` (one tool list per generation), each answered by hook 1's handler
+  of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a workspace text
+  write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
+  `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
+  `OWNER_RETURN_GAP_DAYS` knob).
+- **A type's own record tools are data.** A type's `template.yaml` names its tools and the registry roles each writes
+  (`tools:`); the loader carries it as `TypePackage.tool_roles`, `ProjectPackages.type_tool_roles` merges the loaded
+  types' and refuses at startup a tool that takes a general tool's name or role, or a role two tools claim, and `compose`
+  stamps the tool on the ledger (`LedgerFile.tool`). `record_tool_for` reads the stamp first, then the general table
+  (`GENERAL_TOOL_ROLES`: `catalogue`, `learning`); `WorkspaceService.catalogue_record` writes the general tools only.
 
 **The template flags and the host's refusals** (generic: no type is named in the host). Learning's template sets
 `coaching: true` (P5a), `mode_owner: coaching` and `writer: tool` on its words ledger (P5b2); no other shipped template
