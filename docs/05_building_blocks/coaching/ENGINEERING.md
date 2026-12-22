@@ -20,8 +20,8 @@ eight extension points, and the kernel never names a type. The kernel is built d
 calls it until the switch (P18) registers Learning. Its pure part is in `src/domain/coaching/` (P9a: the stored
 surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup and
 refuses to start on any problem; the store (P10), the write tool and sittings (P11, dark: no type is registered, so
-no project is a coaching type's and neither hook gives anything), the pages and summary (P12) and the engine (P13)
-follow.
+no project is a coaching type's and neither hook gives anything), the pages and summary (P12, dark the same way:
+no summary is shown and no `client/` root is served) and the engine (P13) follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
 
@@ -56,7 +56,7 @@ startup on any problem. `project_setup.build_project_basis` calls it at startup,
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
 
 Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
-the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12); the fixed
+the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
 reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's
 due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
@@ -132,12 +132,63 @@ Rules the write path keeps:
 - **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
   kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
 
-Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion`, the gate
-pages and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P12, P14); the
-turn-local note of a re-run and the summary (P12); the day-run refusal (P13); a span's end and the return service (P13,
-P21); `file_quote`; the code fields a type adds (`pack_version`, P16); the types' own handlers and the startup half of
-the type-facts check (P16); the sitting interface's `open`, `close` and `report` (P16); `TurnRef.seq`, 0 until the
-turn is stored (P12).
+Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion` at
+write time and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P14); the
+day-run refusal (P13); a span's end and the return service (P13, P21); `file_quote`; the code fields a type adds
+(`pack_version`, P16); the types' own handlers and the startup half of the type-facts check (P16); the sitting
+interface's `open`, `close` and `report` (P16). The gate pages, the re-run note, the summary and `TurnRef.seq` are
+P12's (below).
+
+## Pages and the summary (P12)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
+| `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines, then the sections of the run's kind; free values quoted through `signal_value`, uncut on `now.md`; a type section cut at its budget, named in `Summary.cut` |
+| `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
+| `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
+| `src/services/coaching/programme_reader.py` | `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings and the day's, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
+| `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
+| `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
+| `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
+
+The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
+`visible_skill_names` over the neutralised history; a project turn's `Tool result: [Skill "x" vN]` line counts) and
+`ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
+when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, listing, history). Smart
+reads the history before hook 1 for both. Composition: `coaching_run_hooks` builds the reader, `with_client_root`
+adds `client/` only when the registry holds a type, so both stay dark.
+
+**The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
+history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an
+open sitting of a held box first, then each step at work whose skill is not the common text: "step at work: `s`. Its
+text, `k`, is shown above: act by it." or "... is NOT in this conversation: call `use_skill k` before you answer."),
+the header, the re-run note, the position, the next line (while a unit is in progress), the open sittings, a progress
+section per step at work, with the client (open coaching wishes, direction, engagement), coming up (dated entries from
+today on), today, the ids in force, the policies in force (the `reader: text` switches; none exists yet, so the
+section is empty in production), the records this version cannot show, the type's sections. A reminder's run gets
+the header, the status and the next line's `what`; a call review the header and today. A failed read is the one
+"record not read" line, and every write of the run is refused.
+
+**The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
+on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
+grep forms), `now.md` (the summary uncut, no anchor lines), `for-client.md` (givens, goals, situations and the type's
+beliefs, no standing, no engagement, no notes), `about.md` and `programme.md` (the attributes whose `page` names
+them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `sittings/<yyyy-mm>.md`,
+`evidence/<yyyy-mm>.md`, the type's pages, and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
+the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
+window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of
+its records. `history client/<page> pattern=<text>` lists every value of the page's attributes, an attribute and key
+a group, newest first, filtered case-folded, cut at `VIEW_MAX_BYTES`. Pages compute on the UTC client day (the
+workspace call carries no zone).
+
+**The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
+
+Held, by the RFC's plan or for the owner: the agenda (P19), the day message's row (P13), the cards and the return gap
+(a ranked card carries no fact text; P19, P21), `plans/<version>.md` pages (a version counts per kind and `for`, and
+the port lists no plans), the write-time `Tool note:` for a step whose text is not in the generation (it needs the
+skills loaded within the turn), `uncited_conclusion` at write time and the reference forms `attribute:key`,
+`sitting:today` (P14).
 
 ## The toy type and the kernel suite
 
