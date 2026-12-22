@@ -5,6 +5,7 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_yaml_text
 from src.domain.coaching_types.learning.course_pack import CoursePack, parse_packs
+from src.domain.coaching_types.learning.pack_parse import _named
 from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, OrderStep, Pack, PackItem, parts_of
 from src.domain.project_template import TemplateError
 from tests.support.invented_pack import FILES, MANIFEST, pack_files, replaced, under
@@ -88,6 +89,12 @@ def test_an_item_a_step_names_twice_is_taught_once():
                         "1. F02, G01, then F01–F02 and G01 again → CD002, CD001, CD002\n"})
     step, = parsed(files).order
     assert (step.items, step.can_dos) == (("F02", "G01", "F01"), ("CD002", "CD001"))
+
+
+def test_a_range_goes_by_the_ids_numbers_and_never_by_their_spelling():
+    known = {"G1", "G09", "G10", "G11", "G104", "G105", "G105a", "G106", "G110", "G111", "H105", "FG1"}
+    assert _named("G104–G110", known) == ("G104", "G105", "G105a", "G106", "G110")
+    assert _named("G09-G11, then G105a–G106", known) == ("G09", "G10", "G11", "G105a", "G106")
 
 
 def test_line_ends_blanks_and_an_indented_line_change_nothing():

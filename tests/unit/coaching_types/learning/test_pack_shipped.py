@@ -16,7 +16,7 @@ PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
 NAMES = ("spanish", "español", "espanol", "castellano", "castilian", "испанский", "іспанська")
 # What the parse reads of the pack grew by its order (P16e) with no change of its files: the two digests say so, the
 # first of the whole object, the second of the object without the order, which is the one the landing had.
-WHOLE = "b5e6a4bbe98ba666058b2125f81f2974927b13d35db537988fb29b6a6e158ca7"
+WHOLE = "96aa039c59ac709f09f34d80ad970ae01c3a796538ab46307d0f02632e2c11c5"
 WITHOUT_ORDER = "3542f863edb3d565654e8171c9011998715eb52c7ab1637922c2bf082127975e"
 
 

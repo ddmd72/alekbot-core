@@ -89,6 +89,12 @@ def _kind(id_: str) -> str:
     return re.sub(r"\d.*", "", id_)
 
 
+def _place(id_: str) -> Tuple[str, int, str]:
+    """Where an id stands among its kind: by its number, then its letter (`G11` comes before `G104`)."""
+    digits = "".join(c for c in id_ if c.isdigit())
+    return _kind(id_), int(digits), id_.rpartition(digits)[2]
+
+
 @dataclass(frozen=True)
 class _Line:
     """One record line: where it stands, its id, its words and its fields."""
@@ -222,11 +228,12 @@ def _ids(line: _Line, name: str, shape: "re.Pattern[str]") -> Tuple[str, ...]:
 
 
 def _named(text: str, known: Iterable[str]) -> Tuple[str, ...]:
-    """The pack's ids `text` names, each once in its order; a range stands for the ids of its kind between its ends."""
-    ids = sorted(known)
+    """The pack's ids `text` names, each once in its order; a range stands for the ids of its kind between its ends, in the
+    order of their numbers."""
+    ids = sorted((i for i in known if PACK_ID.fullmatch(i)), key=_place)
     found: List[str] = []
     for first, last in _NAMED.findall(text):
-        found += [i for i in ids if _kind(i) == _kind(first) and first <= i <= last] if last else [first]
+        found += [i for i in ids if _kind(i) == _kind(first) and _place(first) <= _place(i) <= _place(last)] if last else [first]
     return tuple(i for i in dict.fromkeys(found) if i in ids)
 
 
