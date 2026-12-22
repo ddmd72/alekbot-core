@@ -7,7 +7,8 @@ client's real decorator (a scripted transaction): a commit of unknown outcome wh
 passes.
 
 The fake aborts a commit when a document it read changed (`interfere_on_txn_read(after_read=True)`) and raises a queued
-read error (`raise_on_txn_read`); real reads abort on their own under contention, which only the cloud kits show. The
+read error (`raise_on_txn_read`); under concurrent transactions it also aborts contending ones on its own (`ABORT_CONTENDING_TRANSACTIONS` in
+`tests/support/firestore_eval.py`), as the real service does. The
 policies here pause zero seconds; the pause arithmetic is `retry_async`'s (`src/utils/retry.py`).
 """
 from datetime import datetime, timedelta, timezone

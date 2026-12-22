@@ -4,7 +4,8 @@ Why this exists: the client's `firestore.async_transactional` retries only an `A
 row with no pause, and lets an `Aborted` raised by a read inside the transaction propagate as it is. Read-write
 transactions on the real database take locks, and under contention both happen: a read that loses a lock contest is
 aborted ("cross-transaction contention"), and a handful of requests on one hot document can use up five back-to-back
-commit attempts. The evaluating fake never aborts a contending read, so only the test database shows it.
+commit attempts. The evaluating fake aborts a contending transaction too (`ABORT_CONTENDING_TRANSACTIONS` in `tests/support/firestore_eval.py`),
+so the unit suite shows it as well as the test database.
 
 What it does: `run_transaction(db, body, what=...)` runs `body` under the client decorator, so an aborted commit is
 still retried there with the client's retry id (the transaction keeps its place in the lock queue), in rounds driven by
