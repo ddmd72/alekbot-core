@@ -343,3 +343,25 @@ async def test_an_empty_sheet_in_records_is_answered_as_written_so_the_batch_is_
     lines = result.result_str.splitlines()
     assert not result.failed and result.delivery_items == [] and RECORDS_RESEND_ONLY_REFUSED not in result.result_str
     assert lines[2].startswith("2. written: no phrase matches") and "nothing to send again" in lines[2]
+
+
+# --- the spoken-turn rule (COACHING_PLATFORM_RFC §5.6.2, ruling 16): moved here from Smart in P7 ---------------------
+
+@pytest.mark.parametrize("project_type, owner_present, spoken, inbox, expected", [
+    ("learning", True, True, False, (True, True)),       # the learner's voice note: a note, and no word result
+    ("learning", True, True, True, (True, False)),       # with a voice tutor call's account shown: the call's results
+    ("learning", True, False, False, (False, False)),    # a typed turn
+    ("learning", False, True, False, (False, False)),    # a run without the owner
+    ("goal", True, True, False, (False, False)),         # another project type
+    (None, True, True, False, (False, False)),           # no project
+])
+def test_a_spoken_learning_turn_gets_the_note_and_its_word_results_are_refused_unless_a_call_is_shown(
+        project_type, owner_present, spoken, inbox, expected):
+    from src.domain.project_inbox import PROJECT_INBOX_KEY, items_to_context
+    from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+    from src.infrastructure.coaching_types.learning.learner_tool import spoken_learning_turn
+    from tests.unit.agents.core.test_smart_learning_spoken_turn import _tutor_summary
+    context = {SPOKEN_TURN_KEY: True} if spoken else {}
+    if inbox:
+        context[PROJECT_INBOX_KEY] = items_to_context([_tutor_summary()])
+    assert spoken_learning_turn(project_type, owner_present, context) == expected
