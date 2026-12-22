@@ -45,7 +45,8 @@ def _toy(shelf, points=BOTH):
     kinds = tuple(replace(k, fields=k.fields + (FieldSpec("pack_version", FieldKind.INTEGER),))
                   if k.id == "toy:drill" else k for k in plain.vocabulary.evidence_kinds)
     vocabulary = replace(plain.vocabulary, evidence_kinds=kinds, attributes=plain.vocabulary.attributes + (
-        Attribute(PACK_NAME, Layer.GIVEN, fields=(FieldSpec("value"),), page="about.md"),))
+        Attribute(PACK_NAME, Layer.GIVEN, fields=(
+            FieldSpec("value", FieldKind.ENUM, values=("balance", "other")),), page="about.md"),))
     return replace(plain, vocabulary=vocabulary, pack=PackSpec(
         select=_chosen, select_by=(PACK_NAME, "toy:kit"), copy=shelf.copy, copy_points=points, parts=("drills-<side>",)))
 
@@ -114,18 +115,27 @@ async def test_a_programme_has_one_first_copy_whatever_is_written_after_it(world
 async def test_a_refused_write_and_a_repeated_one_copy_nothing(world):
     await world.named()
     refused = await world.write("start", item("add", attribute="toy:kit", fields={"score": 1}))
-    assert refused.failed and world.copies() == {} and "pack_copy" not in world.raw("_ids")
+    assert refused.failed and world.copies() == {} and "pack_copy" not in world.raw("coaching_current/_ids/counters")
     await world.kitted()
     await world.kitted()                                 # the same item in the same turn: answered, not written again
     assert list(world.values()) == ["val-1", "val-2"] and list(world.copies()) == ["pc-1"]
 
 
 async def test_a_name_with_no_pack_behind_it_copies_nothing_and_a_later_one_does(world):
-    await world.named("somewhere else")
+    await world.named("other")
     await world.kitted()
     assert world.copies() == {}
     await world.named("balance", days=1)
     assert world.copies() == {"pc-1": ("balance", 1, "start")}
+
+
+async def test_a_write_the_commit_refuses_copies_nothing(world):
+    """A second value of one day that is no correction (I2) is refused inside the transaction, where the copy is made."""
+    await world.named("other")
+    await world.kitted()
+    refused = await world.write("start", item("set", attribute=PACK_NAME, value="balance"))
+    assert refused.failed, refused.text
+    assert world.copies() == {} and "pack_copy" not in world.raw("coaching_current/_ids/counters")
 
 
 # ----------------------------------------------------------------------------- the copy at a frame's first plan

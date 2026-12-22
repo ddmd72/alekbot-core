@@ -47,6 +47,10 @@ def test_a_pack_that_is_copied_and_names_its_parts_is_clean():
     assert descriptor_problems(replace(CLEAN, pack=PackSpec()), ASSETS) == ()
 
 
+def test_a_type_that_says_nothing_of_copies_has_none():
+    assert PackSpec().copy("toy-pack") is None and PackSpec().select_by == ()
+
+
 def test_the_services_of_a_type_return_only_declared_facts_and_subscribe_to_known_attributes():
     services = toy.ToyServices()
     assert services_problems(CLEAN, services) == ()
