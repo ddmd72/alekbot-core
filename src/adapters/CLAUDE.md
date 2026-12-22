@@ -47,23 +47,39 @@ mocks cannot detect translation regressions) + contract validators in
   `cloudbuild-dev.yaml` carries no pin since 2026-10-15). Consolidation does not follow it: composition pins it to
   `ConsolidationAgentConfig.claude_model`. See
   `docs/05_building_blocks/model_providers/README.md` (Principles and what must never break) and the gates below.
-- **Claude sampling / thinking / tool-choice gates — substring traps.** Model ids nest
-  (`claude-sonnet-5` is a prefix of `claude-sonnet-5-5`), so every gate is either a deliberate
-  family prefix or an exact id; read each one before adding a model.
+- **Claude sampling / thinking / tool-choice gates — by family and version.** Model ids nest
+  (`claude-sonnet-5` is a prefix of every later Sonnet), so a prefix or exact-id gate silently handed a new version an
+  older model's parameters. `_model_version` reads an id as family + (major, minor) (an 8-digit snapshot date is not a
+  minor; an id of another shape takes no gate). A gate is an exact version (a value valid on that version only) or an
+  open-ended threshold (`*_SINCE`, checked by `_since`): a later version behaves like the newest probed one.
+  `_THINKING_MODELS` / `_DYNAMIC_SEARCH_MODELS` stay family substrings. Every tier still selects 5.5 (Sonnet 5.5,
+  Opus 5.5); a 5.6 model is reached only through a lever or an override (`CLAUDE_PERFORMANCE_MODEL`, a user's
+  `model_overrides`). Decision: `decisions/claude_5_6_ready_not_switched.md`.
   - **No sampling params are sent, by any adapter** (2026-10-08, `decisions/temperature_removed.md`).
     Sonnet 5+, Opus 4.7+/5+, Fable and Haiku 5.5 **400 on a non-default `temperature`/`top_p`/`top_k`**;
     Gemini and the OpenAI reasoning line deprecate or reject them too. `LLMRequest` has no
     `temperature` field; the old `_NO_SAMPLING_MODELS` gate is gone from `ClaudeAdapter` (the Deep
     Research runner keeps its own copy because the same tuple also gates its `max_tokens`).
-  - `_THINKING_OFF` (longest prefix wins) — what to send when the caller asks for **no** thinking on
-    a model that thinks by default: Sonnet 5 → `disabled`; **Sonnet 5.5 → `between_tools`**
-    (`disabled` is a 400 there). Opus 5.5 / Fable cannot turn thinking off — the field is omitted
-    and they run adaptive at their default effort (Opus 5.5 default = `medium`).
-  - `_NO_FORCED_TOOL_MODELS` — Sonnet 5.5 / Opus 5.5 / Fable 5.1 and 5.2 **400 on `tool_choice` any/tool**;
-    a forced request is sent as `auto`.
-  - All three are computed in `_model_dependent_params`, which runs again for the same-provider
-    fallback model (`_MODEL_FALLBACK`: Opus 5.5 → Sonnet 5.5; Sonnet 5.5 → 5 → 4.6, one retry, on 529/503/5xx, never 4xx) — Sonnet 5 does not
-    know `between_tools`. Each trap was reproduced as a live 400 before it was fixed (2026-10-03).
+  - **No thinking requested** (`thinking=None`) on a model that thinks by default. Exact versions in `_THINKING_OFF`:
+    Sonnet 5 → `disabled`; **Sonnet 5.5 → `between_tools`** (`disabled` is a 400 there). From
+    `_THINKING_OFF_LOW_EFFORT_SINCE` on (Sonnet and Opus 5.6 and later), thinking cannot be turned off and
+    `between_tools` is a 400: the adapter sends adaptive thinking with `output_config.effort` `low`. Any other model
+    (Opus 5.5 and older, Fable, Haiku) gets the field omitted: Opus 5.5 / Fable / Haiku 5.5 run adaptive at their
+    default effort (Opus 5.5 default = `medium`).
+  - **Forced tool use** — `_FORCED_TOOL_REJECTED_SINCE`: Sonnet / Opus 5.5 and later and Fable 5.1 and later **400 on
+    `tool_choice` any/tool**; a forced request is sent as `auto`.
+  - **`xhigh`** — `_XHIGH_SINCE` (Opus 4.7, Sonnet 5): below it the effort scale stops at `high` and `xhigh` is clamped
+    to `high`. `max` is accepted by every thinking-capable Claude model, the 4.6 pair included (probed on 4.6, Sonnet 5,
+    Haiku 5.5), so it is sent as-is.
+  - All of these are computed in `_model_dependent_params`, which runs again for the same-provider fallback model
+    (`_MODEL_FALLBACK`, exact ids: Opus 5.5 → Sonnet 5.5; Sonnet 5.5 → 5 → 4.6; Opus 5.6 → Sonnet 5.6; Sonnet 5.6 has
+    none; one retry, on 529/503/5xx, never 4xx) — Sonnet 5 does not know `between_tools`. Each trap was reproduced as a
+    live 400 before it was fixed (2026-10-03; the 5.6 ones 2026-12-22).
+  - **`stop_reason: "schema_enforcement_failed"`** (models after 5.5; HTTP 200, the output did not match the
+    response schema, `content` empty, cut off or absent): the response is discarded whole (no text, no tool calls,
+    nothing into history) and the same request is sent once more, logged as `event=schema_enforcement_failed`; a
+    second failure logs an ERROR and raises `LLMServerError` (a failover trigger, as the grammar-compilation timeout),
+    on both the plain and the grounded path.
   - **Refusals** — the 5.5 / Fable generation runs safety classifiers; a decline is HTTP 200 with
     `stop_reason:"refusal"` and an empty or partial body. `_raise_on_refusal` turns it into
     `LLMClientError` (content-policy class: no failover, Slack-alerted) on both the plain and the
@@ -73,8 +89,6 @@ mocks cannot detect translation regressions) + contract validators in
     and raises `LLMAccountError` (an `LLMClientError`: no failover, alerted) on both paths. The drive
     indexer reads it as an outage, not a refusal of the file. OpenAI: a billing/quota `code` on a
     non-429 4xx (`_ACCOUNT_ERROR_CODES`).
-  - `_NO_XHIGH_MODELS` — the 4.6 generation's effort scale stops at `high`; `xhigh` is clamped to `high`. `max` is accepted by every thinking-capable Claude model, the 4.6 pair
-    included (probed on 4.6, Sonnet 5, Haiku 5.5), so it is sent as-is.
   New tokenizer (~30% more tokens) — keep `max_tokens` headroom.
   Decisions: `decisions/claude_sonnet_5_adoption.md`, `decisions/model_refresh_2026_10.md`.
 - **Per-turn anchors by provider.** `USER_TURN_SYSTEM_ANCHOR` (prepended to the latest user message by

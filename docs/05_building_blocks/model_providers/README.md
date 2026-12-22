@@ -108,6 +108,12 @@ as tool identifiers, thinking blocks and cache. So:
 sending traffic to a dead service, and after a cooldown it lets one call test it. When a breaker opens, the owner is alerted
 once in a throttled way. The breaker is per process, so each running instance has its own view.
 
+**The next Claude generation.** Every Claude tier still chooses the 5.5 models; a 5.6 model runs only when a setting or
+a rollback lever names it. The Claude adapter is already ready for it. A 5.6 model cannot run without thinking, so a
+request for no thinking asks it for the least thinking. It refuses to be forced to call a tool, so it is asked instead.
+An answer that came back without matching its required format is thrown away and the same request is sent once more; a
+second such answer counts as a vendor failure, and failover takes over.
+
 **Native formats.** Each model declares which file types it can read directly. When an agent delegates file work, the
 declaration of the vendor actually serving it travels with the request, so a fallback vendor declares its own. A file is
 passed natively only when its type is declared and it fits within the declared limits; otherwise it is converted to text.
@@ -138,7 +144,8 @@ and each valid call leaves one record of the exact input and answer.
 - **A dead vendor must be visible.** Failover keeps users served, so the breaker raises an alert.
 - **A fallback success must not reset the breaker.** One lucky call would erase accumulated failures.
 - **Silent parameter dropping, not errors.** Each adapter drops parameters a model does not take. No adapter sends sampling
-  parameters at all. Gates match by prefix, so adding a model means reading every gate.
+  parameters at all. Claude's gates read a model by family and version, so a newer version gets the newest known
+  behaviour instead of an older model's; adding a model still means probing it and reading every gate.
 - **A model setting nobody reads is no setting.** Only agent types whose wiring actually reads a setting honour it.
 - **One vector space.** Stored and query vectors must come from the same model and dimension, matching the database's
   vector indexes. Changing either changes every vector. Only the drive index stamps its vectors and re-embeds on a change;
@@ -158,6 +165,8 @@ and each valid call leaves one record of the exact input and answer.
 - [Two-layer provider override](../../04_solution_strategy/decisions/two_layer_provider_override.md) and
   [agent tier default enforcement](../../04_solution_strategy/decisions/agent_tier_default_enforcement.md).
 - [Model refresh](../../04_solution_strategy/decisions/model_refresh_2026_10.md): why the current models are what they are.
+- [Claude 5.6 ready, not switched](../../04_solution_strategy/decisions/claude_5_6_ready_not_switched.md): why the
+  tiers stay on Claude 5.5 while the code handles 5.6.
 - [No sampling parameters](../../04_solution_strategy/decisions/temperature_removed.md),
   [explicit non-strict tool schemas](../../04_solution_strategy/decisions/delegate_tool_contract_and_strict.md).
 - [The second look at the xAI integration](../../04_solution_strategy/decisions/grok_revival_2026_08.md) and
