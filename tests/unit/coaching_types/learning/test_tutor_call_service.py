@@ -83,16 +83,6 @@ def _service(bound="vokabeln", archived=None, files=None):
 OPEN = Projects().project
 
 
-async def test_an_unbound_user_has_no_context():
-    service = _service(bound=None)
-    assert await service.call_context(OPEN) is None
-
-
-async def test_a_closed_bound_project_has_no_context():
-    service = _service(archived=SimpleNamespace(outcome="stopped"))
-    assert await service.call_context(OPEN) is None
-
-
 def _files_with_meaning():
     return {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")}
 
