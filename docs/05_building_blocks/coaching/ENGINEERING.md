@@ -114,7 +114,7 @@ Rules the store keeps:
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
 | `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
-| `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, the unit plan, the look-back's sittings, the last break's end), read before the transaction; shared by the sitting service and a pause's write |
+| `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
@@ -152,11 +152,13 @@ Rules the write path keeps:
 - **An entry ends** by `set` with `status: ended` (any list attribute but `pauses`); a `last_replan` marks the open
   triggers it names `taken`, code's records in its own transaction.
 - **The write-time note:** an answer that wrote something by a step whose skill is neither in the run's history nor
-  loaded by the run so far (`ProjectRun.skills_loaded`) ends with a `Tool note:` naming the skill; the write stands.
+  loaded by the run so far (`ProjectRun.skills_loaded`) ends with a `Tool note:` naming the
+  skill, once per step in a run; the write stands.
 
 Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
-unit's plans, the look-back's sittings and the pauses, plus the open sittings (a close) or the reported day's sittings
-(a report). An opener reads the open sittings, and in its commit the pauses, the open and the day's sittings. A pause that may start today adds
+unit's plans and the look-back's sittings, plus the open sittings (a close) or the reported day's sittings
+(a report). An opener reads the open sittings, and in its commit the pauses, the pointer, the
+open and the day's sittings. A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.
 
