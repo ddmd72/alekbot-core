@@ -518,3 +518,28 @@ async def test_r19_a_version_saved_before_the_releasing_check_stays_held(world, 
     await _given_up_with_a_second_version(world, monkeypatch)
     await world.write("plan", bind("plan-2"), run=world.run("t-5", days=2))
     assert await in_force(world) == "plan-3"
+
+
+async def test_another_frames_first_check_releases_no_setting_check_of_this_frame(world, monkeypatch):
+    """The next frame's first plan covers only that frame: a new version here still waits for the setting's check."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(1)
+    await _moved_setting(world)
+    await world.write("plan", programme_item(FRAME_A), run=world.run("t-2", days=1))              # plan-2, never answered
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-3", days=1))
+    await findings_in(world, plan="plan-3")
+    await world.write("plan", bind("plan-3"), run=world.run("t-4", days=1))
+    world.clock.day(1)
+    await world.write("plan", programme_item(FRAME_A, in_force=True), run=world.run("t-5", days=2))
+    assert await in_force(world) == "plan-3"
+
+
+async def test_an_older_open_checks_findings_are_read_beside_a_newer_ones(world):
+    """A finding left unread would count as answered: the older check's version would pass it."""
+    await world.write("plan", programme_item(FRAME_A))
+    await findings_in(world, "find-1", plan="plan-1")
+    world.clock.day(3)
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-2", days=3))
+    held = await world.write("plan", bind("plan-1"), run=world.run("t-3", days=3))
+    assert "find-1" in held.text and await in_force(world) is None
