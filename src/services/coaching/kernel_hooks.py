@@ -1,7 +1,7 @@
 """The kernel's part of hooks 1 and 2 (COACHING_PLATFORM_RFC §5.3.4, §5.3.7, §5.4.7, §5.7): the `coaching` tool
 declared for a project whose type is a registered coaching type, its handler bound to the run, the turn summary and
-the run line. The inbound contact joins in P13, the cards and the return gap with the agenda and the return (P19,
-P21).
+the run line, the inbound contact and the status mirror. The cards and the return gap join with the agenda and the
+return (P19, P21).
 
 - **Hook 2** (`project_tools`): the tool's declaration for the project's type, from the descriptor alone (built once
   per type at construction), so every run of a generation declares the same tools; nothing for any other project.
@@ -13,9 +13,16 @@ P21).
   (`RECORD_DAY_KEY`, else the client day of the run's start), the turn it serves (`TURN_ID_CONTEXT_KEY`, with this
   run's attempt), and the client's words of the turn when the owner is in the run (a voice note's transcript is
   `spoken`). The host's `serial` binding puts the handler under the run's workspace lock.
+- **The inbound contact** (§5.4.5): a run the client's own contact started (the owner in the run: origin `chat`, on
+  the run's client day; a call review of their call: origin `call`, on the call's day) writes its `contact_in`
+  (`contact`, create-only) after the root is read and before `settle` and the read; a failed write is logged and the
+  run goes on (the day then counts as silent until another contact of the day lands).
+- **The status mirror** (§5.4.5): after the read, the status the spans give on the run's day is written to the
+  Passport's line through the host's writer (`mirror`), which writes only when the line says otherwise.
 - **The summary** (`summary.render_summary`) is read after `settle` (`read`, the programme reader) for the run's
-  kind: chat when the owner is in the run, a reminder's run, a call review (a run whose records carry the call's day),
-  and any other run without the owner as a reminder's. Its anchor lines read the skill names the host saw in this
+  kind: chat when the owner is in the run, the day message for the kernel's day run (`COACHING_DAY_RUN_ORIGIN`), a
+  reminder's run, a call review (a run whose records carry the call's day), and any other run without the owner as a
+  reminder's. Its anchor lines read the skill names the host saw in this
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
@@ -29,11 +36,11 @@ P21).
   `TURNS_COUNTED` turns and guarded by an asyncio.Lock.
 
 Collaborators come in as callables (REQ-ARCH-22: no service imports another; REQ-ARCH-14: no service imports
-infrastructure): the write service's `write`, the sitting service's `settle`, and the tool's declaration and handler
-builders.
+infrastructure): the write service's `write`, the sitting service's `settle`, the contact service's `record`, the
+status mirror's `mirror`, and the tool's declaration and handler builders.
 
 Public interface:
-    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock)
+    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, contact, mirror)
     .hooks() -> ProjectRunHooks
 """
 import asyncio
@@ -51,7 +58,8 @@ from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
 from ...domain.coaching.write_call import WriteAnswer
-from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart, ToolHandler
+from ...domain.coaching_hooks import (COACHING_DAY_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart,
+                                     ToolHandler)
 from ...domain.external_task_entry import REMINDER_RUN_ORIGIN
 from ...domain.project_turn_keys import RECORD_DAY_KEY, SPOKEN_TURN_KEY, record_day_of
 from ...domain.turn_identity import TURN_ID_CONTEXT_KEY
@@ -65,6 +73,10 @@ Declare = Callable[[TypeDescriptor], Dict[str, Any]]
 MakeHandler = Callable[[BoundWrite], ToolHandler]
 Read = Callable[[str, str, str, date, date], Awaitable[SummaryInput]]
 Recorded = Callable[[CoachingRun], Awaitable[Tuple[str, ...]]]
+# (user, slug, day, origin, turn id) -> whether it wrote; (user, slug, spans, day) -> None
+Contact = Callable[[str, str, date, str, str], Awaitable[Any]]
+Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
+CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
 TURNS_COUNTED = 256
 RUN_LINE = "coaching.run"
 
@@ -95,6 +107,8 @@ def run_kind(run: ProjectRun) -> RunKind:
     """The summary's run kind (module docstring)."""
     if run.owner_present:
         return RunKind.CHAT
+    if run.run_origin == COACHING_DAY_RUN_ORIGIN:
+        return RunKind.DAY_MESSAGE
     if run.run_origin == REMINDER_RUN_ORIGIN:
         return RunKind.REMINDER
     return RunKind.CALL_REVIEW if run.context.get(RECORD_DAY_KEY) else RunKind.REMINDER
@@ -113,8 +127,11 @@ def _turn_text(context: Mapping[str, Any]) -> str:
 class KernelRunHooks:
     def __init__(self, registry: CoachingRegistry, store: CoachingStorePort, write: Write, settle: Settle,
                  declare: Declare, handler: MakeHandler, read: Read, recorded: Recorded = _nothing_recorded,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, contact: Optional[Contact] = None,
+                 mirror: Optional[Mirror] = None) -> None:
         self._registry = registry
+        self._contact = contact
+        self._mirror = mirror
         self._read = read
         self._recorded = recorded
         self._store = store
@@ -147,18 +164,21 @@ class KernelRunHooks:
         if root is None:
             return self._refusing(run, texts.NO_PROGRAMME, summary_texts.NO_PROGRAMME, package, kind)
         coaching = await self._run(project, run)
+        day = coaching.day(self._registry.entry(package).switches.day_cutoff_hour)
+        await self._contact_in(run, coaching, kind, day)
         try:
             await self._settle(coaching)
         except Exception as e:      # the next run's settle closes what is left open
             logger.error("[CoachingHooks] %s:%s settle failed: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
-        day = coaching.day(self._registry.entry(package).switches.day_cutoff_hour)
         try:
             inp = await self._read(run.user_id, project.slug, package, day, root.start_on)
         except Exception as e:      # §9: "record not read"; no write is attempted
             logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
             return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
+        if self._mirror is not None:
+            await self._mirror(run.user_id, project.slug, inp.facts.spans, day)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded), kind)
         tally = _Tally()
@@ -173,6 +193,18 @@ class KernelRunHooks:
 
         return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish)
+
+    async def _contact_in(self, run: ProjectRun, coaching: CoachingRun, kind: RunKind, day: date) -> None:
+        """The run's inbound contact, when the client's own contact started it (module docstring)."""
+        if self._contact is None or kind not in (RunKind.CHAT, RunKind.CALL_REVIEW):
+            return
+        origin = CHAT_ORIGIN if kind is RunKind.CHAT else CALL_ORIGIN
+        turn_id = coaching.turn.id if coaching.turn is not None else ""
+        try:
+            await self._contact(run.user_id, coaching.slug, day, origin, turn_id)
+        except Exception as e:      # the day reads as silent until another contact of it lands
+            logger.error("[CoachingHooks] %s:%s contact_in not written: %s: %s", run.user_id[:8], coaching.slug,
+                         type(e).__name__, e, exc_info=True)
 
     # ------------------------------------------------------------------------- the run line
 

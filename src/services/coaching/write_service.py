@@ -9,6 +9,13 @@ records), and its committed value records are handed to the type's `after_write`
 its transaction (§5.5.8). A store failure ends the call there: that item and every later one answer
 `STORE_FAILED`, and nothing after it is written, so the written order holds.
 
+**No writes in a day run** (§5.3.1): a call in a run whose origin is `COACHING_DAY_RUN_ORIGIN` (the client's daily
+message, started by code with the client away) is refused whole with a `Tool note:` before anything is parsed or read.
+
+**After a span write** (§5.4.5): when a committed item wrote a `pauses` value, `on_spans(run)` is awaited after the
+commit (the status mirror: the Passport's status line follows the new spans); a failure there is logged and the write
+stands.
+
 **The re-run keys (HR M14).** Smart re-runs a whole turn on another provider in the same process; the turn keeps its
 id and counts its attempt. This service keeps, per turn, what each committed item wrote under its keys: an identical
 item of the same step (any attempt) is a no-op answered with the first id, and in a later attempt a `plan` of the same kind and `for`,
@@ -19,7 +26,7 @@ in-process, bounded to the latest `TURNS_KEPT` turns and guarded by an asyncio.L
 run; a run with no turn id keys on nothing.
 
 Public interface:
-    CoachingWriteService(store, registry, after_write, clock)
+    CoachingWriteService(store, registry, after_write, clock, on_spans)
     write(run, args) -> WriteAnswer
     recorded(run) -> tuple of ids          what the turn's earlier attempts recorded
 """
@@ -31,7 +38,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
-from ...domain.coaching.names import BOUND_FOR
+from ...domain.coaching.day_message_texts import DAY_RUN_REFUSED
+from ...domain.coaching.names import BOUND_FOR, PAUSES
+from ...domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
@@ -44,6 +53,7 @@ from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 
 AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
+OnSpans = Callable[[CoachingRun], Awaitable[None]]
 TURNS_KEPT = 256
 
 
@@ -62,8 +72,9 @@ class _Kept:
 
 class CoachingWriteService:
     def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, after_write: AfterWrite,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, on_spans: Optional[OnSpans] = None) -> None:
         self._store = store
+        self._on_spans = on_spans
         self._registry = registry
         self._after_write = after_write
         self._clock = clock
@@ -73,6 +84,8 @@ class CoachingWriteService:
 
     async def write(self, run: CoachingRun, args: Mapping[str, Any]) -> WriteAnswer:
         """One call of the tool (module docstring)."""
+        if run.origin == COACHING_DAY_RUN_ORIGIN:
+            return WriteAnswer(DAY_RUN_REFUSED, failed=True, refused=1)
         entry = self._registry.entry(run.package)
         steps = steps_run(entry.descriptor)
         call = parse_call(args, steps)
@@ -138,6 +151,13 @@ class CoachingWriteService:
         counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
                          and is_correction(r.envelope.why))
         await self._after_write(run.package, tuple(committed.written))
+        if self._on_spans is not None and any(isinstance(r, ValueRecord) and r.attribute == PAUSES
+                                              for r in committed.written):
+            try:
+                await self._on_spans(run)
+            except Exception as e:      # the next run's start mirrors it
+                logger.error("[CoachingWrite] %s:%s the status mirror failed: %s: %s", run.user_id[:8], run.slug,
+                             type(e).__name__, e)
         return ItemAnswer(item.index, op, applied.text, written=applied.written), applied.label, False
 
     @staticmethod
