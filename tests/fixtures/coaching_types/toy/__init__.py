@@ -32,7 +32,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
-    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    Opener, Outcome, PackSpec, Page, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
 PACKAGE = "toy"
@@ -193,10 +193,11 @@ class ToyServices:
         self.due_items = due_items
         self.mirrored: List[Tuple[str, ...]] = []
 
-    async def facts(self, kernel_facts: Facts, day: date) -> TypeFacts:
+    async def facts(self, programme: ProgrammeRef, kernel_facts: Facts, day: date) -> TypeFacts:
         return TypeFacts(content_due=bool(self.due_items), smaller=self.due_items[:2],
                          typed={"toy:due_count": len(self.due_items),
                                 "toy:intake_done": kernel_facts.value("bound_for") is not None})
 
-    async def after_write(self, kinds: Tuple[str, ...], written: Tuple[ValueRecord, ...]) -> None:
+    async def after_write(self, programme: ProgrammeRef, kinds: Tuple[str, ...],
+                          written: Tuple[ValueRecord, ...]) -> None:
         self.mirrored.append(tuple(v.envelope.id for v in written if v.attribute in self.after_write_kinds))

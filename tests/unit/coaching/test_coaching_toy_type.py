@@ -8,6 +8,7 @@ from src.domain.coaching.anchors import Anchors, with_record
 from src.domain.coaching.breaks import registered_break_kinds
 from src.domain.coaching.day_plan import DayRow, SittingDay, plan_day
 from src.domain.coaching.extension.dues import DueLine, RankedCard
+from src.domain.coaching.extension.services import ProgrammeRef
 from src.domain.coaching.facts import Facts, TypeFacts, type_facts_problems
 from src.domain.coaching.names import Outcome, SittingStatus
 from src.domain.coaching.records import EvidenceRecord, EvidenceSource, PlanRecord, SittingLine
@@ -81,7 +82,7 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     kernel_facts = Facts(day=DAY, values={"toy:check_result": (flat,)}, anchors={"toy:check_result": anchors},
                          sittings=(one, shut[0]), contact_days=(DAY - timedelta(days=2),))
     services = toy.ToyServices(due_items=("drill-a", "drill-b", "drill-c"))
-    type_facts = await services.facts(kernel_facts, DAY)
+    type_facts = await services.facts(ProgrammeRef("user-toy", "toy-course"), kernel_facts, DAY)
     assert type_facts_problems(d.vocabulary, type_facts) == ()
     facts = replace(kernel_facts, type_facts=type_facts)
 
