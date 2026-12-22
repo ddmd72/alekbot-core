@@ -97,6 +97,10 @@ def test_a_range_goes_by_the_ids_numbers_and_never_by_their_spelling():
     assert _named("G09-G11, then G105a–G106", known) == ("G09", "G10", "G11", "G105a", "G106")
 
 
+def test_a_range_across_a_change_of_length_comes_in_the_order_of_the_numbers():
+    assert _named("G98-G101", {"G101", "G100", "G99", "G98", "G9", "G10"}) == ("G98", "G99", "G100", "G101")
+
+
 def test_line_ends_blanks_and_an_indented_line_change_nothing():
     assert parsed({n: t.replace("\n", "\r\n") for n, t in FILES.items()}) == PACK
     assert parsed({n: t.replace("\n", "  \n") for n, t in FILES.items()}) == PACK
