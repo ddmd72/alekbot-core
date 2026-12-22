@@ -9,7 +9,7 @@ import copy
 from datetime import datetime, timezone
 
 import pytest
-from google.api_core.exceptions import Aborted, AlreadyExists
+from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, RetryError, ServiceUnavailable
 from google.cloud.firestore_v1.vector import Vector
 
 from scripts.data_audit.facts import check_fact, check_lineages
@@ -19,6 +19,7 @@ from src.domain.fact_lifecycle import CONSOLIDATION_ACCEPTS, superseded_closure
 from src.services.cabinet_fact_service import CabinetFactService
 from tests.support.fact_kit import ACC, OTHER, T0, USER, make_fact
 from tests.support.fact_store import FACTS, INDEXES_FILE, FactStore, NoCacheRefresh, embed
+from tests.support.firestore_contention import contention_rounds_without_pauses
 from tests.support.kit_backend import never_called
 
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
@@ -246,11 +247,53 @@ async def test_update_fact_fields_on_a_deleted_doc_raises_conflict(store):
 
 # ------------------------------------------------------------------------------------------- error mapping
 
+def gave_up() -> ValueError:
+    """What the client raises once a round's commit attempts are spent: a ValueError from the last Aborted."""
+    error = ValueError("Failed to commit transaction in 5 attempts.")
+    error.__cause__ = Aborted("commit aborted")
+    return error
+
+
+def replaced_aborted(chain: str) -> RuntimeError:
+    """An error that replaced an Aborted (e.g. the client's rollback RPC failing after an aborted commit), the Aborted
+    kept in its `chain`: context, cause, or nested (a cause whose context is the Aborted). No other API error."""
+    replacing = RuntimeError("rollback failed")
+    if chain == "context":
+        replacing.__context__ = Aborted("commit aborted")
+    elif chain == "cause":
+        replacing.__cause__ = Aborted("commit aborted")
+    else:
+        middle = ValueError("wrapped")
+        middle.__context__ = Aborted("commit aborted")
+        replacing.__cause__ = middle
+    return replacing
+
+
+def aborted_beside(other: BaseException, shape: str) -> BaseException:
+    """An Aborted with another API error in the same chain: the commit's outcome is unknown, so it is never retried.
+    `bare`: the rollback after the unknown commit answered Aborted over it; `replaced`: a rollback error over that Aborted;
+    `nested`: the same, one link deeper."""
+    aborted = Aborted("the referenced transaction has expired or is no longer valid")
+    aborted.__context__ = other
+    if shape == "bare":
+        return aborted
+    replacing = RuntimeError("rollback failed")
+    if shape == "replaced":
+        replacing.__context__ = aborted
+    else:
+        middle = ValueError("wrapped")
+        middle.__context__ = aborted
+        replacing.__cause__ = middle
+    return replacing
+
+
 @pytest.mark.h1_only("injects the read error with raise_on_txn_read")
-async def test_read_time_aborted_becomes_conflict(store):
+async def test_read_time_aborted_becomes_conflict(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await seed(store, "x")
     stored = await resolve(store, "f-x")
-    store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
+    for _ in range(rounds + 1):        # every round's read aborts, and one more: the contention never ends
+        store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
     before = copy.deepcopy(store.docs)
 
     with pytest.raises(FactWriteConflict) as caught:
@@ -261,36 +304,69 @@ async def test_read_time_aborted_becomes_conflict(store):
 
 
 @pytest.mark.h1_only("injects the read error with raise_on_txn_read")
-async def test_exhausted_commit_retries_become_conflict(store):
+async def test_exhausted_commit_retries_become_conflict(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await seed(store, "x")
     stored = await resolve(store, "f-x")
-    gave_up = ValueError("Failed to commit transaction in 5 attempts.")
-    gave_up.__cause__ = Aborted("commit aborted")
-    store.db.raise_on_txn_read(FACTS, "f-x", gave_up)
+    for _ in range(rounds + 1):        # every round exhausts its commit attempts, and one more
+        store.db.raise_on_txn_read(FACTS, "f-x", gave_up())
+    before = copy.deepcopy(store.docs)
 
     with pytest.raises(FactWriteConflict):
         await store.repo.update_fact_fields(stored, {"last_updated": NOW})
+    assert store.docs == before
 
 
 @pytest.mark.h1_only("injects the read error with raise_on_txn_read")
-async def test_an_error_that_replaced_an_aborted_is_a_conflict_through_cause_and_context(store):
+async def test_an_error_that_replaced_an_aborted_is_a_conflict_through_cause_and_context(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await seed(store, "x")
     stored = await resolve(store, "f-x")
+    before = copy.deepcopy(store.docs)
     for chain in ("context", "cause", "nested"):
-        replacing = RuntimeError("rollback failed")      # e.g. the client's rollback RPC failing after an aborted commit
-        if chain == "context":
-            replacing.__context__ = Aborted("commit aborted")
-        elif chain == "cause":
-            replacing.__cause__ = Aborted("commit aborted")
-        else:
-            middle = ValueError("wrapped")
-            middle.__context__ = Aborted("commit aborted")
-            replacing.__cause__ = middle
-        store.db.raise_on_txn_read(FACTS, "f-x", replacing)
+        for _ in range(rounds + 1):    # contention that never ends, in this chain's shape
+            store.db.raise_on_txn_read(FACTS, "f-x", replaced_aborted(chain))
 
         with pytest.raises(FactWriteConflict) as caught:
             await store.repo.update_fact_fields(stored, {"last_updated": NOW})
         assert caught.value.fact_id == "f-x", chain
+        assert store.docs == before, chain
+
+
+@pytest.mark.h1_only("injects the read error with raise_on_txn_read")
+@pytest.mark.parametrize("contention", [
+    lambda: Aborted("contention"), gave_up,
+    lambda: replaced_aborted("context"), lambda: replaced_aborted("cause"), lambda: replaced_aborted("nested"),
+], ids=["aborted-read", "exhausted-commits", "replaced-context", "replaced-cause", "replaced-nested"])
+async def test_one_round_lost_to_contention_is_retried_and_the_write_lands(store, monkeypatch, contention):
+    contention_rounds_without_pauses(monkeypatch)
+    await seed(store, "x")
+    stored = await resolve(store, "f-x")
+    store.db.raise_on_txn_read(FACTS, "f-x", contention())
+
+    await store.repo.update_fact_fields(stored, {"last_updated": NOW})
+
+    assert store.docs["f-x"]["last_updated"] == NOW
+
+
+@pytest.mark.h1_only("injects the read error with raise_on_txn_read")
+@pytest.mark.parametrize("shape", ["bare", "replaced", "nested"])
+@pytest.mark.parametrize("other", [
+    lambda: DeadlineExceeded("commit deadline"), lambda: ServiceUnavailable("backend unavailable"),
+    lambda: RetryError("commit retries spent", ServiceUnavailable("backend unavailable")),
+], ids=["deadline", "unavailable", "retry-error"])
+async def test_an_aborted_beside_another_api_error_is_a_conflict_without_a_retry(store, monkeypatch, other, shape):
+    contention_rounds_without_pauses(monkeypatch)
+    await seed(store, "x")
+    stored = await resolve(store, "f-x")
+    store.db.raise_on_txn_read(FACTS, "f-x", aborted_beside(other(), shape))   # one round only: a retry would commit
+    before = copy.deepcopy(store.docs)
+
+    with pytest.raises(FactWriteConflict) as caught:
+        await store.repo.update_fact_fields(stored, {"last_updated": NOW})
+
+    assert caught.value.fact_id == "f-x"
+    assert store.docs == before
 
 
 @pytest.mark.h1_only("injects the read error with raise_on_txn_read")
@@ -442,15 +518,27 @@ async def test_invalidate_second_conflict_raises_and_writes_nothing(store):
 
 
 @pytest.mark.h1_only("injects the read error with raise_on_txn_read")
-async def test_invalidate_aborted_is_conflict_not_value_error(store):
+async def test_invalidate_aborted_is_conflict_not_value_error(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await seed(store, "x")
-    store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
-    store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
+    for _ in range(2 * rounds + 1):    # every round of both resolve-and-write attempts aborts, and one more
+        store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
 
     with pytest.raises(FactWriteConflict) as caught:
         await CabinetFactService(store.repo, bio_cache=NoCacheRefresh()).invalidate("f-x", ACC)
 
     assert not isinstance(caught.value, ValueError) and store.docs["f-x"]["state"] == "current"
+
+
+@pytest.mark.h1_only("injects the read error with raise_on_txn_read")
+async def test_invalidate_with_one_aborted_read_is_retried_and_succeeds(store, monkeypatch):
+    contention_rounds_without_pauses(monkeypatch)
+    await seed(store, "x")
+    store.db.raise_on_txn_read(FACTS, "f-x", Aborted("contention"))
+
+    await CabinetFactService(store.repo, bio_cache=NoCacheRefresh()).invalidate("f-x", ACC)
+
+    assert store.docs["f-x"]["state"] == "invalidated"
 
 
 # --------------------------------------------------------------------------------------------- lineage reads

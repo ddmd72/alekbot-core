@@ -19,6 +19,7 @@ from src.domain.exceptions import InPlaceFieldRefused
 from src.domain.fact_profile_fingerprint import profile_fingerprint
 from tests.support.fact_kit import ACC, OTHER, make_fact
 from tests.support.fact_store import FACTS, INDEXES_FILE, FactStore, embed
+from tests.support.firestore_contention import contention_rounds_without_pauses
 
 NOW = datetime(2026, 11, 9, 12, 0, tzinfo=timezone.utc)
 FP = "a" * 64
@@ -195,11 +196,21 @@ async def test_a_profile_written_meanwhile_by_another_run_wins(store):
     assert store.docs["f-car"]["primary_domain"] is None
 
 
-async def test_a_transaction_that_gives_up_on_contention_is_a_lost_write(store):
+async def test_a_transaction_that_gives_up_on_contention_is_a_lost_write(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await seed(store, "car")
-    store.db.raise_on_txn_read(FACTS, "f-car", Aborted("contended"))
+    for _ in range(rounds + 1):        # every round's read aborts, and one more: the contention never ends
+        store.db.raise_on_txn_read(FACTS, "f-car", Aborted("contended"))
     assert await store.repo.write_fact_profile("f-car", PROFILE, None) is False
     assert store.docs["f-car"]["profile_fingerprint"] is None
+
+
+async def test_a_contended_read_is_retried_and_the_profile_is_written(store, monkeypatch):
+    contention_rounds_without_pauses(monkeypatch)
+    await seed(store, "car")
+    store.db.raise_on_txn_read(FACTS, "f-car", Aborted("contended"))
+    assert await store.repo.write_fact_profile("f-car", PROFILE, None) is True
+    assert store.docs["f-car"]["profile_fingerprint"] == FP
 
 
 async def test_a_text_unchanged_since_the_scan_keeps_the_fingerprint_it_was_profiled_with(store, repo):
