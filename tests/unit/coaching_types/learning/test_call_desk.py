@@ -164,6 +164,16 @@ async def test_a_lesson_open_on_another_line_stays_open_beside_the_calls(world):
     assert found == {"u1:l1": "done", "u1:l2": None}
 
 
+async def test_the_calls_answers_count_for_the_line_that_names_them_whatever_lesson_is_open(kit_db):
+    world = await LessonWorld(kit_db).begin(({"items": ["G01", "G02"]}, {"what": "Toy line two"}))
+    await world.wrote((await world.turn()).lesson("open", line="u1:l2"))
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G01"), said("G02")])
+    assert "is closed: done" in done.result_str
+    [call] = [lesson for lesson in world.lessons() if lesson["origin"] == "learning:sent_call"]
+    assert (call["line"]["line"], outcome(call), call["record"]["items"]) == ("u1:l1", "done", ["G01", "G02"])
+    assert [outcome(lesson) for lesson in world.lessons() if lesson is not call] == [None]
+
+
 async def test_two_calls_of_a_day_on_one_line_make_one_lesson(world):
     await world.wrote((await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")]))
     second = await (await review(world, name="call-b")).lesson("close", line_ran="yes", evidence=[said("G02"), said("G03")])
