@@ -30,8 +30,9 @@ from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
+from ..services.coaching.day_tick_task import Dispatch
 from ..services.coaching.engine_reader import EngineReader
-from ..services.coaching.plan_check_queue import PlanCheckQueue, WorkerQueue
+from ..services.coaching.plan_check_queue import PlanCheckQueue
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
 from ..services.project_command_service import ProjectCommandService
@@ -59,7 +60,7 @@ class CoachingWiring(NamedTuple):
 
 def build_coaching_wiring(basis: ProjectBasis, projects: Projects, workspace_store: Optional[WorkspaceStorePort],
                           users: UserRepository, commands: Optional[ProjectCommandService],
-                          task_queue: Optional[WorkerQueue] = None) -> CoachingWiring:
+                          task_queue: Optional[Dispatch] = None) -> CoachingWiring:
     """The run hooks and the engine (module docstring)."""
     registry, store = basis.coaching_registry, basis.coaching_store
     kernel = coaching_kernel(registry, store, reader=basis.coaching_reader,

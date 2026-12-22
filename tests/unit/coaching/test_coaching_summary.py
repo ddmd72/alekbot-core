@@ -417,3 +417,11 @@ async def test_once_the_cycle_closed_the_reader_reads_no_findings_and_the_versio
     in_force = await world.current("programme_plan")
     exit_ = inp.facts.anchors["finding/"].by_step["plan_check"]
     assert exit_.id == in_force.envelope.id
+
+
+async def test_a_day_message_carries_the_next_line_cut_and_the_engagement(world):
+    await world.write("sitting", item("set", attribute="engagement", value="toy keen"))
+    summary = render_summary(await _input(world, next_line=("u1:l1", {"what": "toy stand"})), RunKind.DAY_MESSAGE)
+    lines = summary.text.split("\n")
+    assert any(line.startswith(texts.NEXT_LINE) and "toy stand" in line for line in lines)
+    assert any(line.startswith("engagement: ") and "toy keen" in line for line in lines)

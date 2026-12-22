@@ -8,19 +8,13 @@ Public interface:
     PlanCheckQueue(dispatch)
     enqueue(run, record)            raises when the queue refuses (the write service logs it, the write stands)
 """
-from typing import Any, Protocol
-
 from ...domain.coaching.records import ValueRecord
 from ...domain.coaching.run import CoachingRun
 from ...utils.logger import logger
+from .day_tick_task import Dispatch
 
 PLAN_CHECK_TASK = "coaching_plan_check"
 CHECK_DEADLINE_S = 1800         # the Cloud Tasks maximum and the main service's Cloud Run `--timeout`, as the fold's
-
-
-class WorkerQueue(Protocol):
-    async def enqueue_worker_task(self, task_type: str, payload: Any, delay_seconds: int = 0,
-                                  deadline_seconds: Any = None, dedup_key: Any = None) -> Any: ...
 
 
 def check_dedup_key(user_id: str, slug: str, record_id: str) -> str:
@@ -28,7 +22,7 @@ def check_dedup_key(user_id: str, slug: str, record_id: str) -> str:
 
 
 class PlanCheckQueue:
-    def __init__(self, dispatch: WorkerQueue) -> None:
+    def __init__(self, dispatch: Dispatch) -> None:
         self._dispatch = dispatch
 
     async def enqueue(self, run: CoachingRun, record: ValueRecord) -> None:

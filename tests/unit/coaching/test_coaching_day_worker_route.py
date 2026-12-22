@@ -48,3 +48,20 @@ async def test_a_locked_users_day_task_is_refused_at_the_worker_entry_point(prod
     await prod_graph.app.user_repo.update_user_fields(user, ("is_active", "inactive_reason"))
     response = await _app(prod_graph).test_client().post("/worker", json=DAY_PAYLOAD)
     assert (response.status_code, await response.get_json()) == (200, {"skipped": "user_inactive"})
+
+
+CHECK_PAYLOAD = {"task_type": "coaching_plan_check", "user_id": USER_ID, "slug": "toy-drills", "check": "val-1"}
+
+
+async def test_in_production_the_plan_check_runs_dark(prod_graph):  # noqa: F811
+    """P15: no coaching type is registered, so a plan check that arrives makes no call (§5.3.6)."""
+    response = await _app(prod_graph).test_client().post("/worker", json=CHECK_PAYLOAD)
+    assert (response.status_code, await response.get_json()) == (200, {"skipped": "no_coaching_type"})
+
+
+async def test_a_locked_users_plan_check_is_refused_at_the_worker_entry_point(prod_graph):  # noqa: F811
+    user = await prod_graph.app.user_repo.get_user(USER_ID)
+    user.is_active, user.inactive_reason = False, InactiveReason.DURESS
+    await prod_graph.app.user_repo.update_user_fields(user, ("is_active", "inactive_reason"))
+    response = await _app(prod_graph).test_client().post("/worker", json=CHECK_PAYLOAD)
+    assert (response.status_code, await response.get_json()) == (200, {"skipped": "user_inactive"})

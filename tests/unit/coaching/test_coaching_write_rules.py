@@ -4,8 +4,13 @@ from datetime import date, time
 
 import pytest
 
+from src.domain.coaching.anchors import Anchor
+from src.domain.coaching.api import ChecklistItem, ChecklistKind
 from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
-from src.domain.coaching.write_rules import coerce_fields
+from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
+from src.domain.coaching.projection import DocName, ProjectionDoc, fold_value
+from src.domain.coaching.write_rules import coerce_fields, same_day_record, unplaced
+from tests.support.coaching_store_kit import DAY, at, value
 
 
 def _one(kind: FieldKind, raw, values=()):
@@ -87,3 +92,25 @@ def test_the_steps_that_open_an_epoch_are_intake_then_the_standing_schemes_steps
     assert epoch_steps(_with_epoch_steps("intake")) == ("intake",)
     assert epoch_steps(_with_epoch_steps("toy:retest_check", "intake")) == ("intake", "toy:retest_check")
     assert epoch_steps(_with_epoch_steps()) == ("intake",)
+
+
+def test_a_steps_value_of_the_day_is_found_after_another_step_took_its_place():
+    first, second = (value(f"val-{n}", "self_view", {"value": "toy view one"}, minute=n, by=by)
+                     for n, by in ((1, "intake"), (2, "review")))
+    self_view = next(a for a in KERNEL_VOCABULARY.attributes if a.key == "self_view")
+    doc = fold_value(fold_value(ProjectionDoc(DocName("self_view")), first, self_view), second, self_view)
+    assert same_day_record(doc, None, "review", DAY) == "val-2"
+    assert same_day_record(doc, None, "intake", DAY) == "val-1"         # no longer in force: the step's anchor
+    assert same_day_record(doc, None, "goals", DAY) is None
+
+
+def test_a_belief_with_no_standing_is_placed_once_written_after_the_intake_opened():
+    items = tuple(ChecklistItem(ChecklistKind.ATTRIBUTE, name) for name in ("self_view", "toy:gone"))
+    since = Anchor("val-0", DAY, at(DAY, 5))
+    attributes = {a.key: a for a in KERNEL_VOCABULARY.attributes}
+
+    def missing(minute):
+        doc = ProjectionDoc(DocName("self_view"), (value("val-1", "self_view", {"value": "toy view one"}, minute=minute),))
+        return unplaced(items, lambda item: doc, attributes.get, None, since)
+
+    assert missing(9) == () and missing(1) == ("self_view",)

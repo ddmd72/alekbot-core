@@ -190,3 +190,14 @@ def test_a_plan_page_names_the_check_a_unit_plan_in_force_runs_under():
     assert plan_page_name(unit) == "unit_plan-u1-v1.md"
     assert "state: in force (val-5), under the check of the programme plan's version 1" in page
     assert "plan-2 plan line u1:l1 · drill: toy stand" in page
+
+
+def test_a_plan_page_says_when_the_unit_plan_in_force_went_on_unchecked():
+    from src.domain.coaching.pages import plan_page
+    from src.domain.coaching.records import PlanRecord
+    from tests.support.coaching_store_kit import value
+    unit = PlanRecord(envelope=env("plan-2", RecordKind.PLAN, by="unit_plan"), plan_kind="unit_plan", for_="u1",
+                      version=1, outline=({"drill": "toy stand"},))
+    in_force = value("val-5", "unit_plan", {"plan": "plan-2", "version": 1, "unchecked": True})
+    assert ("state: in force (val-5), unchecked: its plan check failed and is still owed"
+            in plan_page(unit, in_force, (), {}, D))
