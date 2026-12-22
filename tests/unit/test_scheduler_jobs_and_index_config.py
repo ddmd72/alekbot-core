@@ -108,3 +108,16 @@ def test_a_vector_entry_declares_dimension_768_flat():
 
 def test_the_unused_legacy_facts_collection_has_no_entries():
     assert not [e for e in _entries() if e["collectionGroup"] == "development_facts"]
+
+
+def test_the_coaching_store_has_its_one_composite_and_its_text_exemptions():
+    """COACHING_PLATFORM_RFC §5.2.5: one composite, `coaching_values` (attribute asc, on desc, at desc), and the large
+    text fields (`answer_text`, `asked_text`, `note`, `text`, `outline`, `fields.text`) exempt where they are stored."""
+    bare = [e for e in _entries() if e["collectionGroup"] in SUBCOLLECTION_GROUPS]
+    assert [(e["collectionGroup"], [(f["fieldPath"], f["order"]) for f in e["fields"]]) for e in bare
+            if "fields" in e] == [("coaching_values", [("attribute", "ASCENDING"), ("on", "DESCENDING"),
+                                                      ("at", "DESCENDING")])]
+    assert {(e["collectionGroup"], e["fieldPath"]) for e in bare if "fields" not in e and e.get("indexes") == []} == {
+        ("coaching_values", "fields.text"), ("coaching_evidence", "answer_text"), ("coaching_evidence", "asked_text"),
+        ("coaching_evidence", "note"), ("coaching_evidence", "fields.text"), ("coaching_notes", "text"),
+        ("coaching_plans", "outline"), ("coaching_plans", "text"), ("coaching_code_findings", "text")}

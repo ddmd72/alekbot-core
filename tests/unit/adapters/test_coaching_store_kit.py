@@ -50,6 +50,7 @@ async def test_every_kind_round_trips_under_its_stored_names(kit):
                     serves="unit", parts=("a", "b"))
     epoch = EpochRecord(envelope=env("epoch-1", RecordKind.EPOCH), opened_by="intake")
     assert await kit.store.create_root(USER, SLUG, ROOT) == ROOT
+    assert await kit.store.create_root(USER, SLUG, replace(ROOT, package="other")) == ROOT    # create-once (§5.2.4)
     await kit.append(*values, drill("ev-1"), note("note-1"), plan("plan-1"), finding, copy, epoch)
     opened = sitting(1)
     await kit.open(opened)
@@ -131,6 +132,7 @@ async def test_the_projection_holds_what_is_in_force_and_the_anchors(kit):
     await kit.append(value("val-3", "toy:check_result", {"result": "better"}, DAY, 1, by="toy:retest_check"))
     read = await kit.store.read_projection(USER, SLUG, ("toy:check_result",))
     doc = read.docs[DocName("toy:check_result")]
+    assert [v.envelope.id for v in doc.values] == ["val-2"]       # in force by (on, at), not by write order
     assert doc.anchors.by_step["toy:retest_check"] == Anchor("val-2", DAY, at(DAY, 9))
     assert doc.anchors.by_value[("result", "flat")] == Anchor("val-1", DAY, at(DAY, 5))
     stored = kit.raw("coaching_current")["toy:check_result"]
@@ -358,6 +360,10 @@ async def test_the_projection_equals_the_rebuild_of_the_log(kit):
                          value(f"val-{200 + n}", "toy:skill_label", {"label": "steady"}, on, n, key=f"k{n % 3}"),
                          value(f"val-{300 + n}", "toy:level", {"grade": n}, on, n, by="toy:retest_check",
                                standing="stated" if n % 2 else "tested"))
+    # Written last, dated first (a call review carries the call's day, §5.2.3): the log's fold is in (on, at) order,
+    # so a record older than the value of its key does not take force, here as in the rebuild.
+    await kit.append(value("val-401", "toy:check_result", {"result": "better"}, DAY, 0, by="intake"),
+                     value("val-402", "toy:skill_label", {"label": "new"}, DAY, 0, key="k1"))
     await kit.append(plan("plan-1"))
     records = [r async for r in kit.store.programme_records(USER, SLUG)]
     rebuilt = rebuild_projection([r for r in records if isinstance(r, ValueRecord)], SCHEMA.attribute,
