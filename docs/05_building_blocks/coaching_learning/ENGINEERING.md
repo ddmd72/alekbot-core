@@ -56,12 +56,12 @@ and gives no word result unless a voice tutor call's account is shown). Smart st
 the declaration after the general record tools, builds the handler over the record handler and asks the rule; that
 wiring leaves Smart in P8, with the hooks.
 
-**Still outside the package** (the RFC plans them for P7; held back until the owner rules how a run reaches them
-before P8's hooks): the learner
+**Still outside the package** (moved in P8, where the hooks pair gives the type's handlers a carrier; the
+`_TOOL_ROLES` entry in P16): the learner
 cases of `src/services/workspace_service.py` (`learner_record`'s writes, `due_today`, `topic_map`, `send_sheet`, the
 `project_mode` parameter), still reached through `WorkspaceService.catalogue_record`; and the `learner_record` entry of
 `_TOOL_ROLES` in `src/domain/project_catalogue_write.py`, which still selects the words and blocks files for the tool.
-The composition of the moved services stays where it was (`project_setup`, `tutor_call_setup`, `companion_setup`,
+The composition of the moved services stays where it was until `wire_learning` (P8) (`project_setup`, `tutor_call_setup`, `companion_setup`,
 `owner_inbox_types`, `worker_setup`, `voice_call_end_setup`).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
