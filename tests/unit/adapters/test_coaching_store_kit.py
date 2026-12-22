@@ -641,3 +641,13 @@ async def test_a_sitting_written_since_the_days_were_read_runs_the_commit_again_
 
     done = await kit.store.commit(USER, SLUG, CommitNames(sittings_on=DAY), apply)
     assert done.answer == "fed" and seen == [(), (sitting(1).envelope.id,)]
+
+
+async def test_a_sitting_closed_in_a_commit_keeps_the_keys_a_later_version_wrote(kit):
+    opened = sitting(1)
+    await kit.open(opened)
+    kit.raw("coaching_sittings")[opened.envelope.id]["toy_later"] = "kept"
+    await kit.store.commit(USER, SLUG, CommitNames(open_sittings=True), lambda reads: CommitWrites(
+        sittings=(closed(reads.open_sittings[0]),)))
+    stored = kit.raw("coaching_sittings")[opened.envelope.id]
+    assert (stored["status"], stored["toy_later"]) == ("closed", "kept")

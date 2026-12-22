@@ -7,7 +7,8 @@ import pytest
 
 from src.domain.coaching.breaks import PauseSpan
 from src.domain.coaching.envelope import TurnRef
-from src.domain.coaching.names import Actor, Contact, KernelCloser, Outcome, Practice, SittingStatus
+from src.domain.coaching.extension.boxes import Verdict
+from src.domain.coaching.names import Actor, Contact, Flag, KernelCloser, Outcome, Practice, SittingStatus
 from src.domain.coaching.records import (Amendment, EvidenceRecord, EvidenceSource, PlanRecord, SittingLine)
 from src.domain.coaching.sittings import (NOT_ACTIVE, Act, Amend, Feed, NewSitting, SittingRead, advance, amended,
                                           amendment_problems, close_for_pause, closed, last_break_end, late_report,
@@ -88,8 +89,9 @@ def test_a_late_report_amends_the_days_latest_record_or_opens_one():
 
 
 def test_the_pointer_moves_only_to_a_line_of_the_unit_plan_in_force():
-    assert _moved(None, Outcome.DONE) == "u1:l1"
-    assert _moved("u1:l1", Outcome.PARTIAL) == "u1:l2"   # the toy always moves
+    assert _moved(None, Outcome.DONE) is None            # no unit plan came into force: there is nothing to move
+    assert _moved("u1:l1", Outcome.DONE) == "u1:l2"
+    assert _moved("u1:l1", Outcome.PARTIAL) == "u1:l1"   # the toy always names one line on; only a done line is left
     assert _moved("u1:l3", Outcome.DONE) == "u1:l3"      # past the plan: it stays
 
 
@@ -119,7 +121,7 @@ def test_a_coach_amendment_reruns_the_boxs_outcome_over_what_the_sitting_holds()
 def test_a_code_amendment_keeps_the_outcome_and_none_clears_a_field():
     first = _amended(_unknown(), _late({"felt": "shaky"}), 1)
     record = _amended(first, _late({"felt": None}, actor=Actor.CODE, why=""), 2)
-    assert record.outcome is Outcome.PARTIAL and record.record == {"drills": 0} and len(record.amendments) == 2
+    assert record.outcome is Outcome.PARTIAL and record.record == {"drills": 1} and len(record.amendments) == 2
 
 
 @pytest.mark.parametrize("record, why, problems", [
@@ -206,6 +208,16 @@ def test_a_line_is_finished_over_several_evenings_and_only_by_its_own():
     assert _shut(evening, right, report=YES, sittings=(first,), since=DAY).view.earlier == (first,)
     after_a_break = _shut(evening, right, report=YES, sittings=(first,), since=DAY + timedelta(days=1))
     assert after_a_break.view.earlier == () and after_a_break.record.outcome is Outcome.PARTIAL
+
+
+def test_a_line_run_again_after_it_was_done_starts_anew():
+    begun = _shut(_at(), _side("left"), report=YES).record
+    done = _shut(_at(days=1), _side("right", days=1), report=YES, sittings=(begun,)).record
+    assert done.outcome is Outcome.DONE
+    again = _shut(_at(days=2), _side("right", days=2), report=YES, sittings=(begun, done))
+    assert again.view.earlier == () and again.record.outcome is Outcome.PARTIAL
+    last = _shut(_at(days=3), _side("left", days=3), report=YES, sittings=(begun, done, again.record))
+    assert last.view.earlier == (again.record,) and last.record.outcome is Outcome.DONE
 
 
 def test_the_last_break_that_ended_by_the_day_is_the_one_that_counts():
@@ -322,3 +334,31 @@ def test_a_report_names_only_a_line_of_the_plan_its_sitting_runs():
     assert next_line_problem({"next_line": "x"}, line, SittingRead()) == ""
     refused = next_line_problem({"next_line": "u2:l1"}, line, read)
     assert "u1:l1, u1:l2" in refused and refused.startswith("next_line")
+
+
+# ----------------------------------------------------------------------------- the edges of the table
+
+
+def test_an_open_sitting_of_another_box_neither_feeds_nor_stops_an_opener():
+    assert open_decision((sitting("toy:other", 1),), SESSION, DAY, active=True) == NewSitting(
+        sitting(SESSION, 1).envelope.id, 1)
+
+
+def test_what_another_client_day_holds_is_no_part_of_a_sitting_still_open_then():
+    late = Act("toy:close", NOON + timedelta(days=1, hours=1), "t-close")
+    seen = closed(_at(), COVER, late, SittingRead((_side("left"), _side("right", days=1, turn="t-next")), PLAN))
+    assert [e.id for e in seen.view.evidence] == ["ev-left-0-1"]
+
+
+def test_a_flag_is_kept_once_however_often_the_sitting_is_judged():
+    other = next(f for f in Flag if f is not Flag.YES_KEPT_PARTIAL)
+    box = replace(COVER, rule=replace(COVER.rule, judge=lambda view: Verdict(Outcome.PARTIAL, {}, (other,))))
+    first = closed(_at(), box, _act()).record
+    again = amended(first, box, _late({"felt": "steady"}), Act(None, LATER)).record
+    assert first.envelope.flags == again.envelope.flags == (other.value,)
+
+
+def test_a_line_that_is_none_of_the_plan_or_that_code_closes_with_is_not_taken():
+    assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u9:l1"})) is None
+    assert _pointer(_shut(_at(), *BOTH, report={**YES, "next_line": "u9:l1"})) is None
+    assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u1:l2"}, closer="day_end")) is None

@@ -294,7 +294,7 @@ async def test_a_unit_plan_in_force_opens_its_unit_by_unit_plan_and_points_at_it
     assert (unit.envelope.by, unit.envelope.actor, dict(unit.fields)) == ("unit_plan", "code",
                                                                           {"id": "u1", "lineage": "u1", "attempt": 1})
     assert (await world.current("unit_plan")).fields == {"plan": "plan-1", "version": 1}
-    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1"}
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-1", "version": 1, "attempt": 1}
     assert world.raw("coaching_notes")["note-1"]["about"] == ["plan-1"]
 
 
@@ -1477,3 +1477,35 @@ async def test_a_pause_whose_open_sittings_change_under_every_read_is_answered_s
     later = await world.write("start", item("add", attribute="pauses", fields={**SPAN_TODAY, "start": "2027-03-10"}),
                               run=world.run("t-2"))
     assert not later.failed                                     # a pause of a later day closes no sitting
+
+
+async def test_a_new_attempt_stamps_its_pointer_and_offers_nothing_again(world):
+    outline = [{"drill": "stand"}, {"drill": "hop"}]
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True, outline=outline))
+    ended = await world.write("unit_end", item("set", attribute="unit_result", fields={
+        "result": "not_met", "part": "hold"}), run=world.run("t-2"))
+    assert not ended.failed, ended.text
+    world.clock.day(1)
+    again = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True, outline=outline,
+                                                why="once more"), run=world.run("t-3", days=1))
+    assert "attempt 2" in again.text and "offered again" not in again.text
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 2}
+
+
+async def test_a_pause_is_not_held_up_by_a_sitting_of_a_box_with_no_rule(world):
+    opened = await world.kit.open(sitting(1, on=DAY, box=toy.CHECKIN))
+    answer = await world.write("start", item("add", attribute="pauses", fields=SPAN_TODAY))
+    assert not answer.failed, answer.text
+    assert world.raw("coaching_sittings")[opened.envelope.id]["outcome"] == "partial"
+
+
+async def test_an_entry_is_ended_in_the_turn_that_changed_it_too(world):
+    await world.write("start", item("add", attribute="how_coached", fields={"text": "toy wish one"}))
+    fields, run = {"text": "toy wish two"}, world.run("t-2")
+    both = await world.write("start", item("set", attribute="how_coached", key="wish-1", fields=fields,
+                                           why="correction: in their words"),
+                             item("set", attribute="how_coached", key="wish-1", fields={**fields, "status": "ended"},
+                                  why="correction: they took it back"), run=run)
+    assert not both.failed, both.text
+    held = await world.current("how_coached", "wish-1")
+    assert (held.status, held.fields["text"]) == ("ended", "toy wish two")

@@ -62,11 +62,17 @@ async def test_settle_leaves_todays_open_sitting_open(world):
 
 async def test_settle_moves_the_pointer_by_the_boxs_advance_only_to_a_line_of_the_unit_plan_in_force(world):
     await _unit_in_force(world)                                   # the pointer starts on u1:l1
-    first = await world.kit.open(sitting(1, on=YESTERDAY))
-    await _drills(world, 12, days=-1)
+    stamp = {"plan": "plan-1", "version": 1, "attempt": 1}
+    first = await world.kit.open(sitting(1, on=YESTERDAY - timedelta(days=1)))
+    await _drills(world, 12, days=-2)
+    [begun] = await world.sittings.settle(world.run(days=-1))
+    assert (begun.envelope.id, begun.outcome) == (first.envelope.id, Outcome.PARTIAL)
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", **stamp}      # begun: the line stays
+    second = await world.kit.open(sitting(1, on=YESTERDAY))
+    await _drills(world, 12, 9, turn="t-2", days=-1)
     [closed] = await world.sittings.settle(world.run())
-    assert closed.envelope.id == first.envelope.id
-    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l2"}
+    assert (closed.envelope.id, closed.outcome) == (second.envelope.id, Outcome.DONE)
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l2", **stamp}
 
 
 async def test_settle_leaves_the_pointer_when_no_unit_plan_is_in_force(world):
@@ -211,23 +217,73 @@ async def test_a_line_is_finished_the_next_evening(cover):
     assert cover.next_line() == "u1:l2"
 
 
-async def test_an_evening_before_a_break_no_longer_counts(cover):
-    await cover.open()
-    await cover.side("left")
+async def _paused_and_back(cover, days: int) -> None:
+    """A pause started on DAY, ended by the client's first active day `days` later."""
     fields = {"start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
     paused = await cover.write("start", item("add", attribute="pauses", fields=fields), run=cover.run(turn="t-pause"))
     assert "closed partial" in paused.text
+    back = await cover.write("start", item("set", attribute="pauses", key="brk-1", fields={
+        "resumes_on": str(DAY + timedelta(days=days))}, why="correction: they are back"),
+        run=cover.run("t-back", days=days))
+    assert not back.failed, back.text
+
+
+@pytest.mark.parametrize("days", [1, 14, 28])
+async def test_an_evening_a_short_pause_cut_off_still_counts_after_it(cover, days):
+    """Below PP-2 (29 days) a return holds nothing back, and a lesson in progress is taken up where it stood (kernel
+    concept §4.5; pause_and_return §5, §6.1): one side before the pause and one after it finish the line."""
+    await cover.open()
+    await cover.side("left")
+    await _paused_and_back(cover, days)
     shut = cover.stored()[f"{DAY}:{BOX}:1"]
     assert (shut["closed_by"], shut["outcome"], shut["closed_turn"], shut["record"]) == (
         "pause", "partial", "t-pause", {"sides": ["left"]})
     assert cover.next_line() == "u1:l1"
-    back = await cover.write("start", item("set", attribute="pauses", key="brk-1", fields={
-        "resumes_on": str(DAY + timedelta(days=2))}, why="correction: they are back"), run=cover.run("t-back", days=2))
-    assert not back.failed, back.text
-    await cover.open(days=2)
-    await cover.side("right", days=2)
-    after = await cover.close(YES, days=2)
-    assert after.view.earlier == () and after.record.outcome is Outcome.PARTIAL
+    await cover.open(days=days)
+    await cover.side("right", days=days)
+    after = await cover.close(YES, days=days)
+    assert [s.envelope.id for s in after.view.earlier] == [f"{DAY}:{BOX}:1"]
+    assert after.record.outcome is Outcome.DONE and cover.next_line() == "u1:l2"
+
+
+@pytest.mark.parametrize("declared", [True, False])
+async def test_an_evening_before_a_break_of_29_days_no_longer_counts(cover, declared):
+    """From PP-2 on a conclusion waits for evidence since the return (concept §4.5), declared a pause or not."""
+    await cover.open()
+    await cover.side("left")
+    if declared:
+        await _paused_and_back(cover, 29)
+    else:
+        await cover.close()
+    await cover.open(days=29)
+    await cover.side("right", days=29)
+    after = await cover.close(YES, days=29)
+    assert after.view.earlier == () and after.record.outcome is Outcome.PARTIAL and cover.next_line() == "u1:l1"
+    await cover.open(days=30)               # the line is gone over again, from the return on
+    await cover.side("left", days=30, turn="t-again")
+    assert (await cover.close(YES, days=30)).record.outcome is Outcome.DONE and cover.next_line() == "u1:l2"
+
+
+async def test_evenings_add_up_over_more_than_29_days_when_no_gap_between_them_is_that_long(cover):
+    await cover.open()
+    await cover.side("left")
+    await cover.close()
+    await cover.open(days=20)
+    await cover.close({"felt": "steady"}, days=20)
+    await cover.open(days=40)
+    await cover.side("right", days=40)
+    assert (await cover.close(YES, days=40)).record.outcome is Outcome.DONE
+
+
+async def test_an_opener_names_a_line_of_the_plan_in_force(cover):
+    """A lesson on a line of a version since replaced could move nothing: the client would be taught it again."""
+    revised = await cover.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
+                                                  in_force=True, why="correction: one line is enough"),
+                                run=cover.run("t-revise"))
+    assert not revised.failed, revised.text
+    for gone in (cover.line(), cover.line(plan="plan-2", version=2, attempt=2)):
+        assert isinstance(await cover.open(line=gone), str) and cover.stored() == {}
+    assert (await cover.open(line=cover.line(plan="plan-2", version=2))).opened
 
 
 async def test_a_line_of_a_plan_since_revised_closes_and_moves_nothing(cover):
@@ -351,3 +407,44 @@ async def test_a_failed_write_is_logged_and_raised_and_settle_goes_on(cover, mon
     with pytest.raises(RuntimeError):
         await cover.report(1, YES, days=5)
     assert caplog.text.count("not written: RuntimeError") == 3
+
+
+async def test_a_sitting_of_a_box_with_no_rule_is_left_and_stops_nothing(cover):
+    gone = await cover.kit.open(sitting(1, on=DAY, box=toy.CHECKIN))
+    assert await cover.close() == f"no sitting of the box '{BOX}' is open"
+    mine = (await cover.open()).record
+    assert [s.envelope.id for s in await cover.sittings.settle(cover.run(days=1))] == [mine.envelope.id]
+    assert cover.stored()[gone.envelope.id]["status"] == "open"
+
+
+async def test_an_opener_of_the_day_a_sitting_is_still_open_on_feeds_it_after_that_day_too(cover):
+    first = (await cover.open()).record
+    again = await cover.open(days=1, on=DAY)
+    assert not again.opened and again.record == first and len(cover.stored()) == 1
+
+
+async def test_a_line_the_coach_takes_again_is_not_left_by_an_addition_to_the_evening_that_did_it(cover):
+    await cover.open()
+    await cover.side("left")
+    await cover.side("right")
+    done = await cover.close({**YES, "next_line": "u1:l1"})
+    assert done.record.outcome is Outcome.DONE and done.pointer is None
+    added = await cover.report(0, {"felt": "steady"}, days=0)
+    assert added.record.outcome is Outcome.DONE and added.pointer is None and cover.next_line() == "u1:l1"
+
+
+async def test_a_day_told_of_after_a_later_lesson_names_no_line_to_take(cover):
+    await cover.open(days=2)
+    told = await cover.report(1, {**YES, "next_line": "u1:l2"}, days=2)
+    assert told.opened and told.pointer is None and cover.next_line() == "u1:l1"
+
+
+async def test_a_close_judged_and_then_overtaken_is_not_answered_as_made(cover, monkeypatch):
+    opened = (await cover.open()).record
+
+    async def overtaken(user_id, slug, key, expected, change):
+        assert change(opened, None) is not None         # the first run of the transaction; the second finds it closed
+        return None
+
+    monkeypatch.setattr(cover.store, "sitting_conditional", overtaken)
+    assert "changed while this was written" in await cover.close(YES)

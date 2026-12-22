@@ -67,10 +67,13 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
                      {two.envelope.id: _holding(1)})
     shut = [j.record for j in settled]
     assert [(s.seq, s.outcome, s.status) for s in shut] == [(2, Outcome.PARTIAL, SittingStatus.CLOSED)]
-    pointer = _moved(session.rule, None, ended)
-    assert _moved(session.rule, pointer, settled[0]) == "u1:l2"
-    # After two sittings a line of the unit plan is still ahead: the unit ends by its lines alone (§5.4.3).
-    assert _moved(session.rule, "u1:l2", settled[0]) == toy.LINES[-1]
+    # The first one, done, leaves its line; the second one, partial, and of a line left already, leaves the pointer.
+    pointer = _moved(session.rule, "u1:l1", ended)
+    assert pointer == "u1:l2" and _moved(session.rule, pointer, settled[0]) == "u1:l2"
+    assert _moved(session.rule, "u1:l1", settled[0]) == "u1:l1"
+    # After two lines gone through one of the unit plan is still ahead: the unit ends by its lines alone (§5.4.3).
+    third = closed(sitting(session.id, 3, line=_line("u1:l2")), session, Act("toy:close", NOON), _holding(2))
+    assert _moved(session.rule, pointer, third) == toy.LINES[-1]
 
     # The facts: a flat check result anchors the type's due kind; the provider's typed fact feeds its card.
     flat = value("val-4", "toy:check_result", {"result": "flat"}, by="toy:retest_check")
