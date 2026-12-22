@@ -521,6 +521,7 @@ class ServiceContainer:
             system_skills=system_skills,
             file_conversion=self.file_conversion_service,
             coaching_types=registry_guard.coaching_types if registry_guard is not None else (),
+            registered_coaching_types=registry_guard.registered_coaching_types if registry_guard is not None else (),
         )
         # Owner-confirmed memory facts (MEMORY_FACT_CONFIRMATION_RFC): drafts are
         # stored here, saved only by the owner's `$memory save <code>`.

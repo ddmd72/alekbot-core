@@ -51,3 +51,15 @@ def test_absent_project_types_means_unscoped():
 def test_bad_project_types_are_refused(value):
     with pytest.raises(SkillValidationError):
         parse_skill_md(f"---\nname: a\ndescription: d\nproject_types: {value}\n---\nb\n")
+
+
+def test_a_programmes_text_says_so_and_round_trips():
+    s = parse_skill_md("---\nname: a\ndescription: d\nproject_types: [learning]\nprogramme: true\n---\nb\n")
+    assert s.programme and parse_skill_md(render_skill_md(s)) == s
+    assert not parse_skill_md("---\nname: a\ndescription: d\n---\nb\n").programme
+
+
+@pytest.mark.parametrize("keys", ["project_types: [learning]\nprogramme: 'yes'", "programme: true"])   # no type: nowhere
+def test_a_programme_mark_no_type_can_serve_is_refused(keys):
+    with pytest.raises(SkillValidationError):
+        parse_skill_md(f"---\nname: a\ndescription: d\n{keys}\n---\nb\n")

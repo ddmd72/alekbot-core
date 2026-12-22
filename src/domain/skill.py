@@ -179,6 +179,9 @@ class Skill(BaseModel):
     # System skills only: the project types whose run lists this skill, or `coaching` for every coaching type (a type
     # pack's `coaching: true`, never named). Empty: listed everywhere.
     project_types: List[str] = []
+    # A text of a coaching type's programme (a step's, a lesson's): served only once a type of `project_types` is
+    # registered (COACHING_PLATFORM_RFC §5.7), for without the programme's tool it cannot be followed.
+    programme: bool = False
 
     @field_validator("name")
     @classmethod
@@ -233,6 +236,7 @@ def render_skill_md(skill: Skill) -> str:
     # JSON string literal is valid YAML, so the frontmatter parses back identically.
     description = json.dumps(skill.description, ensure_ascii=False)
     scope = f"project_types: {json.dumps(skill.project_types)}\n" if skill.project_types else ""
+    scope += "programme: true\n" if skill.programme else ""
     return f"---\nname: {skill.name}\ndescription: {description}\n{scope}---\n{skill.body}\n"
 
 

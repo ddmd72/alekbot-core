@@ -58,13 +58,17 @@ class SkillService:
         system_skills: Sequence[Skill] = (),
         file_conversion: Optional["FileConversionService"] = None,
         coaching_types: Collection[str] = (),
+        registered_coaching_types: Collection[str] = (),
     ):
         """`coaching_types`: the project types whose pack says `coaching: true`, which a skill scoped to the coaching
-        class (`project_types: [coaching]`) is listed in."""
+        class (`project_types: [coaching]`) is listed in. `registered_coaching_types`: those of them whose programme
+        runs; a system skill marked `programme` is dropped here unless it is scoped to one, so nothing lists it."""
+        registered = frozenset(registered_coaching_types)
+        served = registered | {COACHING_CLASS} if registered else registered
         self._repo = repository
         self._coaching_types = frozenset(coaching_types)
         self._security = security_port
-        self._system_skills = {s.name: s for s in system_skills}
+        self._system_skills = {s.name: s for s in system_skills if not s.programme or served & set(s.project_types)}
         self._file_conversion = file_conversion
 
     def is_system(self, name: str) -> bool:
