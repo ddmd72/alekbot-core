@@ -143,7 +143,9 @@ jobs:
           if-no-files-found: warn
 
       - name: Verdict as an annotation
-        # The weekly session cannot download artifacts; it reads check-run annotations. Names only: messages can carry ids.
+        # The weekly session cannot download artifacts; it reads check-run annotations. Each failure is its test name and
+        # its exception type (the part of the failure message before the first ":", when it is a dotted identifier):
+        # the type is what tells contention from a wrong expectation. Never the message itself: messages can carry ids.
         if: always() && steps.redact.outcome == 'success'
         continue-on-error: true
         run: |
@@ -163,8 +165,17 @@ jobs:
           skipped = sum(int(s.get("skipped", "0")) for s in suites)
           print(f"::notice title=Parity verdict::tests {tests}, failed {failed}, errors {errors}, skipped {skipped}")
           if failed + errors > 0:
+              import re
+
+              def kind(case):
+                  node = case.find("failure")
+                  if node is None:
+                      node = case.find("error")
+                  head = (node.get("message") or "").split(":", 1)[0].strip()
+                  return head if re.fullmatch(r"[A-Za-z_][\w.]{0,120}", head) else "unknown"
+
               names = [
-                  f"{c.get('classname', '')}::{c.get('name', '')}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  f"{c.get('classname', '')}::{c.get('name', '')} [{kind(c)}]".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
                   for c in root.iter("testcase")
                   if c.find("failure") is not None or c.find("error") is not None
               ]
