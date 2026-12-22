@@ -108,7 +108,7 @@ as tool identifiers, thinking blocks and cache. So:
 sending traffic to a dead service, and after a cooldown it lets one call test it. When a breaker opens, the owner is alerted
 once in a throttled way. The breaker is per process, so each running instance has its own view.
 
-**The next Claude generation.** Every Claude tier still chooses the 5.5 models; a 5.6 model runs only when a setting or
+**The next Claude generation.** Every Sonnet and Opus choice is still a 5.5 model; a 5.6 model runs only when a setting or
 a rollback lever names it. The Claude adapter is already ready for it. A 5.6 model cannot run without thinking, so a
 request for no thinking asks it for the least thinking. It refuses to be forced to call a tool, so it is asked instead.
 An answer that came back without matching its required format is thrown away and the same request is sent once more; a

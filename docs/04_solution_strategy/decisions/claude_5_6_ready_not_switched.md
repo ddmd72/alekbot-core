@@ -1,8 +1,8 @@
 # Claude 5.6: the code is ready, no tier switches to it
 
 **Date:** 2026-12-22
-**Status:** Accepted. Every Claude tier and pin still selects a 5.5 model; 5.6 runs only through a lever or an
-override.
+**Status:** Accepted. Every Sonnet and Opus selection (tiers and pins) is still 5.5; 5.6 runs only through a lever or
+an override.
 
 ## Decision
 
@@ -10,7 +10,8 @@ override.
 switches to them. The tier maps (`ClaudeAdapter.MODEL_TIERS`: BALANCED `claude-sonnet-5-5`, PERFORMANCE
 `claude-opus-5-5`; `ClaudeDeepResearchAdapter.MODEL_TIERS`), the consolidation pin
 (`ConsolidationAgentConfig.claude_model`) and the fact profiler's default (`FactProfilerAgentConfig.default_model`)
-stay on 5.5. A 5.6 model is reached only when a lever or an override names it: `CLAUDE_PERFORMANCE_MODEL`,
+stay on 5.5 (ULTRA stays on Fable, the small tiers on Haiku 5.5). A 5.6 model is reached only when a lever or an
+override names it: `CLAUDE_PERFORMANCE_MODEL`, `CLAUDE_SMALL_MODEL` (repoints ECO and TIER1-3),
 `CLAUDE_DEEP_RESEARCH_MODEL`, `FACT_PROFILER_MODEL`, or a user's `model_overrides`.
 
 What ships is readiness:

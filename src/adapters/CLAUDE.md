@@ -52,8 +52,9 @@ mocks cannot detect translation regressions) + contract validators in
   older model's parameters. `_model_version` reads an id as family + (major, minor) (an 8-digit snapshot date is not a
   minor; an id of another shape takes no gate). A gate is an exact version (a value valid on that version only) or an
   open-ended threshold (`*_SINCE`, checked by `_since`): a later version behaves like the newest probed one.
-  `_THINKING_MODELS` / `_DYNAMIC_SEARCH_MODELS` stay family substrings. Every tier still selects 5.5 (Sonnet 5.5,
-  Opus 5.5); a 5.6 model is reached only through a lever or an override (`CLAUDE_PERFORMANCE_MODEL`, a user's
+  `_THINKING_MODELS` / `_DYNAMIC_SEARCH_MODELS` stay family substrings. Every Sonnet and Opus selection is still 5.5
+  (ULTRA is Fable, the small tiers Haiku 5.5); a 5.6 model is reached only through a lever or an override
+  (`CLAUDE_PERFORMANCE_MODEL`, `CLAUDE_SMALL_MODEL`, `CLAUDE_DEEP_RESEARCH_MODEL`, `FACT_PROFILER_MODEL`, a user's
   `model_overrides`). Decision: `decisions/claude_5_6_ready_not_switched.md`.
   - **No sampling params are sent, by any adapter** (2026-10-08, `decisions/temperature_removed.md`).
     Sonnet 5+, Opus 4.7+/5+, Fable and Haiku 5.5 **400 on a non-default `temperature`/`top_p`/`top_k`**;
