@@ -46,6 +46,7 @@ from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, 
                                          line_problem, next_line_problem, open_decision)
 from ...domain.coaching.status import ProgrammeStatus, programme_status
 from ...domain.coaching.store_calls import (CommitNames, CommitReads, CommitWrites, PointerMark, SittingChange)
+from ...domain.coaching.write_rules import line_unit
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .sitting_read import read_plan, read_sittings
@@ -74,10 +75,11 @@ def _utc_now() -> datetime:
 
 
 def _replaced(line: Line, pointer: Optional[PointerMark]) -> str:
-    """Why `line` may not be opened: it is not of the plan, version and attempt the pointer stands in. Empty when it
-    is, for the trial, and with no pointer to compare with."""
+    """Why `line` may not be opened: it is not of the plan, version and attempt the pointer stands in, or names a unit
+    that plan is not of. Empty when it is, for the trial, and with no pointer to compare with."""
     if not isinstance(line, SittingLine) or pointer is None or (
-            line.plan, line.version, line.attempt) == (pointer.plan, pointer.version, pointer.attempt):
+            (line.plan, line.version, line.attempt) == (pointer.plan, pointer.version, pointer.attempt)
+            and (pointer.line is None or line_unit(pointer.line) == line.unit)):
         return ""
     now = NEXT_LINE.format(line=pointer.line) if pointer.line else NO_LINE_LEFT
     return LINE_REPLACED.format(line=line.line, plan=line.plan, version=line.version, attempt=line.attempt, now=now,

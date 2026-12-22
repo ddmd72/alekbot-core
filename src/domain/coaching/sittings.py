@@ -13,7 +13,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 
 | Step | The open sitting | The pointer | The line |
 |---|---|---|---|
-| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version or attempt than the pointer's, or for a line its plan does not hold | stays | not begun by it |
+| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
 | record (evidence) | nothing is written in it; the evidence is its own while it is open and in the turns that open and close it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |

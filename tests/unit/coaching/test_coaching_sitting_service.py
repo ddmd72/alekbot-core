@@ -508,6 +508,13 @@ async def test_a_line_the_plan_in_force_does_not_hold_is_refused_and_nothing_is_
     assert cover.stored() == {} and cover.next_line() == "u1:l1"
 
 
+async def test_a_line_of_a_unit_the_plan_in_force_is_not_of_is_refused_and_nothing_is_written(cover):
+    """The other half of a mistyped id: no version of `u2` is `plan-1`, so the plan is not found and cannot refuse it."""
+    refused = await cover.open(line=SittingLine("plan-1", 1, "u2", 1, "u2:l1"))
+    assert isinstance(refused, str) and "u2:l1" in refused and "send u1:l1" in refused
+    assert cover.stored() == {} and cover.next_line() == "u1:l1"
+
+
 async def test_an_openers_line_is_looked_up_once_and_after_what_the_programme_says_first(cover, monkeypatch):
     asked, plans = [], cover.store.plans
 
