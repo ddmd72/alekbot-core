@@ -140,6 +140,27 @@ def written_as(what: str, record_id: str) -> str:
     return f"{what} written as {record_id}"
 
 
+_CLIENT_WORDS: Final[str] = "the client's words are"
+
+
+def _kept_of(what: str, sent: int, kept: int) -> str:
+    return f"; {what} kept to the first {kept} of {sent} characters"
+
+
+def note_cut(sent: int, kept: int) -> str:
+    return f"{_kept_of('its text is', sent, kept)}: write what comes after them as a second note" if sent > kept else ""
+
+
+def evidence_note_cut(evidence: str, sent: int, kept: int) -> str:
+    return (f"{_kept_of('your note on it is', sent, kept)}: write what comes after them as a note about {evidence}"
+            if sent > kept else "")
+
+
+def client_words_cut(sent: int, kept: int) -> str:
+    return (f"{_kept_of(_CLIENT_WORDS, sent, kept)}: if the part that matters comes after "
+            f"them, observe it again with a quote of that part alone" if sent > kept else "")
+
+
 def not_applied(what: str, record_id: str, reason: str) -> str:
     return f"{what} kept as {record_id} but not applied: {reason}"
 
@@ -389,6 +410,13 @@ def label_unknown_tail(name: str, label: str) -> str:
     return f"; saved without {name}: no earlier item of this call has the label {label}"
 
 
+def source_unknown_tail(name: str, in_force: bool) -> str:
+    """`derived_from` names no saved plan version (`name` quoted): kept, and read as no revision."""
+    correction = ", its why starting with the word correction" if in_force else ""
+    return (f"; derived_from names {name}, and no plan is saved under that id, so this version counts as a revision of "
+            f"none. If it revises one, save it again with that plan's id in derived_from{correction}")
+
+
 def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,
                   unchecked: bool = False, goes_on: bool = False) -> str:
     """What a version coming into force changed. `goes_on`: a unit plan of the attempt already running, a revision,
@@ -444,8 +472,10 @@ def unit_end_tail(result: str, part: str, unit: str, misses: int, unscored: int 
                 f"unit planned again with only what that part needs; if it is missing because a call was never sent, "
                 f"do not run it again: carry it into the next unit")
     if unscored > 1:
-        return (f"; the gate of unit {unit} was again not scored, now on {part}: do not run it again, decide on "
-                f"the evidence there is: set unit_result to met or not_met, its why starting with the word correction")
+        return (f"; the gate of unit {unit} was again not scored, now on {part}: do not run it again. A part "
+                f"that is missing because a call was never sent stays unscored: carry it into the next unit. For any "
+                f"other part, decide on the evidence there is: set unit_result to met or not_met, its why starting "
+                f"with the word correction")
     if misses == 1:
         return f"; unit {unit} missed its gate on {part}: plan the unit again, carrying that part"
     if misses == 2:

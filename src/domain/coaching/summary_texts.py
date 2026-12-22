@@ -1,5 +1,5 @@
 """The coaching summary's and the `client/` pages' texts (COACHING_PLATFORM_RFC §5.3.3, §5.3.4, §5.3.7). Pure: stdlib
-only. Code texts, shipped by deploy.
+and the kernel's step names. Code texts, shipped by deploy.
 
 The summary is code's text in the system's voice (Smart keys it, turn-local, never stored); a page is a workspace
 result. Both are data computed from the programme's records: the texts here explain what each part is for, so the
@@ -12,6 +12,8 @@ Public interface:
 from __future__ import annotations
 
 from typing import Final, Iterable, Sequence
+
+from .names import PAUSE, RETURN_ENTRY
 
 # ----------------------------------------------------------------------------- the anchor lines (§5.3.7 item 4)
 
@@ -28,13 +30,19 @@ def sitting_anchor_line(box: str, skill: str, shown: bool) -> str:
     return f"open sitting of `{box}`. Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you answer."
 
 
-def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str) -> str:
-    """In place of the steps' lines while a break or an end covers the day: the state, its entry, and the one write
-    that ends it (`ends` empty: no day is set)."""
+def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str, skill: str, shown: bool) -> str:
+    """In place of the steps' lines while a break or an end covers the day: the state, its entry, the step that meets
+    a long absence with where its text is (`skill` empty: none of its own), and the one write that ends the span
+    (`ends` empty: no day is set)."""
     until = f"it ends by itself on {ends}" if ends else "no day is set for its end"
-    return (f"the programme is {status} since {start} (entry `{span}` of pauses), and {until}: its steps wait, so no "
-            f"step's text is called for now. Answer what the client writes. Only if they want to go on with the "
-            f"programme, set resumes_on of `{span}` to {resume}; the step at work is then shown again from that day.")
+    text = ""
+    if skill:
+        text = (f" Its text, `{skill}`, is shown above: act by it then." if shown else
+                f" Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before that answer.")
+    return (f"the programme is {status} since {start} (entry `{span}` of pauses), and {until}: its steps wait. Answer "
+            f"what the client writes; when they are back after a long absence, that first answer is step "
+            f"`{RETURN_ENTRY}`.{text} Only if they want to go on with the programme, set resumes_on of `{span}` to "
+            f"{resume}, as step `{PAUSE}`; its steps go on from that day.")
 
 
 # ----------------------------------------------------------------------------- the summary

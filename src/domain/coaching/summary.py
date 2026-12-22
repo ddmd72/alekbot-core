@@ -53,8 +53,8 @@ from .descriptor import TypeDescriptor
 from .facts import Facts
 from .check_run import overdue
 from .names import (AGREED_DATES, BOUND_FOR, COMMON_TEXT, DIRECTION, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED,
-                    PAUSES, PHASE, PLAN_CHECK, PROGRAMME_PLAN, REPLAN_TRIGGER, SITUATIONS, UNCHECKED, UNIT, UNIT_END,
-                    UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus, GoalOutcome)
+                    PAUSES, PHASE, PLAN_CHECK, PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, SITUATIONS, UNCHECKED,
+                    UNIT, UNIT_END, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus, GoalOutcome)
 from .plan_check import CheckState
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .status import programme_status, status_span
@@ -153,12 +153,13 @@ def _anchor_lines(inp: SummaryInput, steps: Tuple[str, ...]) -> List[AnchorShown
     return shown
 
 
-def _steps_wait(span: PauseSpan, status: str, day: date) -> str:
+def _steps_wait(inp: SummaryInput, span: PauseSpan, status: str, day: date) -> str:
     """The line that stands for the steps' while `span` covers the day. A span ends on the day after its start at the
     earliest (`parse_span`), so that is the day named on its first one."""
-    end = span_end(span)
+    end, skill = span_end(span), _own_text(inp, RETURN_ENTRY)
     return texts.steps_wait_line(status, span.id, span.start.isoformat(), end.isoformat() if end is not None else "",
-                                 max(day, span.start + timedelta(days=1)).isoformat())
+                                 max(day, span.start + timedelta(days=1)).isoformat(), skill,
+                                 skill in inp.skill_names)
 
 
 def _unit_end(inp: SummaryInput, uncut: bool) -> str:
@@ -397,7 +398,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     first = [texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown) if a.name.startswith("box:")
              else texts.anchor_line(a.name, a.skill, a.shown) for a in anchors]
     if span is not None and not uncut:
-        first.append(_steps_wait(span, _status(inp), facts.day))
+        first.append(_steps_wait(inp, span, _status(inp), facts.day))
     blocks: List[_Block] = [_Block(tuple(first)), _Block((texts.SUMMARY_HEADER,))]
     if inp.recorded:
         blocks.append(_Block((texts.rerun_note(inp.recorded),), "re-run note", RERUN_MAX))

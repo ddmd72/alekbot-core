@@ -96,6 +96,35 @@ async def test_while_a_span_covers_the_day_the_steps_wait_and_the_line_names_the
     assert "its steps wait" not in again.text and again.text.split("\n")[0].startswith("step at work:")
 
 
+async def test_a_first_answer_after_a_long_absence_is_the_return_step_and_its_text_is_named_where_it_is(world):
+    from src.domain.coaching.extension.steps import StepUse
+    await _bound_to_intake(world)
+    await world.write("pause", item("add", attribute="pauses", fields={
+        "start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    inp = await _input(world, day=DAY + timedelta(days=40))
+    plain = render_summary(inp, RunKind.CHAT).text.split("\n")[0]
+    assert "after a long absence, that first answer is step `return_entry`. Only if they want to go on" in plain
+    uses = inp.descriptor.steps.uses + (StepUse("return_entry", "toy-return"),)
+    own = replace(inp, descriptor=replace(inp.descriptor, steps=replace(inp.descriptor.steps, uses=uses)))
+    line = render_summary(own, RunKind.CHAT).text.split("\n")[0]
+    assert "`toy-return`, is NOT in this conversation: call `use_skill toy-return` before that answer" in line
+    shown = render_summary(replace(own, skill_names=("toy-return",)), RunKind.CHAT).text.split("\n")[0]
+    assert "`toy-return`, is shown above: act by it then." in shown and "use_skill" not in shown
+
+
+async def test_the_step_the_wait_line_names_for_the_write_leaves_no_return_at_work(world):
+    await _bound_to_intake(world)
+    await world.write("pause", item("add", attribute="pauses", fields={
+        "start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    day = DAY + timedelta(days=3)
+    line = render_summary(await _input(world, day=day), RunKind.CHAT).text.split("\n")[0]
+    assert "set resumes_on of `brk-1` to 2027-03-11, as step `pause`; its steps go on from that day." in line
+    back = await world.write("pause", item("set", attribute="pauses", key="brk-1", fields={"resumes_on": "2027-03-11"}),
+                             run=world.run("t-2", days=3))
+    assert not back.failed, back.text
+    assert render_summary(await _input(world, day=day), RunKind.CHAT).steps == ("intake",)
+
+
 async def test_an_open_sitting_of_a_held_box_anchors_before_the_steps(world):
     await _bound_to_intake(world)
     summary = render_summary(await _input(world, open_sittings=(sitting(),)), RunKind.CHAT)

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from src.domain.coaching.coaching_tool_texts import unit_end_tail
 from src.domain.coaching.names import RecordKind
 from src.domain.coaching.records import PlanRecord
 from src.domain.coaching.unit_end import (lineage_attempts, lineage_key, lineage_of, misses, opened_attempt, part_problem,
@@ -75,6 +76,13 @@ def test_the_unscored_attempts_are_counted_since_the_last_met(earlier, attempt, 
     now = {"unit": "u1", "attempt": attempt, "result": "unscored"}
     assert unscored(log, now) == count and misses(log, now) == 0
     assert unscored(log, {**now, "result": "not_met"}) == 0
+
+
+def test_a_part_whose_call_was_never_sent_stays_unscored_however_often_it_is_missing():
+    """A decision on it would count a miss for a call that was never made, so only another part is decided."""
+    again = unit_end_tail("unscored", "toy part, no call sent", "u1", 0, 2)
+    assert "because a call was never sent stays unscored: carry it into the next unit" in again
+    assert again.index("stays unscored") < again.index("For any other part") < again.index("set unit_result to met")
 
 
 # ----------------------------------------------------------------------------- which attempt and lineage a unit opens

@@ -70,7 +70,8 @@ starts with `$` names an earlier item of the call by its label; a name the servi
 kept as written. What of an outline does not hold (a line that is no object, a declared field over its bound, an entry
 of a list of ids that is no id) is left out, never refused (§5.3.1: an outline that does not parse is answered as
 done), and the answer names each line, field and reason (`write_rules.kept_fields`); so does it name a `derived_from`
-whose label no item has, and an `in_force` that is no flag.
+whose label no item has or whose id no saved plan has (kept as written), and an `in_force` that is no flag. A note, a
+remark on evidence and the client's words are kept to their maximum, and the answer says how much of how much.
 
 This module holds one concept's shapes and builders, the ops, waiving the one-public-class rule (RFC §4.1).
 
@@ -87,6 +88,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from . import coaching_tool_texts as texts
 from . import check_run, unit_end
+from ..code_signal import signal_value
 from .breaks import PauseSpan, overlap, parse_span, registered_break_kinds
 from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
@@ -599,7 +601,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
             return found
         span, words = (found.start, found.end), found.text
     about = _refs(ctx, args.get("about"))
-    note = cut(str(args.get("note") or "").strip(), MAX_EVIDENCE_NOTE)
+    remark = str(args.get("note") or "").strip()
+    note = cut(remark, MAX_EVIDENCE_NOTE)
     turn_ids = (run.turn.id,) if run.turn is not None else ()
     source_record = (EvidenceSource(kind=source, file=run.file_id, span=span) if run.file_text
                      else EvidenceSource(kind=source, modality=modality, turn_ids=turn_ids, span=span))
@@ -613,8 +616,9 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         record = EvidenceRecord(envelope=_env(ctx, rid, _EVIDENCE, why), evidence_kind=kind_id, fields=fields,
                                 source=source_record, asked_text=asked,
                                 answer_text=cut(words, MAX_QUOTED_TEXT), about=about, note=note)
-        return CommitWrites(records=(record,), answer=Applied(texts.written_as(kind_id, rid), (rid,),
-                                                              label=Label(rid)))
+        said = (texts.written_as(kind_id, rid) + texts.client_words_cut(len(words), MAX_QUOTED_TEXT)
+                + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE))
+        return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
     names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))
     if run.file_text:
@@ -629,7 +633,8 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     topic = topic_slug(str(item.args.get("topic") or ""))
     if not topic:
         return texts.TOPIC_MISSING
-    text = cut(str(item.args.get("text") or "").strip(), MAX_NOTE_TEXT)
+    sent = str(item.args.get("text") or "").strip()
+    text = cut(sent, MAX_NOTE_TEXT)
     if not text:
         return texts.TEXT_MISSING
     about = _refs(ctx, item.args.get("about"))
@@ -637,8 +642,8 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     def apply(reads: CommitReads) -> CommitWrites:
         rid = record_id(RecordKind.NOTE, reads.allocate(_NOTE))
         record = NoteRecord(envelope=_env(ctx, rid, _NOTE, why), topic=topic, text=text, about=about)
-        return CommitWrites(records=(record,), answer=Applied(texts.written_as(f"note on {topic}", rid), (rid,),
-                                                              label=Label(rid)))
+        said = texts.written_as(f"note on {topic}", rid) + texts.note_cut(len(sent), MAX_NOTE_TEXT)
+        return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
     return Prepared(CommitNames(counters=(_NOTE,)), apply, (Op.NOTE.value, topic, normalised(text)))
 
@@ -824,6 +829,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     outline, dropped = _outline(ctx, args.get("outline"))
     text = str(args.get("text") or "").strip()
     derived_from = _ref(ctx, args.get("derived_from"))
+    by_label = str(args.get("derived_from") or "").strip().startswith(LABEL_PREFIX)
     cites = _refs(ctx, args.get("cites"))
     in_force = args.get("in_force") is True
     # What was sent and not used is named in the answer, beside the outline's own parts.
@@ -846,6 +852,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         if _stale(ctx, reads):
             return _stale_answer()
         log = _log(ctx)
+        source = signal_value(derived_from) if derived_from and not by_label and derived_from not in log.plans else ""
         version = reads.allocate(version_counter)
         pid = record_id(RecordKind.PLAN, reads.allocate(_PLAN))
         plan = PlanRecord(envelope=_env(ctx, pid, _PLAN, why), plan_kind=kind, for_=for_, version=version,
@@ -876,7 +883,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 pointer = done.pointer
                 tail += done.tail
                 entered = True
-        tail += unused + texts.outline_dropped(pid, dropped, entered)
+        tail += unused + (texts.source_unknown_tail(source, entered) if source else "")
+        tail += texts.outline_dropped(pid, dropped, entered)
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))

@@ -234,9 +234,11 @@ by the type sections' rule, in order, at its own budget or the room left (room i
 the lines that fit, then one line saying so; `now.md` holds it whole. The chat row's next line is quoted whole (the reminder's `what` is capped); other free values
 are capped; a done progress item's value is quoted (`value_words`), so no value adds a line to the part.
 
-**While a pause or an end covers the day the steps wait:** no step is at work, so no text is called for, no progress
-section shows, and a unit with no line left does not announce its end. One line gives the state, the span's key and the
-`resumes_on` that ends it today (tomorrow, on the span's first day); from that day the step at work shows again.
+**While a pause or an end covers the day the steps wait:** no step is at work, so none has an anchor line, no progress
+section shows, and a unit with no line left does not announce its end. One line gives the state, the span's key,
+the step that meets a long absence (`return_entry`) with where its text is, and the `resumes_on` that ends the span
+today (tomorrow, on its first day), written by step `pause`: under `return_entry` that step would stay at work after a
+short pause. P21 takes the line over.
 
 **The step at work** follows the latest coaching call, notes included: the store anchors the newest note per step in
 `coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
@@ -400,8 +402,8 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 - **The unit's end.** `unit_result` is of the unit attempt in force; `not_met` and `unscored` name their part or are
   refused. The answer states what follows, from the lineage's results in the order its attempts ran: one miss, a new unit plan carrying the part; two in a row,
   `review`; three, a re-plan trigger the coach adds; unscored, once more, on the lineage's first unscored
-  attempt alone (a part missing because a call was never sent goes into the next unit), then decided on the evidence
-  there is. Nothing of the count is stored.
+  attempt alone, then decided on the evidence there is; a part missing because a call was never sent stays unscored and
+  goes into the next unit, each time. Nothing of the count is stored.
 
 ## The toy type and the kernel suite
 
