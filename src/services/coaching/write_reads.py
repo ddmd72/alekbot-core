@@ -30,7 +30,7 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 A failed read raises: the write service answers the item as a store failure.
 
 Public interface:
-    WriteReads(store)
+    WriteReads(store, registry)
     read(run, item, descriptor, day) -> Tuple[PreRead, int]     the pre-read and its unresolved names
 """
 from datetime import date
@@ -48,6 +48,7 @@ from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, pr
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PackCopy, PlanFinding, PlanRecord, ValueRecord
 from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
+from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
 from ...domain.coaching.sittings import SittingRead
@@ -80,8 +81,9 @@ def _names(raw: Any) -> Tuple[str, ...]:
 
 
 class WriteReads:
-    def __init__(self, store: CoachingStorePort) -> None:
+    def __init__(self, store: CoachingStorePort, registry: CoachingRegistry) -> None:
         self._store = store
+        self._registry = registry
 
     async def read(self, run: CoachingRun, item: WriteItem, descriptor: TypeDescriptor,
                    day: date) -> Tuple[PreRead, int]:
@@ -118,7 +120,7 @@ class WriteReads:
                 page = await self._store.records_on(run.user_id, run.slug, RecordKind.PACK_COPY, date.min)
                 found["copies"] = tuple(r for r in page.records if isinstance(r, PackCopy))
         if attribute == PAUSES and item.op in (Op.SET, Op.ADD):
-            found["sittings"] = await self._sittings(run, args, descriptor, day)
+            found["sittings"] = await self._sittings(run, args, day)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -169,14 +171,14 @@ class WriteReads:
                 holding.append(milestone.id)
         return tuple(holding)
 
-    async def _sittings(self, run: CoachingRun, args: Mapping[str, Any], d: TypeDescriptor,
+    async def _sittings(self, run: CoachingRun, args: Mapping[str, Any],
                         day: date) -> Mapping[str, SittingRead]:
         fields = args.get("fields")
         start = fields.get("start") if isinstance(fields, dict) else None
         if start is not None and str(start).strip() != day.isoformat():
             return {}
         open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
-        return await read_sittings(self._store, run.user_id, run.slug, d,
+        return await read_sittings(self._store, run.user_id, run.slug, self._registry.entry(run.package),
                                    (s for s in open_now if s.performed_on == day))
 
     async def _units(self, run: CoachingRun) -> Tuple[ValueRecord, ...]:

@@ -5,15 +5,15 @@ from datetime import timedelta
 
 import pytest
 
-from src.domain.coaching.breaks import PauseSpan
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.extension.boxes import Verdict
-from src.domain.coaching.names import Actor, Contact, Flag, KernelCloser, Outcome, Practice, SittingStatus
+from src.domain.coaching.names import Actor, Flag, KernelCloser, Outcome, SittingStatus
 from src.domain.coaching.records import (Amendment, EvidenceRecord, EvidenceSource, PlanRecord, SittingLine)
 from src.domain.coaching.sittings import (NOT_ACTIVE, Act, Amend, Feed, NewSitting, SittingRead, advance, amended,
-                                          amendment_problems, close_for_pause, closed, last_break_end, late_report,
+                                          amendment_problems, close_for_pause, closed, late_report,
                                           next_line_problem, open_decision, settle)
 from src.domain.coaching.store_calls import PointerMark
+from src.domain.coaching.switches import Switches
 from tests.fixtures.coaching_types import toy
 from tests.fixtures.coaching_types.toy import LINES, RULE, SESSION
 
@@ -164,9 +164,9 @@ def _side(name, days=0, minute=1, turn="", kind="toy:drill"):
     return EvidenceRecord(stamp, kind, {"side": name}, EvidenceSource("turn"))
 
 
-def _shut(record, *evidence, report=None, closer="toy:close", sittings=(), since=None, plan=PLAN, turn="t-close"):
+def _shut(record, *evidence, report=None, closer="toy:close", sittings=(), plan=PLAN, turn="t-close"):
     act = Act(closer, record.opened_at + timedelta(hours=1), turn, report or {})
-    return closed(record, COVER, act, SittingRead(tuple(evidence), plan, tuple(sittings), since))
+    return closed(record, COVER, act, SittingRead(tuple(evidence), plan, tuple(sittings)))
 
 
 def test_the_rule_sees_the_line_its_evidence_the_report_and_the_closer():
@@ -205,9 +205,6 @@ def test_a_line_is_finished_over_several_evenings_and_only_by_its_own():
                   replace(first, status=SittingStatus.OPEN), replace(first, outcome=Outcome.UNKNOWN),
                   replace(first, performed_on=DAY + timedelta(days=2))):
         assert _shut(evening, right, report=YES, sittings=(other,)).view.earlier == ()
-    assert _shut(evening, right, report=YES, sittings=(first,), since=DAY).view.earlier == (first,)
-    after_a_break = _shut(evening, right, report=YES, sittings=(first,), since=DAY + timedelta(days=1))
-    assert after_a_break.view.earlier == () and after_a_break.record.outcome is Outcome.PARTIAL
 
 
 def test_a_line_run_again_after_it_was_done_starts_anew():
@@ -220,15 +217,23 @@ def test_a_line_run_again_after_it_was_done_starts_anew():
     assert last.view.earlier == (again.record,) and last.record.outcome is Outcome.DONE
 
 
-def test_the_last_break_that_ended_by_the_day_is_the_one_that_counts():
-    def span(start, end):
-        return PauseSpan("brk", DAY + timedelta(days=start), "ordinary", Practice.NONE, Contact.UNSAID,
-                         resumes_on=None if end is None else DAY + timedelta(days=end))
+def test_the_earlier_evenings_count_back_to_a_gap_of_the_switchs_days_between_two_sittings_of_the_box():
+    def evening(day, line="u1:l1", box=SESSION):
+        shut = _shut(_at(line, days=day), _side("left", days=day), report={"felt": "steady"}).record
+        return replace(shut, box=box, envelope=replace(shut.envelope, id=f"{day}:{box}"))
 
-    spans = (span(-20, -15), span(-9, -4), span(-1, 3), span(5, None))
-    assert last_break_end(spans, DAY) == DAY - timedelta(days=4)
-    assert last_break_end(spans, DAY + timedelta(days=3)) == DAY + timedelta(days=3)
-    assert last_break_end(spans[2:], DAY) is None
+    def earlier(*sittings, below):
+        now = _at(days=30)
+        read = SittingRead((), PLAN, sittings, below)
+        return [s.performed_on for s in closed(now, COVER, Act("toy:close", now.opened_at), read).view.earlier]
+
+    first, other_line, third = evening(0), evening(10, "u1:l2"), evening(20)
+    days = [first.performed_on, third.performed_on]
+    assert earlier(first, other_line, third, below=11) == days          # an evening on another line is no gap
+    assert earlier(third, first, below=20) == days[1:]                  # 20 days between the first two, in any order
+    assert earlier(first, evening(10, box="toy:other"), third, below=20) == days[1:]    # another box fills no gap
+    assert earlier(first, other_line, third, below=10) == []            # the last gap itself is of ten days
+    assert SittingRead().line_only_below == Switches().return_line_only_below
 
 
 def test_a_pause_keeps_what_the_sitting_holds_and_an_undeclared_box_closes_too():

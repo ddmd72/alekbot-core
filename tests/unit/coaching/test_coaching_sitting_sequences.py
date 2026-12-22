@@ -43,3 +43,24 @@ def test_a_seeded_sample_of_longer_sequences_holds_too():
         done += sum(s.outcome is not None and s.outcome.value == "done" for s in walk.sittings.values())
         emptied += walk.pointer.line is None
     assert done > 50 and emptied > 0        # the sample does reach finished lines and finished units
+
+
+def test_a_seeded_sample_with_short_and_long_breaks_holds_too():
+    """The days between the evenings lie around the switch's 29, so a line is finished across a break or gone over
+    again; a sitting of another line may stand in between."""
+    rng = random.Random(20261222)
+    across = again = 0
+    for _ in range(600):
+        walk = Walk()
+        for _ in range(rng.randint(3, 5)):
+            walk.take(("open", rng.choice([-1, -1, -1, 1])))
+            walk.take(("close", rng.choice([("left",), ("right",)]), True))
+            if rng.random() < 0.3:
+                walk.take(("pause",))
+            walk.take(("next_day", rng.choice([1, 14, 28, 29, 40])))
+            walk.take(("resume",))
+        shut = sorted((s.performed_on, s.outcome.value) for s in walk.sittings.values() if s.outcome is not None)
+        gaps = [((b[0] - a[0]).days, b[1]) for a, b in zip(shut, shut[1:])]
+        across += (28, "done") in gaps
+        again += (29, "partial") in gaps
+    assert across > 20 and again > 20       # the sample does reach both sides of the switch

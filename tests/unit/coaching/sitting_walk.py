@@ -2,7 +2,8 @@
 small programme held in memory, driven by the steps of the module's table through the pure functions, with its own
 books beside them. The books say what each sitting was told and shown and which lines were gone through, by the RFC's
 words (§5.3.2) and not by calling the rules, and every step is checked against them (`Broken` names what does not
-hold). The type is the toy with `COVER_RULE`: a line needs both sides, over one sitting or several."""
+hold). One check (`_ends`) stands apart from the rule's own bounds: it knows only what each evening held and when it
+was. The type is the toy with `COVER_RULE`: a line needs both sides, over one sitting or several."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
@@ -15,7 +16,7 @@ from src.domain.coaching.names import Actor, Contact, Outcome, Practice, Sitting
 from src.domain.coaching.records import (Amendment, EvidenceRecord, EvidenceSource, PlanRecord, SittingLine,
                                          SittingRecord)
 from src.domain.coaching.sittings import (Act, Amend, Feed, Judged, NewSitting, SittingRead, advance, amended, closed,
-                                          close_for_pause, last_break_end, late_report, open_decision, settle)
+                                          close_for_pause, late_report, open_decision, settle)
 from src.domain.coaching.status import ProgrammeStatus, programme_status
 from src.domain.coaching.store_calls import PointerMark
 from tests.fixtures.coaching_types import toy
@@ -24,6 +25,7 @@ from .kit import DAY
 
 BOX, SESSION = toy.COVER_BOX, toy.SESSION
 BOXES = {SESSION: BOX}
+LONG = 29           # PP-2: a gap of this many days between two sittings, and those before it no longer count
 Step = Tuple[Any, ...]
 
 
@@ -38,6 +40,7 @@ class _Book:
     line: SittingLine
     day: int
     sides: Set[str] = field(default_factory=set)
+    held: Set[str] = field(default_factory=set)     # the sides when the sitting was last judged
     yes: bool = False
     told: Dict[str, Any] = field(default_factory=dict)
     order: int = 0          # its opening's place among the instants
@@ -118,6 +121,7 @@ class Walk:
         for record in close_for_pause(tuple(self.sittings.values()), self._date(), BOXES, self._act("pause", {}),
                                       {k: self._read(s) for k, s in self.sittings.items()}):
             self.sittings[record.envelope.id] = record
+            self.books[record.envelope.id].held = set(self.books[record.envelope.id].sides)
             self._need(record.outcome is Outcome.PARTIAL, "a pause closes partial")
             self._need(self.books[record.envelope.id].sides <= set(record.record["sides"]), "a pause keeps the record")
 
@@ -224,8 +228,7 @@ class Walk:
     def _read(self, record: SittingRecord) -> SittingRead:
         assert isinstance(record.line, SittingLine)
         plan = next(p for p in self.plans if p.envelope.id == record.line.plan)
-        return SittingRead(tuple(self.evidence), plan, tuple(self.sittings.values()),
-                           last_break_end(self.spans, record.performed_on))
+        return SittingRead(tuple(self.evidence), plan, tuple(self.sittings.values()), LONG)
 
     def _write(self, record: SittingRecord, act: Act) -> None:
         self._store(closed(record, BOX, act, self._read(record)), None)
@@ -254,25 +257,50 @@ class Walk:
 
     def _judged(self, judged: Judged) -> None:
         """The outcome and the record against the books: done exactly on a yes, a side shown in this sitting, and both
-        sides over it and the earlier sittings of its line since the last break."""
+        sides over it and the sittings of its line before it, back to the line's last `done` or a gap of `LONG` days."""
         key, record = judged.record.envelope.id, judged.record
         book = self.books[key]
         if record.amendments and record.amendments[-1].actor is Actor.CODE:
             return
-        since = max((self._offset(s.resumes_on) for s in self.spans
-                     if s.resumes_on is not None and self._offset(s.resumes_on) <= book.day), default=0)
-        earlier = [b for k, b in self.books.items() if k in self.sittings and k != key and b.line == book.line
-                   and since <= b.day and (b.day, b.order) < (book.day, book.order)
-                   and self.sittings[k].outcome is Outcome.PARTIAL]
-        covered = set(book.sides).union(*(set(self.sittings[k].record["sides"]) for k, b in self.books.items()
-                                          if any(b is e for e in earlier)), set())
+        covered = set(book.sides)
+        for k in reversed(self._chain(key)[:-1]):
+            if self.books[k].line == book.line:
+                if self.sittings[k].outcome is Outcome.DONE:
+                    break
+                if self.sittings[k].outcome is Outcome.PARTIAL:
+                    covered |= set(self.sittings[k].record["sides"])
         done = book.yes and bool(book.sides) and covered == set(toy.SIDES)
         self._need((record.outcome is Outcome.DONE) == done, f"{key} is done exactly on what its line's sittings hold")
         self._need(book.sides <= set(record.record.get("sides", ())), f"{key} keeps every side shown")
         self._need(all(record.record.get(f) == v for f, v in book.told.items()), f"{key} keeps what was reported")
+        book.held = set(book.sides)
+        self._ends(key)
 
-    def _offset(self, day: Any) -> int:
-        return (day - DAY).days
+    def _chain(self, key: str) -> List[str]:
+        """The closed sittings up to `key`, oldest first, with no gap of `LONG` days between any two neighbours."""
+        last = self.books[key]
+        chain = [key]
+        for day, _, k in sorted(((b.day, b.order, k) for k, b in self.books.items() if k != key and k in self.sittings
+                                 and self.sittings[k].status is SittingStatus.CLOSED
+                                 and (b.day, b.order) < (last.day, last.order)), reverse=True):
+            if self.books[chain[0]].day - day >= LONG:
+                break
+            chain.insert(0, k)
+        return chain
+
+    def _ends(self, key: str) -> None:
+        """From what each evening held alone, when `key` was judged on the client's yes: a line whose sides were all
+        covered by evenings with no gap of `LONG` days between them has ended as done, and a line done twice was
+        covered twice."""
+        book = self.books[key]
+        ran = [k for k in self._chain(key) if self.books[k].line == book.line]
+        dones = [k for k in ran if self.sittings[k].outcome is Outcome.DONE]
+        if book.yes and book.held and set().union(*(self.books[k].held for k in ran)) == set(toy.SIDES):
+            self._need(bool(dones), f"{key}: a line its evenings covered ends as done")
+        if key in dones:
+            fresh = ran[ran.index(dones[-2]) + 1:] if len(dones) > 1 else ran
+            self._need(set().union(*(self.books[k].sides for k in fresh)) == set(toy.SIDES),
+                       f"{key}: a line done was covered since it was last done")
 
     def _moves(self, before: Optional[PointerMark], record: SittingRecord, was: Optional[Outcome],
                named: Optional[str]) -> None:

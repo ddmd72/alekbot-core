@@ -8,7 +8,7 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   pointer's is refused, since a sitting of it could move nothing and the client would be taught the line again; the
   refusal names the line to send. With no pointer to compare with, nothing is refused; a report of a past day is not
   checked, since it tells what was run then.
-- **close** and an amendment read the evidence, the plan version, the breaks and the earlier sittings
+- **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
 - **report** (a client day told of later) amends that day's latest record of the box, closes it when it is still open,
@@ -191,8 +191,8 @@ class SittingService:
         ended = tuple(s for s in open_now if s.performed_on < day and s.box in boxes)
         if not ended:
             return ()
-        descriptor = self._registry.entry(run.package).descriptor
-        reads = await read_sittings(self._store, run.user_id, run.slug, descriptor, ended)
+        entry = self._registry.entry(run.package)
+        reads = await read_sittings(self._store, run.user_id, run.slug, entry, ended)
         act = Act(KernelCloser.DAY_END.value, self._clock())
         done: List[SittingRecord] = []
         for record in ended:
@@ -280,8 +280,8 @@ class SittingService:
         return Act(closer, self._clock(), run.turn.id if run.turn is not None else "", dict(report))
 
     async def _read(self, run: CoachingRun, record: SittingRecord) -> SittingRead:
-        descriptor = self._registry.entry(run.package).descriptor
-        return (await read_sittings(self._store, run.user_id, run.slug, descriptor, (record,)))[record.envelope.id]
+        entry = self._registry.entry(run.package)
+        return (await read_sittings(self._store, run.user_id, run.slug, entry, (record,)))[record.envelope.id]
 
     def _new(self, run: CoachingRun, spec: Box, key: str, seq: int, line: Line, origin: str, performed_on: date,
              at: datetime) -> SittingRecord:

@@ -453,6 +453,20 @@ async def test_a_close_judged_and_then_overtaken_is_not_answered_as_made(cover, 
 # ----------------------------------------------------------------------------- a line replaced, and the switch
 
 
+async def test_a_types_own_days_decide_which_evenings_count(cover):
+    """`return.line_only_below` is a type's to change."""
+    declared = replace(toy.cover_descriptor(), policies={"return_line_only_below": 3})
+    registry = CoachingRegistry.build([TypeRegistration(declared, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    cover.sittings = SittingService(cover.store, registry, cover.sittings._replay, clock=cover.clock)
+    await cover.open()
+    await cover.side("left")
+    await cover.close()
+    for days, counted in ((2, 1), (5, 0)):
+        await cover.open(days=days)
+        await cover.side("left", days=days)
+        assert len((await cover.close(days=days)).view.earlier) == counted
+
+
 async def test_an_opener_on_a_replaced_line_is_told_what_to_send_instead(cover):
     gone = cover.line("u1:l2", plan="plan-0")
     told = await cover.open(line=gone)

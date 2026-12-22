@@ -13,15 +13,16 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 
 | Step | The open sitting | The pointer | The line |
 |---|---|---|---|
-| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, or while one of another client day is open | stays | not begun by it |
+| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, or for a line of another plan, version or attempt than the pointer's | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
 | record (evidence) | nothing is written in it; the evidence is its own while it is open and in the turns that open and close it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
 | the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
 | the same, the report naming `next_line` | as its outcome says | from any line of the plan in force to the line named, unless a later day of the box has run | as its outcome says |
 | the day ends | closed `day_end`, judged with no report | as a close by its outcome, and no line is named | as judged |
-| a pause starts that day | closed `pause`, judged, the outcome kept `partial` | stays | begun: what was done is kept |
-| resume | none open | stays | an evening before the break no longer counts toward the line: it is gone over again |
+| a pause starts that day | closed `pause`, judged, the outcome kept `partial` | stays | begun: what was done is kept, and counts |
+| resume | none open | stays | as it was: evenings before the break count, unless `return.line_only_below` days or more lie between two sittings of the box; then the line is gone over again |
+| a line run again after `done` | as any other | goes back only to a line the coach names, then as a close | starts anew: nothing up to its last `done` counts |
 | a late report, the day's latest record closed | that record amended | see the amendment | see the amendment |
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
 | a late report, no record that day | a new record, written closed: it is never seen open | as a close | as a close |
@@ -48,19 +49,21 @@ whatever the day it carries: a late report is told on a later day than its sitti
 ids, so a later amendment still counts it.
 
 **Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
-version, unit, attempt and line, before this one and not before the end of the client's last break. What they add up
-to is the box's rule's. A trial has none.
+version, unit, attempt and line, before this one, back to the first of two bounds. One is the line's last `done`: a line
+run again starts anew. The other is a gap of `return.line_only_below` days (PP-2) or more between two neighbouring
+sittings of the box, of whatever line: after a break that long a conclusion waits for new evidence, and after a
+shorter one the line is taken up as it was left. The gap is counted between the sittings, so it makes no difference
+whether the client declared a pause. What the sittings add up to is the box's rule's. A trial has none.
 
 This module holds the decisions and small shapes of one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     Feed(key), NewSitting(key, seq), Amend(key)
-    SittingRead(evidence, plan, sittings, since)      what was read for one sitting before its transaction
+    SittingRead(evidence, plan, sittings, line_only_below)   what was read for one sitting before its transaction
     Act(closer, at, turn, report)                     who closes or amends, when, in which turn, with what report
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on) -> Amend | NewSitting
-    last_break_end(spans, day) -> Optional[date]
     closed(record, box, act, read) -> Judged
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
@@ -73,9 +76,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Any, Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
 
-from .breaks import PauseSpan, span_end
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
@@ -83,6 +85,7 @@ from .merge import merge_fields
 from .names import Actor, Flag, KernelCloser, Outcome, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
 from .store_calls import PointerMark
+from .switches import Switches
 from .write_rules import line_ids
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
@@ -108,13 +111,13 @@ class Amend:
 @dataclass(frozen=True)
 class SittingRead:
     """What was read for one sitting before the transaction that closes or amends it: the evidence from its client day
-    on, the plan version its line is of, the sittings of the read window, and the first active day after the client's
-    last break (None: no break ended yet)."""
+    on, the plan version its line is of, the sittings of the read window, and the days between two sittings from which on
+    the earlier ones no longer count (the type's `return.line_only_below`)."""
 
     evidence: Tuple[EvidenceRecord, ...] = ()
     plan: Optional[PlanRecord] = None
     sittings: Tuple[SittingRecord, ...] = ()
-    since: Optional[date] = None
+    line_only_below: int = Switches.return_line_only_below
 
 
 @dataclass(frozen=True)
@@ -178,12 +181,6 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
 # ----------------------------------------------------------------------------- what a rule sees
 
 
-def last_break_end(spans: Iterable[PauseSpan], day: date) -> Optional[date]:
-    """The first active day after the latest break that ended on or before `day`; None while none has."""
-    ends = [end for end in (span_end(span) for span in spans) if end is not None and end <= day]
-    return max(ends) if ends else None
-
-
 def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> Tuple[SittingEvidence, ...]:
     """The sitting's evidence (module docstring), in written order. For a record not closed yet the close is `act`."""
     opened = record.envelope.turn.id if record.envelope.turn is not None else ""
@@ -202,14 +199,29 @@ def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> T
     return tuple(SittingEvidence(e.envelope.id, e.evidence_kind, e.fields, e.about, e.envelope.at) for e in found)
 
 
+def _when(s: SittingRecord) -> Tuple[date, datetime]:
+    return s.performed_on, s.opened_at
+
+
 def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, ...]:
+    """The sittings that count toward the record's line (module docstring), oldest first."""
     if not isinstance(record.line, SittingLine):
         return ()
-    found = [s for s in read.sittings if s.box == record.box and s.line == record.line
-             and s.status is SittingStatus.CLOSED and s.outcome is Outcome.PARTIAL
-             and (s.performed_on, s.opened_at) < (record.performed_on, record.opened_at)
-             and (read.since is None or s.performed_on >= read.since)]
-    return tuple(sorted(found, key=lambda s: (s.performed_on, s.opened_at)))
+    before = sorted((s for s in read.sittings if s.box == record.box and s.status is SittingStatus.CLOSED
+                     and _when(s) < _when(record)), key=_when, reverse=True)
+    found: List[SittingRecord] = []
+    later = record
+    for s in before:
+        if (later.performed_on - s.performed_on).days >= read.line_only_below:
+            break
+        later = s
+        if s.line != record.line:
+            continue
+        if s.outcome is Outcome.DONE:
+            break
+        if s.outcome is Outcome.PARTIAL:
+            found.append(s)
+    return tuple(reversed(found))
 
 
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:

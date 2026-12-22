@@ -84,7 +84,7 @@ class CoachingWriteService:
                  clock: Callable[[], datetime] = _utc_now, on_spans: Optional[OnSpans] = None,
                  on_check: Optional[OnCheck] = None) -> None:
         self._store = store
-        self._reads = WriteReads(store)
+        self._reads = WriteReads(store, registry)
         self._on_spans = on_spans
         self._on_check = on_check
         self._registry = registry
