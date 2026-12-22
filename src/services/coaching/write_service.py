@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ...domain.coaching import coaching_tool_texts as texts
-from ...domain.coaching.envelope import envelope_problem
+from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
 from ...domain.coaching.names import BOUND_FOR
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
@@ -106,6 +106,9 @@ class CoachingWriteService:
         prepared = prepare(item, ctx)
         if isinstance(prepared, str):
             return ItemAnswer(item.index, op, texts.item_refused(prepared), refused=True), None, False
+        problem = self._envelope_problem(run, item, ctx, steps)
+        if problem:
+            return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
         kept = await self._kept(run, prepared)
         if kept is not None:
             return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False
@@ -123,8 +126,18 @@ class CoachingWriteService:
         return ItemAnswer(item.index, op, applied.text, written=applied.written), applied.label, False
 
     @staticmethod
+    def _envelope_problem(run: CoachingRun, item: WriteItem, ctx: WriteContext,
+                          steps: Tuple[str, ...]) -> Optional[str]:
+        """The envelope the item's coach records will carry, checked before the commit, so a refused envelope takes no
+        id; the code records' envelopes (`by` a kernel step, actor `code`) cannot fail it."""
+        probe = Envelope(id="", kind="", form_version=FORM_VERSION, on=ctx.day, at=ctx.at, by=ctx.step,
+                         actor=run.actor, why=str(item.args.get("why") or "").strip(), turn=run.turn)
+        return envelope_problem(probe, steps)
+
+    @staticmethod
     def _guarded(prepared: Prepared, steps: Tuple[str, ...]) -> Callable[[CommitReads], CommitWrites]:
-        """`apply` with every record's envelope checked (I10 among them) before anything is written."""
+        """`apply` with every record's envelope checked (I10 among them) before anything is written: a backstop, as
+        `_envelope_problem` has refused a bad envelope before the commit."""
 
         def apply(reads: CommitReads) -> CommitWrites:
             writes = prepared.apply(reads)

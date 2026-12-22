@@ -544,3 +544,13 @@ async def test_the_same_item_by_two_steps_in_one_turn_is_two_writes(world):
     intake = await world.write("intake", item("set", attribute="bound_for", value="intake"))
     assert not (start.failed or intake.failed) and "written as val-2" in intake.text
     assert [v["by"] for v in world.values().values()] == ["start", "intake"]
+
+
+async def test_a_refused_envelope_takes_no_id(world):
+    from dataclasses import replace
+
+    refused = await world.write("intake", item("note", topic="footing", text="toy note text"),
+                                run=replace(world.run(), actor="stranger"))
+    assert refused.failed and "unknown actor 'stranger'" in refused.text and world.raw("coaching_notes") == {}
+    answer = await world.write("intake", item("note", topic="footing", text="toy note text"))
+    assert not answer.failed and answer.written == ("note-1",)
