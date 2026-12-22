@@ -7,7 +7,8 @@ homework step inside a unit's planning, the text each step of a course is run by
   nothing itself; **the level change** is the decision after either, and the one step whose conclusion on a level
   stands whatever is in force. Only the skill check's result can be a gain: the others place, they do not measure one.
 - **Texts.** A step's text is a system skill scoped to the type, since `use_skill` serves nothing else; steps read
-  together share one. The skills named here and not shipped yet are P17's (`test_learning_descriptor.py` lists them).
+  together share one. The eight are `src/skills/smart/coach-*`, and `test_learning_step_texts.py` checks the
+  names they use against the registry.
 - **The milestones** hold from the record that raises them until the plan they check comes into force again:
   `learning:next_level`, the programme plan after a full level was certified; `learning:re_aim`, the unit plan after a
   half-level change of one skill, which moves neither the certified level nor the frame, so the map stays as it is.
