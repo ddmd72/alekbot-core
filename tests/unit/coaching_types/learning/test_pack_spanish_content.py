@@ -1,7 +1,6 @@
 """The content of the shipped Spanish pack (COACHING_PLATFORM_RFC §5.6.4), as the bot's start parses it. The parser
 refuses a record it cannot read; what is checked here only reads or teaches worse, or shows when a course is copied:
 the counts of each kind, references inside the pack's own text, and the size and names of the stored parts."""
-import json
 import re
 from collections import Counter
 
@@ -11,6 +10,7 @@ from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROO
 from src.composition.coaching_setup import learning_packs
 from src.domain.coaching_types.learning.pack import HALVES, PACK_PARTS, Pack, half_slug, parts_of
 from src.domain.project_template import ProjectType
+from tests.unit.coaching_types.learning.test_pack_use import _stored_size
 
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
 SPANISH: Pack = next(pack for pack in learning_packs(PACKAGES) if pack.code == "es")
@@ -19,11 +19,11 @@ FILES = {path.partition("/")[2]: text for path, text in PACKAGES.types[ProjectTy
 PARTS = parts_of(SPANISH)
 KNOWN = {record["id"] for records in PARTS.values() for record in records}
 
-NAMED = re.compile(r"\b(?:G|S|H|F|CD|XL|CHK|FN|NE|NG|OR|TG)\d{2,3}[a-z]?\b")
+NAMED = re.compile(r"\b(?:(?:G|S|H|F|CD|XL|CHK|FN|NE|NG|OR|TG)\d{2,3}[a-z]?|FG\d+)\b")     # FG1 of a cell FG1.B1 too
 # A line of the first-language file that says where the first language helps: a numbered note, never a record, so that
 # no checker reads it as a mistake.
 HELPS = re.compile(r"^- Helps \((XL\d{3})\)", re.MULTILINE)
-ROOMY = 40 * 1024      # a stored part's bound is 48 KB (test_pack_use.py): the rest is room for the pack to grow
+ROOMY = 40 * 1024      # by the same measure as the bound of 48 KB (test_pack_use.py): the rest is room for the pack to grow
 
 
 def test_the_pack_holds_this_many_records_of_each_kind():
@@ -62,7 +62,7 @@ def test_a_copy_has_every_declared_part_and_no_other():
 
 @pytest.mark.parametrize("part", sorted(PARTS))
 def test_each_stored_part_has_room_to_grow(part):
-    assert len(json.dumps(PARTS[part], ensure_ascii=False).encode()) <= ROOMY
+    assert _stored_size({"part": part, "records": PARTS[part]}) <= ROOMY
 
 
 def test_the_registers_are_one_part_and_what_each_half_level_takes_from_them_another():
