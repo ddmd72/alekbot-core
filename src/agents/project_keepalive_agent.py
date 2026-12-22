@@ -44,8 +44,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
-from ..domain.complexity_settings import ComplexitySettings
-from ..domain.llm import USER_TURN_SYSTEM_ANCHOR, CacheLifetime, LLMRequest, Message, MessagePart, UsageMetadata
+from ..domain.llm import USER_TURN_SYSTEM_ANCHOR, LLMRequest, Message, MessagePart, UsageMetadata
 from ..domain.project import ProjectSession, RequestFrame, generation_history, history_order, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_keepalive import (
@@ -56,7 +55,7 @@ from ..domain.project_keepalive import (
 )
 from ..domain.tool_history import sanitize_tool_history
 from ..infrastructure.agent_config import PROJECT_KEEPALIVE
-from ..infrastructure.task_execution_resolver import ExecutionOverride
+from ..infrastructure.task_execution_resolver import project_execution_override
 from ..infrastructure.turn_fingerprint import neutralize_history
 from ..ports.llm_port import AgentExecutionContext
 from ..utils.logger import logger
@@ -68,8 +67,6 @@ if TYPE_CHECKING:
     from ..services.project_session_service import ProjectSessionService
 
 AGENT_TYPE = "project_keepalive"
-# The strategy entry the provider is resolved through: Smart's, so the wrapper and the cache are the turn's.
-_PROVIDER_AGENT_TYPE = "smart"
 
 
 class _PingRefused(Exception):
@@ -147,11 +144,8 @@ class ProjectKeepaliveAgent(BaseAgent):
         """The project's setting as Smart's project turn resolves it; a frame that resolution would not have produced
         cannot be read from the cache, nor can a frame without its key."""
         setting = session.project.execution
-        ctx = self._resolver.context_builder.resolve_for_task(
-            _PROVIDER_AGENT_TYPE, self._user_config,
-            ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
-        resolved = ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True).execution_context
+        resolved = project_execution_override(self._resolver.context_builder, self._user_config,
+                                              setting).execution_context
         if not frame.generation_key:
             raise _PingRefused(KEEPALIVE_STALE_FRAME, "the frame carries no generation key")
         if (resolved.provider_name, resolved.model_name) != (frame.provider, frame.model):

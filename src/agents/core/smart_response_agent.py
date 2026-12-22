@@ -65,8 +65,7 @@ from ...ports.llm_port import (
 from ...ports.session_store import SessionStore
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
-from ...infrastructure.task_execution_resolver import ExecutionOverride
-from ...domain.complexity_settings import ComplexitySettings
+from ...infrastructure.task_execution_resolver import ExecutionOverride, project_execution_override
 from ...domain.project import (
     HISTORY_SESSION_ID_KEY,
     HISTORY_WINDOW_FULL,
@@ -580,15 +579,8 @@ class SmartResponseAgent(BaseAgent):
             raise
 
     def _project_override(self, setting: ProjectExecutionSetting) -> ExecutionOverride:
-        """The project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC
-        §5.4): its provider, tier and thinking effort apply to every turn, whatever complexity Router reports; the tier
-        is lifted to the provider's project tier floor (`AgentContextBuilder._build`)."""
-        ctx = self.resolver.context_builder.resolve_for_task(
-            "smart", self.user_config,
-            ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True,
-        )
-        return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
+        """The project's execution setting, applied to every turn (`project_execution_override`)."""
+        return project_execution_override(self.resolver.context_builder, self.user_config, setting)
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
