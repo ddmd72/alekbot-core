@@ -62,6 +62,10 @@ def test_no_words_said_in_the_call_make_a_task():
     assert task_of(_file(*spoken, task=TASK)) == TASK
 
 
+def test_a_file_that_was_not_finished_names_no_task():
+    assert task_of(with_task(render_call_text_file("Toy call", START, 60, "", [CallTextEntry("a", "b")]), TASK)) is None
+
+
 @pytest.mark.parametrize("line", [
     "u1:l7: no stamp", '- u1:l7 (pln-3, version 2, attempt 1): "open',
     '- u1:l7 (pln-3, version 2, attempt 1): "a" b"', '- u1:l7 (pln-3, version two, attempt 1): "a"'])
