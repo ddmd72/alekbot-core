@@ -84,7 +84,8 @@ Rules the store keeps:
   guessed; a later version's keys and entries are written back unchanged on every read-modify-write.
 - **The projection equals the fold of the log**: every value record a commit writes is folded into its document in the
   same transaction; anchors move for every value written, in force or not. The record-kind exits are anchored in
-  `_exit_plan` and `_exit_sitting` (a sitting by its `closed_at`), so a plan write and a close never contend.
+  `_exit_plan` and `_exit_sitting` (a sitting by its `closed_at`), so a plan write and a close never contend; the newest
+  note per step in `_last_note` (P12: the step at work follows a note-only call).
 - **Reads are bounded and counted.** A facts read takes the projection's attribute documents, the small documents,
   the open sittings and the look-back's sittings; `tests/unit/adapters/test_coaching_store_kit.py` counts them on the
   three-year fixture (`tests/support/coaching_store_kit.py`) against a fixed budget and checks every projection
@@ -144,10 +145,11 @@ P12's (below).
 | Where | Holds |
 |---|---|
 | `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
-| `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines, then the sections of the run's kind; free values quoted through `signal_value`, uncut on `now.md`; a type section cut at its budget, named in `Summary.cut` |
+| `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines, then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
+| `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line and capped (the summary, the progress section), whole on a page; `quoted_whole` for the next line |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
-| `src/services/coaching/programme_reader.py` | `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings and the day's, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
+| `src/services/coaching/programme_reader.py` | one per graph (`ProjectBasis.coaching_reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings and the day's, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
@@ -179,16 +181,27 @@ them; `programme.md` adds the return marks), `notes.md` (by month, newest last),
 the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
 window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of
 its records. `history client/<page> pattern=<text>` lists every value of the page's attributes, an attribute and key
-a group, newest first, filtered case-folded, cut at `VIEW_MAX_BYTES`. Pages compute on the UTC client day (the
-workspace call carries no zone).
+a group, newest first, filtered case-folded, cut at `VIEW_MAX_BYTES`. Pages compute on the client day in the run's zone
+(`run_project.current_run_zone`: the owner's profile zone, which Smart sets around its tool loop; UTC when unknown),
+so `now.md` dates as the run's summary does.
 
 **The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
 
-Held, by the RFC's plan or for the owner: the agenda (P19), the day message's row (P13), the cards and the return gap
-(a ranked card carries no fact text; P19, P21), `plans/<version>.md` pages (a version counts per kind and `for`, and
-the port lists no plans), the write-time `Tool note:` for a step whose text is not in the generation (it needs the
-skills loaded within the turn), `uncited_conclusion` at write time and the reference forms `attribute:key`,
-`sitting:today` (P14).
+**Bounds.** The summary stays under 6,000 characters, a progress section at most 800. The anchor lines, the header,
+the position and next line, today, the ids, the policies and the skipped count are never cut; every other section
+(the re-run note, the open sittings, each progress section, with the client, coming up, the type's sections) is cut
+by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
+the lines that fit, then one line saying so; `now.md` holds it whole. The next line is quoted whole; other free values
+are capped; a done progress item's value is quoted (`value_words`), so no value adds a line to the part.
+
+**The step at work** follows the latest coaching call, notes included: the store anchors the newest note per step in
+`coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
+step at work.
+
+Held, each to its PR: the agenda (P19), the day message's row (P13), the cards and the return gap (a ranked card
+carries no fact text; P19, P21), the `plans/<kind>-<for>-v<n>.md` pages (P14), the write-time `Tool note:` for a step
+whose text is not in the generation (P16), the sentence that a grep of the project folder never searches `client/`
+(P17), `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` (P14).
 
 ## The toy type and the kernel suite
 
