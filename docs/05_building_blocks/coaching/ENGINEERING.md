@@ -259,7 +259,7 @@ Rules the engine keeps:
 | `src/domain/coaching/plan_check.py` | the check cycle, one table in its docstring (when a check opens, its version and scope, what it holds back, an abandoned version, what closes it, a second frame, a unit-plan milestone, a derived version, a re-set, the programme reader's own rule) and the invariants; `CheckLog` (the history of `plan_check`, the saved plans, the history of each kind's value in force): which checks are open, which hold back a version saved at a given instant (`holding`: in its scope and not `released`, a newer passed check releasing only versions saved after its own pending record), the nearest checked version a plan descends from through its kind (`ancestor_check`), the frame's programme check (`frame_check`), what passed a check (`passed_by`); the milestones at a save (`milestones_at_save`, `Triggers`); the gate (`gate_of`), I7 (`in_force_problem`), `second_unit_problem`, the mark's end (`mark_end`), plan_check's exit (`answered_exit`) |
 | `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`, the plan lines `u<n>`, `u<n>:l<m>`), their stored form `name=id` (a plan line `name@v<version>[.a<attempt>]=id`, `unit_line`), `cited_ids`, `cited_findings`, `latest_sitting` |
 | `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding` (any open check's finding), I7, `under_check` and its end; `uncited_conclusion` on `set unit_result`; `Applied.stale` (the check or a plan in force changed since the read) |
-| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the gate windows) |
+| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the log of `unit`, the lineage's attempts, the gate windows) |
 | `src/services/coaching/write_service.py` | an item answered `stale` read and committed again, at most `STALE_ATTEMPTS` (3), each with a new instant |
 | `src/services/coaching/programme_reader.py` | the reader's own rule, no log read (§5.2.5): the check in force is passed when its checked plan is in force since it; otherwise its findings (from the check's day) and answers give the exit, under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
 | `src/domain/coaching/summary.py`, `pages.py` | plan_check's exit row in its progress section; `plans/<kind>-<for>-v<n>.md` (`plan_page`), `unit_attempts`, `gate_window_ids` |
@@ -319,7 +319,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 |---|---|
 | `src/domain/coaching/check_run.py` | the rules of one check's run: `due` (the status record a task may act on), `superseded`, `overdue`, `retry_target`, the writes of a result and of a failure, their dates (`Stamps`), the end of an `unchecked` mark |
 | `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only; its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
-| `src/domain/coaching/unit_end.py` | what a `unit_result` holds, and the misses counted over a unit's attempts |
+| `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the one model call: no tools, no history; built per check |
@@ -328,8 +328,14 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   answers `no_coaching_type` before any read or call.
 - **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the
   project's stored execution setting, and `project_execution_override` resolves it, the function the project turn, the
-  fold and the keep-alive use. No other provider is asked: an unavailable model is a failed delivery. The Claude
-  adapter's own step to a sibling model on a server error applies here as it does in a turn.
+  fold and the keep-alive use. No other model serves a check: no other provider is asked, and the request forbids the
+  Claude adapter's own step to a sibling model (`LLMRequest.no_model_fallback`). An unavailable model is a failed
+  delivery.
+- **Time and length.** The output ceiling is Smart's 64,000 tokens, thinking included. A call is cut at 600 s and the
+  whole run, its re-asks included, at 1,320 s, inside the queue's and the service's 1,800 s. A model that writes
+  slower than about 107 tokens a second meets the 600 s before the ceiling.
+- **The cost** goes to the account and to the project's own spend record as the kind `plan_check`.
+- **The prompt log is flushed** before the task answers, on a failure too: the CPU is throttled after the response.
 - **Due** is asked before the call and again inside the commit: the record is the latest status of an open check, waits
   for the checker, and no newer check covering the version was opened. A redelivery, an old task beside a retry and a
   late result therefore write nothing. A log that changed under the commit is read again, never the model asked again.
@@ -343,8 +349,16 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 - **`unchecked`** is code's mark on a unit plan put in force while its own check, or that of the version it derives
   from, is `failed`. It is no pass: the check is still owed, and the mark ends with a result without findings or with
   the last finding's answer.
+- **A unit's attempt** is counted per unit id over the log of `unit` (`opened_attempt`): the running one while it has no
+  result, else one more than the unit ever had, whatever units ran between. A unit id and an attempt therefore name one
+  stretch of work for good, in its results, its evidence pages and its plan-line stamps.
+- **A unit's lineage** is what its entry in the programme plan's outline names (`lineage`), else its own id. An outline
+  belongs to one frame, so a lineage is a name within a frame: the `unit` value cites the programme plan it was read
+  from, and `u1` of two frames are two units. A re-plan that carries a unit on under another number names its lineage,
+  and its misses go on counting. The log of `unit` is read on a unit plan with `in_force` and on a `unit_result`, never
+  by the summary.
 - **The unit's end.** `unit_result` is of the unit attempt in force; `not_met` and `unscored` name their part or are
-  refused. The answer states what follows, from the log: one miss, a new unit plan carrying the part; two in a row,
+  refused. The answer states what follows, from the lineage's results in the order its attempts ran: one miss, a new unit plan carrying the part; two in a row,
   `review`; three, a re-plan trigger the coach adds; unscored, once more. Nothing of the count is stored.
 
 ## The toy type and the kernel suite
