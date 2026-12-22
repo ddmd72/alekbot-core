@@ -35,8 +35,11 @@ def test_contact_after_the_day_does_not_count_and_contact_on_it_is_no_silence():
     assert silence(LAST + timedelta(days=3), (LAST, LAST + timedelta(days=5)), (), START) == Silence(3)
 
 
-def test_with_no_contact_the_count_starts_at_the_programmes_first_day():
-    assert silence(START + timedelta(days=5), (), (), START) == Silence(5)
+def test_with_no_contact_yet_there_is_no_ladder():
+    # As the PoC: no known activity runs no ladder (open question for the owner; §5.4.5 is silent).
+    assert silence(START + timedelta(days=9), (), (), START) is None
+    assert ladder_step(silence(START + timedelta(days=9), (), (), START), LADDER) is LadderStep.FULL
+    assert silence(START + timedelta(days=9), (START - timedelta(days=1),), (), START) is None   # before the start
 
 
 def test_after_a_dated_pause_the_ladder_restarts_from_the_welcome_day_zero():
