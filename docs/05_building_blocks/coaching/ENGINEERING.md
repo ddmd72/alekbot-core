@@ -254,16 +254,18 @@ Rules the engine keeps:
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/plan_check.py` | the check cycle, one table in its docstring (when a check opens, its version and scope, what it holds back, what closes it, a second frame, a unit-plan milestone, a derived version, a re-set) and the two invariants; `CheckLog` (the history of `plan_check`, the saved plans, the history of each kind's value in force): which checks are open, the scope's newest open one, the frame's programme check (`frame_check`); `passing_value` (what passed a check, also the programme reader's); the milestones at a save (`milestones_at_save`, `Triggers`); the gate (`gate_of`), I7 (`in_force_problem`), `second_unit_problem`, the mark's end (`mark_end`), plan_check's exit (`answered_exit`) |
+| `src/domain/coaching/plan_check.py` | the check cycle, one table in its docstring (when a check opens, its version and scope, what it holds back, an abandoned version, what closes it, a second frame, a unit-plan milestone, a derived version, a re-set, the programme reader's own rule) and the invariants; `CheckLog` (the history of `plan_check`, the saved plans, the history of each kind's value in force): which checks are open, which hold a version back (`holding`: in its scope and not `released`), the frame's programme check (`frame_check`); `passing_value` (what passed a check); the milestones at a save (`milestones_at_save`, `Triggers`); the gate (`gate_of`), I7 (`in_force_problem`), `second_unit_problem`, the mark's end (`mark_end`), plan_check's exit (`answered_exit`) |
 | `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`, the plan lines `u<n>`, `u<n>:l<m>`), their stored form `name=id` (a plan line `name@v<version>[.a<attempt>]=id`, `unit_line`), `cited_ids`, `cited_findings`, `latest_sitting` |
 | `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding` (any open check's finding), I7, `under_check` and its end; `uncited_conclusion` on `set unit_result`; `Applied.stale` (the check or a plan in force changed since the read) |
 | `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the gate windows) |
 | `src/services/coaching/write_service.py` | an item answered `stale` read and committed again, at most `STALE_ATTEMPTS` (3), each with a new instant |
-| `src/services/coaching/programme_reader.py` | while the check in force is not passed (`passing_value`, over the kind's history and the saved plans, read only when a version came into force since the check), its findings and answers; plan_check's computed exit under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
+| `src/services/coaching/programme_reader.py` | the reader's own rule, no log read (§5.2.5): the check in force is passed when its checked plan is in force since it; otherwise its findings (from the check's day) and answers give the exit, under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
 | `src/domain/coaching/summary.py`, `pages.py` | plan_check's exit row in its progress section; `plans/<kind>-<for>-v<n>.md` (`plan_page`), `unit_attempts`, `gate_window_ids` |
 
 Rules the plans keep (the table in `plan_check.py` is the source; `tests/unit/coaching/test_coaching_plan_sequences.py`
-checks both invariants after every step of each sequence of four plan writes over two frames and both kinds):
+walks 441 sequences from three starting states, one plan saved and two past a passed check, over two frames and both
+kinds, and checks three invariants after every step, the third naming no gate: a revision of a settled plan in force
+comes into force):
 - **A check belongs to a version W.** The first version saved after a milestone's trigger gets `plan_check` pending
   (code's record, `by` the call's step, fields `status`, `plan`, `version`, `milestone`, and `held`: the other
   milestones that held at the save, when any) in its transaction; a later record of W's plan (P15's `findings_in`,
@@ -272,13 +274,16 @@ checks both invariants after every step of each sequence of four plan writes ove
   rewrite with the same value is none) and `plateau_option` (the plateau's `last_replan`), each counted when written
   after a programme plan was saved and later than the latest pending that held it (one check per trigger, before the
   first plan binds too); then a type's milestone of the kind whose `when` holds, or raised (logged; I7 fails closed),
-  unless an open check of the kind holds it (once that check passed, it fires again). `milestones_off` drops a
+  unless a check holding the version back holds it (once that check passed or was released, it fires again). `milestones_off` drops a
   kernel one.
 - **Scope and close.** A `first_plan` check's scope is its kind and `for`; any other's its kind. A check closes only
   when W, or a version derived from W, comes into force after it (the history of the value in force); another plan in
   force, a re-set of an older plan included, closes nothing.
-- **The gate**, in order: the version's own check; the newest open check of its scope; the check of the version it
-  derives from, when of its kind and not passed. It passes when the check names the version or the one it derives
+- **An abandoned version.** An open check is released for a version V once a newer check whose scope covers V was
+  passed (a `first_plan` check only by a check on a plan of its own frame): it no longer holds V back and blocks none
+  of V's type milestones. Its findings stay answerable, and a version derived from its plan stays gated by it.
+- **The gate**, in order: the version's own check; the newest check holding it (open, in its scope, not released);
+  the check of the version it derives from, when of its kind and not passed. It passes when the check names the version or the one it derives
   from, its status is `findings_in` or `answered`, every finding is answered (any open check's findings are answerable)
   and every accepted one is cited (by id or `finding:<id>`). A held plan saved `in_force` is kept out of force; a held
   `set programme_plan` is answered kept, not applied (done, not failed), with the reason. Outside any check a version
@@ -287,13 +292,13 @@ checks both invariants after every step of each sequence of four plan writes ove
   once three attempts are spent. The plan's re-run key holds its cites.
 - **`under_check` is per frame.** The frame in force is the `frame` value, else the frame of the programme plan in
   force. While it has none of its own in force (with no frame known: while none is), a unit plan outside any check
-  comes into force marked `under_check: <version>` of the scope's newest open programme check and cites that plan, no
-  unit-plan milestone fires, and a unit plan for another unit stays out of force. A programme plan of the checked
+  comes into force marked `under_check: <version>` of the newest programme check holding the frame's versions and
+  cites that plan, no unit-plan milestone fires, and a unit plan for another unit stays out of force. A programme plan of the checked
   plan's frame coming into force ends the mark: the checked version or one derived from it lets the unit continue; any
   other also writes a `replan_trigger`. Both are code's records `by` the engine, so neither is a value of the call's
   step (I2). Another frame's plan leaves the mark.
-- **plan_check's exit** is computed, never stored: the value that passed the check, once one did (the reader then
-  reads no findings); else every finding of the check answered (the latest answer). One answer's anchor is never the
+- **plan_check's exit** is computed, never stored: in the reader, the checked plan's value once it is in force since
+  the check (no findings read); else every finding of the check answered (the latest answer). One answer's anchor is never the
   exit; `steps_at_work` never counts the computed path as a call.
 - **References by name** resolve to the record in force before the commit; a name that resolves to nothing is kept
   as written and counted on the run line (`unresolved`). Today's sitting is the named box's, else the box whose
