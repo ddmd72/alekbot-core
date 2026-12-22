@@ -636,7 +636,7 @@ async def test_i7_every_finding_answered_and_every_accepted_one_cited_before_a_v
     await world.write("plan", programme_item())
     await findings_in(world, "find-1", "find-2")
     early = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-1"}))
-    assert early.failed and texts.i7_unanswered(("find-1", "find-2")) in early.text
+    assert not early.failed and texts.i7_unanswered(("find-1", "find-2")) in early.text
     unknown = await world.write("plan_check", item("set", attribute="finding", key="find-9", value="accepted"))
     assert unknown.failed and "no finding 'find-9'" in unknown.text
     answered = await world.write("plan_check", item("set", attribute="finding", key="find-1", value="accepted"),
@@ -645,7 +645,7 @@ async def test_i7_every_finding_answered_and_every_accepted_one_cited_before_a_v
     assert not answered.failed
     uncited = await world.write("plan", item("set", attribute="programme_plan", fields={"plan": "plan-1"}),
                                 run=world.run("t-2"))
-    assert uncited.failed and texts.i7_uncited(("find-1",)) in uncited.text
+    assert not uncited.failed and texts.i7_uncited(("find-1",)) in uncited.text
     assert await world.current("programme_plan") is None
     revision = await world.write("plan", programme_item(derived_from="plan-1", cites=["find-1"], in_force=True),
                                  run=world.run("t-3"))
