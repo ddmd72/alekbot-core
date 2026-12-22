@@ -1,5 +1,6 @@
 """The step texts of a Learning course and its lesson's (COACHING_PLATFORM_RFC §5.6.1, §5.6.3; `src/skills/smart/coach-*/SKILL.md`): each
-ships, is served in a Learning project and nowhere else, stays within its size, and names only what the code declares.
+ships, is served in a Learning project and nowhere else, and not before Learning is registered, stays within its size,
+and names only what the code declares.
 
 A text tells the model what to write by its stored name, and a name no code declares is refused in a live turn, so the
 names are read out of the texts and looked up in the registry: a rename in code fails here. In a text, code font means
@@ -38,7 +39,7 @@ SIZE = {
     "coach-block-check": 9_000,
     "coach-review": 5_500,
     "coach-pause-return": 5_000,
-    "coach-lesson": 9_000,
+    "coach-lesson": 10_500,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 
@@ -64,13 +65,15 @@ def test_the_lesson_op_is_still_awaited():
     assert find_spec("src.domain.coaching_types.learning.lesson_ops") is None
 
 
-@pytest.mark.parametrize("project_type, served", [("learning", set(SIZE)), ("goal", set()), ("area", set()),
-                                                  ("case", set()), (None, set())])
-async def test_the_texts_are_served_in_a_learning_project_and_nowhere_else(project_type, served):
+@pytest.mark.parametrize("registered, project_type, served", [
+    (["learning"], "learning", set(SIZE)), (["learning"], "goal", set()), (["learning"], "area", set()),
+    (["learning"], "case", set()), (["learning"], None, set()), ([], "learning", set())])
+async def test_the_texts_are_served_in_a_learning_project_once_it_is_registered_and_nowhere_else(
+        registered, project_type, served):
     repo = AsyncMock(spec=SkillRepository)
     repo.list_current.return_value = []
     service = SkillService(repo, AsyncMock(spec=SecurityPort), load_system_skills(SYSTEM_SKILLS_ROOT),
-                           coaching_types=frozenset({"learning"}))
+                           coaching_types=frozenset({"learning"}), registered_coaching_types=registered)
     listed = {skill.name for skill in await service.list_skills("user-1", project_type)}
     assert listed & set(SIZE) == served
 

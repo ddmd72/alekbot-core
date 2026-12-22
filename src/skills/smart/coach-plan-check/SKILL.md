@@ -2,6 +2,7 @@
 name: coach-plan-check
 description: "Use in a Learning project when an independent check of a saved plan is pending or its findings have arrived: weigh each finding, revise the plan where it is right, bring it into force."
 project_types: [learning]
+programme: true
 ---
 # Answering a plan check
 

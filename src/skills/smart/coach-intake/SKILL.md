@@ -2,6 +2,7 @@
 name: coach-intake
 description: "Use in a Learning project for a course's first steps: agreeing the week and the language, the intake talk with its samples and first levels, the goals, and the early check two weeks later."
 project_types: [learning]
+programme: true
 ---
 # The first steps: start, intake, goals, the early check
 
@@ -57,9 +58,9 @@ first samples, and the rest is gathered around the next lessons. Then ask only w
 **The samples.** Judge each skill apart: they usually differ, and one shared level wastes the stronger or loses the
 weaker. The level is the highest half-level (`pre_A1`, `A1`, `A1+` and so on to `B2`, then `beyond`) where they do
 most of what it asks without help.
-- *Reading and listening*: a short text at the level the talk suggests, a few questions with a key. Under half right,
-  go one half-level down; four in five or more, go up; stop where it holds. Listening needs a voice, in a call or a
-  recording: a text read on the screen shows reading only.
+- *Reading*: a short text at the level the talk suggests, a few questions with a key. Under half right, go one
+  half-level down; four in five or more, go up; stop where it holds. Listening is left for later, since a call shows
+  its words on the screen: write its `learning:level` with standing `not_shown`.
 - *Writing*: two short real messages, first drafts, no translator. The answer to "why this language" can be one.
 - *Speaking*: only a call they send is evidence; a voice message in the chat is a request, not a sample. Offer the
   call once, saying what it is for. Ask in it for a personal exchange, a role play of one of their situations and a

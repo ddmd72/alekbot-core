@@ -2,6 +2,7 @@
 name: coach-block-check
 description: "Use in a Learning project to measure what weeks of study gave: the skill check, the level check at a map's end, the decision to change a level, and what to do when two checks show no gain."
 project_types: [learning]
+programme: true
 ---
 # The checks, the change of level, the plateau
 
@@ -25,8 +26,8 @@ half-level: not whether they know the last units, but whether they have begun to
 one prompt, then what a dated situation needs, and spread them over different things people do with language. Leave
 out the excused. The kinds of task and their size are on `client/programme-items/checks`; the prompts are ones no
 lesson used.
-- *Reading*, two or three texts, and *listening*, two or three pieces: questions with a key, at least two for each
-  can-do. A listening text is read by Lelik word for word, twice; the questions come in the chat after the call.
+- *Reading*, two or three texts: questions with a key, at least two for each can-do. *Listening* is left for later,
+  since a call shows its words on the screen: it is `not_shown`, with no invitation.
 - *Speaking*, three tasks in a call: a conversation, a role play of something they really need, a short talk. Lelik
   may repeat and rephrase, not help.
 - *Writing*, two tasks, first drafts. Texts under about a hundred words say little alone; let them count when a second
@@ -72,7 +73,7 @@ After the last unit of the map comes a look at the whole level: the four skills,
 `client/programme-items/checks` gives for this level, over several days. It takes the place of a skill check due then.
 Each skill is worth a quarter; reading with writing, and listening with speaking, must each reach six tenths of their
 points, and a strong pair does not pay for a weak one. Gather and score, nothing more: the decision is its own step,
-so that one good evening does not decide it. With the speaking not shown, record the rest. `phase`
+so that one good evening does not decide it. With speaking or listening not shown, record the rest. `phase`
 learning:level_check, `bound_for` learning:level_change, last `check_progress` not_counted.
 
 ## The change of level (`learning:level_change`)
@@ -84,10 +85,10 @@ force. Decide by these, not by how long it took or what would please:
 - **The full level**: both pairs passed, every item of the level done or excused with a reason, its can-dos counted.
   The levels, `learning:level_certified` with this `level` and `done`, `frame` the next level, `bound_for` goals: what
   they want may have changed too.
-- **The full level but for speaking that was not shown**: the other skills move, the certificate stays `not_done`,
-  `frame` moves on, `bound_for` plan, and the next map carries every open speaking point of this level. Nobody waits
-  at the end of a map for a call.
-- **Speaking shown later**: `learning:level_certified` that level, `done`; `frame` stays, since the course has gone
+- **The full level but for speaking or listening that was not shown**: the other skills move, the certificate stays
+  `not_done`, `frame` moves on, `bound_for` plan, and the next map carries every open point of that skill at this
+  level. Nobody waits at the end of a map for a call.
+- **All of it shown later**: `learning:level_certified` that level, `done`; `frame` stays, since the course has gone
   on; `bound_for` goals.
 - **Not there**: say in `why` what is missing; `bound_for` plan, to add a unit on just that at the end of the map, or
   sitting when the unit still has lines. The check comes again after another stretch of study.

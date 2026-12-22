@@ -2,6 +2,7 @@
 name: coach-pause-return
 description: "Use in a Learning project when the learner is back after about four weeks or more away: the first contact, the lighter first lessons, and the decision whether the plan still holds."
 project_types: [learning]
+programme: true
 ---
 # Coming back
 

@@ -2,6 +2,7 @@
 name: coach-unit-plan
 description: "Use in a Learning project to plan the next unit lesson by lesson, to change the lines still to run in the unit under way, or to weigh whether the homework fits."
 project_types: [learning]
+programme: true
 ---
 # The plan of a unit
 
@@ -55,17 +56,19 @@ one unit whole; leave the next as the map has it.
 - **Balance, read over the lines**: understanding something heard or read, speaking or writing to get something done,
   work on form, and growing quick with what is known, each has its share. A unit of explanations and exercises is the
   usual failure.
-- **Calls** are where speaking and listening are real. A call line has `call`, what Lelik gets for it: the scene, who
-  is who, the facts, the surprise and what to draw out, never the learner's answer. What can only be shown in talk is
-  planned for a call, and nothing that comes after depends on it if calls are rare.
+- **Calls** are where speaking is real. A call line has `call`, what Lelik gets for it: the scene, who is who, the
+  facts, the surprise and what to draw out, never the learner's answer. What can only be shown in talk is planned for
+  a call, and nothing that comes after depends on it if calls are rare.
 - **Checks** that fall within the unit, one that is due and the evidence it needs, have lines of their own: the tasks
-  by id in `check_tasks`, on prompts the lessons never used; speaking and listening need a call. A skill check due
-  before the unit begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level
-  check's tasks. Can-dos still open get another try, days apart, on another prompt. The first unit after an intake
-  leaves room for two pieces of writing and two of talk done without help: the early check (`learning:early_check`, in
-  `coach-intake`) reads them two weeks in.
+  by id in `check_tasks`, on prompts the lessons never used; speaking needs a call. A skill check due before the unit
+  begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level check's tasks.
+  Can-dos still open get another try, days apart, on another prompt. The first unit after an intake leaves room for
+  two pieces of writing and two of talk done without help: the early check (`learning:early_check`, in `coach-intake`)
+  reads them two weeks in.
 - Material is a real text or recording you have confirmed exists and opens; else a text of yours, said to be yours.
-  What they brought (`material`, `interests`) goes first.
+  **Reading** runs in the chat, on any such text. **A can-do of listening is left for later**, since a call shows its
+  words on the screen and the chat sends no sound: no line takes one, the prose says that it stays open, and it is
+  never counted as reached. What they brought (`material`, `interests`) goes first.
 - Homework for the days between: small, something that is understood or used, ready for the next lesson's opening. The
   size is `learning:homework`.
 

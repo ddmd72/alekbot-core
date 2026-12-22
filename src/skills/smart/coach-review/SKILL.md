@@ -2,6 +2,7 @@
 name: coach-review
 description: "Use in a Learning project to review a course after two units or about eight weeks, to take up what asks for a change of plan, or to end the course when the learner says it is over."
 project_types: [learning]
+programme: true
 ---
 # The review, and the end of a course
 

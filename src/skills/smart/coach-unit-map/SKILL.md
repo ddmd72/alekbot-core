@@ -2,6 +2,7 @@
 name: coach-unit-map
 description: "Use in a Learning project to build or revise the map of a level: the units in order, what each ends in, and where every open point of the level is taught, used or checked."
 project_types: [learning]
+programme: true
 ---
 # The map of a level
 
@@ -37,8 +38,10 @@ Take every open point of the level and give it a place, with a role:
 - known in use: rides along; it costs no lesson;
 - `too_early` or beyond their goals: excused, with the reason, on its `learning:item_label` or `learning:can_do`
   (`excused`). An honest excuse is fine, a silent hole is not: the level cannot be closed over it.
-The can-dos are placed too, each in a unit whose final task needs it. Sounds go with the forms and phrases that carry
-them. A skill that lags gets more of the units' work, not units of its own.
+The can-dos are placed too, each in a unit whose final task needs it. Those of listening are left for later, since a
+call shows its words on the screen: no unit takes one, the prose says so, and they stay open, neither reached nor
+excused. Sounds go with the forms and phrases that carry them. A skill that lags gets more of the units' work, not
+units of its own.
 
 ## The order
 

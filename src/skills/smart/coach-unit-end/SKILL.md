@@ -2,6 +2,7 @@
 name: coach-unit-end
 description: "Use in a Learning project when a unit has no line left to run: judge from the recorded evidence whether its final task was met, mark what comes back later, and say where the course goes next."
 project_types: [learning]
+programme: true
 ---
 # The end of a unit
 
