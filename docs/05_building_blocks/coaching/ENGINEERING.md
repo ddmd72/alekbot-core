@@ -64,7 +64,7 @@ any problem. With no type registered it reads nothing. `build_coaching_services`
 and the one `ProgrammeReader` over it together (`CoachingReads`), after the service container and before the `client/` root, and
 `build_coaching_wiring` hands the same mapping to the kernel and the `EngineReader`. No reader holds a copy of it. `coaching_kernel` refuses startup when a type's services do not
 fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ledger a page reads and they do not name, a type
-that is not registered). `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
+that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, beside Learning's pack parse;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
 `test_coaching_setup_inputs.py` the inputs and the services.
 
@@ -149,7 +149,7 @@ Rules the write path keeps:
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
   An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
-- **A quote of a file is known by its file** (P16d): file, kind, fields and words, looked for among the day's evidence of
+- **A quote of a file is known by its file** (P16d): file, kind, fields and words, looked for among the evidence, from the run's client day on, of
   the kind before the commit, whatever turn, run or process reads the file. Two reviews of one call running at the same
   moment could still write it twice.
 - **Sittings** change in place only through `sitting_conditional`, or inside a pause's commit. A new one is written by a

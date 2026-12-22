@@ -26,8 +26,8 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   unit's lineage (`unit_end.py`);
 - **the pack copies** (an `observe` of a kind that names a pack version): the `pack_copy` records, never their parts; one
   at the start and one per frame;
-- **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind on the run's client day, which
-  is the day of what the file holds, so the same file read again finds what it already gave.
+- **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
+  which is the day of what the file holds, so the same file read again finds what it already gave.
 
 A failed read raises: the write service answers the item as a store failure.
 
