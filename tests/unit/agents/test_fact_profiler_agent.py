@@ -243,7 +243,7 @@ class _Builder:
 class TestRunner:
     def test_profiler_model_default_and_override(self):
         assert profiler_model(None) == profiler_model("") == profiler_model("  ") == FACT_PROFILER.default_model
-        assert FACT_PROFILER.default_model == "claude-sonnet-5-5"
+        assert FACT_PROFILER.default_model == "claude-sonnet-5-6"
         assert profiler_model("  claude-opus-5-5 ") == "claude-opus-5-5"
 
     async def test_one_agent_is_built_and_the_knob_model_reaches_the_request(self):
