@@ -2,6 +2,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import time
 import anthropic
 from anthropic import types, AsyncAnthropic
@@ -194,6 +195,19 @@ _LONG_TTL_KEEPALIVE_S = 60 * 60 - PING_LEAD_S
 # The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
 _PREFILL_ONLY_MAX_TOKENS = 1
 
+# A Claude model id read as family and version: `claude-sonnet-5-6` -> ("sonnet", (5, 6)), `claude-sonnet-5` ->
+# ("sonnet", (5, 0)), `claude-haiku-4-5-20251001` -> ("haiku", (4, 5)): the minor is one or two digits, so an 8-digit
+# snapshot date is never read as one. Searched, not anchored, as the substring gates it replaced were.
+_MODEL_VERSION_RE = re.compile(r"claude-(sonnet|opus|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?!\d)")
+
+
+def _model_version(model_name: Optional[str]) -> Optional[Tuple[str, Tuple[int, int]]]:
+    """(family, (major, minor)) of a Claude model id, or None for an id of another shape (it then takes no gate)."""
+    match = _MODEL_VERSION_RE.search(model_name or "")
+    if match is None:
+        return None
+    return match.group(1), (int(match.group(2)), int(match.group(3) or 0))
+
 
 class ClaudeAdapter(LLMPort):
     """
@@ -208,8 +222,8 @@ class ClaudeAdapter(LLMPort):
     # ========================================================================
     MODEL_TIERS = {
         PerformanceTier.ECO:         "claude-haiku-5-5",
-        PerformanceTier.BALANCED:    "claude-sonnet-5-5",
-        PerformanceTier.PERFORMANCE: "claude-opus-5-5",
+        PerformanceTier.BALANCED:    "claude-sonnet-5-6",
+        PerformanceTier.PERFORMANCE: "claude-opus-5-6",
         PerformanceTier.ULTRA:       "claude-fable-5-2",
         PerformanceTier.TIER1:       "claude-haiku-5-5",
         PerformanceTier.TIER2:       "claude-haiku-5-5",
@@ -253,37 +267,55 @@ class ClaudeAdapter(LLMPort):
     # Fable and Haiku 5.5 return HTTP 400 on a non-default one, and the API default (1.0) is what
     # adaptive thinking requires on the older models. See decisions/temperature_removed.md.
 
-    # Models whose effort scale stops at `high` (`xhigh` arrived with Opus 4.7). Reached only via
-    # the Sonnet 5 → 4.6 fallback today; an `xhigh` request is clamped to `high` instead of a 400.
-    _NO_XHIGH_MODELS = ("claude-sonnet-4-6", "claude-opus-4-6")
+    # The version gates below read a model by family and version (`_model_version`), never by an exact id or a
+    # longest-prefix match: `claude-sonnet-5` is a prefix of every later Sonnet, so a prefix entry silently handed
+    # each new version an older model's parameters. Each gate is written so a new version gets a value the API
+    # always accepts, or the newest probed generation's behaviour:
+    #   - open-ended thresholds (`since`) where every later model behaves like the newest probed one;
+    #   - exact versions where a value exists on that version only (the thinking off-settings): any other model
+    #     gets the field omitted, which every model accepts.
+    # A model id of another shape (no family and version) takes no gate, as before. `_THINKING_MODELS` and
+    # `_DYNAMIC_SEARCH_MODELS` above are family gates with no version above the 4.x line, so a new version of a
+    # family inherits them by construction.
 
-    # Models that reject forced tool use (`tool_choice` any/tool → 400). For these a forced
-    # request degrades to `auto`, the provider's documented replacement.
-    _NO_FORCED_TOOL_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5",
-                              "claude-fable-5-1", "claude-fable-5-2")
+    # Effort `xhigh` per family, since the version that brought it (Opus 4.7; Sonnet 5). Below it the effort
+    # scale stops at `high` and `xhigh` is clamped to `high` instead of a 400 (reached via the Sonnet 5 → 4.6
+    # fallback and the 4.x rollback levers). Probed 2026-12-22: claude-sonnet-5-6 and claude-opus-5-6 accept it.
+    _XHIGH_SINCE = {"sonnet": (5, 0), "opus": (4, 7)}
 
-    # Same-provider model fallback: a brand-new model that flakes on a transient/capacity
-    # error (529/503/5xx) retries once on the next model down (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request propagates
-    # to the cross-provider (AgentExecutionContext) failover — keeping quality on Claude
-    # during a Sonnet 5 capacity blip. NOT applied to 4xx (a 400 is a real incompatibility we
-    # must surface, not mask). The instant rollback kill-switch is the CLAUDE_PERFORMANCE_MODEL
-    # env var (see __init__).
+    # Forced tool use (`tool_choice` any/tool) is rejected with a 400 from these versions on: such a request
+    # degrades to `auto`, the provider's documented replacement. Open-ended: the 5.5 / Fable 5.1 generation
+    # removed it and later versions keep it removed (probed 2026-12-22: claude-sonnet-5-6 and claude-opus-5-6
+    # answer 400 "tool_choice: type "tool" and "any" are not supported for this model."). `auto` is valid on
+    # every model, so a wrong guess here costs a weaker hint, never a failed request.
+    _FORCED_TOOL_REJECTED_SINCE = {"sonnet": (5, 5), "opus": (5, 5), "fable": (5, 1)}
+
+    # Same-provider model fallback: a model that flakes on a transient/capacity error (529/503/5xx) retries once
+    # on the model named here before the request propagates to the cross-provider (AgentExecutionContext)
+    # failover. One hop per request, never a chain walk. NOT applied to 4xx (a 400 is a real incompatibility we
+    # must surface, not mask). Keyed by exact id on purpose: the target is a choice of a concrete model and price;
+    # a model not listed simply has no same-provider retry. The instant rollback kill-switch is the
+    # CLAUDE_PERFORMANCE_MODEL env var (see __init__).
     _MODEL_FALLBACK = {
+        "claude-opus-5-6": "claude-opus-5-5",
+        "claude-sonnet-5-6": "claude-sonnet-5-5",
         "claude-opus-5-5": "claude-sonnet-5-5",
         "claude-sonnet-5-5": "claude-sonnet-5",
         "claude-sonnet-5": "claude-sonnet-4-6",
     }
 
-    # The lowest thinking setting to send when the caller requests NO thinking effort, for
-    # models that think by default when `thinking` is omitted. Keeps the caller's "no thinking"
-    # intent (e.g. ConsolidationAgent with thinking_effort=None) without a surprise token cost.
-    # LONGEST prefix wins: Sonnet 5.5 rejects `disabled` with a 400 — its floor is
-    # `between_tools` (no up-front thinking; valid at effort high or below, i.e. the default).
-    # Absent on purpose: Opus 5.5 / Fable — thinking cannot be turned off; omitted, they run
-    # adaptive at their default effort.
+    # The thinking setting to send when the caller requests NO thinking effort, for the exact versions that think
+    # by default and accept an explicit off-setting. Keeps the caller's "no thinking" intent (e.g. a request with
+    # thinking=None) without a surprise token cost. Exact versions only: each off-setting is valid on its own
+    # version and a 400 on others — Sonnet 5.5 rejects `disabled` (its floor is `between_tools`, valid at effort
+    # high or below, i.e. the default), and Sonnet 5.6 rejects `between_tools` (probed 2026-12-22: 400 "thinking.
+    # type.between_tools is not supported for this model. Use thinking.type.adaptive and to minimize thinking,
+    # set output_config.effort to low"). Every other model gets `thinking` omitted: Opus 5.5 / 5.6, Sonnet 5.6,
+    # Fable and Haiku 5.5 run adaptive at their default effort (`medium` on Opus 5.5 / 5.6 and Sonnet 5.6), the
+    # older models run without thinking. Omission is accepted by every model.
     _THINKING_OFF = {
-        "claude-sonnet-5-5": {"type": "between_tools"},
-        "claude-sonnet-5": {"type": "disabled"},
+        ("sonnet", (5, 5)): {"type": "between_tools"},
+        ("sonnet", (5, 0)): {"type": "disabled"},
     }
 
     # ========================================================================
@@ -309,8 +341,8 @@ class ClaudeAdapter(LLMPort):
             api_key=api_key,
             timeout=anthropic.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0),
         )
-        # PERFORMANCE-tier model is env-overridable (CLAUDE_PERFORMANCE_MODEL) so a Sonnet 5.5
-        # rollout can be rolled back to Sonnet 5 instantly, without a redeploy. Other tiers
+        # PERFORMANCE-tier model is env-overridable (CLAUDE_PERFORMANCE_MODEL) so an Opus 5.6
+        # rollout can be rolled back (e.g. to Opus 5.5) instantly, without a redeploy. Other tiers
         # keep the class-level defaults. Explicit constructor arg wins over the env var.
         override = performance_model or os.getenv("CLAUDE_PERFORMANCE_MODEL")
         if override:
@@ -423,7 +455,7 @@ class ClaudeAdapter(LLMPort):
         #    string, unparsed (the shared parser handles it downstream). Grammar + thinking + tools
         #    made Sonnet 5.5 loop on filler tool calls; the string tool removes the trigger. Story:
         #    decisions/claude_deliver_response_string_tool.md.
-        # `tool_choice` stays `auto` on both: Sonnet/Opus 5.5 and Fable reject forced tool use.
+        # `tool_choice` stays `auto` on both: Sonnet/Opus 5.5+ and Fable 5.1+ reject forced tool use.
         # Computed after the grounding block, but it requires grounding off, so claude_tools here holds
         # only the client tools (same list the spec's "right after _convert_tools" trigger sees).
         deliver_path = (
@@ -568,8 +600,8 @@ class ClaudeAdapter(LLMPort):
             try:
                 response = await _attempt(create_kwargs)
             except (LLMServerError, LLMUnavailableError) as e:
-                # Same-provider model fallback: a transient/capacity error on a brand-new
-                # model (Sonnet 5) retries once on the next model down (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
+                # Same-provider model fallback: a transient/capacity error retries once on the
+                # model `_MODEL_FALLBACK` names (5.6 → its 5.5, Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
                 # propagates to the cross-provider failover. 4xx client errors are NOT caught
                 # here — real incompatibilities surface instead of being masked.
                 fallback_model = self._MODEL_FALLBACK.get(model_name)
@@ -582,7 +614,8 @@ class ClaudeAdapter(LLMPort):
                 )
                 create_kwargs["model"] = fallback_model
                 # Thinking, sampling and tool_choice are model-dependent — recompute them for
-                # the fallback (Sonnet 5 rejects 5.5's `between_tools`). output_config keeps
+                # the fallback (Sonnet 5.6 omits `thinking`, its 5.5 fallback needs `between_tools`,
+                # Sonnet 5 rejects `between_tools`). output_config keeps
                 # whatever the primary built: format on the native path, none on the deliver path.
                 for key in ("thinking", "tool_choice"):
                     create_kwargs.pop(key, None)
@@ -616,7 +649,8 @@ class ClaudeAdapter(LLMPort):
         same-provider fallback model, so each request carries values its model accepts."""
         params: dict = {}
         thinking_param: Optional[dict] = None
-        if effort == "xhigh" and model_name.startswith(self._NO_XHIGH_MODELS):
+        version = _model_version(model_name)
+        if effort == "xhigh" and self._since(version, self._XHIGH_SINCE) is False:
             effort = "high"
         if effort and self.takes_adaptive_thinking(model_name):
             thinking_param = {"type": "adaptive"}
@@ -625,7 +659,8 @@ class ClaudeAdapter(LLMPort):
                 f"[ClaudeAdapter] Adaptive thinking enabled, effort={effort}, model={model_name}"
             )
         elif not effort:
-            thinking_param = self._thinking_off_param(model_name)
+            off = self._THINKING_OFF.get(version) if version else None
+            thinking_param = dict(off) if off else None
             if thinking_param:
                 logger.info(
                     f"[ClaudeAdapter] Thinking {thinking_param['type']} "
@@ -634,13 +669,22 @@ class ClaudeAdapter(LLMPort):
         if thinking_param:
             params["thinking"] = thinking_param
         if force_tool_use:
-            # Forced tool use is incompatible with thinking, and rejected outright by the
-            # 5.5 / Fable 5.x generation — `auto` is the documented fallback for both.
-            forced_ok = not thinking_param and not any(
-                m in model_name for m in self._NO_FORCED_TOOL_MODELS
-            )
+            # Forced tool use is incompatible with thinking, and rejected outright from the
+            # 5.5 / Fable 5.1 generation on — `auto` is the documented fallback for both.
+            rejected = self._since(version, self._FORCED_TOOL_REJECTED_SINCE) is True
+            forced_ok = not thinking_param and not rejected
             params["tool_choice"] = {"type": "any" if forced_ok else "auto"}
         return params
+
+    @staticmethod
+    def _since(
+        version: Optional[Tuple[str, Tuple[int, int]]], since: Dict[str, Tuple[int, int]],
+    ) -> Optional[bool]:
+        """Whether a parsed model is at or past its family's version in `since`; None when the id did not parse or
+        `since` does not name its family (the gate then does not apply)."""
+        if version is None or version[0] not in since:
+            return None
+        return version[1] >= since[version[0]]
 
     @staticmethod
     def _raise_on_refusal(response: Any) -> None:
@@ -656,11 +700,6 @@ class ClaudeAdapter(LLMPort):
         logger.error("[ClaudeAdapter] model %s declined: category=%s explanation=%s",
                      getattr(response, "model", "?"), category, explanation)
         raise LLMRefusalError(f"refusal (category={category}): {explanation or 'no explanation'}")
-
-    def _thinking_off_param(self, model_name: str) -> Optional[dict]:
-        """Lowest thinking setting for a model that thinks by default (longest prefix wins)."""
-        matches = [(len(p), v) for p, v in self._THINKING_OFF.items() if model_name.startswith(p)]
-        return dict(max(matches, key=lambda m: m[0])[1]) if matches else None
 
     async def _grounded_stream_loop(self, create_kwargs: dict) -> LLMResponse:
         """
