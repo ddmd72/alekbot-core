@@ -3,6 +3,8 @@
 **Date:** 2026-12-22
 **Status:** Accepted. Every Sonnet and Opus selection (tiers and pins) is still 5.5; 5.6 runs only through a lever or
 an override.
+Human docs: docs/05_building_blocks/model_providers/README.md
+User guide: none — no user-facing feature changes; the models that answer stay the same
 
 ## Decision
 
