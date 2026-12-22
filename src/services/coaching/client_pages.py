@@ -5,8 +5,9 @@ every read, its folders listed, and `history <page>`; served by `WorkspaceServic
 Every answer is for the run's own project (the workspace passes the run's project, `current_run_project()`): a project
 with no programme root has no `client/` pages and every command is refused with a `Tool note:` (`WorkspaceRefused`). A
 path that is no page is refused naming the index. A store failure raises, and the workspace answers it as any store
-failure. Pages are computed on the client day of now in UTC, cut at the type's hour (the workspace call carries no
-time zone).
+failure. Pages are computed on the client day of now in the run's zone (`run_project.current_run_zone`, the owner's
+profile zone Smart sets for its tool loop; UTC when no run set one), cut at the type's hour, so `now.md` dates as the
+run's summary does (§5.4.1).
 
 - `read(user_id, slug, path)`: a page's text (`index.md`, `now.md`, `for-client.md`, `about.md`, `programme.md`,
   `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
@@ -32,6 +33,7 @@ from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, fo
 from ...domain.coaching.records import ProgrammeRoot, ReturnMark
 from ...domain.coaching.summary import RunKind, render_summary
 from ...domain.exceptions import WorkspaceRefused
+from ...domain.run_project import current_run_zone
 from ...domain.workspace import VIEW_MAX_BYTES
 from ...ports.coaching_store_port import CoachingStorePort
 from .programme_reader import ProgrammeReader
@@ -132,7 +134,7 @@ class ClientPagesService:
         if root is None:
             raise WorkspaceRefused(texts.NO_CLIENT_ROOT, reason="not_found")
         cutoff = self._reader.switches(root.package).day_cutoff_hour
-        return root, client_day(self._clock(), "UTC", cutoff)
+        return root, client_day(self._clock(), current_run_zone() or "UTC", cutoff)
 
     @staticmethod
     def _month(path: str, root: ProgrammeRoot, day: date) -> Optional[str]:

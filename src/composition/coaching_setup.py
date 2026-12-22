@@ -20,6 +20,7 @@ that calls it is built.
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, AsyncIterator, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from ..adapters.filesystem_project_template_loader import load_yaml_text
@@ -126,38 +127,46 @@ def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
 
 
 def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
-                       services: Optional[Mapping[str, TypeServices]] = None) -> ProjectRunHooks:
+                       services: Optional[Mapping[str, TypeServices]] = None,
+                       reader: Optional[ProgrammeReader] = None,
+                       clock: Optional[Callable[[], datetime]] = None) -> ProjectRunHooks:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.7): the write service and the sitting service over
     the store, the types' after-write calls and fact providers (`services` by package id; none until a type brings its
-    own, P16), the programme reader the summary reads with, and the kernel's hooks over them. Dark while no type is
-    registered: no project is a registered type's, so hook 2 declares nothing and hook 1 binds and shows nothing."""
+    own, P16), the programme reader the summary reads with (`reader`: the graph's one, shared with `client/`; else one
+    over `store` and `services`), and the kernel's hooks over them; `clock` (tests) is the services' and the hooks'.
+    Dark while no type is registered: no project is a registered type's, so hook 2 declares nothing and hook 1 binds
+    and shows nothing."""
     dispatch = AfterWriteDispatch(services or {})
 
     async def replay(user_id: str, slug: str, package: str) -> None:
         await dispatch.replay(store, user_id, slug, package)
 
-    writes = CoachingWriteService(store, registry, dispatch.dispatch)
-    sittings = SittingService(store, registry, replay)
-    reader = ProgrammeReader(store, registry, services)
+    timed = {"clock": clock} if clock is not None else {}
+    writes = CoachingWriteService(store, registry, dispatch.dispatch, **timed)
+    sittings = SittingService(store, registry, replay, **timed)
+    read = (reader or ProgrammeReader(store, registry, services)).read
     return KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
-                          make_coaching_handler, reader.read, writes.recorded).hooks()
+                          make_coaching_handler, read, writes.recorded, **timed).hooks()
 
 
 def coaching_client_root(registry: CoachingRegistry, store: CoachingStorePort,
-                         services: Optional[Mapping[str, TypeServices]] = None) -> Optional[ReadRoot]:
-    """Hook 3's kernel part (RFC §5.3.3): the `client/` root over the pages service. None while no type is registered
-    (the workspace then serves no `client/` path, as before)."""
+                         services: Optional[Mapping[str, TypeServices]] = None,
+                         reader: Optional[ProgrammeReader] = None) -> Optional[ReadRoot]:
+    """Hook 3's kernel part (RFC §5.3.3): the `client/` root over the pages service, reading with `reader` (the
+    graph's one, shared with hook 1; else one over `store` and `services`). None while no type is registered (the
+    workspace then serves no `client/` path, as before)."""
     if not registry.descriptors():
         return None
-    pages = ClientPagesService(ProgrammeReader(store, registry, services), store)
+    pages = ClientPagesService(reader or ProgrammeReader(store, registry, services), store)
     return ReadRoot(CLIENT_ROOT, pages=ClientPages(read=pages.read, listing=pages.listing, history=pages.history))
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,
-                     services: Optional[Mapping[str, TypeServices]] = None) -> Optional[WorkspaceService]:
+                     services: Optional[Mapping[str, TypeServices]] = None,
+                     reader: Optional[ProgrammeReader] = None) -> Optional[WorkspaceService]:
     """The workspace service that also serves the `client/` root, or `workspace` as it is while no type is registered
     (or there is no workspace)."""
-    root = coaching_client_root(registry, store, services)
+    root = coaching_client_root(registry, store, services, reader)
     return workspace.with_root(root) if workspace is not None and root is not None else workspace
 
 

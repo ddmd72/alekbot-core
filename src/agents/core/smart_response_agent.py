@@ -84,6 +84,7 @@ from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
 from ...domain.project_proposal import ProjectPlace, ProjectPlaceKind
 from ...domain.project_prompt import project_turn_note_header
 from ...domain.playbook import PlaybookTrace, with_guidance_sentence
+from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
     PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
@@ -643,6 +644,11 @@ class SmartResponseAgent(BaseAgent):
 
         pilot = self._playbook_pilot
         pilot_trace: Optional[PlaybookTrace] = None
+        # Hook 1's answer and the run's end, for its `finish` in the `finally` below: awaited once however the run
+        # ends (the prompt build failing included), with what the engine ran when it returned.
+        run_start: RunStart = RunStart()
+        run_ended: List[Any] = []
+        history_len = 0
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -691,10 +697,11 @@ class SmartResponseAgent(BaseAgent):
                 conversation_history = self._inject_user_turn_anchor(conversation_history)
 
             clean_history = self._sanitize_tool_history(conversation_history)
+            history_len = len(clean_history)
 
             # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
             # and its own tools, from its template alone (one tool list per generation).
-            run_start, type_tools = RunStart(), ()
+            type_tools: Tuple[Dict[str, Any], ...] = ()
             if project is not None:
                 view = ProjectView(slug=project.slug, project_type=project.project_type,
                                    registries=tuple(project.registries))
@@ -1116,8 +1123,8 @@ class SmartResponseAgent(BaseAgent):
                 NATIVE_FORMATS_KEY: to_plain(eff.ctx.provider.native_formats(eff.ctx.model_name)),
             }
 
-            run_ended: List[Any] = []     # the run's result once the engine returns, for hook 1's `finish`
-            try:
+            # The owner's zone for the tools' readers that date by the client's day (`client/` pages).
+            with run_zone_scope(self._user_timezone):
                 delegation_result = await engine.execute(
                     call_llm=call_llm_for_engine,
                     base_request=base_request,
@@ -1136,9 +1143,7 @@ class SmartResponseAgent(BaseAgent):
                     repair_refused_siblings=True,
                     **pilot_hooks,
                 )
-                run_ended.append(delegation_result)
-            finally:
-                await self._finish_run(run_start, run_ended, len(clean_history))
+            run_ended.append(delegation_result)
 
             if delegation_result.failed:
                 return AgentResponse.failure(
@@ -1273,6 +1278,7 @@ class SmartResponseAgent(BaseAgent):
         finally:
             if pilot is not None and pilot_trace is not None:
                 pilot.end(pilot_trace)   # a turn that did not commit reaches the trace sink uncommitted
+            await self._finish_run(run_start, run_ended, history_len)
 
     @staticmethod
     async def _native_items(eff: _EffectiveExecution, this_turn: List[Message],

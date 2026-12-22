@@ -164,7 +164,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
     """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
     declarations of `first`, then of `second`; hook 1 asks both, in that order, and joins their answers: the summary
     lines and the cards in order, the first return gap given, the handlers of both (`first`'s for a tool both
-    bind), and a `finish` that awaits both, in that order."""
+    bind), and a `finish` that awaits both, in that order: a raising first one does not skip the second, and its error
+    reaches the host (which logs it) after the second ran."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         return tuple(first.project_tools(project)) + tuple(second.project_tools(project))
@@ -173,8 +174,11 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
         a = await first.run_start(project, run)
         b = await second.run_start(project, run)
         async def finish(end: RunEnd) -> None:
-            await a.finish(end)
-            await b.finish(end)
+            # Both run, whatever the first does; its error is raised after the second ran, for the host to log.
+            try:
+                await a.finish(end)
+            finally:
+                await b.finish(end)
 
         return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
