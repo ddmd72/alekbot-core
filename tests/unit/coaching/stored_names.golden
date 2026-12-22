@@ -88,7 +88,6 @@ attribute how_coached
 attribute interests
 attribute last_replan
 attribute last_return
-attribute last_sitting
 attribute material
 attribute patterns
 attribute pauses
@@ -332,7 +331,6 @@ field:last_replan triggers
 field:last_return conclusion
 field:last_return entry
 field:last_return exit
-field:last_sitting text
 field:material text
 field:note about
 field:note text

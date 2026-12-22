@@ -8,7 +8,6 @@ its record fields (the "what was done" a close and an amendment write), and its 
 - `outcome(line, records)` decides `done` · `partial` · `unknown` (also at the day-end close);
 - `record(line, records)` writes "what was done";
 - `advance(pointer, outcome, record)` names the next line, only a line of the unit plan in force;
-- `unit_complete(unit, records)`;
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
@@ -22,7 +21,7 @@ from ..day_plan import DayPlan
 from ..facts import Facts
 from .vocabulary import FieldSpec
 from ..names import Outcome
-from ..records import SittingLine, SittingRecord
+from ..records import SittingLine
 
 Line = Union[SittingLine, str]
 Written = Tuple[Mapping[str, Any], ...]
@@ -40,7 +39,6 @@ class SittingRule:
     outcome: Callable[[Line, Written], Outcome]
     record: Callable[[Line, Written], Mapping[str, Any]]
     advance: Callable[[Optional[str], Outcome, Mapping[str, Any]], Optional[str]]
-    unit_complete: Callable[[str, Tuple[SittingRecord, ...]], bool]
 
 
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
