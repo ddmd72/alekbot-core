@@ -42,7 +42,7 @@ def facts(language="tt", first="uk", **levels) -> Facts:
 
 def sections(text) -> dict:
     """The content by its section: the ids of its lines."""
-    out = {}
+    out, title = {}, ""
     for line in text.splitlines():
         if line.startswith("- "):
             out[title].append(line.split(" · ")[0][2:])
@@ -145,6 +145,8 @@ def test_every_id_a_shipped_record_points_at_is_in_its_pack():
         used = {(c.id, id_) for c in pack.can_dos for id_ in c.uses + c.genres} | {
             (c.id, id_) for c in pack.checks for id_ in c.covers}
         assert {pair for pair in used if pair[1] not in known} == set()
+        served = {layer.name: set(layer.languages) for layer in pack.layers}
+        assert [e.id for e in pack.errors if not set(e.languages) <= served[e.layer]] == []     # shown to no learner
 
 
 # --- the content a plan is checked against ---------------------------------------------------------------------------

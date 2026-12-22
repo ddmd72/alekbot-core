@@ -101,6 +101,7 @@ def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
     ({**OLD, "pack.yaml": OLD["pack.yaml"] + "version: 2\n"}, "has the keys"),       # one new key in the old manifest
     (pack_files({"pack.yaml": OLD["pack.yaml"]}), "has the keys"),                   # the old manifest, the new files
     (pack_files({"pack.yaml": "- tt\n"}), "a mapping"),
+    (pack_files({"pack.yaml": MANIFEST + "1: toy\n"}), "has the keys"),              # a key that is no text
     (pack_files({"l1/other.md": "x"}), "packs/tt/l1/other.md: no layer of the manifest names it"),
     (pack_files({"levels/c1.md": "x"}), "packs/tt/levels/c1.md: unknown file"),
 ])

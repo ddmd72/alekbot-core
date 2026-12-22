@@ -267,7 +267,7 @@ def _manifest(code: str, raw: Any) -> Tuple[int, Tuple[str, ...], Tuple[Layer, .
         return TemplateError(f"{where}: {why}")
 
     if set(raw) != MANIFEST_KEYS:
-        raise bad(f"has the keys {sorted(raw)}, a pack of records has {sorted(MANIFEST_KEYS)}")
+        raise bad(f"has the keys {sorted(map(str, raw))}, a pack of records has {sorted(MANIFEST_KEYS)}")
     if raw["code"] != code:
         raise bad(f"code: {raw['code']!r} is not its folder's")
     version = raw["version"]
