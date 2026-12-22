@@ -124,6 +124,33 @@ CLIENT_DAY_FIELDS: Tuple[str, ...] = ("sent",)
 CLAIMS_FIELDS: Tuple[str, ...] = ("last_claimed_on",)                    # _claims: the day tick's guard (§5.4.1)
 MIRROR_FIELDS: Tuple[str, ...] = ("mode", "generation", "day")            # _mirror: the stage mirror's last write
 
+# The store's own documents (P10, §5.2.5, §5.2.6). The log collection of each record kind; a projection document's
+# fields (one per attribute, or per key of a `keyed: open` attribute under `keys/`), its anchors, and the small
+# documents' fields: the newest evidence per kind, the pointer's line, an id counter's next number. The record-kind
+# exits (the plan record, a sitting's close, `EXIT_WRITES`) keep their anchors in a document each, so a plan write and a
+# sitting's close never contend. An id counter is `_ids/counters/{counter}`: a record kind's value, or a list
+# attribute's key for its entry ids.
+RECORD_COLLECTIONS: Mapping[RecordKind, str] = {
+    RecordKind.VALUE: "coaching_values", RecordKind.EVIDENCE: "coaching_evidence", RecordKind.NOTE: "coaching_notes",
+    RecordKind.PLAN: "coaching_plans", RecordKind.SITTING: "coaching_sittings",
+    RecordKind.PLAN_FINDING: "coaching_code_findings", RecordKind.PACK_COPY: "coaching_code_pack_copies",
+    RecordKind.EPOCH: "coaching_code_epochs", RecordKind.DAY_CLAIM: "coaching_code_day_claims",
+    RecordKind.RETURN_MARK: "coaching_code_return_marks", RecordKind.CONTACT_IN: "coaching_code_contacts_in",
+}
+PROGRAMME_COLLECTION, CURRENT_COLLECTION, CLIENT_DAYS_COLLECTION = ("coaching_programme", "coaching_current",
+                                                                    "coaching_client_days")
+KEYS_COLLECTION: Final[str] = "keys"                                     # coaching_current/{attribute}/keys/{key}
+COUNTERS_COLLECTION: Final[str] = "counters"                             # coaching_current/_ids/counters/{counter}
+EXIT_DOCUMENTS: Mapping[RecordKind, str] = {RecordKind.PLAN: "_exit_plan", RecordKind.SITTING: "_exit_sitting"}
+PROJECTION_FIELDS: Tuple[str, ...] = ("attribute", "key", "values", "anchors")
+ANCHORS_FIELDS: Tuple[str, ...] = ("by_step", "by_value")                # `anchors` of a projection or exit document
+ANCHOR_FIELDS: Tuple[str, ...] = ("id", "on", "at")                      # one anchor (by_step: step -> anchor)
+ANCHOR_VALUE_FIELDS: Tuple[str, ...] = ("field", "value", "id", "on", "at")   # one entry of `by_value`
+EXIT_FIELDS: Tuple[str, ...] = ("anchors",)
+LATEST_EVIDENCE_FIELDS: Tuple[str, ...] = ("by_kind",)                   # _latest_evidence: kind -> evidence record
+POINTER_FIELDS: Tuple[str, ...] = ("line",)                              # _pointer: the next line, or null
+COUNTER_FIELDS: Tuple[str, ...] = ("next",)                              # an id counter: the number the next id gets
+
 # How each stored key is shaped (§5.2.2, §5.2.3, §5.4.6), for the golden file; `ids.py` makes them.
 KEY_SHAPES: Mapping[str, str] = {
     "record_id": "<prefix>-<n>",
@@ -135,6 +162,7 @@ KEY_SHAPES: Mapping[str, str] = {
     "keyed_open": "<attribute>/keys/<key>",
     "pack_copy_part": "<pack copy id>/parts/<part>",
     "return_mark": "brk-<n> | silence:<yyyy-mm-dd> | sittings:<yyyy-mm-dd>",
+    "id_counter": "_ids/counters/<counter>",
 }
 
 # ----------------------------------------------------------------------------- the envelope's values

@@ -10,7 +10,7 @@ Public interface:
     TypeRegistration(descriptor, data, assets)    what composition hands in for one type
     RegisteredType(descriptor, data, switches)
     CoachingRegistry.build(registrations) -> CoachingRegistry
-    registry.entry(package), registry.is_coaching(package), registry.problems()
+    registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
 """
 from __future__ import annotations
 
@@ -67,3 +67,7 @@ class CoachingRegistry:
 
     def problems(self) -> Tuple[str, ...]:
         return self._problems
+
+    def descriptors(self) -> Tuple[TypeDescriptor, ...]:
+        """Every registered type's descriptor, by package id (the store's schema is built over them, P10)."""
+        return tuple(self._entries[package].descriptor for package in sorted(self._entries))
