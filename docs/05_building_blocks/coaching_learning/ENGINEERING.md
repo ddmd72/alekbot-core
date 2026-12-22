@@ -34,10 +34,16 @@ except for their import paths, but for the first group (P16a):
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
-  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues, the
-  pages and summary sections, the lesson's rule (P16e–P16g, P19–P22).
+  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the lesson's
+  rule (P16f), the lists spoken by the voice partner (P16g), the dues (P19–P22).
+- **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
+  next, each defined once; the words of a day: the round, the lighter round, the stuck ones), `practice.py` (what the
+  daily message practises, by the day plan's row), `views.py` (the summary's sections) and `pages.py` (`levels.md`,
+  `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
-  `word_schedule.py` (the word clock, which reads that format), `word_leech.py` (the leech threshold).
+  `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
+  phrase corrected in a lesson comes back at least every 25 days until it is said right in a call), `word_leech.py`
+  (the leech threshold).
 - The learner record tool's pure side: `learner_record_write.py` (the lines code builds) and `learner_record_texts.py`
   (its declaration and answer texts).
 - **The course's pack** (a language's folder under `src/skills/projects/types/learning/packs/`; P16b). It is parsed at
@@ -50,11 +56,13 @@ except for their import paths, but for the first group (P16a):
     refusal naming the file and line, never skipped. Its docstring lists the refusals. `ids.lock` holds every id the
     pack ever had: a record is retired, never removed.
   - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part (the lists are
-    `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them). The files' prose is in no part.
+    `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them; `order-<half>` the steps a
+    half-level is taught in, read from its numbered list: items, can-dos, words and reason, for the lesson, P16f). The
+    files' other prose is in no part.
   - `packs/es/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
-    content a plan is checked against.
+    content a plan is checked against, built from the course's own copy: `part_reads` names the copy's parts it needs.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`. The silence ladder
@@ -66,7 +74,11 @@ except for their import paths, but for the first group (P16a):
 their tests import them); the RFC keeps them for the type's later steps (§5.6.1), so they
 moved with the rest.
 
-**Services, `src/services/coaching_types/learning/`.** Moved here in P7 unchanged in content, except for their import
+**Services, `src/services/coaching_types/learning/`.** Two are the kernel's calls into the type (P16e): `type_services.py`
+(`LearningServices`, the type's `TypeServices`, built by `coaching_setup.learning_services`; its after-write hands the
+stage to the kernel's mode mirror when a unit plan comes into force) and `fact_provider.py` (`LearningFacts`: the words
+due, the round, the stuck ones and whether the intake is complete, over one read of `words.md`, never the log; the
+rows the page `words.md` shows). The rest moved here in P7 unchanged in content, except for their import
 paths (a host service they name is imported under `TYPE_CHECKING` only, as before):
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
@@ -117,7 +129,8 @@ cases are `tests/unit/coaching_types/learning/test_words_ledger_service.py`; Sma
 toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger rules' test is
 `tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations and the
 owed texts), `test_learning_steps.py` (the milestones, the exit writes and the checker's input over records) and
-`test_learning_records.py` (a course's first records through the write service and the store).
+`test_learning_records.py` (a course's first records through the write service and the store). The pages are opened
+through the kernel's page service in `test_learning_pages.py`.
 
 ## Invariants and traps
 
@@ -130,6 +143,11 @@ owed texts), `test_learning_steps.py` (the milestones, the exit writes and the c
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of
   `src/infrastructure/`. They reach the general domain modules they build on (`project_registry`, `project_template`,
   `project_catalogue_write` and the like) with three-dot relative imports, and each other with one dot.
+- **What a run's start may read.** The facts and the summary's sections come from the records every run reads and one
+  read of `words.md`. The can-dos (220) and the items' labels are read by a page alone, when it is opened. A search of
+  `client/` opens the pages of the root, not those of `programme-items/`; a search of that folder opens every one.
+- **A text's version is the copy's.** The pages and the plan's check read the programme's own pack copy; only making a
+  copy reads the loaded pack.
 - **A name in `vocabulary.yaml` is stored data.** The golden file `tests/unit/coaching/stored_names.golden` lists each;
   from the switch a line may be added, never changed or removed. YAML reads a bare `on` as true, so that value is quoted.
 - **The ledger rules are loaded by name.** The template loader computes

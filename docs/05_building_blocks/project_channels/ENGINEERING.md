@@ -1443,7 +1443,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   reader runs without the check. This is the host's one computed import (wall rule 7,
   `tests/unit/architecture/test_arch_coaching_wall.py`), so the host names no type.
 - **Code-owned word fields.** A word's `added`, `step`, `due`, `recheck`, `lapses`, `history`, `parked_until`,
-  `dropped` and `origin` are written by code only (`project_registry.set_code_fields`; the rules' `code_fields`,
+  `dropped`, `origin`, `corrected` and `said_in_call` are written by code only (`project_registry.set_code_fields`; the rules' `code_fields`,
   `WORD_CODE_FIELDS`); the model has no parameter for them, the workspace tool cannot write `words.md` at all
   (`writer: tool`), and the fold validates the clock (`LedgerRules.problem`, `clock_problem`) and never recomputes it.
   `origin` is set once, on the add, from the run that adds the word (`learner_record_write.word_origin_for`): `call` in
@@ -1474,6 +1474,10 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   leaves review). `apply_result` is run when the record tool writes a result, so "due today" is true between folds: a
   pass on a due word moves it one step up; a pass before it is due is recorded and moves nothing; a fail sets `recheck`
   and `due` to tomorrow and lowers the step by two (never below the first), a failed recheck keeps the lowered step.
+  **The hold** (`item_clock`, whose table is the clock's whole rule): a fail the tutor marks as a correction
+  (`is_correction`) dates the line's `corrected`, a pass in the call review its `said_in_call`; while the correction is
+  the newer of the two, the phrase climbs no further than the 25-day step. A line without the two fields reads as
+  before.
   One first result per word per day: a second is refused with a `Tool note:`. `park`, `drop` and `reset` are the
   measures on a problem word (code does the schedule part; the model gives only the day a park ends). `due_today`
   composes the round (the most overdue first, at most `ROUND_CAP`, none parked or dropped, none already answered that
