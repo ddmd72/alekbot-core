@@ -8,19 +8,19 @@ gone through; what the learner can do is what the evidence says, and a weak item
 **What a close decides.** An item is answered when a verdict, an error, an attempt at a can-do, a task's step or a check
 task of this lesson names it. "The line's items are covered" when each was answered in this lesson or is on the record of
 an earlier lesson that counts toward the same line (`SittingView.earlier`, the kernel's), at least one of them in this
-one. A line that names no item, and the trial, are covered by any one piece of the learner's work in this lesson.
+one. A line that names no item, and the trial, are covered by any one piece of the learner's work in this lesson, or by
+a phrase added in it.
 
 | Who closes, and what was said | Outcome | Items recorded as taught | `ran` |
 |---|---|---|---|
-| the phrase sheet | `done`: sending it is the tutor's word that the lesson ended | all the line's | `yes` |
+| the phrase sheet | judged as the tutor's `ran: yes`: sending it says that the line was run, and nothing more | as below | `yes` |
 | the tutor, `ran: yes`, covered | `done` | the line's items answered | as said |
 | the tutor, `ran: yes`, not covered | `partial`, flagged `yes_kept_partial`; `missing` names what has no answer | the same | as said |
 | the tutor, `ran: cut_short`, or not saying | `partial` | the same | as said, or none |
 | a pause | `partial` (the kernel's) | the same | `cut_short` |
 | the day's end, something recorded in the lesson | `partial` | the same | `cut_short` |
 | the day's end, nothing recorded | `unknown`: whether there was a lesson is asked, never guessed | none | none |
-| an amendment of a lesson the sheet closed | `done`, unless it says `cut_short` | all the line's | as it stands |
-| any other amendment | judged as the tutor's close, with everything the lesson holds now | the line's items answered | as it stands |
+| an amendment | judged as the tutor's close, with everything the lesson holds now | the line's items answered | as it stands |
 
 "Something recorded" is any evidence of the lesson, or a phrase added in it. The can-dos taught are those answered. The
 phrases, their ids, the homework and the next line are on the record as they were given: the rule leaves them.
@@ -29,17 +29,20 @@ phrases, their ids, the homework and the next line are on the record as they wer
 the trial. When the pointer moves at all is the kernel's (`sittings.py`): never by an amendment that leaves the line
 undone, never back.
 
-What always holds: no line is `done` without the tutor's yes or the sheet; none by the tutor's yes while one of its items
-has no answer anywhere; the items recorded are the line's own.
+What always holds: no line is `done` without the tutor's yes or the sheet, and none while one of its items has no answer
+anywhere; the items recorded are the line's own, and each was answered.
 
 Public interface:
     LESSON_RULE
     SHEET, TUTOR                     the closers; YES, CUT_SHORT  the values of `ran`
     missing(view) -> tuple of ids    the line's items with no answer in this lesson or an earlier one that counts
+    named_by(fields) -> tuple of ids                   every id a plan line's fields name
+    beside(view, written) -> tuple of ids              what the evidence `written` answers that the line does not name
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Final, Optional, Tuple
+from dataclasses import replace
+from typing import Any, Collection, Dict, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import (NEXT_LINE_FIELD, Flag, Opener, Outcome, SittingLine, SittingRule, SittingView, Verdict)
 from .vocabulary import HOMEWORK_DONE
@@ -69,27 +72,42 @@ def missing(view: SittingView) -> Tuple[str, ...]:
     return tuple(item for item in _items(view) if item not in known)
 
 
+def named_by(fields: Mapping[str, Any]) -> Tuple[str, ...]:
+    return tuple(str(i) for name in ("items", "can_dos", "check_tasks") for i in fields.get(name) or ())
+
+
+def beside(view: SittingView, written: Collection[str]) -> Tuple[str, ...]:
+    """The ids answered in the evidence `written` (its ids) that the line does not name; none for a line that names no
+    item, which any answer is part of."""
+    if not _items(view):
+        return ()
+    answered = _answered(replace(view, evidence=tuple(e for e in view.evidence if e.id in written)), *_NAMES)
+    return tuple(i for i in answered if i not in named_by(view.line_fields))
+
+
+def _phrases(view: SittingView) -> bool:
+    return bool(view.record.get("words") or view.record.get("phrases"))
+
+
 def _covered(view: SittingView) -> bool:
     items = _items(view)
     if not items:
-        return any(e.kind != HOMEWORK_DONE for e in view.evidence)
+        return _phrases(view) or any(e.kind != HOMEWORK_DONE for e in view.evidence)
     return bool(set(items) & set(_answered(view, *_NAMES))) and not missing(view)
 
 
 def _judge(view: SittingView) -> Verdict:
-    items, answered, ran = _items(view), _answered(view, *_NAMES), view.record.get("ran")
-    by_sheet = (view.closer or view.closed_by) == SHEET and ran != CUT_SHORT
+    items, answered = _items(view), _answered(view, *_NAMES)
     # A line that names no item is recorded by whatever pack items were answered in it.
-    taught = tuple(i for i in items if by_sheet or i in answered) if items else _answered(view, "item")
+    taught = tuple(i for i in items if i in answered) if items else _answered(view, "item")
     record: Dict[str, Any] = {"items": taught or None, "can_dos": _answered(view, "can_do") or None}   # None: cleared
-    if by_sheet:
-        return Verdict(Outcome.DONE, {**record, "ran": YES})
     if view.closer in (_DAY_END, _PAUSE):
-        held = bool(view.evidence or view.record.get("words") or view.record.get("phrases"))
-        if view.closer == _DAY_END and not held:
+        if view.closer == _DAY_END and not (view.evidence or _phrases(view)):
             return Verdict(Outcome.UNKNOWN, record)
         return Verdict(Outcome.PARTIAL, {**record, "ran": CUT_SHORT})
-    if ran != YES:
+    if view.closer == SHEET:
+        record["ran"] = YES
+    elif view.record.get("ran") != YES:
         return Verdict(Outcome.PARTIAL, record)
     return Verdict(Outcome.DONE, record) if _covered(view) else Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
 

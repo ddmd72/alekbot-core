@@ -94,3 +94,18 @@ def test_the_line_after_is_the_named_one_else_the_plans_next(given, after):
 def test_the_can_dos_taught_are_the_ones_answered_and_cleared_when_none_was():
     assert LESSON_RULE.judge(view(seen("learning:can_do_attempt", can_do="CD1"))).record["can_dos"] == ("CD1",)
     assert LESSON_RULE.judge(view(A, can_dos=("CD1",))).record["can_dos"] is None
+
+
+@pytest.mark.parametrize("given, outcome, items, flags", [
+    (view(A, B, closer="sheet"), "done", ("A", "B"), ()), (view(A, closer="sheet", earlier=[("B",)]), "done", ("A",), ()),
+    (view(A, closer="sheet"), "partial", ("A",), (Flag.YES_KEPT_PARTIAL,)),
+    (view(closer="sheet", words=("W1",)), "partial", None, (Flag.YES_KEPT_PARTIAL,)),     # a phrase answers no item
+    (view(items=(), closer="sheet", words=("W1",)), "done", None, ()),
+    (view(items=(), ran="yes", words=("W1",)), "done", None, ()),
+    (view(items=(), closer="sheet"), "partial", None, (Flag.YES_KEPT_PARTIAL,)),
+])
+def test_the_sheet_says_the_line_was_run_and_nothing_more_and_a_phrase_covers_a_line_without_items(
+        given, outcome, items, flags):
+    verdict = LESSON_RULE.judge(given)
+    assert (verdict.outcome.value, verdict.record["items"], tuple(verdict.flags)) == (outcome, items, flags)
+    assert {**given.record, **verdict.record}["ran"] == "yes"

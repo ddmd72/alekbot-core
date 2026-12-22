@@ -14,13 +14,13 @@ Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
     LessonCall(action, line, day, fields, why)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
-    lesson_evidence(args, homework_of) -> tuple of observe items
+    lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Dict, Final, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
 
 from ...coaching.api import NEXT_LINE_FIELD
 from . import lesson_texts as texts
@@ -79,17 +79,25 @@ def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:
     return {name: value for name, value in found.items() if value not in (None, "")}
 
 
-def lesson_evidence(args: Mapping[str, Any], homework_of: Optional[str] = None) -> Tuple[Any, ...]:
+def _as_known(fields: Dict[str, Any], known: Mapping[str, str]) -> Dict[str, Any]:
+    """The fields with an id that differs from a known one by its case alone written as the known one."""
+    return {name: known.get(str(value).strip().casefold(), value) if name in _NAMED else value
+            for name, value in fields.items()}
+
+
+def lesson_evidence(args: Mapping[str, Any], homework_of: Optional[str] = None,
+                    known: Iterable[str] = ()) -> Tuple[Any, ...]:
     """The call's evidence as the coaching tool's observe items (module docstring), in order; an item that is no object
     is kept as it is, for the write to refuse by its number. `homework_of`: the lesson before this one, whose homework a
-    `homework_done` is about."""
+    `homework_done` is about. `known`: the ids the unit's plan names, as it writes them."""
+    by_case = {i.casefold(): i for i in known}
     raw = args.get(EVIDENCE_PARAM)
     found: List[Any] = []
     for item in raw if isinstance(raw, list) else [raw] if raw else []:
         if not isinstance(item, dict):
             found.append(item)
             continue
-        fields, kind = _fields(item), _text(item, "kind")
+        fields, kind = _as_known(_fields(item), by_case), _text(item, "kind")
         kind = f"{PACKAGE}:{kind}" if kind and ":" not in kind else kind
         about = item.get("about") or [str(fields[name]) for name in _NAMED if name in fields]
         if not about and kind == HOMEWORK_DONE and homework_of:

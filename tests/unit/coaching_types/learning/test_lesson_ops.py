@@ -51,3 +51,12 @@ def test_homework_is_about_the_lesson_before(before, about):
 def test_no_evidence_is_none_and_a_broken_item_is_left_for_the_write_to_refuse():
     assert lesson_evidence({}) == lesson_evidence({"evidence": []}) == ()
     assert lesson_evidence({"evidence": ["G01 right"]}) == ("G01 right",)
+
+
+def test_an_id_of_the_plan_in_another_case_is_written_as_the_plan_has_it_and_any_other_as_it_came():
+    items = [{"kind": "verdict", "fields": {"item": "g01"}}, {"kind": "verdict", "fields": {"item": "z99"}},
+             {"kind": "can_do_attempt", "fields": {"can_do": "Cd001", "prompt": "g01"}}]
+    first, other, tried = lesson_evidence({"evidence": items}, known=("G01", "CD001"))
+    assert (first["fields"], first["about"]) == ({"item": "G01"}, ["G01"])
+    assert (other["fields"], other["about"]) == ({"item": "z99"}, ["z99"])
+    assert (tried["fields"], tried["about"]) == ({"can_do": "CD001", "prompt": "g01"}, ["CD001"])
