@@ -444,7 +444,7 @@ def unit_end_tail(result: str, part: str, unit: str, misses: int, unscored: int 
                 f"unit planned again with only what that part needs; if it is missing because a call was never sent, do "
                 f"not run it again: carry it into the next unit")
     if unscored > 1:
-        return (f"; the gate of unit {unit} was not scored a second time, now on {part}: do not run it again, decide on "
+        return (f"; the gate of unit {unit} was again not scored, now on {part}: do not run it again, decide on "
                 f"the evidence there is: set unit_result to met or not_met, its why starting with the word correction")
     if misses == 1:
         return f"; unit {unit} missed its gate on {part}: plan the unit again, carrying that part"
