@@ -530,9 +530,10 @@ the type's services by composition; its protocol `SittingInterface` is in `src/d
   `unknown`, "what was done", and flags. The verdict is merged onto what was reported, in the same transaction. The
   answer hands the view back, so a type's tool can say what is still missing;
 - **what the rule sees** (`SittingView`): the line and its fields, the unit's lines in order, the evidence that is the
-  sitting's own (of the box's kinds and its client day, written after the close of the box's sitting before it that day,
-  or from the day's start when it is the first, up to its close, so what the coach wrote before opening or reporting the
-  sitting is not lost; or in the turn that opened, closed or amended it), what was reported, the closer, and the **earlier sittings of the same line**;
+  sitting's own (of the box's kinds and its client day, written up to its close, so what the coach wrote before opening
+  or reporting the sitting is not lost; but for what a sitting closed before its opening that day had taken, which is
+  what the box's rule says that one's line takes; or in the turn that opened, closed or amended it), what was reported,
+  the closer, and the **earlier sittings of the same line**;
 - **a line may be finished over several evenings**: the earlier sittings handed to the rule are the closed `partial`
   ones of the same box, plan, version, unit, attempt and line, within the look-back, back to the line's last `done` (a
   line run again starts anew) or to a gap of `return.line_only_below` days (PP-2, 29) or more between two sittings of
@@ -941,7 +942,9 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 compose)`; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
 values of a sitting's `closed_by`, beside the kernel's (`day_end`, `pause`). The sitting rule:
 `opens_on` (the openers the type's services raise, each with its origin), `judge(view) -> Verdict(outcome, record,
-flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2. `compose(facts, row) -> lines` writes
+flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2, and `takes(line_fields, evidence)
+-> bool`, whether a closed sitting's line keeps an evidence from a later sitting of the day (by default everything;
+Learning's: what names an id of the line, or none). `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included).
 
 `Views`: page renderers under `client/` (`render(facts, extra)`, `extra` what the page declares it `reads`, §5.3.3), the summary's type sections with their byte budgets, `page_by` (the field gate
@@ -1073,7 +1076,7 @@ subscribes to known attributes.
   already) and `report` (a lesson told of later, for its `day`); every action takes `evidence`, written before anything
   else of the call; the items a line needs add up over its partial lessons; a report that names its line is of that line alone (the
   day's lesson of it, or a new record beside the day's others), a record or a close that names another line than the open
-  one is refused before anything is written, and a past day's report asks for the line once a later lesson or a new plan
+  one is refused with its answers kept, and a past day's report asks for the line once a later lesson or a new plan
   may have moved the course; the op is in the tool's declaration only
   while Learning is registered. The table of every action in every state is `lesson_desk.py`'s docstring, the close's is
   `lesson_rule.py`'s. Learning's E9 content is the sitting record's `record`: items and can-dos taught, the words the lesson

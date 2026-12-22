@@ -85,10 +85,12 @@ desk per run; its docstring is the table of every action in every state of the e
   nothing more: with an item unanswered the line stays the next one, and the answer names the item. A line that names no
   item is covered by any answer or phrase of its lesson.
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
-  tool or by `coaching`, are its own, back to the close of the lesson before it that day (the kernel's `_evidence`).
-  Answers of one evening to two lines reported one after the other go to the first alone.
+  tool or by `coaching`, are its own (the kernel's `_evidence`), and an answer goes to the line that names its item,
+  whichever lesson was open: a closed lesson keeps from a later one of that day only what its line takes
+  (`lesson_rule.py`, `LESSON_RULE.takes`). An answer written after a lesson's close counts for it only by a `record`, a
+  `close` or a `report` in the same turn.
 - **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a
-  record or a close of another line than the open one is refused before anything is written. An id in another case is
+  record or a close of another line than the open one is refused, its answers kept. An id in another case is
   the plan's own; one the line does not name is said to be beside it, with the line that does.
 - **A phrase added for a lesson, and tonight's sheet, open a lesson nobody opened** (origin `fallback`, flag
   `fallback_open`); a phrase is on one lesson's record, also when a day has two. Neither is ever lost to a failure of the
