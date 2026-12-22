@@ -3,6 +3,8 @@ about:
   src/domain/coaching_hooks.py
   src/domain/coaching/
   src/services/coaching_types/
+  src/services/coaching/
+  src/infrastructure/coaching/
 -->
 # Coaching platform
 
@@ -11,7 +13,11 @@ this page says what the platform is for and why its boundary is where it is. The
 rules with no storage behind them: the names everything will be stored under and the shape of every record (a test
 keeps those names from changing by accident), what a type must declare and the checks that refuse a type declared
 wrong, and the pure rules for a programme's status, its pauses, the silence ladder, sittings and the one daily
-message. Only the tests run them, on a toy type made for the tests; no project uses them until the switch that turns
+message. The store the records will live in is built, and so is the one tool the coach writes them with: each write
+names the step it belongs to and its reason, a value the code reads is not written twice by one step on one day unless
+it corrects the first, intake cannot end while a belief it places is left open, and a turn run again on another
+provider does not write twice. Sittings are opened and closed through the kernel, numbered per kind and day, and closed
+at the end of their day if left open. Only the tests run them, on a toy type made for the tests; no project uses them until the switch that turns
 the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
 read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;

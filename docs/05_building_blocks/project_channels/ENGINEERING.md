@@ -1726,8 +1726,8 @@ host call site since P8:
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart, before the pilot's turn (`ProjectRunHooks.run_start`) | Learning's part (`coaching_setup.learning_run_hooks`): a spoken owner turn's note as the summary, `learner_record`'s handler bound to the run |
-| 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | Learning's part: `learner_record`'s declaration for a project with Learning's registries |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart, before the pilot's turn (`ProjectRunHooks.run_start`) | the kernel's part (`coaching_setup.coaching_run_hooks`, P11; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run |
+| 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel adds `client/` with its pages |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
@@ -1738,7 +1738,10 @@ host call site since P8:
   whether the owner is in it, its context (read, never written), the skill names (empty until a type reads them) and
   `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
   the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
-  run writes no record (no registries, no workspace). The declarations of hook 2 are added on every run of the project, right
+  run writes no record (no registries, no workspace). Since P11 it also carries the user's `zone`, the `run_origin`, the
+  project's `generation` and `serial`, the host's binding of any handler to the run's workspace session
+  (`workspace_tools.serialized`: the session's lock taken first, the call shielded), which the kernel's `coaching` tool
+  is bound through, so its items land in the order the model wrote them among the workspace commands. The declarations of hook 2 are added on every run of the project, right
   after `catalogue` and `learning`, and the host filters none (RFC §5.7 row 2: from the type and template only; one
   tool list per generation; Learning's part gives none without the words ledger's writer), each answered by hook 1's
   handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a
