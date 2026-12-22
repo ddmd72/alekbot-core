@@ -16,9 +16,9 @@ wrong, and the pure rules for a programme's status, its pauses, the silence ladd
 message. The store the records will live in is built, and so is the one tool the coach writes them with: each write
 names the step it belongs to and its reason, a value the code reads is not written twice by one step on one day unless
 it corrects the first, intake cannot end while a belief it places is left open, and a turn run again on another
-provider does not write twice. Sittings are opened and closed through the kernel, numbered per kind and day, and closed
-at the end of their day if left open. Only the tests run them, on a toy type made for the tests; no project uses them until the switch that turns
-the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
+provider does not write twice. A sitting left open is closed once its day has ended, when the programme's next run
+starts; opening and closing sittings comes with the first type, which is what opens them. Only the tests run all this,
+on a toy type made for the tests; no project uses it until the switch that turns the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
 read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;
 and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own

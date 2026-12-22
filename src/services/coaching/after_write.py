@@ -4,8 +4,8 @@ A type subscribes to the attributes whose writes it mirrors elsewhere (Learning'
 when a unit plan comes into force). The write service calls `dispatch` after an item's transaction committed, outside
 it but awaited inside the tool call, never as a background task: Cloud Run throttles the CPU once the response is
 sent, so a task left running would stall or die. The type may call host ports and its own ledgers, never the kernel's
-tool, so it cannot loop. A failure is logged and the write stands; `settle` replays the subscribed attributes' values in
-force once a day (`replay`), so a lost call lags at most a day.
+tool, so it cannot loop. A failure is logged and the write stands; `settle`, which hook 1 runs at every run start,
+replays the subscribed attributes' values in force (`replay`), so a lost call lags until the programme's next run.
 
 Public interface:
     AfterWriteDispatch(services)

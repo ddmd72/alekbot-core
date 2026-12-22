@@ -55,10 +55,10 @@ Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until
 startup on any problem. `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
 
-Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool, the sitting interface and `settle`'s
-service (P11); pages, the summary, the step at work and the anchor lines (P12); the fixed reader, the day tick and
-task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's due-kind evaluators (P19, the
-return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
+Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
+the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12); the fixed
+reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's
+due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
 ## The store (P10)
 
@@ -98,13 +98,12 @@ Rules the store keeps:
 |---|---|
 | `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the record day; `day(cutoff)` |
 | `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
-| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
+| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
 | `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records) |
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
-| `src/domain/coaching/sitting_interface.py` | `SittingInterface` (in `api.py`): `open`, `close`, `report`, `settle`, each with its run |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
-| `src/services/coaching/sitting_service.py` | `SittingService`: the interface over `sitting_conditional`, the pointer by the box's `advance`, `settle` with the mirrors' replay |
+| `src/services/coaching/sitting_service.py` | `SittingService.settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by the box's `advance`, then the mirrors' replay (`open`, `close` and `report` land in P16 with the type's openers) |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
@@ -119,18 +118,24 @@ Rules the write path keeps:
   before the commit writes.
 - **`by` is the call's step**; the coach's actor; the instant moves on by at least a microsecond per item, so same-day
   order is written order. A code-opened `unit` is written `by: unit_plan`, actor `code`; an epoch is opened when
-  `bound_for` is set to `intake`, by the step that sets it.
-- **I2** holds for list entries too (an entry is a key): a second value by the same step on the same client day needs a
-  `why` that starts with `correction`, and then supersedes the first.
+  `bound_for` is set to a step of the standing schemes' `epoch_steps` (the kernel's `intake` when none names one),
+  `opened_by` that step and written by the step that sets it.
+- **I2** holds for list entries too (an entry is a key) and for a plan's in-force value (`programme_plan`,
+  `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
+  and then supersedes the first.
+- **Ids are taken last:** `apply` makes every check before it allocates, so a refused item moves no counter.
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
-- **Sittings** change only through `sitting_conditional`; what a sitting holds is the evidence of its box's kinds on its
-  day since it opened (a late report: on its day) and the closer's fields.
+  In a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
+  value; `note` keys on topic and normalised text in any attempt.
+- **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
+  kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion`, the gate
 pages and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P12, P14); the
 turn-local note of a re-run and the summary (P12); the day-run refusal (P13); a span's end and the return service (P13,
 P21); `file_quote`; the code fields a type adds (`pack_version`, P16); the types' own handlers and the startup half of
-the type-facts check (P16).
+the type-facts check (P16); the sitting interface's `open`, `close` and `report` (P16); `TurnRef.seq`, 0 until the
+turn is stored (P12).
 
 ## The toy type and the kernel suite
 
