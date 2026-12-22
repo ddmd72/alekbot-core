@@ -213,6 +213,9 @@ FIELDS = {
     # `$project status`: the spend line (design S6, ENGINEERING.md "Spend").
     "SPEND": {"week": "$2.50", "total": "$3.50", "since": "2026-12-01", "turns": "$2.00", "keepalive": "$0.50",
               "folds": "$1.00"},
+    # The same line in a project whose plans were checked: four kinds that add up to the total.
+    "SPEND_CHECKS": {"week": "$2.50", "total": "$3.75", "since": "2026-12-01", "turns": "$2.00", "keepalive": "$0.50",
+                     "folds": "$1.00", "checks": "$0.25"},
     # `$project status`: the line that new items wait in the inbox (PROJECT_INBOX_RFC A1, §4.6 "Waiting items").
     "INBOX_WAITING": {"count": "3"},
     # A project's mode (RFC D19): the refusal of a creation without a mode, the new-project notice's mode line, the
@@ -331,8 +334,9 @@ PROJECT_NAME_KEY_NAMES = {
 # `$project help`: the line after the usage that links the guide's projects section, and its variant naming `$guide`
 # when no guide page is wired.
 PROJECT_HELP_KEY_NAMES = {"PROJECT_HELP_GUIDE", "PROJECT_HELP_GUIDE_FILE"}
-# `$project status`'s spend line (design S6): the last 7 days, the total and its kinds, or that nothing is counted yet.
-PROJECT_SPEND_KEY_NAMES = {"PROJECT_SPEND", "PROJECT_SPEND_NONE"}
+# `$project status`'s spend line (design S6): the last 7 days, the total and its kinds, the same with the plan checks of
+# a project that paid for one (COACHING_PLATFORM_RFC §5.3.6), or that nothing is counted yet.
+PROJECT_SPEND_KEY_NAMES = {"PROJECT_SPEND", "PROJECT_SPEND_CHECKS", "PROJECT_SPEND_NONE"}
 # `$project status`'s inbox line (PROJECT_INBOX_RFC A1): new items wait, with their count.
 PROJECT_INBOX_KEY_NAMES = {"PROJECT_INBOX_WAITING"}
 # A project's mode (RFC D19): the creation refusal without a mode, the new-project notice's mode line, the mode
@@ -387,8 +391,9 @@ def test_the_new_keys_are_the_documented_ones():
     # for the next fold (the press writes the record only, delta 2026-12-07), pinned by name; 166 = those 167 less
     # PROJECT_MODEL_FROM_NOW (the model line is no longer posted: decisions/chat_carries_conversation_only.md); 167 =
     # those 166 plus PROJECT_REOPEN_REFUSED (a coaching type refused at reopen while its programme is not registered,
-    # COACHING_PLATFORM_RFC §5.7), pinned with the close keys.
-    assert len(NEW_KEYS) == 167
+    # COACHING_PLATFORM_RFC §5.7), pinned with the close keys; 168 = those 167 plus PROJECT_SPEND_CHECKS (the spend line
+    # of a project whose plans were checked), pinned with the spend keys.
+    assert len(NEW_KEYS) == 168
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
@@ -397,7 +402,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert len(PROJECT_CLOSE_KEY_NAMES) == 15 and PROJECT_CLOSE_KEY_NAMES <= new_names
     assert len(PROJECT_NAME_KEY_NAMES) == 5 and PROJECT_NAME_KEY_NAMES <= new_names
     assert len(PROJECT_HELP_KEY_NAMES) == 2 and PROJECT_HELP_KEY_NAMES <= new_names
-    assert len(PROJECT_SPEND_KEY_NAMES) == 2 and PROJECT_SPEND_KEY_NAMES <= new_names
+    assert len(PROJECT_SPEND_KEY_NAMES) == 3 and PROJECT_SPEND_KEY_NAMES <= new_names
     assert len(PROJECT_INBOX_KEY_NAMES) == 1 and PROJECT_INBOX_KEY_NAMES <= new_names
     assert len(PROJECT_MODE_KEY_NAMES) == 10 and PROJECT_MODE_KEY_NAMES <= new_names
     assert len(PROJECT_STRUCTURE_KEY_NAMES) == 13 and PROJECT_STRUCTURE_KEY_NAMES <= new_names
@@ -439,7 +444,7 @@ def test_the_new_keys_are_the_documented_ones():
     assert all(mod.UI_STRINGS.get(UIMessage[name].value) for name in PROJECT_PROPOSAL_KEY_NAMES
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
-    # The 22 change keys, the 15 close keys, the 4 name keys, the 2 help keys, the 2 spend keys, the inbox key and the
+    # The 22 change keys, the 15 close keys, the 4 name keys, the 2 help keys, the 3 spend keys, the inbox key and the
     # 10 mode keys and the 3 keys of what waits for the next fold: each present in every locale module itself, and
     # each formats there with its documented fields (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
