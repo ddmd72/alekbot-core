@@ -21,7 +21,9 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   (`unit_end.opened_attempt`);
 - **the gate windows** (a `set unit_result`): the unit attempt in force, from the log of `unit` and `unit_result`, and
   its evidence by the type's `page_by`; the log of `unit_result` and the programme plans too, for the misses of the
-  unit's lineage (`unit_end.py`).
+  unit's lineage (`unit_end.py`);
+- **the pack copies** (an `observe` of a kind that names a pack version): the `pack_copy` records, never their parts; one
+  at the start and one per frame.
 
 A failed read raises: the write service answers the item as a store failure.
 
@@ -38,10 +40,11 @@ from ...domain.coaching.facts import Facts
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import (FINDING, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT, UNIT_PLAN_ATTR,
                                       UNIT_RESULT, PlanKind, RecordKind)
+from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
 from ...domain.coaching.projection import DocName
-from ...domain.coaching.records import PlanFinding, PlanRecord, ValueRecord
+from ...domain.coaching.records import PackCopy, PlanFinding, PlanRecord, ValueRecord
 from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
@@ -105,6 +108,11 @@ class WriteReads:
             found["results"] = oldest_first(results)
             found["attempts"] = lineage_attempts(units, await self._programmes(run)) if units else ()
             found["windows"] = await self._windows(run, descriptor, units, results)
+        if item.op is Op.OBSERVE:
+            observed = descriptor.vocabulary.evidence_kind(str(args.get("kind") or "").strip())
+            if observed is not None and names_version(observed):
+                page = await self._store.records_on(run.user_id, run.slug, RecordKind.PACK_COPY, date.min)
+                found["copies"] = tuple(r for r in page.records if isinstance(r, PackCopy))
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 

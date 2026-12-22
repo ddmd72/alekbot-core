@@ -34,6 +34,9 @@ def test_the_toys_closer_and_pack_part_are_declared_and_clean():
     (_pack(parts=("drills/left",)), "pack: part 'drills/left' is no document id"),
     (_pack(parts=("",)), "pack: part '' is no document id"),
     (_pack(parts=("drills", "drills")), "pack: part 'drills' is named twice"),
+    (_pack(copy_points=("start", "finish")), "pack: 'finish' is no copy point"),
+    (_pack(select_by=("toy:tempo",)), "pack: select_by 'toy:tempo' is no attribute with one document"),
+    (_pack(select_by=("toy:skill_label",)), "pack: select_by 'toy:skill_label' is no attribute with one document"),
 ])
 def test_a_bad_closer_or_part_is_the_one_problem_named(descriptor, problem):
     assert descriptor_problems(descriptor, ASSETS) == (problem,)

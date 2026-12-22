@@ -20,7 +20,7 @@ from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import PlanKind
+from ...domain.coaching.names import PACK_VERSION, PlanKind
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.llm import ToolCall
 from ...utils.logger import logger
@@ -50,7 +50,7 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
         for _, specs in attribute.part_fields:
             add(specs)
     for kind in descriptor.vocabulary.evidence_kinds:
-        add(kind.fields)
+        add(spec for spec in kind.fields if spec.name != PACK_VERSION)      # code's, and the coach's own is refused
     return {name: _schema(kinds) for name, kinds in sorted(owners.items())}
 
 
