@@ -16,7 +16,7 @@ PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
 NAMES = ("spanish", "español", "espanol", "castellano", "castilian", "испанский", "іспанська")
 # Version 2 changed the steps of the order and nothing else, and the two digests say so: the first is of the whole
 # object; the second, of the object without its order and with the version put back to 1, is the one the landing had.
-WHOLE = "1023d2a46a76f501e625c6295602e5c8bcf16f0916db9c96aec245e5e795406d"
+WHOLE = "93d3afdf8c7e89056a652f9470e0e5d13f1928ec92945cef284601c67a63a3d6"
 LANDED_WITHOUT_ORDER = "3542f863edb3d565654e8171c9011998715eb52c7ab1637922c2bf082127975e"
 
 
