@@ -9,8 +9,11 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   what is coming up (dated entries from today on), today, the ids in force, the policies in force (every switch a
   text reads, `reader: text`) and the count of records this version cannot show;
 - **call review**: the status and today's sittings;
-- **reminder** (and any other run without the owner): the status and the next line's `what` (no ids).
-The agenda joins the chat row with its due kinds (P19), and the day message's row with the day plan (P13).
+- **reminder** (and any other run without the owner): the status and the next line's `what` (no ids);
+- **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): no agenda; the status, the next line's `what` and
+  the engagement. The day plan's row and lines reach the run as its event (`day_message.day_event`), which the day task
+  computed before it started the run, so the summary does not plan the day a second time.
+The agenda joins the chat row with its due kinds (P19).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
 text a reader could take for an instruction; the chat row's next line of the unit plan is quoted whole, never capped
@@ -27,7 +30,7 @@ names it for the run line. So the bound holds whatever the records hold, unless 
 next line or the held sittings' anchors that large).
 
 Public interface:
-    RunKind                                        chat · call_review · reminder
+    RunKind                                        chat · call_review · reminder · day_message
     SummaryInput(...)                              what the summary is computed from
     AnchorShown(name, skill, shown)                one anchor line placed (for the run line)
     Summary(text, anchors, cut)
@@ -68,6 +71,7 @@ class RunKind(str, Enum):
     CHAT = "chat"
     CALL_REVIEW = "call_review"
     REMINDER = "reminder"
+    DAY_MESSAGE = "day_message"
 
 
 @dataclass(frozen=True)
@@ -315,6 +319,16 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         return Summary("\n".join(reminder))
     if kind is RunKind.CALL_REVIEW:
         return Summary("\n".join([texts.SUMMARY_HEADER, _today(inp)]))
+    if kind is RunKind.DAY_MESSAGE:
+        day = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
+        what = inp.next_line[1].get("what") if inp.next_line else None
+        if what:
+            day.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")
+        engagement = facts.value(ENGAGEMENT)
+        if engagement is not None:
+            day.append(f"{ENGAGEMENT}: {value_words(engagement, inp.descriptor, uncut)}")
+        lines, cut = _fit([_Block(tuple(day)), *_type_blocks(inp, kind)], uncut)
+        return Summary("\n".join(lines), (), tuple(cut))
     bound = _one(facts, BOUND_FOR)
     steps = steps_at_work(facts.anchors, facts.latest_evidence.values(), str(bound) if bound else None,
                           inp.descriptor)
