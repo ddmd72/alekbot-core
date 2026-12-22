@@ -177,7 +177,7 @@ def plan_unknown(plan: str) -> str:
 
 
 def finding_unknown(finding: str, findings: Sequence[str]) -> str:
-    return (f"no finding {finding!r} of the plan check in force; its findings are {_listed(findings)}; "
+    return (f"no finding {finding!r} of an open plan check; the open checks' findings are {_listed(findings)}; "
             f"answer each by its id")
 
 
