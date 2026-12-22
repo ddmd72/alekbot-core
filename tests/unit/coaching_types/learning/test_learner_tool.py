@@ -411,7 +411,8 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     added = {"action", "evidence", "line_ran", "line", "homework", "next_line", "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
     assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records"})
-    assert props["records"]["items"]["properties"] == {n: p for n, p in props.items() if n != "records"}
+    assert before["records"]["items"]["properties"] == {n: p for n, p in before.items() if n != "records"}
+    assert set(props["records"]["items"]["properties"]) == set(props) - {"records"}     # described once: see below
     assert props["action"]["enum"] == ["open", "record", "close", "report"]
     assert props["line_ran"]["enum"] == ["yes", "cut_short"]
 

@@ -178,12 +178,13 @@ def test_the_rule_sees_the_line_its_evidence_the_report_and_the_closer():
     assert view.report == YES and view.record == YES and view.earlier == ()
 
 
-def test_the_evidence_of_a_sitting_is_its_days_from_its_opening_to_its_close_and_what_their_turns_wrote():
+def test_the_evidence_of_a_sitting_is_its_days_up_to_its_close_and_what_their_turns_wrote():
     opened = replace(_at(), envelope=replace(_at().envelope, turn=TurnRef("t-open", 1, 0, 1)))
     seen = _shut(opened, _side("left", minute=-9, turn="t-open"), _side("left", minute=-8, turn="t-before"),
                  _side("left", minute=5), _side("left", minute=90, turn="t-close"), _side("left", minute=91, turn="t-x"),
                  _side("left", days=1), _side("right", days=1, turn="t-close"))
-    assert [e.id for e in seen.view.evidence] == ["ev-left-0--9", "ev-left-0-5", "ev-left-0-90", "ev-right-1-1"]
+    assert [e.id for e in seen.view.evidence] == ["ev-left-0--9", "ev-left-0--8", "ev-left-0-5", "ev-left-0-90",
+                                                     "ev-right-1-1"]        # -8: before it was opened, on its day
     again = amended(seen.record, COVER, Amendment(DAY, LATER, Actor.COACH_TURN, {"felt": "steady"}, "late", "t-late"),
                     Act(None, LATER, "t-late", {"felt": "steady"}),
                     SittingRead((_side("right", days=1, turn="t-late"), _side("left", minute=90, turn="t-close")), PLAN))

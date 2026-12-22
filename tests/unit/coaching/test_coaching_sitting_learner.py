@@ -23,6 +23,7 @@ class Learner:
         self.world = CoverWorld(kit_db)
         self.day, self.turns, self.unit, self.breaks, self.paused_on = 0, 0, 0, 0, None
         self.shown, self.said_yes, self.on = {}, set(), {}      # by sitting: the sides, the yes, the day
+        self.unclaimed = {}         # by day: the sides shown while no sitting of the day was open
         self.sizes, self.planned_on, self.replaced = {}, 0, []
 
     def stored(self):
@@ -42,16 +43,19 @@ class Learner:
     async def _show(self, side, run):
         answer = await self.world.write("sitting", item("observe", kind="toy:drill", fields={"side": side}), run=run)
         assert not answer.failed, answer.text
-        for key, s in self.stored().items():
-            if s["status"] == "open" and s["performed_on"] == str(DAY + timedelta(days=self.day)):
-                self.shown[key].add(side)
+        open_today = [k for k, s in self.stored().items()
+                      if s["status"] == "open" and s["performed_on"] == str(DAY + timedelta(days=self.day))]
+        for sides in [self.shown[k] for k in open_today] or [self.unclaimed.setdefault(self.day, set())]:
+            sides.add(side)
 
     def _took(self, answer, sides=(), fields=None):
         if isinstance(answer, str):
             return None, None
         key = answer.record.envelope.id
-        self.shown.setdefault(key, set()).update(sides)
         self.on[key] = (answer.record.performed_on - DAY).days
+        if key not in self.shown:           # a new one takes what the day had and no sitting held
+            self.shown[key] = self.unclaimed.pop(self.on[key], set())
+        self.shown[key].update(sides)
         if (fields or {}).get("ran") == "yes":
             self.said_yes.add(key)
         return key, (fields or {}).get("next_line")

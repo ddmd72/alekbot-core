@@ -62,9 +62,10 @@ async def test_an_ordinary_evening_takes_one_call_a_turn_and_finishes_its_line(w
 
 async def test_a_short_evening_is_one_call_whose_sheet_closes_it(world):
     turn = await world.turn()
-    done = await turn.tool(records=[{"op": "lesson", "action": "open", "evidence": [verdict("G01")]},
+    answers = [verdict("G01"), verdict("G02", "wrong"), verdict("G03")]
+    done = await turn.tool(records=[{"op": "lesson", "action": "open", "evidence": answers},
                                     {"kind": "word", "op": "add", "word": "Toy phrase one", "block": "B1"}, SHEET])
-    assert not done.failed and "closed: done" in done.result_str and "G02, G03" in done.result_str
+    assert not done.failed and "closed: done" in done.result_str and "no answer" not in done.result_str
     [lesson] = world.lessons()
     assert (lesson["closed_by"], lesson["record"]["ran"], world.next_line()) == ("sheet", "yes", "u1:l2")
 
@@ -438,19 +439,21 @@ async def test_tonights_sheet_closes_the_lesson_with_its_phrases_and_changes_a_c
     turn = await world.turn()
     await world.wrote(world.phrase(turn, "Toy phrase one"))
     sent = await turn.tool(**SHEET)
-    assert len(sent.delivery_items) == 1 and "is closed: done" in sent.result_str
+    assert len(sent.delivery_items) == 1 and "is closed: partial" in sent.result_str
     [closed] = world.lessons()
+    assert closed["closed_by"] == "sheet" and closed["record"]["words"] == ["W1"]
     again = await turn.tool(**SHEET)
     assert texts.SHEET_CLOSED_ALREADY in again.result_str and world.lessons() == [closed]
 
 
 async def test_a_line_the_sheet_finished_and_the_tutor_cuts_short_is_taken_up_by_its_name(world):
     turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
     await world.wrote(world.phrase(turn, "Toy phrase one"))
-    await world.wrote(turn.tool(**SHEET))
-    cut = await turn.lesson("close", line_ran="cut_short", evidence=[verdict("G01")])
+    assert "is closed: done" in (await world.wrote(turn.tool(**SHEET))).result_str
+    cut = await turn.lesson("close", line_ran="cut_short", evidence=[verdict("G01", "wrong")])
     assert "judged again: partial" in cut.result_str and "to take u1:l1 next, open that lesson with its line" in cut.result_str
-    assert world.next_line() == "u1:l2" and world.lessons()[0]["record"]["items"] == ["G01"]
+    assert world.next_line() == "u1:l2" and world.lessons()[0]["record"]["items"] == ["G01", "G02", "G03"]
     named = await turn.lesson("close", next_line="u1:l3")
     assert "still u1:l2" in named.result_str and "to take u1:l3 next" in named.result_str
     assert not (await turn.lesson("open", line="u1:l1")).failed

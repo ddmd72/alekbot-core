@@ -63,13 +63,13 @@ def test_a_line_that_names_no_item_needs_one_piece_of_the_learners_work_and_home
 
 
 @pytest.mark.parametrize("given, outcome, ran", [
-    (view(closer="sheet"), "done", "yes"), (view(A, closer=None, ran="yes"), "done", "yes"),
-    (view(A, closer=None, ran="cut_short"), "partial", "cut_short"),
+    (view(A, B, closer="sheet"), "done", "yes"), (view(A, B, closer=None, ran="yes"), "done", "yes"),
+    (view(A, B, closer=None, ran="cut_short"), "partial", "cut_short"),
 ])
-def test_the_sheet_ends_the_line_until_an_amendment_says_it_was_cut_short(given, outcome, ran):
+def test_the_sheet_ends_an_answered_line_until_an_amendment_says_it_was_cut_short(given, outcome, ran):
     verdict = LESSON_RULE.judge(given)
     assert verdict.outcome.value == outcome and {**given.record, **verdict.record}["ran"] == ran
-    assert verdict.record["items"] == (("A", "B") if outcome == "done" else ("A",))
+    assert verdict.record["items"] == ("A", "B")
 
 
 @pytest.mark.parametrize("given, outcome, ran", [
