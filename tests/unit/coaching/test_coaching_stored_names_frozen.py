@@ -1,8 +1,9 @@
 """Stored names and fields frozen (COACHING_PLATFORM_RFC §5.2.9, §7.6): every stored name the kernel and the shipped
 vocabularies declare, keyed by namespace, is a line of `stored_names.golden`, and every line of the file is still a
 stored name. A removed or changed name fails; a new name fails until its line is added (adding is the only edit the
-file takes from P18, the switch; before it a change is a design correction, AR F31). No type ships a vocabulary yet
-(Learning's lands in P16), so the lines are the kernel's. The toy type is not shipped and never appears.
+file takes from P18, the switch; before it a change is a design correction, AR F31). The lines are the kernel's
+and those of every type the repository ships (`tests/support/shipped_coaching_types.py` finds them; no type is named
+here). The toy type is not shipped and never appears.
 
 `UPDATE_PINS=1 pytest tests/unit/coaching/test_coaching_stored_names_frozen.py` adds the missing lines (it never
 removes one) and keeps the file's notes.
@@ -21,12 +22,14 @@ from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
                                          NoteRecord, PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark,
                                          SittingLine, SittingRecord, ValueRecord, stored_fields)
+from tests.support.shipped_coaching_types import shipped_descriptors, stored_name_lines
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
-SHIPPED_VOCABULARIES: Tuple[Vocabulary, ...] = (KERNEL_VOCABULARY,)
+SHIPPED_VOCABULARIES: Tuple[Vocabulary, ...] = (KERNEL_VOCABULARY,) + tuple(
+    d.vocabulary for d in shipped_descriptors())
 NAMESPACE_ORDER = ("collection", "document", "step", "attribute", "attribute_part", "record_kind", "span_kind",
-                   "evidence_kind", "source", "origin", "break_kind", "due_kind", "card", "milestone", "reserved",
-                   "id_prefix", "key_shape", "value", "field")
+                   "evidence_kind", "source", "origin", "break_kind", "due_kind", "card", "milestone", "box", "closer",
+                   "type_fact", "pack_part", "reserved", "id_prefix", "key_shape", "value", "field")
 RECORDS = {
     n.RecordKind.VALUE: ValueRecord, n.RecordKind.EVIDENCE: EvidenceRecord, n.RecordKind.NOTE: NoteRecord,
     n.RecordKind.PLAN: PlanRecord, n.RecordKind.SITTING: SittingRecord, n.RecordKind.PLAN_FINDING: PlanFinding,
@@ -112,6 +115,8 @@ def generated() -> Set[str]:
             lines.add(f"evidence_kind {e.id}")
             add(f"field:{e.id}", (f.name for f in e.fields))
         add("field:line", (f.name for f in vocabulary.plan_fields.line_fields))
+    for descriptor in shipped_descriptors():
+        lines |= stored_name_lines(descriptor)
     return lines
 
 
