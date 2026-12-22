@@ -1,6 +1,7 @@
 """When a type's pack is copied into a programme and which version its evidence names (COACHING_PLATFORM_RFC §5.2.3,
 §5.5.7; `src/domain/coaching/pack_copies.py`), through the real write tool over the store kit. The toy is given a pack,
 chosen once a pack is named and the kit has an item, and a drill that names the pack's version."""
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -30,9 +31,10 @@ class Shelf:
 
     def __init__(self) -> None:
         self.version = 1
+        self.packs = ("balance",)
 
     def copy(self, code):
-        return PackContent(self.version, PARTS) if code == "balance" else None
+        return PackContent(self.version, PARTS) if code in self.packs else None
 
 
 def _chosen(facts):
@@ -65,11 +67,11 @@ class PackWorld(World):
         return {id_: (c["pack"], c["pack_version"], c["serves"]) for id_, c in
                 sorted(self.raw("coaching_code_pack_copies").items())}
 
-    async def named(self, name="balance", days=0):
-        return await self.ok("start", item("set", attribute=PACK_NAME, value=name), days=days)
+    async def named(self, name="balance", days=0, turn="t-1"):
+        return await self.ok("start", item("set", attribute=PACK_NAME, value=name), days=days, turn=turn)
 
-    async def kitted(self, days=0):
-        return await self.ok("start", item("add", attribute="toy:kit", fields={"item": "toy pad"}), days=days)
+    async def kitted(self, days=0, turn="t-1", thing="toy pad"):
+        return await self.ok("start", item("add", attribute="toy:kit", fields={"item": thing}), days=days, turn=turn)
 
     async def ok(self, step, *items, days=0, turn="t-1"):
         answer = await self.write(step, *items, run=self.run(turn, days=days))
@@ -107,9 +109,17 @@ async def test_a_programme_has_one_first_copy_whatever_is_written_after_it(world
     await world.named()
     await world.kitted()
     world.shelf.version = 2
-    await world.kitted(days=1)
-    await world.ok("start", item("set", attribute=PACK_NAME, value="balance", why="correction: toy word"), days=1)
+    await world.kitted(days=1, turn="t-2", thing="toy mat")
+    await world.named(days=1, turn="t-3")
+    assert len(world.values()) == 4                      # both were written: other turns, so no repeated item
     assert world.copies() == {"pc-1": ("balance", 1, "start")}
+
+
+async def test_two_writes_at_once_that_both_name_a_pack_leave_one_first_copy(world):
+    await world.named()
+    await asyncio.gather(world.kitted(turn="t-2", thing="toy mat"), world.kitted(turn="t-3", thing="toy rope"))
+    assert len(world.values()) == 3 and world.copies() == {"pc-1": ("balance", 1, "start")}
+    assert set(world.raw("coaching_code_pack_copies/pc-1/parts")) == set(PARTS)
 
 
 async def test_a_refused_write_and_a_repeated_one_copy_nothing(world):
@@ -136,6 +146,19 @@ async def test_a_write_the_commit_refuses_copies_nothing(world):
     refused = await world.write("start", item("set", attribute=PACK_NAME, value="balance"))
     assert refused.failed, refused.text
     assert world.copies() == {} and "pack_copy" not in world.raw("coaching_current/_ids/counters")
+
+
+async def test_a_write_the_commit_refuses_makes_no_copy_that_was_missing(world):
+    """The pack shipped after it was chosen: the next write of its name copies it, a refused one does not."""
+    world.shelf.packs = ()
+    await world.named()
+    await world.kitted()
+    assert world.copies() == {}
+    world.shelf.packs = ("balance",)
+    refused = await world.write("start", item("set", attribute=PACK_NAME, value="other"), run=world.run("t-2"))
+    assert refused.failed and world.copies() == {}
+    await world.kitted(turn="t-3", thing="toy mat")
+    assert world.copies() == {"pc-1": ("balance", 1, "start")}
 
 
 # ----------------------------------------------------------------------------- the copy at a frame's first plan
@@ -192,6 +215,17 @@ async def test_evidence_names_the_copy_of_the_frame_in_force(world):
     assert await world.drilled("t-4") == 2               # a plan for the next frame does not move the present one
 
 
+async def test_a_frame_with_no_copy_is_judged_by_the_newest_one(world):
+    """Two copies of one day: the later one is the newest, whichever frame it serves."""
+    await world.named()
+    await world.kitted()
+    world.shelf.version = 2
+    await world.ok("plan", programme_item("toy:long_stand"))
+    assert set(world.copies()) == {"pc-1", "pc-2"}
+    await world.ok("goals", item("set", attribute="frame", value="toy:first_stand"))
+    assert await world.drilled() == 2
+
+
 async def test_the_coach_cannot_write_the_version_and_the_tool_does_not_offer_it(world):
     answer = await world.write("intake", item("observe", kind="toy:drill", fields={"reps": 12, "pack_version": 9}))
     assert answer.failed and texts.field_by_code("pack_version") in answer.text
@@ -223,6 +257,22 @@ async def test_the_documents_each_write_reads(kit_db, points, start, plan, evide
         await write
         found.append(world.kit.meter.take())
     assert found == [start, plan, evidence]
+
+
+async def test_evidence_that_names_no_version_reads_no_copy(world):
+    """Two copies stand; a remark reads the same with them as with none."""
+    remark = item("observe", kind="toy:remark", fields={"text": "toy remark"}, source="turn_quote",
+                  quote="Toy answer two came quickly.")
+    world.kit.meter.take()
+    await world.ok("intake", remark)
+    without = world.kit.meter.take()
+    await world.named()
+    await world.kitted()
+    await world.ok("plan", programme_item())
+    assert len(world.copies()) == 2
+    world.kit.meter.take()
+    await world.ok("intake", remark, turn="t-2")
+    assert world.kit.meter.take() == without
 
 
 async def test_a_part_is_read_back_alone(world):
