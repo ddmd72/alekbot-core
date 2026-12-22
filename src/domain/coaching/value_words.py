@@ -23,14 +23,20 @@ from .kernel_vocabulary import KERNEL_VOCABULARY
 from .records import ValueRecord
 
 
+def _one_line(text: Any) -> str:
+    """A value on one line; the entries of a list (a plan line's ids) joined by a comma."""
+    words = ", ".join(map(str, text)) if isinstance(text, (list, tuple)) else str(text)
+    return " ".join(words.split())
+
+
 def quoted(text: Any, uncut: bool = False) -> str:
     """Free text as a summary line carries it (capped, quoted) or as a page does (`uncut`: whole, unquoted)."""
-    return " ".join(str(text).split()) if uncut else signal_value(str(text))
+    return _one_line(text) if uncut else signal_value(_one_line(text))
 
 
 def quoted_whole(text: Any) -> str:
     """Free text on one line, JSON-quoted, uncut."""
-    return json.dumps(" ".join(str(text).split()), ensure_ascii=False)
+    return json.dumps(_one_line(text), ensure_ascii=False)
 
 
 def value_words(value: ValueRecord, descriptor: TypeDescriptor, uncut: bool = False) -> str:

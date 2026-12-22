@@ -28,6 +28,15 @@ def sitting_anchor_line(box: str, skill: str, shown: bool) -> str:
     return f"open sitting of `{box}`. Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you answer."
 
 
+def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str) -> str:
+    """In place of the steps' lines while a break or an end covers the day: the state, its entry, and the one write
+    that ends it (`ends` empty: no day is set)."""
+    until = f"it ends by itself on {ends}" if ends else "no day is set for its end"
+    return (f"the programme is {status} since {start} (entry `{span}` of pauses), and {until}: its steps wait, so no "
+            f"step's text is called for now. Answer what the client writes. Only if they want to go on with the "
+            f"programme, set resumes_on of `{span}` to {resume}; the step at work is then shown again from that day.")
+
+
 # ----------------------------------------------------------------------------- the summary
 
 SUMMARY_HEADER: Final[str] = (
@@ -67,6 +76,25 @@ def plan_check_lost(plan: str, version: object) -> str:
 NONE: Final[str] = "none"
 NEXT_LINE: Final[str] = "next line of the unit plan in force:"
 NO_NEXT_LINE: Final[str] = "next line: none left in the unit plan in force."
+
+
+def unit_end_next(step: str, skill: str, shown: bool) -> str:
+    """The line after `NO_NEXT_LINE`: the unit's end, and where that step's text is (`skill` empty: none of its own)."""
+    if not skill:
+        text = ""
+    elif shown:
+        text = f" Its text, `{skill}`, is shown above: act by it."
+    else:
+        text = (f" Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you conclude the "
+                "unit.")
+    return f"the unit's end comes next, written by step `{step}`.{text}"
+
+
+def open_triggers(entries: Sequence[str]) -> str:
+    return (f"open re-plan triggers: {', '.join(entries)}. Each is a reason to change the plan; the next review weighs "
+            "them, and the last_replan it writes names in triggers those it took up:")
+
+
 OPEN_SITTING: Final[str] = "open sitting:"
 WITH_CLIENT: Final[str] = "with the client (open wishes, direction, engagement):"
 COMING_UP: Final[str] = "coming up (dated entries from today on):"
