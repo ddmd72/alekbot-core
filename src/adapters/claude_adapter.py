@@ -2,6 +2,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import time
 import anthropic
 from anthropic import types, AsyncAnthropic
@@ -193,6 +194,22 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
 _LONG_TTL_KEEPALIVE_S = 60 * 60 - PING_LEAD_S
 # The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
 _PREFILL_ONLY_MAX_TOKENS = 1
+# The stop reason of a structured-output response that did not match its schema (models after 5.5); see the resend in
+# `generate_content`.
+_SCHEMA_ENFORCEMENT_FAILED = "schema_enforcement_failed"
+
+# A Claude model id read as family and version: `claude-sonnet-5-6` -> ("sonnet", (5, 6)), `claude-sonnet-5` ->
+# ("sonnet", (5, 0)), `claude-haiku-4-5-20251001` -> ("haiku", (4, 5)): the minor is one or two digits, so an 8-digit
+# snapshot date is never read as one. Searched, not anchored, as the substring gates it replaced were.
+_MODEL_VERSION_RE = re.compile(r"claude-(sonnet|opus|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?!\d)")
+
+
+def _model_version(model_name: Optional[str]) -> Optional[Tuple[str, Tuple[int, int]]]:
+    """(family, (major, minor)) of a Claude model id, or None for an id of another shape (it then takes no gate)."""
+    match = _MODEL_VERSION_RE.search(model_name or "")
+    if match is None:
+        return None
+    return match.group(1), (int(match.group(2)), int(match.group(3) or 0))
 
 
 class ClaudeAdapter(LLMPort):
@@ -253,38 +270,55 @@ class ClaudeAdapter(LLMPort):
     # Fable and Haiku 5.5 return HTTP 400 on a non-default one, and the API default (1.0) is what
     # adaptive thinking requires on the older models. See decisions/temperature_removed.md.
 
-    # Models whose effort scale stops at `high` (`xhigh` arrived with Opus 4.7). Reached only via
-    # the Sonnet 5 → 4.6 fallback today; an `xhigh` request is clamped to `high` instead of a 400.
-    _NO_XHIGH_MODELS = ("claude-sonnet-4-6", "claude-opus-4-6")
+    # The version gates below read a model by family and version (`_model_version`), never by an exact id or a
+    # longest-prefix match: `claude-sonnet-5` is a prefix of every later Sonnet, so a prefix entry silently handed
+    # each new version an older model's parameters. A gate is either an exact version (a value valid on that
+    # version only) or an open-ended threshold (`since`): every later version behaves like the newest probed one.
+    # A model id of another shape (no family and version) takes no gate, as before. `_THINKING_MODELS` and
+    # `_DYNAMIC_SEARCH_MODELS` above are family gates with no version above the 4.x line, so a new version of a
+    # family inherits them by construction.
 
-    # Models that reject forced tool use (`tool_choice` any/tool → 400). For these a forced
-    # request degrades to `auto`, the provider's documented replacement.
-    _NO_FORCED_TOOL_MODELS = ("claude-sonnet-5-5", "claude-opus-5-5",
-                              "claude-fable-5-1", "claude-fable-5-2")
+    # Effort `xhigh` per family, since the version that brought it (Opus 4.7; Sonnet 5). Below it the effort
+    # scale stops at `high` and `xhigh` is clamped to `high` instead of a 400 (reached via the Sonnet 5 → 4.6
+    # fallback and the 4.x rollback levers). Probed 2026-12-22: claude-sonnet-5-6 and claude-opus-5-6 accept it.
+    _XHIGH_SINCE = {"sonnet": (5, 0), "opus": (4, 7)}
 
-    # Same-provider model fallback: a brand-new model that flakes on a transient/capacity
-    # error (529/503/5xx) retries once on the next model down (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request propagates
-    # to the cross-provider (AgentExecutionContext) failover — keeping quality on Claude
-    # during a Sonnet 5 capacity blip. NOT applied to 4xx (a 400 is a real incompatibility we
-    # must surface, not mask). The instant rollback kill-switch is the CLAUDE_PERFORMANCE_MODEL
-    # env var (see __init__).
+    # Forced tool use (`tool_choice` any/tool) is rejected with a 400 from these versions on: such a request
+    # degrades to `auto`, the provider's documented replacement. Open-ended: the 5.5 / Fable 5.1 generation
+    # removed it and later versions keep it removed (probed 2026-12-22: claude-sonnet-5-6 and claude-opus-5-6
+    # answer 400 "tool_choice: type "tool" and "any" are not supported for this model."). `auto` is valid on
+    # every model, so a wrong guess here costs a weaker hint, never a failed request.
+    _FORCED_TOOL_REJECTED_SINCE = {"sonnet": (5, 5), "opus": (5, 5), "fable": (5, 1)}
+
+    # Same-provider model fallback: a model that flakes on a transient/capacity error (529/503/5xx) retries once
+    # on the model named here before the request propagates to the cross-provider (AgentExecutionContext)
+    # failover. One hop per request, never a chain walk. NOT applied to 4xx (a 400 is a real incompatibility we
+    # must surface, not mask). Keyed by exact id on purpose: the target is a choice of a concrete model and price;
+    # a model not listed has no same-provider retry. The 5.6 link is readiness only: no tier selects a 5.6 model,
+    # so it is reached only when a lever does (CLAUDE_PERFORMANCE_MODEL, a user's model_overrides); Sonnet 5.6 has
+    # no link (the cross-provider failover covers it). The instant rollback kill-switch is the
+    # CLAUDE_PERFORMANCE_MODEL env var (see __init__).
     _MODEL_FALLBACK = {
+        "claude-opus-5-6": "claude-sonnet-5-6",
         "claude-opus-5-5": "claude-sonnet-5-5",
         "claude-sonnet-5-5": "claude-sonnet-5",
         "claude-sonnet-5": "claude-sonnet-4-6",
     }
 
-    # The lowest thinking setting to send when the caller requests NO thinking effort, for
-    # models that think by default when `thinking` is omitted. Keeps the caller's "no thinking"
-    # intent (e.g. ConsolidationAgent with thinking_effort=None) without a surprise token cost.
-    # LONGEST prefix wins: Sonnet 5.5 rejects `disabled` with a 400 — its floor is
-    # `between_tools` (no up-front thinking; valid at effort high or below, i.e. the default).
-    # Absent on purpose: Opus 5.5 / Fable — thinking cannot be turned off; omitted, they run
-    # adaptive at their default effort.
+    # What to send when the caller requests NO thinking effort (thinking=None) on a model that thinks by default.
+    # Exact versions with an off-setting of their own: Sonnet 5.0 `disabled`; Sonnet 5.5 `between_tools` (it
+    # rejects `disabled`; `between_tools` is valid at effort high or below, i.e. the default).
     _THINKING_OFF = {
-        "claude-sonnet-5-5": {"type": "between_tools"},
-        "claude-sonnet-5": {"type": "disabled"},
+        ("sonnet", (5, 5)): {"type": "between_tools"},
+        ("sonnet", (5, 0)): {"type": "disabled"},
     }
+    # From these versions on thinking cannot be turned off, and the lowest setting is adaptive thinking at effort
+    # `low`: the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools` (probed 2026-12-22:
+    # "thinking.type.between_tools is not supported for this model. Use thinking.type.adaptive and to minimize
+    # thinking, set output_config.effort to low"), the closest to the caller's "no thinking". Open-ended: a later
+    # Sonnet or Opus gets the same. Any other model (Opus 5.5 and older, Fable, Haiku) gets `thinking` omitted, as
+    # before: Opus 5.5, Fable and Haiku 5.5 run adaptive at their default effort, the older models run without.
+    _THINKING_OFF_LOW_EFFORT_SINCE = {"sonnet": (5, 6), "opus": (5, 6)}
 
     # ========================================================================
     # NEW Provider Refactor Session 7: Provider capability declaration
@@ -423,7 +457,7 @@ class ClaudeAdapter(LLMPort):
         #    string, unparsed (the shared parser handles it downstream). Grammar + thinking + tools
         #    made Sonnet 5.5 loop on filler tool calls; the string tool removes the trigger. Story:
         #    decisions/claude_deliver_response_string_tool.md.
-        # `tool_choice` stays `auto` on both: Sonnet/Opus 5.5 and Fable reject forced tool use.
+        # `tool_choice` stays `auto` on both: Sonnet/Opus 5.5+ and Fable 5.1+ reject forced tool use.
         # Computed after the grounding block, but it requires grounding off, so claude_tools here holds
         # only the client tools (same list the spec's "right after _convert_tools" trigger sees).
         deliver_path = (
@@ -506,7 +540,8 @@ class ClaudeAdapter(LLMPort):
                             create_kwargs.get("tool_choice"))
 
         if _use_dynamic_search:
-            llm_response = await self._grounded_stream_loop(create_kwargs)
+            async def _serve_once() -> Optional[LLMResponse]:
+                return await self._grounded_stream_loop(create_kwargs)
         else:
             request_timeout = request.timeout
 
@@ -565,43 +600,76 @@ class ClaudeAdapter(LLMPort):
                         raise LLMClientError(str(e), http_status=status) from e
                     raise
 
-            try:
-                response = await _attempt(create_kwargs)
-            except (LLMServerError, LLMUnavailableError) as e:
-                # Same-provider model fallback: a transient/capacity error on a brand-new
-                # model (Sonnet 5) retries once on the next model down (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
-                # propagates to the cross-provider failover. 4xx client errors are NOT caught
-                # here — real incompatibilities surface instead of being masked.
-                fallback_model = self._MODEL_FALLBACK.get(model_name)
-                if fallback_model is None or request.prefill_only:
-                    # A keep-alive on another model would write a cache nobody reads (caches are per model).
-                    raise
-                logger.warning(
-                    "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
-                    model_name, e, fallback_model,
+            async def _serve(kwargs: dict) -> Any:
+                """The request on its model, then once on the same-provider fallback model on a transient error."""
+                try:
+                    return await _attempt(kwargs)
+                except (LLMServerError, LLMUnavailableError) as e:
+                    # Same-provider model fallback: a transient/capacity error retries once on the
+                    # model `_MODEL_FALLBACK` names (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
+                    # propagates to the cross-provider failover. 4xx client errors are NOT caught
+                    # here — real incompatibilities surface instead of being masked.
+                    fallback_model = self._MODEL_FALLBACK.get(model_name)
+                    if fallback_model is None or request.prefill_only:
+                        # A keep-alive on another model would write a cache nobody reads (caches are per model).
+                        raise
+                    logger.warning(
+                        "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
+                        model_name, e, fallback_model,
+                    )
+                    kwargs["model"] = fallback_model
+                    # Thinking, sampling and tool_choice are model-dependent — recompute them for
+                    # the fallback (Sonnet 5.5 needs `between_tools`, Sonnet 5 rejects it). output_config keeps
+                    # whatever the primary built: format on the native path, none on the deliver path.
+                    for key in ("thinking", "tool_choice"):
+                        kwargs.pop(key, None)
+                    fallback_params = self._model_dependent_params(
+                        fallback_model, thinking_effort or None,
+                        force_tool_use=bool(force_tool_use and claude_tools),
+                    )
+                    # Merge, not replace: keep the primary's output_config (format on the native
+                    # path, none on the deliver path), take the fallback's (possibly clamped) effort.
+                    output_config = {k: v for k, v in (kwargs.get("output_config") or {}).items()
+                                     if k != "effort"}
+                    output_config.update(fallback_params.pop("output_config", {}))
+                    if output_config:
+                        kwargs["output_config"] = output_config
+                    else:
+                        kwargs.pop("output_config", None)
+                    kwargs.update(fallback_params)
+                    return await _attempt(kwargs)
+
+            async def _serve_once() -> Optional[LLMResponse]:
+                response = await _serve(dict(create_kwargs))
+                if getattr(response, "stop_reason", None) == _SCHEMA_ENFORCEMENT_FAILED:
+                    return None
+                return self._parse_response(response, deliver_path=deliver_path)
+
+        # `schema_enforcement_failed` (models after 5.5): HTTP 200 with the output not matching the response schema;
+        # `content` may be empty, cut-off JSON or absent. The provider's guidance
+        # (platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches): discard the
+        # response (no text, no tool calls, nothing into history), send the same request once more, and log a
+        # repeat instead of dropping it. The repeat raises LLMServerError, as the grammar-compilation timeout does: a
+        # constrained-decoding fault on the provider's side, so the agent's failover path serves the turn elsewhere,
+        # and a chronic recurrence trips the breaker, which alerts.
+        llm_response = await _serve_once()
+        if llm_response is None:
+            logger.warning(
+                "[ClaudeAdapter] event=schema_enforcement_failed attempt=1 model=%s "
+                "— response discarded, sending the same request again",
+                model_name,
+            )
+            llm_response = await _serve_once()
+            if llm_response is None:
+                logger.error(
+                    "[ClaudeAdapter] event=schema_enforcement_failed attempt=2 model=%s "
+                    "— the output did not match the schema twice; failing the call",
+                    model_name,
                 )
-                create_kwargs["model"] = fallback_model
-                # Thinking, sampling and tool_choice are model-dependent — recompute them for
-                # the fallback (Sonnet 5 rejects 5.5's `between_tools`). output_config keeps
-                # whatever the primary built: format on the native path, none on the deliver path.
-                for key in ("thinking", "tool_choice"):
-                    create_kwargs.pop(key, None)
-                fallback_params = self._model_dependent_params(
-                    fallback_model, thinking_effort or None,
-                    force_tool_use=bool(force_tool_use and claude_tools),
+                raise LLMServerError(
+                    f"schema_enforcement_failed twice on {model_name}: the output never matched the response schema",
+                    http_status=200,
                 )
-                # Merge, not replace: keep the primary's output_config (format on the native
-                # path, none on the deliver path), take the fallback's (possibly clamped) effort.
-                output_config = {k: v for k, v in (create_kwargs.get("output_config") or {}).items()
-                                 if k != "effort"}
-                output_config.update(fallback_params.pop("output_config", {}))
-                if output_config:
-                    create_kwargs["output_config"] = output_config
-                else:
-                    create_kwargs.pop("output_config", None)
-                create_kwargs.update(fallback_params)
-                response = await _attempt(create_kwargs)
-            llm_response = self._parse_response(response, deliver_path=deliver_path)
 
         return llm_response
 
@@ -616,7 +684,8 @@ class ClaudeAdapter(LLMPort):
         same-provider fallback model, so each request carries values its model accepts."""
         params: dict = {}
         thinking_param: Optional[dict] = None
-        if effort == "xhigh" and model_name.startswith(self._NO_XHIGH_MODELS):
+        version = _model_version(model_name)
+        if effort == "xhigh" and self._since(version, self._XHIGH_SINCE) is False:
             effort = "high"
         if effort and self.takes_adaptive_thinking(model_name):
             thinking_param = {"type": "adaptive"}
@@ -624,8 +693,14 @@ class ClaudeAdapter(LLMPort):
             logger.info(
                 f"[ClaudeAdapter] Adaptive thinking enabled, effort={effort}, model={model_name}"
             )
+        elif not effort and self._since(version, self._THINKING_OFF_LOW_EFFORT_SINCE) is True:
+            thinking_param = {"type": "adaptive"}
+            params["output_config"] = {"effort": "low"}
+            logger.info(f"[ClaudeAdapter] Thinking cannot be off: adaptive at effort low "
+                        f"(no effort requested), model={model_name}")
         elif not effort:
-            thinking_param = self._thinking_off_param(model_name)
+            off = self._THINKING_OFF.get(version) if version else None
+            thinking_param = dict(off) if off else None
             if thinking_param:
                 logger.info(
                     f"[ClaudeAdapter] Thinking {thinking_param['type']} "
@@ -634,13 +709,22 @@ class ClaudeAdapter(LLMPort):
         if thinking_param:
             params["thinking"] = thinking_param
         if force_tool_use:
-            # Forced tool use is incompatible with thinking, and rejected outright by the
-            # 5.5 / Fable 5.x generation — `auto` is the documented fallback for both.
-            forced_ok = not thinking_param and not any(
-                m in model_name for m in self._NO_FORCED_TOOL_MODELS
-            )
+            # Forced tool use is incompatible with thinking, and rejected outright from the
+            # 5.5 / Fable 5.1 generation on — `auto` is the documented fallback for both.
+            rejected = self._since(version, self._FORCED_TOOL_REJECTED_SINCE) is True
+            forced_ok = not thinking_param and not rejected
             params["tool_choice"] = {"type": "any" if forced_ok else "auto"}
         return params
+
+    @staticmethod
+    def _since(
+        version: Optional[Tuple[str, Tuple[int, int]]], since: Dict[str, Tuple[int, int]],
+    ) -> Optional[bool]:
+        """Whether a parsed model is at or past its family's version in `since`; None when the id did not parse or
+        `since` does not name its family (the gate then does not apply)."""
+        if version is None or version[0] not in since:
+            return None
+        return version[1] >= since[version[0]]
 
     @staticmethod
     def _raise_on_refusal(response: Any) -> None:
@@ -657,12 +741,7 @@ class ClaudeAdapter(LLMPort):
                      getattr(response, "model", "?"), category, explanation)
         raise LLMRefusalError(f"refusal (category={category}): {explanation or 'no explanation'}")
 
-    def _thinking_off_param(self, model_name: str) -> Optional[dict]:
-        """Lowest thinking setting for a model that thinks by default (longest prefix wins)."""
-        matches = [(len(p), v) for p, v in self._THINKING_OFF.items() if model_name.startswith(p)]
-        return dict(max(matches, key=lambda m: m[0])[1]) if matches else None
-
-    async def _grounded_stream_loop(self, create_kwargs: dict) -> LLMResponse:
+    async def _grounded_stream_loop(self, create_kwargs: dict) -> Optional[LLMResponse]:
         """
         Streaming loop for use_grounding=True calls.
 
@@ -673,6 +752,9 @@ class ClaudeAdapter(LLMPort):
 
         Pattern mirrors ClaudeDeepResearchRunnerAgent._call_with_overload_retry /
         _research_loop, scoped to the grounding use-case.
+
+        Returns None when a response stops on `schema_enforcement_failed`: the whole loop's output is discarded
+        and the caller sends the request again (see `generate_content`).
         """
         _MAX_PAUSE_TURNS = 20
 
@@ -734,6 +816,8 @@ class ClaudeAdapter(LLMPort):
                 total_cache_creation_1h += _cache_write_1h_tokens(response.usage)
 
             self._raise_on_refusal(response)
+            if response.stop_reason == _SCHEMA_ENFORCEMENT_FAILED:
+                return None    # discarded whole, continuations included; the caller sends the request again
             accumulated_content.extend(response.content)
 
             if response.stop_reason == "end_turn":

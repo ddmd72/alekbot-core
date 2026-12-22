@@ -1997,6 +1997,185 @@ async def test_xhigh_clamped_to_high_on_the_sonnet_4_6_fallback():
 
 
 # ============================================================================
+# Version gates: a model is read by family and version, so a new version never inherits an older
+# model's exact-version parameters (the `claude-sonnet-5` prefix trap). 5.6 facts probed 2026-12-22:
+# Sonnet 5.6 400s on `between_tools`; both 5.6 models 400 on forced tool_choice and accept xhigh.
+# claude-sonnet-5-7 / claude-opus-6 are not real models: they stand for "the next version".
+# ============================================================================
+
+
+async def _version_gate_kwargs(model, **request_kwargs):
+    adapter = ClaudeAdapter(api_key="test-key")
+    captured = {}
+    adapter.client.messages.stream = _capturing_stream(
+        captured, _make_claude_cm(_make_sdk_tool_response("search_memory", {"q": "x"})))
+    await adapter.generate_content(
+        request=LLMRequest(model_name=model, system_instruction="test", messages=_MESSAGES, **request_kwargs)
+    )
+    return captured
+
+
+@pytest.mark.parametrize("model, expected_choice", [
+    ("claude-sonnet-5-6", "auto"),
+    ("claude-opus-5-6", "auto"),
+    ("claude-sonnet-5-7", "auto"),
+    ("claude-opus-6", "auto"),
+    ("claude-fable-5-3", "auto"),
+    ("claude-sonnet-4-6", "any"),
+    ("claude-opus-5", "any"),
+    ("claude-fable-5", "any"),
+    ("claude-haiku-5-5", "any"),
+    ("claude-haiku-4-5-20251001", "any"),
+])
+@pytest.mark.asyncio
+async def test_forced_tool_use_follows_the_family_version_gate(model, expected_choice):
+    captured = await _version_gate_kwargs(model, tools=_TOOLS, force_tool_use=True)
+    assert captured["tool_choice"] == {"type": expected_choice}
+
+
+@pytest.mark.parametrize("model, expected_effort", [
+    ("claude-sonnet-5-6", "xhigh"),
+    ("claude-opus-5-6", "xhigh"),
+    ("claude-opus-6", "xhigh"),
+    ("claude-opus-4-7", "xhigh"),
+    ("claude-opus-4-6", "high"),
+    ("claude-sonnet-4-6", "high"),
+])
+@pytest.mark.asyncio
+async def test_xhigh_is_clamped_only_below_the_version_that_brought_it(model, expected_effort):
+    captured = await _version_gate_kwargs(model, thinking="xhigh")
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": expected_effort}
+
+
+@pytest.mark.asyncio
+async def test_opus_5_6_falls_back_to_sonnet_5_6_on_a_mid_stream_overload_with_its_own_thinking_setting():
+    primary, fallback = "claude-opus-5-6", "claude-sonnet-5-6"
+    low_floor = {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    exc = _FakeAPIStatusError(
+        "{'type':'error','error':{'type':'overloaded_error','message':'Overloaded'}}",
+        status_code=None,
+    )
+
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("model") == primary:
+            return _make_raising_cm(exc)
+        return _make_claude_cm(_make_sdk_response("recovered"))
+
+    adapter.client.messages.stream = stream
+    result = await adapter.generate_content(request=LLMRequest(model_name=primary, messages=_MESSAGES))
+    assert [c["model"] for c in calls] == [primary, fallback]
+    for call in calls:
+        assert {k: call[k] for k in ("thinking", "output_config") if k in call} == low_floor
+    assert result.text == "recovered"
+
+
+# 5.6 readiness (no tier selects a 5.6 model yet): "no thinking" on a model whose thinking cannot be turned off is
+# adaptive at effort low (the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools`); Opus 5.6 falls
+# back to Sonnet 5.6 and Sonnet 5.6 has no same-provider fallback, so a 5.6 request never retries on a 5.5 model.
+
+
+@pytest.mark.parametrize("model, expected_thinking, expected_output_config", [
+    ("claude-sonnet-5-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-opus-5-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-sonnet-5-7", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-opus-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-sonnet-5-5", {"type": "between_tools"}, None),
+    ("claude-sonnet-5", {"type": "disabled"}, None),
+    ("claude-opus-5-5", None, None),
+    ("claude-fable-5-2", None, None),
+    ("claude-haiku-5-5", None, None),
+    ("claude-sonnet-4-6", None, None),
+])
+@pytest.mark.asyncio
+async def test_no_thinking_on_an_always_thinking_5_6_model_is_adaptive_at_low_effort(
+    model, expected_thinking, expected_output_config,
+):
+    captured = await _version_gate_kwargs(model)
+    assert captured.get("thinking") == expected_thinking
+    if expected_output_config is None:
+        assert "output_config" not in captured
+    else:
+        assert captured["output_config"] == expected_output_config
+
+
+@pytest.mark.asyncio
+async def test_explicit_effort_on_5_6_is_not_replaced_by_the_low_floor():
+    captured = await _version_gate_kwargs("claude-sonnet-5-6", thinking="high")
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": "high"}
+
+
+@pytest.mark.asyncio
+async def test_consolidation_request_shape_on_sonnet_5_6():
+    """Consolidation's request (tools, no schema, CONSOLIDATION.thinking_effort, its max_tokens) sent to Sonnet 5.6,
+    should the pin ever name it: adaptive at the configured effort, `auto` tool choice, no forced tool and no output
+    format. The model is an input here; which model the pin names is test_consolidation_model_setup.py's."""
+    from src.infrastructure.agent_config import CONSOLIDATION
+    captured = await _version_gate_kwargs(
+        "claude-sonnet-5-6", tools=_TOOLS, max_tokens=CONSOLIDATION.max_tokens,
+        thinking=CONSOLIDATION.thinking_effort or None,
+    )
+    assert captured["model"] == "claude-sonnet-5-6"
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": CONSOLIDATION.thinking_effort}
+    assert "tool_choice" not in captured
+    assert [t["name"] for t in captured["tools"]] == [t["name"] for t in _TOOLS]
+
+
+@pytest.mark.parametrize("primary, fallback, primary_kwargs, fallback_kwargs", [
+    ("claude-opus-5-6", "claude-sonnet-5-6",
+     {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
+     {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+    ("claude-opus-5-5", "claude-sonnet-5-5", {}, {"thinking": {"type": "between_tools"}}),
+])
+@pytest.mark.asyncio
+async def test_same_provider_fallback_stays_within_the_models_generation(
+    primary, fallback, primary_kwargs, fallback_kwargs,
+):
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    exc = _FakeAPIStatusError("server error", status_code=500)
+
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("model") == primary:
+            return _make_raising_cm(exc)
+        return _make_claude_cm(_make_sdk_response("recovered"))
+
+    adapter.client.messages.stream = stream
+    result = await adapter.generate_content(request=LLMRequest(model_name=primary, messages=_MESSAGES))
+    assert [c["model"] for c in calls] == [primary, fallback]
+    for call, expected in ((calls[0], primary_kwargs), (calls[1], fallback_kwargs)):
+        assert {k: call[k] for k in ("thinking", "output_config") if k in call} == expected
+    assert result.text == "recovered"
+
+
+@pytest.mark.parametrize("exc", [
+    _FakeAPIStatusError("server error", status_code=500),
+    _FakeAPIStatusError("{'type':'error','error':{'type':'overloaded_error','message':'Overloaded'}}",
+                        status_code=None),
+], ids=["5xx", "mid_stream_overload"])
+@pytest.mark.asyncio
+async def test_sonnet_5_6_has_no_same_provider_fallback(exc):
+    """A transient error on Sonnet 5.6 propagates to the cross-provider failover: no retry on a 5.5 model."""
+    adapter = ClaudeAdapter(api_key="test-key")
+    models = []
+
+    def stream(**kwargs):
+        models.append(kwargs["model"])
+        return _make_raising_cm(exc)
+
+    adapter.client.messages.stream = stream
+    with pytest.raises(LLMServerError):
+        await adapter.generate_content(request=LLMRequest(model_name="claude-sonnet-5-6", messages=_MESSAGES))
+    assert models == ["claude-sonnet-5-6"]
+
+
+# ============================================================================
 # Safety-classifier refusals (stop_reason="refusal", HTTP 200)
 # ============================================================================
 
@@ -2037,6 +2216,76 @@ async def test_refusal_does_not_trigger_same_provider_fallback():
         await adapter.generate_content(
             request=LLMRequest(model_name="claude-sonnet-5-5", messages=_MESSAGES))
     assert models == ["claude-sonnet-5-5"]
+
+
+# ============================================================================
+# stop_reason="schema_enforcement_failed" (HTTP 200; models after 5.5): the response is discarded and the same
+# request is sent once more; a second failure is an LLMServerError (the failover path).
+# ============================================================================
+
+_SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+
+
+def _schema_failed_response():
+    """A failed response with a cut JSON text and a tool call: neither may reach the caller."""
+    text = MagicMock()
+    text.type = "text"
+    text.text = '{"a": '
+    call = MagicMock()
+    call.type = "tool_use"
+    call.name = "search_memory"
+    call.input = {"q": "x"}
+    call.id = "call_failed"
+    response = _make_sdk_response()
+    response.content = [text, call]
+    response.stop_reason = "schema_enforcement_failed"
+    return response
+
+
+def _scripted_stream(calls, responses):
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        return _make_claude_cm(responses[len(calls) - 1])
+    return stream
+
+
+@pytest.mark.parametrize("use_grounding", [False, True])
+@pytest.mark.asyncio
+async def test_schema_enforcement_failed_is_discarded_and_the_same_request_sent_again(use_grounding, caplog):
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    ok = _make_sdk_response('{"a": 1}')
+    ok.stop_reason = "end_turn"
+    adapter.client.messages.stream = _scripted_stream(calls, [_schema_failed_response(), ok])
+    with caplog.at_level("WARNING"):
+        result = await adapter.generate_content(request=LLMRequest(
+            model_name="claude-sonnet-5-6", messages=_MESSAGES, response_schema=_SCHEMA,
+            use_grounding=use_grounding,
+        ))
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+    assert result.text == '{"a": 1}'
+    assert result.tool_calls == []
+    assert "call_failed" not in repr(result.raw_content)
+    lines = [r.getMessage() for r in caplog.records if "schema_enforcement_failed" in r.getMessage()]
+    assert len(lines) == 1 and "claude-sonnet-5-6" in lines[0]
+
+
+@pytest.mark.parametrize("use_grounding", [False, True])
+@pytest.mark.asyncio
+async def test_schema_enforcement_failed_twice_raises_the_failover_error(use_grounding, caplog):
+    """Two failures: an LLMServerError (a FAILOVER_TRIGGER_TYPES member), logged, after exactly two requests on
+    the same model (no same-provider model fallback: Opus 5.6 would otherwise go to Sonnet 5.6)."""
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    adapter.client.messages.stream = _scripted_stream(calls, [_schema_failed_response(), _schema_failed_response()])
+    with caplog.at_level("WARNING"), pytest.raises(LLMServerError, match="schema_enforcement_failed"):
+        await adapter.generate_content(request=LLMRequest(
+            model_name="claude-opus-5-6", messages=_MESSAGES, response_schema=_SCHEMA,
+            use_grounding=use_grounding,
+        ))
+    assert [c["model"] for c in calls] == ["claude-opus-5-6", "claude-opus-5-6"]
+    assert any(r.levelname == "ERROR" and "schema_enforcement_failed" in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.asyncio

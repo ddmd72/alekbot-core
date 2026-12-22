@@ -7,6 +7,8 @@ from src.adapters.claude_adapter import ClaudeAdapter
 @pytest.mark.parametrize("model, expected", [
     ("claude-fable-5-2", True),
     ("claude-sonnet-5-5", True),
+    ("claude-sonnet-5-6", True),
+    ("claude-opus-5-6", True),
     ("claude-haiku-5-5", True),
     ("claude-haiku-4-5-20251001", False),
 ])
