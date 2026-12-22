@@ -28,6 +28,10 @@ def test_a_standing_from_a_step_that_does_not_conclude_is_kept_provisional():
     (Standing("tested", "epoch-1", "toy:retest_check"), Standing("stated", "epoch-1", "toy:shift"), True),
     (Standing("not_shown", "epoch-1", "toy:retest_check"), Standing("provisional", "epoch-1", "sitting"), True),
     (None, Standing("provisional", "epoch-1", "sitting"), True),
+    # Review: a non-concluder's provisional never replaces a concluded level within the epoch; a new epoch does,
+    # whoever writes in it.
+    (Standing("stated", "epoch-1", "toy:retest_check"), Standing("provisional", "epoch-1", "sitting"), False),
+    (Standing("tested", "epoch-1", "toy:retest_check"), Standing("stated", "epoch-2", "toy:retest_check"), True),
 ])
 def test_m3_replaces_within_an_epoch_only_with_equal_or_stronger_standing(current, proposed, replaces):
     assert m3_replaces(LEVEL, current, proposed) is replaces

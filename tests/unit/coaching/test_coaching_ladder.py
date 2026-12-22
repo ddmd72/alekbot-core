@@ -31,6 +31,8 @@ def test_the_comeback_line_is_the_exact_day_and_nothing_follows_it(days, expecte
 def test_contact_after_the_day_does_not_count_and_contact_on_it_is_no_silence():
     assert silence(LAST, (LAST, LAST + timedelta(days=2)), (), START) == Silence(0)
     assert ladder_step(silence(LAST, (LAST,), (), START), LADDER) is LadderStep.FULL
+    # A later contact never shortens the count of an earlier day (review: the case above passes unfiltered too).
+    assert silence(LAST + timedelta(days=3), (LAST, LAST + timedelta(days=5)), (), START) == Silence(3)
 
 
 def test_with_no_contact_the_count_starts_at_the_programmes_first_day():

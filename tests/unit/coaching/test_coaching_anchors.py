@@ -51,6 +51,14 @@ def test_an_interim_bound_for_does_not_end_the_plan_due():
     anchors = {"bound_for": with_record(Anchors(), interim)}
     assert anchors["bound_for"].by_step["plan"].id == "val-5"     # the plan step wrote it on the way
     assert exit_anchor(anchors, "plan") is None                   # its exit is the plan record, anchored by P10
+    # Review: the case above holds for any write (a record-kind exit is always None here); a step whose exit is an
+    # attribute shows the rule: its interim bound_for does not end its due, its exit write does.
+    anchors["bound_for"] = with_record(anchors["bound_for"], value("val-6", "bound_for", {"value": "plan"}, by="check",
+                                                                   minute=1))
+    assert exit_anchor(anchors, "check") is None
+    anchors["check_progress"] = with_record(Anchors(), value("val-7", "check_progress", {"value": "gained"},
+                                                              by="check", minute=2))
+    assert exit_anchor(anchors, "check").id == "val-7"
 
 
 def test_a_due_reads_only_the_exiting_steps_anchor_on_its_exit_write():

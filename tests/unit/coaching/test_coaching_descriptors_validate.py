@@ -74,6 +74,24 @@ NEGATIVE = [
      "exit write names undeclared attribute 'toy:mood'"),
     ("kernel exit", _plus("uses", StepUse("goals", "common", exit_write=ExitWrite("goals")), of="steps"),
      "a kernel step's exit write is the kernel's"),
+    # The refusals validation adds beside §5.5.10's list, each with its fixture (review).
+    ("within", _steps(type_steps=(replace(CLEAN.steps.type_steps[0], within="toy:shift"),)),
+     "within 'toy:shift' is no kernel step"),
+    ("concludes", _steps(type_steps=(replace(CLEAN.steps.type_steps[0], concludes=("toy:mood",)),)),
+     "concludes undeclared attribute 'toy:mood'"),
+    ("held without text", replace(CLEAN, boxes=(replace(CLEAN.boxes[0], texts=()),)), "a held box names its text"),
+    ("box evidence", replace(CLEAN, boxes=(replace(CLEAN.boxes[0], evidence_kinds=("toy:jump",)),)),
+     "box toy:session: undeclared evidence kind 'toy:jump'"),
+    ("step not run", _plus("uses", StepUse("toy:nap", "common"), of="steps"), "the type runs no such step"),
+    ("evidence source", _plus("evidence_kinds", EvidenceKind("toy:jump", (), ("radio",))),
+     "source 'radio' is not registered"),
+    ("modality", _plus("evidence_kinds", EvidenceKind("toy:jump", (), ("turn",), modalities=("sung",))),
+     "unknown modality 'sung'"),
+    ("client wait step", _steps(client_waits=(ClientWait("toy:nap", "toy:drill"),)), "unknown step 'toy:nap'"),
+    ("milestone checks", _steps(milestones=(replace(CLEAN.steps.milestones[0], checks="toy:kit"),)),
+     "neither the programme plan nor a unit plan"),
+    ("step collision", _steps(type_steps=CLEAN.steps.type_steps + (replace(CLEAN.steps.type_steps[1], id="review"),)),
+     "step 'review' collides with the kernel's"),
 ]
 
 

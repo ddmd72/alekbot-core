@@ -12,6 +12,7 @@ from src.domain.coaching.facts import Facts, TypeFacts, type_facts_problems
 from src.domain.coaching.names import Outcome, SittingStatus
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.sittings import NewSitting, advance, closed, open_decision, settle
+from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets
 from tests.fixtures.coaching_types import toy
 
@@ -72,6 +73,15 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     smaller = plan_day(replace(facts, contact_days=(DAY - timedelta(days=4),)), entry.switches,
                        registered_break_kinds(d.vocabulary), DAY - timedelta(days=20), None, SittingDay())
     assert smaller.smaller and session.compose(facts, smaller) == ("Practice smaller: drill-a, drill-b",)
+    # Review: the override is what decides. Two full silent days are smaller under the kernel's default, full under
+    # the toy's (3, 9); day 7 is no comeback under it, day 9 is.
+    two_silent = replace(facts, contact_days=(DAY - timedelta(days=3),))
+    kinds, start = registered_break_kinds(d.vocabulary), DAY - timedelta(days=20)
+    assert plan_day(two_silent, Switches(), kinds, start, None, SittingDay()).smaller
+    assert not plan_day(two_silent, entry.switches, kinds, start, None, SittingDay()).smaller
+    rows = [plan_day(replace(facts, contact_days=(DAY - timedelta(days=n),)), entry.switches, kinds, start, None,
+                     SittingDay()).row for n in (7, 9)]
+    assert rows == [DayRow.PRACTICE, DayRow.COMEBACK]
 
 
 def test_the_provider_is_refused_an_undeclared_name_or_a_wrong_type():
