@@ -497,3 +497,12 @@ async def test_an_opener_is_not_refused_for_what_moves_nothing_or_is_told_of_lat
 async def test_an_opener_with_no_pointer_to_read_opens(kit_db):
     cover = CoverWorld(kit_db)
     assert (await cover.open()).opened and "_pointer" not in cover.raw("coaching_current")
+
+
+async def test_a_line_the_plan_in_force_does_not_hold_is_refused_and_nothing_is_written(cover):
+    """The coach writes the line's id. Taken as given, a mistyped one would close `done` and move nothing, a next line
+    named at its close included: a lesson taught and never counted."""
+    for refused in (await cover.open(line=cover.line("u1:l9")),
+                    await cover.report(1, {**YES, "next_line": "u1:l2"}, line=cover.line("u1:l9"))):
+        assert isinstance(refused, str) and "u1:l1" in refused and "u1:l2" in refused       # the lines there are
+    assert cover.stored() == {} and cover.next_line() == "u1:l1"
