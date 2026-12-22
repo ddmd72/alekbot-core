@@ -10,7 +10,7 @@ from src.infrastructure.coaching_types.learning.learner_tool import build_learne
 from src.infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from src.infrastructure.workspace_tools import WorkspaceSession
 from tests.unit.infrastructure.test_project_catalogue_tools import TEMPLATE
-from tests.unit.services.test_workspace_service_catalogue_record import SETTING, TODAY, USER, World
+from tests.unit.coaching_types.learning.test_words_ledger_service import SETTING, TODAY, USER, World
 
 
 # --- learner_record (a Learning project's own tool) -------------------------------------------------------------------
@@ -116,7 +116,7 @@ def test_records_takes_items_with_the_single_calls_parameters_and_neither_shape_
 
 @pytest.fixture
 async def learner_world():
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     w = World()
     await w.sessions.create_project(USER, LEARNING_SLUG, "learning", SETTING)
     return w
@@ -125,11 +125,11 @@ async def learner_world():
 def _learner_handler(world, session, bind=None):
     from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     from src.infrastructure.coaching_types.learning.learner_tool import make_learner_record_handler
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     call = world.call(tools={LEARNER_RECORD_TOOL})
 
     async def record(name, args):
-        return await world.service.catalogue_record(call, LEARNING_SLUG, name, args, TODAY)
+        return await world.words.learner_record(call, LEARNING_SLUG, name, args, TODAY)
     return make_learner_record_handler(make_record_handler(record, session), bind)
 
 
@@ -139,7 +139,7 @@ def _learner_call(**args):
 
 
 def _learner_text(world, name):
-    from tests.unit.services.test_workspace_service_catalogue_record import LEARNING_SLUG
+    from tests.unit.coaching_types.learning.test_words_ledger_service import LEARNING_SLUG
     return world.store.live_text(USER, f"projects/{LEARNING_SLUG}/{name}")
 
 
