@@ -7,7 +7,8 @@ the user fresh too.
    programme with no root ends `sent` with nothing posted;
 2. runs `settle` (a failure is logged and the day goes on, as at a run's start: the next settle closes what is left)
    and reads the facts (`EngineReader`); **a failed read answers 500 before any turn starts** and moves the claim back
-   to `claimed`, so the queue retries; then mirrors the status (`StatusMirror`);
+   to `claimed`, so the queue retries: the facts, and every other read or call before `notify` (the user, the project,
+   the root, the client's programmes for the limit, `ensure_agents`); then mirrors the status (`StatusMirror`);
 3. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
    through the type's box (`day_message.composed`); `nothing`, or a row no box composes, ends `sent` with nothing
    posted, logged;
@@ -25,13 +26,13 @@ Public interface:
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Optional, Tuple, Union
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.day_message import composed, day_event
 from ...domain.coaching.day_message_texts import DAY_FRAME
-from ...domain.coaching.day_plan import DayRow, plan_day
+from ...domain.coaching.day_plan import DayPlan, DayRow, SittingDay, plan_day
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import AVAILABILITY, PAUSES, ClaimState
 from ...domain.coaching.projection import DocName
@@ -78,6 +79,16 @@ class _Day:
         return f"{self.user_id[:8]}:{self.slug}:{self.day.isoformat()}"
 
 
+@dataclass(frozen=True)
+class _Ready:
+    """What the day's post needs, once every read is done and the day is counted."""
+
+    plan: DayPlan
+    lines: Tuple[str, ...]
+    sitting: SittingDay
+    account_id: str
+
+
 class DayTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, reader: EngineReader, settle: Settle, mirror: Optional[StatusMirror],
@@ -106,13 +117,20 @@ class DayTask:
         if not await self._store.mark_day(run.user_id, run.slug, run.day, ClaimState.CLAIMED, ClaimState.STARTED):
             logger.info("[CoachingDay] %s: the claim is not waiting, nothing done", run.who)
             return {"skipped": "claim_not_waiting"}, 200
-        answer, status, back = await self._started(run)
+        try:
+            prepared = await self._prepare(run)
+        except Exception as e:      # §5.4.1 step 2: no turn started, so the queue retries the day
+            logger.error("[CoachingDay] %s not prepared: %s: %s; the queue retries", run.who, type(e).__name__, e,
+                         exc_info=True)
+            prepared = ({"error": "not_prepared"}, 500, True)
+        answer, status, back = prepared if isinstance(prepared, tuple) else await self._post(run, prepared)
         state = ClaimState.CLAIMED if back else ClaimState.SENT
         await self._store.mark_day(run.user_id, run.slug, run.day, ClaimState.STARTED, state)
         return answer, status
 
-    async def _started(self, run: _Day) -> Tuple[Dict[str, Any], int, bool]:
-        """The day after its claim moved to `started`: the answer, its status, and whether the claim goes back."""
+    async def _prepare(self, run: _Day) -> Union[Tuple[Dict[str, Any], int, bool], _Ready]:
+        """Everything before the turn: the final answer when the day posts nothing, else what the post needs. Any
+        read here that raises is answered 500 with the claim back to `claimed` (the caller)."""
         user = await self._users.get_user(run.user_id)
         project = await self._projects.get_project(run.user_id, run.slug)
         if user is None or not user.is_active:
@@ -147,22 +165,27 @@ class DayTask:
         lines = composed(entry.descriptor, facts, plan) if plan.row is not DayRow.NOTHING else ()
         if not lines:
             return self._nothing(run, f"row {plan.row.value}" + ("" if plan.row is DayRow.NOTHING else ", no box"))
+        lowest = await self._lowest_limit(run, user.config.timezone)
         try:
-            counted = await self._store.count_client_day(run.user_id, run.day, run.slug,
-                                                         await self._lowest_limit(run, user.config.timezone))
+            counted = await self._store.count_client_day(run.user_id, run.day, run.slug, lowest)
         except Exception as e:      # §9: the daily message is not sent; the next day is unaffected
             logger.error("[CoachingDay] %s the day was not counted: %s: %s; nothing sent", run.who, type(e).__name__,
                          e, exc_info=True)
             return {"skipped": "count_failed"}, 200, False
         if not counted:
             return self._nothing(run, f"row {plan.row.value} over the contact limit")
-        header, event_lines = day_event(plan, lines, sitting)
         await self._ensure_agents(run.user_id)
+        return _Ready(plan, lines, sitting, run.account_id or user.account_id or "")
+
+    async def _post(self, run: _Day, ready: _Ready) -> Tuple[Dict[str, Any], int, bool]:
+        """The day's run through `notify`; from here a failure is final (one lost beats one doubled)."""
+        header, event_lines = day_event(ready.plan, ready.lines, ready.sitting)
         result = await self._notify(
-            user_id=run.user_id, account_id=run.account_id or user.account_id or "", system_alert=DAY_FRAME,
+            user_id=run.user_id, account_id=ready.account_id, system_alert=DAY_FRAME,
             kind=NotificationKind.REMINDER, agent_id_override=f"smart_response_agent_{run.user_id}",
             suppress_transient_retry=True, origin_detail=ORIGIN_DETAIL, project_slug=run.slug, framing_suffix="",
             turn_event=TurnEvent(header, event_lines))
+        plan = ready.plan
         logger.info("[CoachingDay] %s: row %s lines %s smaller %s delivered %s", run.who, plan.row.value,
                     ",".join(line.value for line in plan.lines) or "-", plan.smaller, result.delivered)
         if is_retryable_failure(result):

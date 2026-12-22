@@ -15,7 +15,8 @@ unbound (ruling 15: no workroom, no day run):
    fails or a claim released by a failed enqueue is taken by the next tick of the same client day;
 4. enqueues `coaching_day` with the payload `{user_id, account_id, slug, day}` under the dedup key
    `coaching_day:<user>:<slug>:<day>` (a queue call that errored after creating the task cannot yield a second one);
-   a failed enqueue moves the claim `claimed → released`.
+   a failed enqueue moves the claim `claimed → released`, and so does an enqueue the queue answers with no task (the
+   name is taken: an earlier attempt's task, see `_programme`), so a later tick enqueues again once the name is free.
 A failure of one programme is logged and the others go on. Answers the counts, 200.
 
 Public interface:
@@ -70,7 +71,8 @@ class DayTickTask:
         if not self._registry.descriptors():
             return {"skipped": "no_coaching_type"}, 200
         now = self._clock()
-        counts = {"programmes": 0, "enqueued": 0, "claimed_before": 0, "not_yet": 0, "no_window": 0, "failed": 0}
+        counts = {"programmes": 0, "enqueued": 0, "claimed_before": 0, "not_yet": 0, "no_window": 0, "name_taken": 0,
+                  "failed": 0}
         for listed in await self._users.list_users():
             user = await self._users.get_user(listed.user_id)      # fresh: the lock may have landed since the list
             if user is None or not user.is_active or not user.account_id:
@@ -108,7 +110,7 @@ class DayTickTask:
         if claim is None:
             return "claimed_before"
         try:
-            await self._dispatch.enqueue_worker_task(
+            name = await self._dispatch.enqueue_worker_task(
                 "coaching_day",
                 {"user_id": user.user_id, "account_id": user.account_id, "slug": project.slug,
                  "day": day.isoformat()},
@@ -118,5 +120,14 @@ class DayTickTask:
                          type(e).__name__, e, exc_info=True)
             await self._store.mark_day(user.user_id, project.slug, day, ClaimState.CLAIMED, ClaimState.RELEASED)
             return "failed"
+        if name is None:
+            # The queue already holds the name (it dedupes a name for about an hour after its task ran): the task of
+            # an earlier attempt, which found the claim released and did nothing, or one still queued. Release again,
+            # so a later tick re-enqueues once the name is free; a task still queued finds the claim released and
+            # posts nothing, so the day posts at most once whichever runs.
+            logger.warning("[CoachingTick] %s: the day %s's task name is taken; released for a later tick", who,
+                           day.isoformat())
+            await self._store.mark_day(user.user_id, project.slug, day, ClaimState.CLAIMED, ClaimState.RELEASED)
+            return "name_taken"
         logger.info("[CoachingTick] %s: day %s enqueued (attempt %d)", who, day.isoformat(), claim.attempt)
         return "enqueued"

@@ -242,3 +242,25 @@ async def test_a_day_whose_programme_stopped_running_since_the_claim_posts_nothi
     answer, status = await world.day_task(world.payload(), {})
     assert (answer, status) == ({"skipped": why}, 200)
     assert world.notify.calls == [] and _sent(world) == ClaimState.SENT.value
+
+
+@pytest.mark.parametrize("target, name", [
+    ("users", "get_user"), ("projects", "get_project"), ("store", "read_root"), ("projects", "list_projects"),
+    ("day_task", "_ensure_agents")])
+async def test_any_read_before_the_turn_that_fails_answers_500_and_the_retry_sends_the_day(world, monkeypatch,
+                                                                                          target, name):
+    """R1 (§5.4.1 step 2): every read or call before `notify` fails like the facts read: 500, the claim back at
+    `claimed`, nothing posted; the queue's retry then sends the day."""
+    await world.programme()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("toy read failed")
+
+    monkeypatch.setattr(getattr(world, target), name, broken)
+    answer, status = await world.run_day()
+    assert (answer, status) == ({"error": "not_prepared"}, 500)
+    assert world.notify.calls == [] and _sent(world) == ClaimState.CLAIMED.value
+    monkeypatch.undo()
+    retried, status = await world.day_task(world.payload(), {})
+    assert (retried, status) == ({"row": "practice", "delivered": True}, 200)
+    assert world.notify.lines == PRACTICE and _sent(world) == ClaimState.SENT.value and world.counted() == [SLUG]
