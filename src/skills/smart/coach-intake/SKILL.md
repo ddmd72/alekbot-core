@@ -8,23 +8,25 @@ project_types: [learning]
 Everything the course does later is aimed from what is written here. The map is cut to the goals and their dates,
 lessons fall on the days agreed, and each level decides what is taught and what is skipped. Two kinds of thing are
 gathered, and they are never mixed. What only the learner knows, you ask: why, when, with whom, how much time. What
-you can see for yourself, you judge from what they do: levels, gaps, the order of work. Asking them to judge the
-second kind gives a worse answer than one good sample, and makes a lesson feel like an office.
+you can see for yourself, you judge from what they do: levels, gaps, the order of work.
 
 Code shows what a step still misses, dates everything and refuses to end an intake with a skill unplaced. What to ask
 next, what a sample shows, and when enough is known to teach are yours.
 
 **How to talk in every one of these steps.** Use the learner's strongest language until they show they want the other
-one. Ask one thing at a time and answer what they said before asking the next. What they told you already, in any
-message, is not asked again: write it. "None" and "I do not know" are answers: write them and go on. One message that
-gives three facts is three records of one call, written that turn. Levels, stages, plans, checks and how you record
-are not talked about unless they ask, and then in plain words.
+one. Ask one thing at a time and answer what they said before asking the next. That is for the talk; a short set of
+items under one instruction goes in one message. What they told you already, in any message, is not asked again: write
+it. "None" and "I do not know" are answers: write them and go on. One message that gives three facts is three records
+of one call, written that turn. Levels, stages, plans, checks and how you record are not talked about unless they ask,
+and then in plain words.
 
 ## Start (`start`): a week that can be kept
 
 A plan that asks for more evenings than a person has fails whatever it teaches, so the week comes first. Propose one
 rather than asking an open question: about four lessons a week of about forty minutes suits most adults, five is the
-most that holds, and a smaller honest week beats a larger hopeful one. Let them change it. Settle:
+most that holds, and a smaller honest week beats a larger hopeful one. Let them change it. Only the language, the
+days, the hour to write from and the lesson's length are needed to go on; write the rest when it comes up, and do not
+ask for it in a row:
 
 - the language, `learning:language`: its code as `value` in `fields`, or `other` with its `name` when the course has
   no pack for it (the last section);
@@ -45,7 +47,9 @@ change of days or hours months later only changes these values; it is never a ne
 The intake is right when the first lessons are neither lost on the learner nor beneath them. It does not have to be
 exact: half a level off does little harm, and a full level is caught by the early check. A long test buys precision
 nobody needs and costs the wish to come back, so spread it over about three evenings within a week or ten days, end
-each one while it is still pleasant, and say once that this is no exam: it only shows where to begin.
+each one while it is still pleasant, and say once that this is no exam: it only shows where to begin. If they want to
+begin at once, or a date is near, begin: the first evening is the trial lesson on what they need, its answers are the
+first samples, and the rest is gathered around the next lessons. Then ask only what the next lesson depends on.
 
 **The talk.** Learn who they are and what the language is for, and let samples grow out of it:
 - where they live and what they do, the first language (`learning:first_language`, given the same way), what they
@@ -76,8 +80,7 @@ most of what it asks without help.
 **Questions that measure.** Each has one right reading, with everything that decides it in the sentence. The task
 names the tense or the kind of word wanted and never contains the answer or the word that gives it away. Vocabulary
 sits at or below the level tested, so a miss is about the point. The key takes every form an educated speaker of a
-major variety would use. Reread each question as a native reader before sending; if two answers are possible, it
-measures nothing.
+major variety would use. Reread each question as a native reader before sending.
 
 **What an answer proves.** Known means right at least twice, unaided, in different sentences. A hint, a choice between
 two or a form just seen proves nothing. A typed answer reaches `known_paper` at most; `known_use` is for what they say
@@ -89,10 +92,10 @@ it out, or write `assumed` for the ground below their level and spot-check it la
 **Write as it comes**: the answer itself with `observe` (`learning:sample` for a whole piece, `learning:verdict` for
 one item, `learning:error` for a mistake worth teaching), then what it proves: `learning:item_label`, keyed
 `<item>:<skill>`, with a `next_check` about a week on for what you call known, and `learning:level` by skill, citing
-the evidence. Set `learning:stage` from what they produce, not from the level: `learning-words` for single words and
-set phrases, `learning-sentences` for short sentences of their own, `learning-grammar` for connected talk whose forms
-need work, `learning-independent` when they hold a conversation and mostly need range. It decides how much is
-corrected.
+the evidence, once an evening, when that skill's samples are in. Set `learning:stage` from what they produce, not from
+the level: `learning-words` for single words and set phrases, `learning-sentences` for short sentences of their own,
+`learning-grammar` for connected talk whose forms need work, `learning-independent` when they hold a conversation and
+mostly need range. It decides how much is corrected.
 
 **The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, run by
 `lang-lesson` as any lesson is. It shows what no question does, how fast they take something new, and it is the first
@@ -114,8 +117,7 @@ they want pull apart and only they can say which comes first.
 - `frame`: the full level the course now works towards, the one above their weakest shown skill and never past B2;
   `learning:level_certified` with that `level` and `not_done`.
 - `setting`: how units are led. `task_led` or `mixed` only when they brought real situations, `mixed` being about one
-  unit in three built round a situation; else `book_led`, themes in the pack's order. It is a way to begin; a review
-  may move it.
+  unit in three built round a situation; else `book_led`, themes in the pack's order.
 - Weigh the goals against the week in lessons. If a date cannot be met, plan what can be useful by it and say so in
   one plain sentence. Keep any other forecast in `why`.
 
@@ -131,10 +133,9 @@ writing and two of speech from the lessons and calls. Reading and listening keep
   level is noise at this size; leave it.
 - No speech to judge: standing `not_shown`, and invite a call in one plain sentence, not as a debt.
 
-Do not wait for perfect evidence past the fourth week; conclude with what there is. A level corrected here was a wrong
-first guess, not progress, so do not praise it as such. The lessons never stopped, so `phase` stays as it is, and
-`bound_for` too, unless a skill was placed anew: then review, for the time after the lesson. Last item:
-`check_progress` not_counted.
+Do not wait for perfect evidence past the fourth week; conclude with what there is.  The lessons never stopped, so
+`phase` stays as it is, and `bound_for` too, unless a skill was placed anew: then review, for the time after the
+lesson. Last item: `check_progress` not_counted.
 
 ## A language with no pack
 
