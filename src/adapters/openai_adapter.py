@@ -119,7 +119,11 @@ class OpenAIAdapter(LLMPort):
     # PERFORMANCE: gpt-6.2-sol  ($2/$10, cache read 0.05x; gpt-6.1-sol until 2026-12-08, same tariff, ~40% faster
     #                             in the 2026-12-08 probe; its system prompt leads `input`, see
     #                             _INSTRUCTIONS_AFTER_INPUT_PREFIXES)
-    # ULTRA:       gpt-6-astra  ($10/$50) — top of the family; ULTRA saw no traffic in 14 days
+    # ULTRA:       gpt-6.3-astra ($8/$40, cache read 0.05x; gpt-6-astra until 2026-12-22, $10/$50 — the rollback
+    #                             target) — top of the family, released 2026-12-11; ULTRA saw no traffic in 14 days.
+    #                             Probed 2026-12-22 (two tiny requests): 200 with no `reasoning` field (answered with
+    #                             no reasoning tokens) and 200 with effort "max"; its system prompt leads `input`
+    #                             (_INSTRUCTIONS_AFTER_INPUT_PREFIXES, per the prompt-caching guide, not probed)
     # TIER1:       gpt-6.1-terra ($1/$5, cache read 0.05x) — trial slot: half of Sol, ~1.5x faster, ≈ quality in a
     #                             2026-11-13 eval; selected only by an explicit tier1 override in a user's config
     # TIER2/3:     gpt-6-luna   (reserved slots, default to ECO)
@@ -133,7 +137,7 @@ class OpenAIAdapter(LLMPort):
         PerformanceTier.ECO:         "gpt-6-luna",
         PerformanceTier.BALANCED:    "gpt-6-luna",
         PerformanceTier.PERFORMANCE: "gpt-6.2-sol",
-        PerformanceTier.ULTRA:       "gpt-6-astra",
+        PerformanceTier.ULTRA:       "gpt-6.3-astra",
         PerformanceTier.TIER1:       "gpt-6.1-terra",
         PerformanceTier.TIER2:       "gpt-6-luna",
         PerformanceTier.TIER3:       "gpt-6-luna",
@@ -166,7 +170,7 @@ class OpenAIAdapter(LLMPort):
     _EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
     # Models that accept `reasoning.effort="max"` (probed 2026-12-08: gpt-6-luna, gpt-6.1-sol, gpt-6.2-sol,
-    # gpt-6-astra and gpt-6.1-terra all answered 200). Any other reasoning model gets "max" clamped to "xhigh".
+    # gpt-6-astra and gpt-6.1-terra all answered 200; gpt-6.3-astra too, probed 2026-12-22). Any other reasoning model gets "max" clamped to "xhigh".
     _MAX_EFFORT_PREFIXES = ("gpt-6",)
 
     # Models that DEPRECATED `prompt_cache_retention` (GPT-5.6 and later families). On these,
@@ -182,7 +186,9 @@ class OpenAIAdapter(LLMPort):
     # prompt is the leading `developer` item instead, its static part (before PROMPT_CACHE_BOUNDARY) one block with an
     # explicit breakpoint, and no `instructions` is sent (`_system_item`). Every other model keeps `instructions`.
     # A later model with the same rule joins with one entry here (gpt-6.2-astra follows it and is not in a tier).
-    _INSTRUCTIONS_AFTER_INPUT_PREFIXES = ("gpt-6.2-sol",)
+    # gpt-6.3-astra (ULTRA since 2026-12-22) joins on the guide's "GPT-6.2 and later"; the 2026-12-22 probe did not
+    # re-measure the cache behaviour.
+    _INSTRUCTIONS_AFTER_INPUT_PREFIXES = ("gpt-6.2-sol", "gpt-6.3-astra")
 
     # ========================================================================
     # Provider capability declaration

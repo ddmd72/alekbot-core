@@ -275,6 +275,10 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     "gpt-6.2-sol":                       {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6.1-terra":                     {"input": 1.00,  "output": 5.00,  "cache_read": 0.05, "cache_write": 1.25},
     "gpt-6-astra":                       {"input": 10.00, "output": 50.00, "cache_read": 0.10, "cache_write": 1.25},
+    # gpt-6.3-astra (ULTRA since 2026-12-22; released 2026-12-11): $8/$40, cached input $0.40 (0.05x), read off
+    # developers.openai.com/api/docs/pricing 2026-12-22; cache_write 1.25 as for the other gpt-6 rows (not re-read on
+    # the page). Long-context tier not modelled. gpt-6-astra stays for the rollback lever.
+    "gpt-6.3-astra":                     {"input": 8.00,  "output": 40.00, "cache_read": 0.05, "cache_write": 1.25},
     # --- OpenAI (gpt-5.4 family, Mar 2026; gpt-5.5-pro retained for rollback/history) ---
     "gpt-5.4-nano":                      {"input": 0.20,  "output": 1.25,  "cache_read": 0.10},
     "gpt-5.4-mini":                      {"input": 0.75,  "output": 4.50,  "cache_read": 0.10},
