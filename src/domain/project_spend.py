@@ -33,6 +33,7 @@ class ProjectSpendKind(str, Enum):
     TURN = "turn"            # a turn in the project's history: owner, member and background (reminder, draft event)
     FOLD = "fold"            # the fold of the project session
     KEEPALIVE = "keepalive"  # a prompt-cache keep-alive ping
+    PLAN_CHECK = "plan_check"    # a coaching programme's plan check (COACHING_PLATFORM_RFC §5.3.6)
 
 
 @dataclass(frozen=True)

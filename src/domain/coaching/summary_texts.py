@@ -54,6 +54,16 @@ def position_line(phase: str, bound_for: str, unit: str, attempt: str) -> str:
     return f"position: phase {phase} · bound for {bound_for} · unit {unit} · attempt {attempt}"
 
 
+def plan_check_failed(plan: str, version: object, failures: int) -> str:
+    return (f"plan check failed ×{failures}: {plan} version {version} is not checked, and nothing asks for the check "
+            "again on its own: set plan_check with status retry queues it once more.")
+
+
+def plan_check_lost(plan: str, version: object) -> str:
+    return (f"plan check without a result: the check of {plan} version {version} was queued on an earlier day and "
+            "nothing came back: set plan_check with status retry queues it once more.")
+
+
 NONE: Final[str] = "none"
 NEXT_LINE: Final[str] = "next line of the unit plan in force:"
 NO_NEXT_LINE: Final[str] = "next line: none left in the unit plan in force."

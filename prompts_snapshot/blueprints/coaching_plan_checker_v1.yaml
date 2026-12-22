@@ -1,0 +1,5 @@
+blueprint_id: coaching_plan_checker_v1
+class_order:
+- cognitive_process
+- output_format
+outer_class: CoachingPlanCheckerAgent extends Agent

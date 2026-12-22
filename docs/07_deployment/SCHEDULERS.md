@@ -105,6 +105,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
 | `coaching_day_tick` | Scheduler | `DayTickTask` | Hourly at `:22`: claims each running coaching programme's client day once its window opened and enqueues one `coaching_day`; with no registered coaching type it answers `{"skipped": "no_coaching_type"}` at once (see § Coaching Day); 501 without the engine, a task queue or the project store |
 | `coaching_day` | Cloud Task | `DayTask` | Payload `{user_id, account_id, slug, day}`: one programme's daily message under the day's claim (see § Coaching Day); 400 on a malformed payload; 501 like the tick |
+| `coaching_plan_check` | Cloud Task | `PlanCheckTask` | Payload `{user_id, slug, check}` (`check`: the id of the `plan_check` status record): one model check of a programme's plan (see § Coaching Plan Check); 400 on a malformed payload; 501 without the coaching kernel or the project store |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -134,6 +135,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `tutor_call_review` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its run takes (`tutor_call_review_task.CALL_REVIEW_KIND`), passed to `TutorCallService` in its `CallDelivery` by composition |
 | `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
 | `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
+| `coaching_plan_check` | `src/services/coaching/plan_check_queue.py::CHECK_DEADLINE_S` (1800 s) |
 | `owner_inbox_prepare`, `owner_inbox_process` | `src/services/owner_inbox_service.py::TASK_DEADLINE_S` (1800 s, the Cloud Tasks maximum) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
@@ -242,6 +244,21 @@ The Learning PoC's clock this replaces is gone (COACHING_PLATFORM_RFC §6.3 P5a)
 `alek-bot-dev-learning-clock`, hourly at :22). The deploy updates or creates only the jobs the script names and never
 deletes one, so the old job was deleted by hand (`gcloud scheduler jobs delete alek-bot-dev-learning-clock
 --location=us-central1`); it is gone from the live project.
+
+### Coaching Plan Check
+
+`coaching_plan_check` (no Scheduler job; COACHING_PLATFORM_RFC §5.3.6) runs the plan checker for one status record of a
+programme's plan check. `src/services/coaching/plan_check_queue.py` enqueues it after the coach's write that saved the
+record, under the dedup key `coaching_plan_check:<user>:<slug>:<record>`; what the task does is decided by the stored
+log, never by the name. A failed enqueue is logged and the write stands; the coach may queue the check again from the
+next client day. Dark until a coaching type is registered: nothing is enqueued, and a task answers
+`{"skipped": "no_coaching_type"}`.
+
+Answers (`src/services/coaching/plan_check_task.py`): 200 `skipped` with `no_coaching_type`, `user_inactive`,
+`not_an_open_programme`, `no_programme` or `not_due` (a redelivery after the result, or a check a newer one replaced),
+all before the model is called; 200 `{"findings": n}`; 503 `check_failed` or `stale`, delivered again; the third
+delivery (`MAX_CHECK_DELIVERIES`) writes the check `failed` and answers 200 `{"failed": n}`; 500 `store_failed`. One
+delivery makes one model call on the project's own execution setting, more only when its answer cannot be read.
 
 ### Reconnect Notice Sweep
 

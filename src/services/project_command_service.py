@@ -1155,8 +1155,8 @@ class ProjectCommandService:
         return ProjectReply.of(UIMessage.PROJECT_INBOX_WAITING, count=str(count)) if count > 0 else ProjectReply(())
 
     async def _spend(self, user_id: str, slug: str) -> ProjectReply:
-        """The status's spend line: the last 7 days, the total since counting began and its breakdown by kind; that
-        nothing was counted yet when nothing was. A failed read leaves the line out (logged): the status still answers."""
+        """The status's spend line: the last 7 days, the total since counting began and its breakdown by kind (plan
+        checks only in a project that paid for one); that nothing was counted yet when nothing was. A failed read leaves the line out (logged): the status still answers."""
         try:
             days = await self._store.get_spend(user_id, slug)
         except Exception:
@@ -1166,11 +1166,14 @@ class ProjectCommandService:
         if spend.since is None:
             return ProjectReply.of(UIMessage.PROJECT_SPEND_NONE)
         kinds = spend.all_time.by_kind
-        return ProjectReply.of(UIMessage.PROJECT_SPEND, week=format_usd(spend.last_week.total),
-                               total=format_usd(spend.all_time.total), since=spend.since.isoformat(),
-                               turns=format_usd(kinds[ProjectSpendKind.TURN]),
-                               keepalive=format_usd(kinds[ProjectSpendKind.KEEPALIVE]),
-                               folds=format_usd(kinds[ProjectSpendKind.FOLD]))
+        amounts = dict(week=format_usd(spend.last_week.total), total=format_usd(spend.all_time.total),
+                       since=spend.since.isoformat(), turns=format_usd(kinds[ProjectSpendKind.TURN]),
+                       keepalive=format_usd(kinds[ProjectSpendKind.KEEPALIVE]),
+                       folds=format_usd(kinds[ProjectSpendKind.FOLD]))
+        checks = kinds[ProjectSpendKind.PLAN_CHECK]
+        if checks:
+            return ProjectReply.of(UIMessage.PROJECT_SPEND_CHECKS, **amounts, checks=format_usd(checks))
+        return ProjectReply.of(UIMessage.PROJECT_SPEND, **amounts)
 
     async def _list(self, user_id: str, platform: str, channel_id: str) -> ProjectReply:
         try:

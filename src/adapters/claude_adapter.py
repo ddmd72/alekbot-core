@@ -610,8 +610,9 @@ class ClaudeAdapter(LLMPort):
                     # propagates to the cross-provider failover. 4xx client errors are NOT caught
                     # here — real incompatibilities surface instead of being masked.
                     fallback_model = self._MODEL_FALLBACK.get(model_name)
-                    if fallback_model is None or request.prefill_only:
-                        # A keep-alive on another model would write a cache nobody reads (caches are per model).
+                    if fallback_model is None or request.prefill_only or request.no_model_fallback:
+                        # A keep-alive on another model would write a cache nobody reads (caches are per model); a
+                        # request that names its model for good takes the error (`LLMRequest.no_model_fallback`).
                         raise
                     logger.warning(
                         "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",

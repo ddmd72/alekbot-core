@@ -14,8 +14,9 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
 - **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
   scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
 - **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's, and so is the
-  plan check (`plan_check`: code writes it pending at a milestone, and I7 reads it, so a coach write could open or close
-  a check; the coach's re-queue after a failure, `status=retry`, X11, is P15's); a programme plan comes into force by
+  plan check (`plan_check`: code writes it pending at a milestone and the checker's task its result, and I7 reads it,
+  so a coach write could open or close a check; one form is the coach's, the re-queue after a failure,
+  `status=retry`, X11: `check_run.retry_target`); a programme plan comes into force by
   `set programme_plan` naming a saved version or by `plan … in_force`, a unit plan only by the latter (§5.3.6 item 4);
   a span's end day, a unit result's stamped unit and attempt and the version of a plan in force are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
@@ -26,9 +27,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a belief merged by standing counts in the current epoch, any other after intake's last exit write.
 - **The re-run keys** (§5.3.1): `normalised` is the value an `add` or a `note` is keyed on across a turn's attempts
   (case and runs of spaces folded).
-- **A unit plan in force opens its unit** (§5.3.6 item 6): the plan's `for` is the unit's id and its lineage; the
-  attempt is the unit's current one, or the next once a unit result closed it; the outline's lines are numbered
-  `<unit>:l<n>` and the pointer starts on the first.
+- **A unit plan in force opens its unit** (§5.3.6 item 6): the plan's `for` is the unit's id, its lineage and attempt are
+  `unit_end.py`'s; the outline's lines are numbered `<unit>:l<n>` and the pointer starts on the first.
 
 Public interface:
     CODE_WRITTEN, IN_FORCE_BY_PLAN, CODE_FIELDS
@@ -36,7 +36,7 @@ Public interface:
     coerce_fields(specs, raw, registered) -> (values, problems)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
-    normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline), unit_attempt(...)
+    normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
 """
 from __future__ import annotations
 
@@ -56,7 +56,6 @@ from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT)
 from .projection import ProjectionDoc
-from .records import ValueRecord
 
 CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING, PLAN_CHECK_ATTR)
 IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
@@ -263,12 +262,3 @@ def line_ids(for_: str, outline: Sequence[Mapping[str, Any]]) -> Tuple[str, ...]
     """A unit plan's line ids, numbered in outline order: `<unit>:l1`, `<unit>:l2`, ..."""
     return tuple(f"{for_}:l{n}" for n in range(1, len(outline) + 1))
 
-
-def unit_attempt(current: Optional[ValueRecord], result: Optional[ValueRecord], unit_id: str) -> int:
-    """The attempt a unit plan in force opens `unit_id` with (module docstring)."""
-    if current is None or current.fields.get("id") != unit_id:
-        return 1
-    attempt = int(current.fields.get("attempt") or 1)
-    closed = (result is not None and result.fields.get("unit") == unit_id
-              and result.fields.get("attempt") == attempt)
-    return attempt + 1 if closed else attempt

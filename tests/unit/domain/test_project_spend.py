@@ -74,7 +74,7 @@ class TestTheSummary:
         spend = summarize_project_spend({}, TODAY)
         assert spend.empty and spend.since is None
         assert spend.all_time.total == 0 and spend.last_week.total == 0
-        assert dict(spend.all_time.by_kind) == {K.TURN: 0.0, K.FOLD: 0.0, K.KEEPALIVE: 0.0}
+        assert dict(spend.all_time.by_kind) == {K.TURN: 0.0, K.FOLD: 0.0, K.KEEPALIVE: 0.0, K.PLAN_CHECK: 0.0}
 
     def test_since_is_the_first_stored_day(self):
         spend = summarize_project_spend({date(2026, 12, 9): day(1.0, turn=1.0),
@@ -105,9 +105,9 @@ class TestTheSummary:
             date(2026, 11, 20): day(10.0, turn=10.0),
         }, TODAY)
         assert spend.all_time.total == 16.0
-        assert dict(spend.all_time.by_kind) == {K.TURN: 13.0, K.FOLD: 2.0, K.KEEPALIVE: 1.0}
+        assert dict(spend.all_time.by_kind) == {K.TURN: 13.0, K.FOLD: 2.0, K.KEEPALIVE: 1.0, K.PLAN_CHECK: 0.0}
         assert spend.last_week.total == 6.0
-        assert dict(spend.last_week.by_kind) == {K.TURN: 3.0, K.FOLD: 2.0, K.KEEPALIVE: 1.0}
+        assert dict(spend.last_week.by_kind) == {K.TURN: 3.0, K.FOLD: 2.0, K.KEEPALIVE: 1.0, K.PLAN_CHECK: 0.0}
 
     def test_a_day_total_counts_even_where_its_kinds_do_not_cover_it(self):
         spend = summarize_project_spend({TODAY: day(5.0, turn=3.0)}, TODAY)
@@ -124,3 +124,9 @@ class TestTheSummary:
 ])
 def test_format_usd(amount, shown):
     assert format_usd(amount) == shown
+
+
+def test_a_plan_check_is_a_kind_of_its_own_and_its_stored_name_stays():
+    spend = summarize_project_spend({TODAY: day(3.0, turn=2.0, plan_check=1.0)}, TODAY)
+    assert K.PLAN_CHECK.value == "plan_check" and spend.all_time.by_kind[K.PLAN_CHECK] == 1.0
+    assert summarize_project_spend({TODAY: day(2.0, turn=2.0)}, TODAY).all_time.by_kind[K.PLAN_CHECK] == 0.0

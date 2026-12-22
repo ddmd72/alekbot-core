@@ -85,6 +85,7 @@ LIST_PREFIXES: Mapping[str, str] = {
 # The typed fields of a pause span, an entry of `pauses` (§5.2.3): both ends are the first active day.
 SPAN_FIELDS: Tuple[str, ...] = ("start", "resumes_on", "ended_on", "break_kind", "practice", "contact", "span_kind")
 UNDER_CHECK: Final[str] = "under_check"   # a unit plan in force while the programme plan's check is pending (§5.3.6)
+UNCHECKED: Final[str] = "unchecked"       # a unit plan in force past a check that failed, until the check is made (§5.3.6)
 
 # ----------------------------------------------------------------------------- record kinds and their records
 

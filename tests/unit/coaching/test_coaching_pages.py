@@ -190,3 +190,27 @@ def test_a_plan_page_names_the_check_a_unit_plan_in_force_runs_under():
     assert plan_page_name(unit) == "unit_plan-u1-v1.md"
     assert "state: in force (val-5), under the check of the programme plan's version 1" in page
     assert "plan-2 plan line u1:l1 · drill: toy stand" in page
+
+
+def test_a_plan_page_says_when_the_unit_plan_in_force_went_on_unchecked():
+    from src.domain.coaching.pages import plan_page
+    from src.domain.coaching.records import PlanRecord
+    from tests.support.coaching_store_kit import value
+    unit = PlanRecord(envelope=env("plan-2", RecordKind.PLAN, by="unit_plan"), plan_kind="unit_plan", for_="u1",
+                      version=1, outline=({"drill": "toy stand"},))
+    in_force = value("val-5", "unit_plan", {"plan": "plan-2", "version": 1, "unchecked": True})
+    assert ("state: in force (val-5), unchecked: its plan check failed and is still owed"
+            in plan_page(unit, in_force, (), {}, D))
+
+
+def test_an_attempts_conclusion_is_a_result_written_while_it_ran():
+    from src.domain.coaching.pages import unit_attempts
+    from tests.support.coaching_store_kit import value
+    units = (value("val-1", "unit", {"id": "u1", "attempt": 1}, minute=1),
+             value("val-3", "unit", {"id": "u2", "attempt": 1}, minute=5),
+             value("val-5", "unit", {"id": "u1", "attempt": 2}, minute=9))
+    results = tuple(value(f"val-{n}", UNIT_RESULT, {"unit": u, "attempt": a, "result": r}, minute=m) for n, u, a, r, m in (
+        (2, "u1", 1, "not_met", 3), (4, "u2", 1, "met", 7), (6, "u1", 1, "met", 11), (7, "u1", 2, "unscored", 12)))
+    attempts = unit_attempts(units, results)
+    assert [(a.unit, a.attempt, a.conclusion.envelope.id) for a in attempts] == [
+        ("u1", 1, "val-2"), ("u2", 1, "val-4"), ("u1", 2, "val-7")]

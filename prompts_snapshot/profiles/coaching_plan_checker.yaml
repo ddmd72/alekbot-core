@@ -1,0 +1,9 @@
+agent_id: coaching_plan_checker
+blueprint_id: coaching_plan_checker_v1
+tokens:
+  COGNITIVE_PROCESS_COACHING_PLAN_CHECKER:
+    non_overridable: true
+    order: 10
+  OUTPUT_FORMAT_COACHING_PLAN_CHECKER:
+    non_overridable: true
+    order: 10

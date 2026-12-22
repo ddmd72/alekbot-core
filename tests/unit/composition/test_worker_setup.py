@@ -44,7 +44,9 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                "project_draft_event", "project_keepalive", "tutor_call_review",
                "owner_inbox_prepare", "owner_inbox_process", "owner_inbox_tick",
                # COACHING_PLATFORM_RFC §5.7 (P13): composition registers the engine's two task types in the worker table
-               "coaching_day_tick", "coaching_day"}
+               "coaching_day_tick", "coaching_day",
+               # COACHING_PLATFORM_RFC §5.3.6 (P15): and the plan check a saved plan version queues
+               "coaching_plan_check"}
 
 
 class _Factory:

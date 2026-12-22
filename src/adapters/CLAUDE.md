@@ -118,6 +118,9 @@ mocks cannot detect translation regressions) + contract validators in
   (the fold's final message): ClaudeAdapter leaves it out of the multi-turn breakpoints, which then go on the last two
   user messages before it (positions the owner's turns already wrote: read, never written). A write on it would be
   read by nothing. The other adapters place no breakpoint on an unmarked request, so they ignore it.
+- **`LLMRequest.no_model_fallback`** (the coaching plan check): ClaudeAdapter skips `_MODEL_FALLBACK` and raises the
+  server error; nothing sent changes. The other adapters have no step to a sibling model, so they ignore it; one that
+  gains such a step must honour it.
 - **Prefill-only requests and keep-alive intervals (the project cache keep-alive,
   `decisions/project_cache_keepalive.md`).** `LLMRequest.prefill_only`: ClaudeAdapter sends `max_tokens` 1 on its one call site,
   `messages.stream` (0, the API's pre-warm form, is refused with `stream`; 1 with adaptive thinking was probed live,

@@ -5,8 +5,10 @@ these are the rules no write reaches on its own. Records are invented."""
 from dataclasses import replace
 
 from src.domain.coaching.plan_check import CheckLog, CheckState, answered_exit, gate_of, milestone_kind
+from src.domain.coaching.names import RecordKind
+from src.domain.coaching.records import PlanRecord
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import plan, value
+from tests.support.coaching_store_kit import env, plan, value
 
 D = toy.descriptor()
 
@@ -65,3 +67,17 @@ def test_the_nearest_checked_ancestor_alone_gates_once_it_passed():
                                                                  minute=6, by="plan"),)})
     assert passed.is_open(checks[0])
     assert gate_of(passed, line["plan-4"]) is None
+
+
+def test_the_programme_plan_a_unit_stands_in_is_the_one_in_force_for_its_frame_else_that_frames_newest():
+    from src.domain.coaching.plan_check import programme_of
+
+    def plan(pid, frame, version):
+        return PlanRecord(envelope=env(pid, RecordKind.PLAN, by="plan"), plan_kind="programme_plan", for_=frame,
+                          version=version, outline=({"drill": "toy block"},))
+    plans = {p.envelope.id: p for p in (plan("plan-1", "a", 1), plan("plan-2", "a", 2), plan("plan-3", "b", 1))}
+    forced = value("val-1", "programme_plan", {"plan": "plan-1", "version": 1})
+    assert programme_of("a", forced, plans).envelope.id == "plan-1"
+    assert programme_of("a", None, plans).envelope.id == "plan-2"
+    assert programme_of("b", forced, plans).envelope.id == "plan-3"
+    assert programme_of("c", forced, plans) is None and programme_of(None, None, plans) is None

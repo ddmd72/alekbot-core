@@ -62,8 +62,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from ..domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentResponse
-from ..domain.complexity_settings import ComplexitySettings
-from ..domain.llm import PROMPT_CACHE_BOUNDARY, CacheLifetime, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
+from ..domain.llm import PROMPT_CACHE_BOUNDARY, LLMRequest, LLMResponse, Message, MessagePart, UsageMetadata
 from ..domain.project import ProjectSession, RequestFrame, generation_history, history_order, is_valid_slug
 from ..domain.project_spend import ProjectBillingTag, ProjectSpendKind
 from ..domain.project_fold import FoldOutput, parse_fold_output
@@ -89,7 +88,7 @@ from ..domain.project_fold_request import (
 )
 from ..domain.tool_history import sanitize_tool_history
 from ..infrastructure.agent_config import PROJECT_FOLD
-from ..infrastructure.task_execution_resolver import ExecutionOverride
+from ..infrastructure.task_execution_resolver import project_execution_override
 from ..infrastructure.turn_fingerprint import neutralize_history, scrub_value
 from ..ports.llm_port import AgentExecutionContext
 from ..ports.prompt_builder_port import PromptBuilderPort
@@ -103,9 +102,6 @@ if TYPE_CHECKING:
     from ..services.project_session_service import ProjectSessionService
 
 AGENT_TYPE = "project_fold"
-# The strategy entry the provider is resolved through: Smart's, so the wrapper (cacheable, multi-turn breakpoints) and
-# the cache are the ones the owner turn used (§5.5).
-_PROVIDER_AGENT_TYPE = "smart"
 # The terminal tool of Smart's request (`deliver_response`): the answer on Claude with tools and on Grok.
 _ANSWER_TOOL = "deliver_response"
 # The blueprint section the token renders into; a token missing from Firestore assembles silently without it.
@@ -297,11 +293,7 @@ class ProjectFoldAgent(BaseAgent):
         """The project's setting as Smart's project turn resolves it (a pinned override, the long cache lifetime); a
         frame that resolution would not have produced cannot read the cache, nor can a frame without its key."""
         setting = session.project.execution
-        ctx = self._resolver.context_builder.resolve_for_task(
-            _PROVIDER_AGENT_TYPE, self._user_config,
-            ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
-            cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
-        override = ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
+        override = project_execution_override(self._resolver.context_builder, self._user_config, setting)
         resolved = override.execution_context
         if not frame.generation_key:
             raise _FoldFailure(FOLD_STALE_FRAME, "the frame carries no generation key")

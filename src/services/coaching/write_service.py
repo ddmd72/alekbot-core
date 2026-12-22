@@ -17,6 +17,11 @@ message, started by code with the client away) is refused whole with a `Tool not
 commit (the status mirror: the Passport's status line follows the new spans); a failure there is logged and the write
 stands.
 
+**After a plan check is queued** (§5.3.6 item 2): when a committed item wrote a `plan_check` value the checker is to
+run (`pending` at a milestone, or the coach's `retry`), `on_check(run, record)` is awaited after the commit (the
+checker's task). A failure there is logged and the write stands: the check's result does not come, and from the next
+client day the summary says so and the coach's `retry` queues it again (`check_run.overdue`).
+
 **The re-run keys (HR M14).** Smart re-runs a whole turn on another provider in the same process; the turn keeps its
 id and counts its attempt. This service keeps, per turn, what each committed item wrote under its keys: an identical
 item of the same step (any attempt) is a no-op answered with the first id, and in a later attempt a `plan` of the same kind and `for`,
@@ -27,7 +32,7 @@ in-process, bounded to the latest `TURNS_KEPT` turns and guarded by an asyncio.L
 run; a run with no turn id keys on nothing.
 
 Public interface:
-    CoachingWriteService(store, registry, after_write, clock, on_spans)
+    CoachingWriteService(store, registry, after_write, clock, on_spans, on_check)
     write(run, args) -> WriteAnswer
     recorded(run) -> tuple of ids          what the turn's earlier attempts recorded
 """
@@ -40,7 +45,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
 from ...domain.coaching.day_message_texts import DAY_RUN_REFUSED
-from ...domain.coaching.names import BOUND_FOR, PAUSES
+from ...domain.coaching.names import BOUND_FOR, PAUSES, PLAN_CHECK_ATTR
 from ...domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
@@ -57,6 +62,7 @@ from .write_reads import WriteReads
 STALE_ATTEMPTS = 3                  # a plan or `set programme_plan` whose plan check changed after its read (§9)
 AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
 OnSpans = Callable[[CoachingRun], Awaitable[None]]
+OnCheck = Callable[[CoachingRun, ValueRecord], Awaitable[None]]
 TURNS_KEPT = 256
 
 
@@ -75,10 +81,12 @@ class _Kept:
 
 class CoachingWriteService:
     def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, after_write: AfterWrite,
-                 clock: Callable[[], datetime] = _utc_now, on_spans: Optional[OnSpans] = None) -> None:
+                 clock: Callable[[], datetime] = _utc_now, on_spans: Optional[OnSpans] = None,
+                 on_check: Optional[OnCheck] = None) -> None:
         self._store = store
         self._reads = WriteReads(store)
         self._on_spans = on_spans
+        self._on_check = on_check
         self._registry = registry
         self._after_write = after_write
         self._clock = clock
@@ -183,7 +191,19 @@ class CoachingWriteService:
             except Exception as e:      # the next run's start mirrors it
                 logger.error("[CoachingWrite] %s:%s the status mirror failed: %s: %s", run.user_id[:8], run.slug,
                              type(e).__name__, e)
+        for record in committed.written:
+            if isinstance(record, ValueRecord) and record.attribute == PLAN_CHECK_ATTR:
+                await self._queue_check(run, record)
         return ItemAnswer(item.index, op, applied.text, written=applied.written), applied.label, False
+
+    async def _queue_check(self, run: CoachingRun, record: ValueRecord) -> None:
+        if self._on_check is None:
+            return
+        try:
+            await self._on_check(run, record)
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s the plan check %s is not queued: %s: %s", run.user_id[:8], run.slug,
+                         record.envelope.id, type(e).__name__, e)
 
     @staticmethod
     def _envelope_problem(run: CoachingRun, item: WriteItem, ctx: WriteContext,

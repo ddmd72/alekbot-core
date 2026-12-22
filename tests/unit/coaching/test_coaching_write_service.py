@@ -1159,3 +1159,221 @@ async def test_a_version_derived_from_another_frames_unchecked_plan_waits_for_th
     world.clock.day(1)
     bound = await world.write("plan", _bind("plan-3"), run=world.run("t-5", days=2))
     assert not bound.failed and (await world.current("programme_plan")).fields["plan"] == "plan-3"
+
+
+# ----------------------------------------------------------------------------- the end of a unit (P15, PP-28)
+
+
+async def _unit_attempt(world: World, attempt: int, **fields) -> str:
+    """Attempt `attempt` of u1 on its own day: the unit planned in force, then its result; the result's answer."""
+    days = attempt - 1
+    if days:
+        world.clock.day(1)
+    planned = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True,
+                                                  outline=[{"drill": f"toy stand {attempt}"}]),
+                                run=world.run(f"t-p{attempt}", days=days))
+    assert not planned.failed, planned.text
+    ended = await world.write("unit_end", item("set", attribute="unit_result", fields=fields),
+                              run=world.run(f"t-e{attempt}", days=days))
+    assert not ended.failed, ended.text
+    return ended.text
+
+
+async def test_each_miss_in_a_row_sends_the_unit_further_and_names_its_failing_part(world):
+    first = await _unit_attempt(world, 1, result="not_met", part="toy hold")
+    second = await _unit_attempt(world, 2, result="not_met", part="toy turn")
+    unscored = await _unit_attempt(world, 3, result="unscored", part="toy turn")
+    third = await _unit_attempt(world, 4, result="not_met", part="toy turn")
+    met = await _unit_attempt(world, 5, result="met")
+    assert "plan the unit again, carrying that part" in first and "toy hold" in first
+    assert "this goes to review" in second and "toy turn" in second and "toy hold" not in second
+    assert "run it once more" in unscored
+    assert "3 times in a row" in third and "add a replan_trigger" in third
+    assert "gate" not in met
+    assert (await world.current("unit_result")).fields == {"result": "met", "unit": "u1", "attempt": 5}
+
+
+@pytest.mark.parametrize("earlier, said", [
+    ((("u1", "not_met"), ("u1", "met"), ("u2", "met")), "plan the unit again, carrying that part"),
+    ((("u1", "not_met"), ("u1", "not_met"), ("u2", "met")), "3 times in a row"),
+])
+async def test_a_unit_opened_again_after_another_one_keeps_its_own_row_of_misses(world, earlier, said):
+    """PP-28 counts the unit's misses since its last `met`, in the order they came: a unit left for another one and
+    opened again still ends in the next step of its row."""
+    for n, (unit, outcome) in enumerate((*earlier, ("u1", "not_met"))):
+        if n:
+            world.clock.day(1)
+        planned = await world.write("unit_plan", item("plan", kind="unit_plan", for_=unit, in_force=True,
+                                                      outline=[{"drill": f"toy stand {n}"}]),
+                                    run=world.run(f"t-p{n}", days=n))
+        assert not planned.failed, planned.text
+        part = {} if outcome == "met" else {"part": "toy hold"}
+        ended = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": outcome, **part}),
+                                  run=world.run(f"t-e{n}", days=n))
+        assert not ended.failed, ended.text
+    assert said in ended.text
+
+
+async def test_a_gate_not_met_without_its_part_is_refused_and_never_takes_an_earlier_attempts(world):
+    await _unit_attempt(world, 1, result="not_met", part="toy hold")
+    world.clock.day(1)
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand two"}],
+                                        in_force=True), run=world.run("t-p2", days=1))
+    refused = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "not_met"}),
+                                run=world.run("t-e2", days=1))
+    assert refused.failed and texts.unit_part_missing("not_met") in refused.text
+    assert (await world.current("unit_result")).fields["attempt"] == 1
+
+
+# ----------------------------------------------------------------------------- forms of a call the coach may send
+
+
+@pytest.mark.parametrize("record, reason", [
+    (item("set", attribute="toy:kit", key="$gone", fields={"item": "x"}), "toy:kit has no open entry"),
+    (item("set", attribute="toy:level"), texts.FIELDS_MISSING),
+    (item("plan", kind="unit_plan", for_="u1/u2", outline=[{"drill": "x"}]), texts.key_invalid("u1/u2")),
+])
+async def test_a_write_with_no_place_or_no_fields_is_refused(world, record, reason):
+    answer = await world.write("intake", record)
+    assert answer.failed and reason in answer.text and world.values() == {}
+
+
+async def test_a_label_used_twice_and_records_that_are_no_list_are_refused(world):
+    twice = await world.write("intake", item("add", attribute="toy:kit", fields={"item": "foam pad"}, as_="pad"),
+                              item("add", attribute="toy:kit", fields={"item": "toy beam"}, as_="pad"))
+    assert twice.refused == 1 and texts.label_taken("pad") in twice.text and list(world.values()) == ["val-1"]
+    whole = await world.writes.write(world.run("t-2"), {"step": "intake", "records": "toy words"})
+    assert whole.failed and texts.RECORDS_NOT_LIST in whole.text
+
+
+async def test_a_plan_keeps_the_outline_lines_that_are_objects_and_drops_a_mistyped_declared_field(world):
+    saved = await world.write("plan", item("plan", kind="programme_plan", for_=FRAME_A,
+                                           outline=["toy words", {"drill": {"no": "text"}, "note": "kept"}]))
+    assert not saved.failed, saved.text
+    assert world.raw("coaching_plans")["plan-1"]["outline"] == [{"note": "kept"}]
+
+
+async def test_a_step_unknown_while_the_store_is_down_still_names_the_steps(world, monkeypatch):
+    async def down(*args, **kwargs):
+        raise RuntimeError("toy store down")
+
+    monkeypatch.setattr(world.store, "read_projection", down)
+    answer = await world.write("lesson", item("note", topic="footing", text="toy note text"))
+    assert answer.failed and "this programme runs no step 'lesson'" in answer.text
+
+
+async def test_only_the_last_turns_are_kept_for_a_re_run_and_a_run_with_no_turn_recorded_nothing(world, monkeypatch):
+    from src.services.coaching import write_service
+    monkeypatch.setattr(write_service, "TURNS_KEPT", 1)
+    for turn in ("t-1", "t-2"):
+        await world.write("intake", item("note", topic="footing", text=f"toy note of {turn}"), run=world.run(turn))
+    assert await world.writes.recorded(world.run("t-1", attempt=2)) == ()
+    assert await world.writes.recorded(world.run("t-2", attempt=2)) == ("note-2",)
+    assert await world.writes.recorded(world.run(None)) == ()
+
+
+def test_a_record_whose_envelope_is_not_valid_stops_the_whole_item():
+    """The backstop inside the commit: nothing of the item is written when one of its records has no valid step."""
+    from src.domain.coaching.store_calls import CommitNames, CommitWrites
+    from src.domain.coaching.write_ops import Prepared
+    from src.services.coaching.write_service import CoachingWriteService
+    from tests.support.coaching_store_kit import value
+    prepared = Prepared(CommitNames(), lambda reads: CommitWrites(records=(value("val-1", "unit", {}, by="nap"),)), ())
+    writes = CoachingWriteService._guarded(prepared, ("intake",))(None)
+    assert writes.records == () and writes.answer.refused
+
+
+# ----------------------------------------------------------------------------- a unit's attempts and its lineage
+
+
+async def _programme_in_force(world: World, plan: str, frame: str, day: int, *outline, **fields) -> None:
+    """Version `plan` of `frame`'s programme plan, checked with no finding and brought into force."""
+    saved = await world.write("plan", item("plan", kind="programme_plan", for_=frame, outline=list(outline), **fields),
+                              run=world.run(f"t-s{plan}", days=day))
+    assert not saved.failed, saved.text
+    if any(v["attribute"] == "plan_check" and v["fields"]["plan"] == plan for v in world.values().values()):
+        version = world.raw("coaching_plans")[plan]["version"]
+        await findings_in(world, plan=plan, version=version)
+    bound = await world.write("plan", _bind(plan), run=world.run(f"t-b{plan}", days=day))
+    assert not bound.failed, bound.text
+
+
+async def _ran(world: World, unit: str, outcome: str, day: int) -> str:
+    """The unit planned in force and ended with `outcome`, on a day of its own; the result's answer."""
+    world.clock.day(1)
+    planned = await world.write("unit_plan", item("plan", kind="unit_plan", for_=unit, in_force=True,
+                                                  outline=[{"drill": f"toy stand {day}"}]),
+                                run=world.run(f"t-p{day}", days=day))
+    assert not planned.failed, planned.text
+    ended = await world.write("unit_end", item("set", attribute="unit_result", fields={
+        "result": outcome, **({} if outcome == "met" else {"part": "toy hold"})}), run=world.run(f"t-e{day}", days=day))
+    assert not ended.failed, ended.text
+    return ended.text
+
+
+async def test_the_same_unit_id_in_another_frame_is_another_unit(world):
+    """§5.2.3: a programme plan is `for` one frame value, so an outline's `u1` is that frame's."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    await _ran(world, "u1", "not_met", 1)
+    await _ran(world, "u1", "not_met", 2)
+    await _programme_in_force(world, "plan-4", FRAME_B, 2, {"drill": "toy block two"})
+    said = await _ran(world, "u1", "not_met", 3)
+    assert "plan the unit again, carrying that part" in said and "in a row" not in said
+    unit = await world.current("unit")
+    assert dict(unit.fields) == {"id": "u1", "lineage": "u1", "attempt": 3} and unit.cites == ("plan-5", "plan-4")
+
+
+async def test_a_unit_that_goes_on_under_another_id_keeps_its_lineages_misses(world):
+    """§5.3.6 item 6: the lineage comes from the outline, so a re-plan that numbers the unit anew loses no miss."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one", "lineage": "toy hold work"})
+    await _ran(world, "u1", "not_met", 1)
+    await _ran(world, "u1", "not_met", 2)
+    await _programme_in_force(world, "plan-4", FRAME_A, 2, {"drill": "toy warm up"},
+                              {"drill": "toy block one again", "lineage": "toy hold work"}, derived_from="plan-1")
+    assert "3 times in a row" in await _ran(world, "u2", "not_met", 3)
+    assert dict((await world.current("unit")).fields) == {"id": "u2", "lineage": "toy hold work", "attempt": 1}
+
+
+async def test_a_new_unit_under_an_earlier_units_number_starts_afresh_once_it_names_a_lineage_of_its_own(world):
+    """A re-plan that puts another unit first gives it the number of the one that kept missing. Named apart, it takes
+    none of those misses, and the earlier unit goes on with all of them under its new number."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    for day in (1, 2, 3):
+        said = await _ran(world, "u1", "not_met", day)
+    assert "3 times in a row" in said and "replan_trigger" in said
+    await _programme_in_force(world, "plan-5", FRAME_A, 3, {"drill": "toy warm up", "lineage": "toy warm up"},
+                              {"drill": "toy block one again", "lineage": "u1"}, derived_from="plan-1")
+    first = await _ran(world, "u1", "not_met", 4)
+    assert "plan the unit again, carrying that part" in first and "in a row" not in first
+    assert dict((await world.current("unit")).fields) == {"id": "u1", "lineage": "toy warm up", "attempt": 4}
+    assert "4 times in a row" in await _ran(world, "u2", "not_met", 5)
+
+
+async def test_a_unit_planned_anew_while_it_runs_keeps_its_attempt(world):
+    """§5.3.6 item 6: an attempt ends with its result; a second plan of the running unit opens none."""
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one"})
+    for day in (1, 2):
+        answer = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True,
+                                                     outline=[{"drill": f"toy stand {day}"}]),
+                                   run=world.run(f"t-{day}", days=day))
+        assert "unit u1 opened, attempt 1" in answer.text
+    assert (await world.current("unit")).cites == ("plan-3", "plan-1")
+
+
+async def test_the_log_of_units_is_read_for_a_units_plan_and_its_result_only(world, monkeypatch):
+    """§5.2.5: the attempts are counted on the coach's write; no other write and no summary reads that log."""
+    read, history = [], world.store.history
+
+    async def spied(user_id, slug, attribute, *args, **kwargs):
+        read.append(attribute)
+        return await history(user_id, slug, attribute, *args, **kwargs)
+
+    monkeypatch.setattr(world.store, "history", spied)
+    await world.write("plan", programme_item())
+    await world.write("intake", item("note", topic="footing", text="toy note text"), run=world.run("t-2"))
+    await world.write("plan", programme_item(in_force=True, derived_from="plan-1"), run=world.run("t-3"))
+    kept = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}]),
+                             run=world.run("t-4"))
+    assert not kept.failed and "unit" not in read                       # a version not in force opens no unit
+    await _ran(world, "u1", "met", 1)
+    assert read.count("unit") == 2

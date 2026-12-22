@@ -17,6 +17,11 @@ The resolver depends on ``AgentContextBuilder`` (a service) only via
 constructor injection. The TYPE_CHECKING import of that class is
 excluded from the architectural test for infrastructure → services.
 
+``project_execution_override`` is the one resolution of a project's execution
+setting (provider, tier, thinking effort): Smart's project turn, the fold, the
+cache keep-alive and the coaching plan checker all call it, so what they run on
+cannot drift apart.
+
 See: docs/10_rfcs/NOTIFICATION_DELIVERY_REFACTOR_RFC.md § 4
      docs/04_solution_strategy/decisions/per_call_execution_context.md
 """
@@ -26,8 +31,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
+from ..domain.complexity_settings import ComplexitySettings
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.llm import CacheLifetime
+from ..domain.project import ProjectExecutionSetting
 from ..domain.task_complexity import TaskComplexity
 from ..domain.user import PerformanceTier
 from ..ports.llm_port import AgentExecutionContext
@@ -81,6 +88,19 @@ class ExecutionOverride:
             cache_lifetime=execution_context.cache_lifetime,
             pinned=pinned,
         )
+
+
+def project_execution_override(
+    context_builder: "AgentContextBuilder", config: EffectiveConfig, setting: ProjectExecutionSetting,
+) -> ExecutionOverride:
+    """A project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC §5.4),
+    resolved through Smart's strategy entry: its provider, tier and thinking effort apply whatever complexity Router
+    reports, no per-agent model pin applies, and the tier is lifted to the provider's project tier floor
+    (`AgentContextBuilder._build`). ``thinking_effort`` None means Smart's own default for the user."""
+    ctx = context_builder.resolve_for_task(
+        "smart", config, ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
+        cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
+    return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
 
 class TaskExecutionResolver:

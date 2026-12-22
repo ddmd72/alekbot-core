@@ -76,7 +76,7 @@ from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.sitting_service import SittingService
 from ..services.coaching.status_mirror import PassportWriter, StatusMirror
-from ..services.coaching.write_service import CoachingWriteService
+from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
@@ -144,12 +144,14 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                     services: Optional[Mapping[str, TypeServices]] = None,
                     reader: Optional[ProgrammeReader] = None,
                     clock: Optional[Callable[[], datetime]] = None, *,
-                    passport_writer: Optional[PassportWriter] = None) -> CoachingKernel:
+                    passport_writer: Optional[PassportWriter] = None,
+                    on_check: Optional[OnCheck] = None) -> CoachingKernel:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.4.5, §5.7): the write service and the sitting
     service over the store, the types' after-write calls and fact providers (`services` by package id; none until a
     type brings its own, P16), the programme reader the summary reads with (`reader`: the graph's one, shared with
     `client/`; else one over `store` and `services`), the inbound contact, the status mirror over the host's Passport
-    writer (`passport_writer`; None: no mirror), and the kernel's hooks over them; `clock` (tests) is the services'
+    writer (`passport_writer`; None: no mirror), the plan checker's queue (`on_check`; None: a pending check is
+    written and not queued), and the kernel's hooks over them; `clock` (tests) is the services'
     and the hooks'. Dark while no type is registered: no project is a registered type's, so hook 2 declares nothing
     and hook 1 binds, writes and shows nothing."""
     dispatch = AfterWriteDispatch(services or {})
@@ -160,7 +162,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
 
     timed = {"clock": clock} if clock is not None else {}
     on_spans = _mirror_after_spans(mirror, registry) if mirror is not None else None
-    writes = CoachingWriteService(store, registry, dispatch.dispatch, on_spans=on_spans, **timed)
+    writes = CoachingWriteService(store, registry, dispatch.dispatch, on_spans=on_spans, on_check=on_check, **timed)
     sittings = SittingService(store, registry, replay, **timed)
     read = (reader or ProgrammeReader(store, registry, services)).read
     contact = ContactService(store, **timed)

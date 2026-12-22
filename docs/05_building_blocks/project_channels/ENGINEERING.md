@@ -963,7 +963,9 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    first key is when counting began (the S6 deploy; no backfill). `ProjectStorePort.get_spend` reads the days back.
 5. **Display.** `summarize_project_spend(days, today)` gives the total, the rolling week (today and the 6 days before,
    UTC) and both by kind. `$project` status adds one line, `PROJECT_SPEND` (or `PROJECT_SPEND_NONE`), with amounts from
-   `format_usd` (2 decimals, `<$0.01` under a cent) and the first day as ISO; a failed read leaves the line out.
+   `format_usd` (2 decimals, `<$0.01` under a cent) and the first day as ISO; a failed read leaves the line out. A
+   project whose coaching plans were checked (kind `plan_check`, tagged by `CoachingPlanCheckerAgent`) gets
+   `PROJECT_SPEND_CHECKS` instead, the same line with the checks added; no other project's text changes.
    `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
    bound to nothing.
 
