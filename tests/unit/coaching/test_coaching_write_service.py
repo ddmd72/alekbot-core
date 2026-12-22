@@ -708,7 +708,9 @@ async def test_a_plan_after_a_reintake_is_checked_at_that_milestone(world):
 async def test_a_types_milestone_holds_by_its_predicate_and_a_milestone_it_turns_off_never_does(world):
     await _first_in_force(world)
     world.clock.day(1)
-    await world.write("review", item("set", attribute="setting", value="toy room"), run=world.run("t-2", days=1))
+    moved = await world.write("review", item("set", attribute="setting", value="toy:park"),
+                              run=world.run("t-2", days=1))
+    assert not moved.failed, moved.text
     await world.write("plan", programme_item(), run=world.run("t-2", days=1))
     assert len(_checks(world)) == 2                                  # setting_change is off for the toy
     await world.write("goals", item("set", attribute="frame", value=FRAME_A), run=world.run("t-3", days=1))
@@ -818,3 +820,129 @@ async def test_a_sitting_reference_resolves_to_the_named_box_and_a_unit_result_w
     assert noted.unresolved == 1
     result = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}))
     assert "uncited_conclusion" not in result.text                       # no unit attempt: no gate window
+
+
+# ----------------------------------------------------------------------------- plans and I7, the reviewer's cases (P14)
+
+
+def _toy_steps(monkeypatch, **steps) -> None:
+    """The toy registered with other milestones for one test (`toy.always` is a predicate that always holds)."""
+    from dataclasses import replace
+    from tests.unit.coaching.write_world import REGISTRY
+    entry = REGISTRY.entry(toy.PACKAGE)
+    d = entry.descriptor
+    changed = replace(d, steps=replace(d.steps, **steps), predicates={**d.predicates, "toy.always": lambda facts: True})
+    monkeypatch.setitem(REGISTRY._entries, toy.PACKAGE, replace(entry, descriptor=changed))
+
+
+async def test_a_version_not_derived_from_the_checked_one_stays_out_of_force_whatever_its_answers(world):
+    """§5.3.6 item 4: the finding set is the version's own or that of the version it derives from."""
+    await world.write("plan", programme_item())
+    await findings_in(world)
+    loose = await world.write("plan", programme_item(text="toy other version", in_force=True), run=world.run("t-2"))
+    assert "kept out of force" in loose.text and texts.i7_no_findings("plan-1", 1, "plan-2") in loose.text
+    assert await world.current("programme_plan") is None
+
+
+async def test_versions_of_two_kinds_with_the_same_for_count_apart(world):
+    await world.write("plan", programme_item(), item("plan", kind="unit_plan", for_=FRAME_A,
+                                                     outline=[{"drill": "toy stand"}]))
+    assert [(p["plan_kind"], p["version"]) for p in world.raw("coaching_plans").values()] == [
+        ("programme_plan", 1), ("unit_plan", 1)]
+
+
+async def test_the_unit_under_check_may_be_replanned_while_the_check_is_open(world):
+    """§5.3.6 item 5 stops a second unit, never a new version of the unit that runs."""
+    await world.write("plan", programme_item())
+    unit = {"kind": "unit_plan", "for_": "u1", "in_force": True}
+    await world.write("unit_plan", item("plan", outline=[{"drill": "toy stand"}], **unit))
+    world.clock.day(1)
+    again = await world.write("unit_plan", item("plan", outline=[{"drill": "toy hop"}], **unit),
+                              run=world.run("t-2", days=1))
+    assert "kept out of force" not in again.text
+    assert dict((await world.current("unit_plan")).fields) == {"plan": "plan-3", "version": 2, "under_check": 1}
+
+
+async def test_a_setting_change_is_a_milestone_served_by_its_first_version_and_marks_no_unit(world, monkeypatch):
+    """§5.3.6 item 2: the first version saved after the trigger is queued, a revision is not; item 5's mark belongs to a
+    frame's first plan alone."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(1)
+    moved = await world.write("review", item("set", attribute="setting", value="toy:park"),
+                              run=world.run("t-2", days=1))
+    assert not moved.failed, moved.text
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    assert _checks(world)[-1]["fields"]["milestone"] == "setting_change" and len(_checks(world)) == 3
+    await world.write("plan", programme_item(derived_from="plan-2"), run=world.run("t-4", days=1))
+    assert len(_checks(world)) == 3
+    unit = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}],
+                                               in_force=True), run=world.run("t-5", days=1))
+    assert "kept out of force" not in unit.text and "under_check" not in (await world.current("unit_plan")).fields
+
+
+async def test_the_plateaus_option_is_a_milestone_and_a_reviews_replan_is_not(world, monkeypatch):
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _first_in_force(world)
+    world.clock.day(1)
+    for step, checks in (("review", 2), ("plateau", 3)):
+        replan = await world.write(step, item("set", attribute="last_replan", fields={"mode": "review"}),
+                                   run=world.run(f"t-{step}", days=1))
+        assert not replan.failed, replan.text
+        await world.write("plan", programme_item(), run=world.run(f"t-plan-{step}", days=1))
+        assert len(_checks(world)) == checks
+    assert _checks(world)[-1]["fields"]["milestone"] == "plateau_option"
+
+
+async def test_a_types_milestone_still_holding_is_served_by_the_first_version_saved_at_it(world):
+    await _first_in_force(world)
+    world.clock.day(1)
+    await world.write("goals", item("set", attribute="frame", value=FRAME_A), run=world.run("t-2", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    await world.write("plan", programme_item(derived_from="plan-2"), run=world.run("t-4", days=1))
+    assert len(_checks(world)) == 3 and _checks(world)[-1]["fields"]["plan"] == "plan-2"
+
+
+async def test_a_types_unit_plan_milestone_is_checked_but_never_beside_a_frames_first_check(world, monkeypatch):
+    """§5.3.6 item 5: the first unit plan runs under the programme plan's check without its own; a unit plan at a type's
+    unit-plan milestone otherwise comes into force only past its check."""
+    from src.domain.coaching.api import Milestone
+    _toy_steps(monkeypatch, milestones=(Milestone("toy:first_block", when="toy.always", checks="unit_plan"),))
+    await world.write("plan", programme_item())
+    unit = {"kind": "unit_plan", "outline": [{"drill": "toy stand"}], "in_force": True}
+    first = await world.write("unit_plan", item("plan", for_="u1", **unit))
+    assert "kept out of force" not in first.text and len(_checks(world)) == 1
+    await findings_in(world)
+    await world.write("plan", item("set", attribute="programme_plan", value="plan-1"), run=world.run("t-2"))
+    world.clock.day(1)
+    second = await world.write("unit_plan", item("plan", for_="u2", **unit), run=world.run("t-3", days=1))
+    assert "kept out of force" in second.text and (await world.current("unit")).fields["id"] == "u1"
+    assert _checks(world)[-1]["fields"]["milestone"] == "toy:first_block"
+
+
+async def test_only_the_findings_of_the_check_in_force_are_answered_and_counted(world):
+    """Two frames' first plans checked on one day: the older check's findings neither hold nor open the newer's I7."""
+    await world.write("plan", programme_item())
+    await findings_in(world, "find-1")
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-2"))
+    await findings_in(world, "find-2", plan="plan-2")
+    older = await world.write("plan_check", item("set", attribute="finding", key="find-1", value="rejected"),
+                              run=world.run("t-3"))
+    assert older.failed and texts.finding_unknown("find-1", ("find-2",)) in older.text
+    await world.write("plan_check", item("set", attribute="finding", key="find-2", value="rejected"),
+                      run=world.run("t-4"))
+    bound = await world.write("plan", item("set", attribute="programme_plan", value="plan-2"), run=world.run("t-5"))
+    assert not bound.failed and (await world.current("programme_plan")).fields["plan"] == "plan-2"
+
+
+async def test_a_unit_result_is_flagged_for_each_gate_window_it_leaves_uncited(world):
+    """§5.3.3: a window none of whose ids is cited flags the write, though another window is cited."""
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}],
+                                        in_force=True))
+    await world.write("sitting", item("observe", kind="toy:drill", fields={"reps": 4, "side": "left"}),
+                      item("observe", kind="toy:drill", fields={"reps": 5, "side": "right"}))
+    half = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}, cites=["ev-1"]))
+    assert half.flagged == 1 and "/right-1.md" in half.text and "/left-1.md" not in half.text
+    whole = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"},
+                                               cites=["ev-1", "ev-2"], why="Correction: cite both sides"))
+    assert whole.flagged == 0

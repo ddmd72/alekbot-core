@@ -4,6 +4,7 @@ toy type registered alone, a clock that moves on by a minute a reading, and runs
 them. Every value is invented; the toy's subject is balance drills."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -110,16 +111,16 @@ def programme_item(for_: str = "toy:first_stand", **fields: Any) -> Dict[str, An
 async def findings_in(world: World, *ids: str, plan: str = "plan-1", version: int = 1,
                       milestone: str = "first_plan") -> None:
     """What P15's checker leaves (§5.3.6): its findings, then the check's status `findings_in`, code's records written
-    after the pending one; the clock is moved past them, so later writes answer them."""
+    after the pending one; the clock moves past them, so later writes answer them."""
     for n, fid in enumerate(ids):
         finding = PlanFinding(envelope=env(fid, RecordKind.PLAN_FINDING, by="plan_check", actor="code"), plan=plan,
                               version=version, milestone=milestone, part=f"toy part {n}", criterion="toy criterion",
                               text=f"toy finding {n}")
         await world.store.append_code_record(USER, SLUG, finding, key=fid)
     stamp = kit_value(f"val-c{version}{plan}", "plan_check", {"status": "findings_in", "plan": plan, "version": version,
-                                                          "milestone": milestone}, minute=-50, by="plan_check")
-    await world.kit.append(stamp)
-    world.clock.now = max(world.clock.now, stamp.envelope.at)
+                                                          "milestone": milestone}, by="plan_check")
+    now = world.clock()             # after every record so far, so a second check's findings land after its pending
+    await world.kit.append(replace(stamp, envelope=replace(stamp.envelope, on=now.date(), at=now)))
 
 
 def lines(answer: WriteAnswer) -> List[str]:
