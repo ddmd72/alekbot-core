@@ -24,12 +24,14 @@ This module holds the seam's shapes on purpose (one concept: the host seam), wai
 
 Public interface:
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
-    ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial)
+    ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq)
                                                   the run hook 1 starts (hook 1)
-    RunStart(summary, cards, return_gap_days, handlers)                hook 1's answer
+    RunStart(summary, cards, return_gap_days, handlers, finish)        hook 1's answer
+    RunEnd(skills_loaded)                         what the host tells `RunStart.finish` when the run ends
     ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
     joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
-    ReadRoot(folder, tree)                        one read-only root of the workspace (hook 3)
+    ReadRoot(folder, tree, pages)                 one read-only root of the workspace (hook 3)
+    ClientPages(read, listing, history)           a root whose pages are rendered per read for the run's project
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
@@ -88,7 +90,10 @@ class ProjectRun:
     skill names visible in this generation, and `record`, the host's binding of a record write to this run (a type's
     own record tool writes through it); None when the run writes no record. What a handler bound to the run needs
     besides (RFC §5.5.8): the user's time zone, the run's origin, the project's generation, and `serial`, the host's
-    binding of a handler to the run's workspace session (None: the run has none, and a handler runs as it comes)."""
+    binding of a handler to the run's workspace session (None: the run has none, and a handler runs as it comes).
+    `skill_names` are the skills whose body the run's history shows in this generation (a coaching step's anchor line
+    reads them, COACHING_PLATFORM_RFC §5.3.7), and `seq` the turn's place in the project's session: the seq the store
+    gives the next turn, read with the run's history (0: unknown)."""
 
     user_id: str
     owner_present: bool
@@ -99,19 +104,37 @@ class ProjectRun:
     run_origin: str = ""
     generation: int = 0
     serial: Optional[SerialBinding] = None
+    seq: int = 0
+
+
+@dataclass(frozen=True)
+class RunEnd:
+    """What the host tells hook 1's `finish` when the run it started ends: the skills the run loaded (`use_skill`
+    calls that brought a body), so the kernel's run line can say whether a named text was loaded."""
+
+    skills_loaded: Tuple[str, ...] = ()
+
+
+RunFinish = Callable[[RunEnd], Awaitable[None]]
+
+
+async def _no_finish(end: RunEnd) -> None:
+    return None
 
 
 @dataclass(frozen=True)
 class RunStart:
     """Hook 1's answer (RFC §5.7): the summary part's lines (code's text, shown to the model after the owner's words on
     a turn that ends with them, each in the system's voice, keyed and never stored), the cards the code-signal seam
-    ranks, the owner's return gap in days (None: the host's), and the type's handlers bound to this run, by tool
-    name (a name the run's tools do not declare is never called)."""
+    ranks, the owner's return gap in days (None: the host's), the type's handlers bound to this run, by tool
+    name (a name the run's tools do not declare is never called), and `finish`, which the host awaits once when the
+    run ends, with what it ran (`RunEnd`); a failure there is logged by the host and changes nothing."""
 
     summary: Tuple[str, ...] = ()
     cards: Tuple[CodeSignal, ...] = ()
     return_gap_days: Optional[int] = None
     handlers: Mapping[str, ToolHandler] = field(default_factory=dict)
+    finish: RunFinish = _no_finish
 
 
 RunStartHook = Callable[[ProjectView, ProjectRun], Awaitable[RunStart]]
@@ -140,8 +163,8 @@ class ProjectRunHooks:
 def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> ProjectRunHooks:
     """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
     declarations of `first`, then of `second`; hook 1 asks both, in that order, and joins their answers: the summary
-    lines and the cards in order, the first return gap given, and the handlers of both (`first`'s for a tool both
-    bind)."""
+    lines and the cards in order, the first return gap given, the handlers of both (`first`'s for a tool both
+    bind), and a `finish` that awaits both, in that order."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         return tuple(first.project_tools(project)) + tuple(second.project_tools(project))
@@ -149,21 +172,47 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
     async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
         a = await first.run_start(project, run)
         b = await second.run_start(project, run)
+        async def finish(end: RunEnd) -> None:
+            await a.finish(end)
+            await b.finish(end)
+
         return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
-                        handlers={**b.handlers, **a.handlers})
+                        handlers={**b.handlers, **a.handlers}, finish=finish)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)
+
+
+CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)
+# (user id, project slug, path under the root) -> the page's text; raises `WorkspaceRefused` for no such page
+PageRead = Callable[[str, str, str], Awaitable[str]]
+# (user id, project slug, folder under the root, "" for the root) -> the paths it holds (a folder ends with `/`)
+PageListing = Callable[[str, str, str], Awaitable[Tuple[str, ...]]]
+# (user id, project slug, page, pattern) -> the page's history: how the values it shows changed, newest first
+PageHistory = Callable[[str, str, str, str], Awaitable[str]]
+
+
+@dataclass(frozen=True)
+class ClientPages:
+    """A root whose pages are rendered on every read for the run's project (the coaching kernel's `client/`, RFC
+    §5.3.3): its page, its folder listings and a page's history. Each refuses with `WorkspaceRefused` (a project with
+    no programme, a path that is no page) and raises on a store failure."""
+
+    read: PageRead
+    listing: PageListing
+    history: PageHistory
 
 
 @dataclass(frozen=True)
 class ReadRoot:
     """One read-only top-level root the workspace serves beside the account's files (RFC §5.3.3, §5.7 hook 3): its
-    folder, with its trailing slash (`playbook/`), and the tree of files it serves. `view` and `grep` read it; every
-    other command naming one of its paths is refused."""
+    folder, with its trailing slash (`playbook/`), and either the tree of files it serves (the playbook) or the pages
+    it renders per read for the run's project (`pages`, the kernel's `client/`). `view` and `grep` read it (and
+    `history` a page of `pages`); every other command naming one of its paths is refused."""
 
     folder: str
-    tree: Playbook
+    tree: Optional[Playbook] = None
+    pages: Optional[ClientPages] = None
 
 
 class GateAnswer(str, Enum):

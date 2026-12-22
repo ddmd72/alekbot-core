@@ -21,6 +21,7 @@ run; a run with no turn id keys on nothing.
 Public interface:
     CoachingWriteService(store, registry, after_write, clock)
     write(run, args) -> WriteAnswer
+    recorded(run) -> tuple of ids          what the turn's earlier attempts recorded
 """
 import asyncio
 from collections import OrderedDict
@@ -37,7 +38,8 @@ from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.store_calls import CommitReads, CommitWrites
 from ...domain.coaching.write_call import CallRefusal, ItemAnswer, WriteAnswer, WriteItem, parse_call
 from ...domain.coaching.write_ops import Applied, Label, Prepared, WriteContext, prepare
-from ...domain.coaching.write_rules import steps_run
+from ...domain.coaching.records import ValueRecord
+from ...domain.coaching.write_rules import is_correction, steps_run
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 
@@ -81,6 +83,7 @@ class CoachingWriteService:
         lines: List[str] = []
         written: List[str] = []
         refused = 0
+        counts = [0, 0]                 # flagged, corrected (the run line's)
         broken = False
         for item in call.items:
             op = item.op.value if item.op is not None else "?"
@@ -88,7 +91,7 @@ class CoachingWriteService:
                 answer = ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True)
             else:
                 ctx = WriteContext(entry.descriptor, run, call.step, day, self._instant(), labels)
-                answer, label, broken = await self._item(run, item, ctx, steps)
+                answer, label, broken = await self._item(run, item, ctx, steps, counts)
                 if label is not None and item.label:
                     labels[item.label] = label
             lines.append(texts.item_line(answer.index, answer.op, answer.text))
@@ -96,12 +99,21 @@ class CoachingWriteService:
             refused += answer.refused
         done = len(lines) - refused
         return WriteAnswer(texts.call_answer(call.step, lines, done, refused), failed=refused > 0,
-                           written=tuple(written))
+                           written=tuple(written), refused=refused, flagged=counts[0], corrected=counts[1])
+
+    async def recorded(self, run: CoachingRun) -> Tuple[str, ...]:
+        """What the turn's earlier attempts recorded (the re-run note's ids, §5.3.1), in written order."""
+        key = self._turn_key(run)
+        if key is None or run.turn is None:
+            return ()
+        async with self._lock:
+            return tuple(i for kept in self._turns.get(key, ()) if kept.attempt < run.turn.attempt
+                         for i in kept.written)
 
     # ------------------------------------------------------------------------- one item
 
-    async def _item(self, run: CoachingRun, item: WriteItem, ctx: WriteContext,
-                    steps: Tuple[str, ...]) -> Tuple[ItemAnswer, Optional[Label], bool]:
+    async def _item(self, run: CoachingRun, item: WriteItem, ctx: WriteContext, steps: Tuple[str, ...],
+                    counts: List[int]) -> Tuple[ItemAnswer, Optional[Label], bool]:
         op = item.op.value if item.op is not None else "?"
         prepared = prepare(item, ctx)
         if isinstance(prepared, str):
@@ -122,6 +134,9 @@ class CoachingWriteService:
         if applied.refused:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False
         await self._keep(run, prepared, applied)
+        counts[0] += sum(1 for r in committed.written if r.envelope.flags)
+        counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
+                         and is_correction(r.envelope.why))
         await self._after_write(run.package, tuple(committed.written))
         return ItemAnswer(item.index, op, applied.text, written=applied.written), applied.label, False
 
