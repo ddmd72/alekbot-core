@@ -1997,6 +1997,103 @@ async def test_xhigh_clamped_to_high_on_the_sonnet_4_6_fallback():
 
 
 # ============================================================================
+# Version gates: a model is read by family and version, so a new version never inherits an older
+# model's exact-version parameters (the `claude-sonnet-5` prefix trap). 5.6 facts probed 2026-12-22:
+# Sonnet 5.6 400s on `between_tools`; both 5.6 models 400 on forced tool_choice and accept xhigh.
+# claude-sonnet-5-7 / claude-opus-6 are not real models: they stand for "the next version".
+# ============================================================================
+
+
+async def _version_gate_kwargs(model, **request_kwargs):
+    adapter = ClaudeAdapter(api_key="test-key")
+    captured = {}
+    adapter.client.messages.stream = _capturing_stream(
+        captured, _make_claude_cm(_make_sdk_tool_response("search_memory", {"q": "x"})))
+    await adapter.generate_content(
+        request=LLMRequest(model_name=model, system_instruction="test", messages=_MESSAGES, **request_kwargs)
+    )
+    return captured
+
+
+@pytest.mark.parametrize("model, expected_thinking", [
+    ("claude-sonnet-5", {"type": "disabled"}),
+    ("claude-sonnet-5-5", {"type": "between_tools"}),
+    ("claude-sonnet-5-6", None),
+    ("claude-sonnet-5-7", None),
+    ("claude-opus-5-6", None),
+    ("claude-opus-6", None),
+    ("claude-sonnet-4-6", None),
+])
+@pytest.mark.asyncio
+async def test_no_thinking_request_sends_an_off_setting_only_on_its_exact_version(model, expected_thinking):
+    captured = await _version_gate_kwargs(model)
+    assert captured.get("thinking") == expected_thinking
+    assert "output_config" not in captured
+
+
+@pytest.mark.parametrize("model, expected_choice", [
+    ("claude-sonnet-5-6", "auto"),
+    ("claude-opus-5-6", "auto"),
+    ("claude-sonnet-5-7", "auto"),
+    ("claude-opus-6", "auto"),
+    ("claude-fable-5-3", "auto"),
+    ("claude-sonnet-4-6", "any"),
+    ("claude-opus-5", "any"),
+    ("claude-fable-5", "any"),
+    ("claude-haiku-5-5", "any"),
+    ("claude-haiku-4-5-20251001", "any"),
+])
+@pytest.mark.asyncio
+async def test_forced_tool_use_follows_the_family_version_gate(model, expected_choice):
+    captured = await _version_gate_kwargs(model, tools=_TOOLS, force_tool_use=True)
+    assert captured["tool_choice"] == {"type": expected_choice}
+
+
+@pytest.mark.parametrize("model, expected_effort", [
+    ("claude-sonnet-5-6", "xhigh"),
+    ("claude-opus-5-6", "xhigh"),
+    ("claude-opus-6", "xhigh"),
+    ("claude-opus-4-7", "xhigh"),
+    ("claude-opus-4-6", "high"),
+    ("claude-sonnet-4-6", "high"),
+])
+@pytest.mark.asyncio
+async def test_xhigh_is_clamped_only_below_the_version_that_brought_it(model, expected_effort):
+    captured = await _version_gate_kwargs(model, thinking="xhigh")
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": expected_effort}
+
+
+@pytest.mark.parametrize("primary, fallback, primary_thinking, fallback_thinking", [
+    ("claude-sonnet-5-6", "claude-sonnet-5-5", None, {"type": "between_tools"}),
+    ("claude-opus-5-6", "claude-opus-5-5", None, None),
+])
+@pytest.mark.asyncio
+async def test_5_6_falls_back_to_its_5_5_with_the_fallbacks_own_thinking_setting(
+    primary, fallback, primary_thinking, fallback_thinking,
+):
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    exc = _FakeAPIStatusError(
+        "{'type':'error','error':{'type':'overloaded_error','message':'Overloaded'}}",
+        status_code=None,
+    )
+
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("model") == primary:
+            return _make_raising_cm(exc)
+        return _make_claude_cm(_make_sdk_response("recovered"))
+
+    adapter.client.messages.stream = stream
+    result = await adapter.generate_content(request=LLMRequest(model_name=primary, messages=_MESSAGES))
+    assert [c["model"] for c in calls] == [primary, fallback]
+    assert calls[0].get("thinking") == primary_thinking
+    assert calls[1].get("thinking") == fallback_thinking
+    assert result.text == "recovered"
+
+
+# ============================================================================
 # Safety-classifier refusals (stop_reason="refusal", HTTP 200)
 # ============================================================================
 

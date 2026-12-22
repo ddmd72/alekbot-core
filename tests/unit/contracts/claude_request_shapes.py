@@ -24,9 +24,9 @@ from src.ports.llm_port import (
 )
 
 # The models the adapter names: its tiers (MODEL_TIERS), the fallback chain (_MODEL_FALLBACK), the 4.x generation it
-# still serves through CLAUDE_SMALL_MODEL / CLAUDE_PERFORMANCE_MODEL, and the xhigh clamp list (_NO_XHIGH_MODELS).
+# still serves through CLAUDE_SMALL_MODEL / CLAUDE_PERFORMANCE_MODEL, and the models below the xhigh gate (_XHIGH_SINCE).
 MODELS = (
-    "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2",
+    "claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2",
     "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5-20251001",
 )
 EFFORTS = (None, "low", "medium", "high", "xhigh")
@@ -149,7 +149,7 @@ def _build() -> dict[str, Shape]:
     # --- forced tool use: any (older models, no thinking), auto (5.5 / Fable reject any; thinking on)
     for model in ("claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-sonnet-5"):
         add(f"forced_tool/any/{model}", model, tools=[_tool()], force_tool_use=True)
-    for model in ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"):
+    for model in ("claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"):
         add(f"forced_tool/auto/{model}", model, tools=[_tool()], force_tool_use=True)
     add("forced_tool/auto/thinking_on", "claude-sonnet-4-6", tools=[_tool()], force_tool_use=True, thinking="medium")
     add("tools/unforced_two", "claude-sonnet-5-5", tools=[_tool("lookup"), _tool("store")])
@@ -272,6 +272,9 @@ def _build() -> dict[str, Shape]:
     add("schema/non_dict_schema_ignored", "claude-sonnet-5-5", response_schema="not a schema")
 
     # --- the same-provider model fallback: a 529 on the first request, then the request for the next model down
+    add("fallback/opus_5_6_to_opus_5_5_no_thinking", "claude-opus-5-6", fallback=True)
+    add("fallback/sonnet_5_6_to_sonnet_5_5_no_thinking", "claude-sonnet-5-6", fallback=True)
+    add("fallback/sonnet_5_6_to_sonnet_5_5_effort", "claude-sonnet-5-6", fallback=True, thinking="xhigh")
     add("fallback/opus_5_5_to_sonnet_5_5", "claude-opus-5-5", fallback=True, thinking="high")
     add("fallback/sonnet_5_5_to_sonnet_5_no_thinking", "claude-sonnet-5-5", fallback=True)
     add("fallback/sonnet_5_5_to_sonnet_5_effort", "claude-sonnet-5-5", fallback=True, thinking="xhigh")
