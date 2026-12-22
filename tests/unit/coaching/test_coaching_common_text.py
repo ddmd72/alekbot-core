@@ -2,8 +2,12 @@
 step of every coaching type shares. It stands in the project block of every turn, so it is held to a size; it is read
 under any type, so it names only what the kernel declares and nothing of one type. The wording is pinned nowhere.
 
-Nothing composes it yet: `test_nothing_serves_the_text_yet` fails once the loader does, and goes then."""
+Only a registered coaching type carries it, in the whole procedure and in the type's text alone (the playbook pilot's
+path); every other type's text is what it is without the file."""
 import re
+from dataclasses import replace
+
+import pytest
 
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.composition.coaching_setup import COACHING_TYPES
@@ -12,6 +16,7 @@ from src.domain.agent_note import ABOUT_PROJECT_FIELD
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import KERNEL_STEPS
+from src.domain.project_template import ProjectType
 
 TEXT = (PROJECT_PACKAGES_ROOT / "coaching" / "SKILL.md").read_text(encoding="utf-8")
 SIZE = 5_500          # characters, about four to a token: the text is sent on every turn of a programme
@@ -44,9 +49,24 @@ def test_the_text_speaks_of_no_one_type():
     assert not re.findall(r"\b(?:learn\w*|lesson\w*|tutor\w*|language pack\w*|phrase\w*)\b", TEXT, re.IGNORECASE)
 
 
-def test_nothing_serves_the_text_yet():
-    packages = load_project_packages(PROJECT_PACKAGES_ROOT)
-    assert not any(TEXT.strip() in packages.skill_text(name) for name in packages.types)
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+REGISTERED = replace(PACKAGES, registered_coaching_types=frozenset({ProjectType.LEARNING, ProjectType.GOAL}))
+
+
+def test_a_registered_coaching_type_carries_it_after_its_own_text_and_before_the_common_one():
+    own = PACKAGES.types[ProjectType.LEARNING].skill_text
+    assert REGISTERED.skill_text("learning") == "\n\n".join([own, TEXT, PACKAGES.common_text])
+    assert REGISTERED.type_skill_text("learning") == "\n\n".join([PACKAGES.type_skill_text("learning"), TEXT])
+
+
+@pytest.mark.parametrize("packages, untouched", [
+    (PACKAGES, [t for t in ProjectType if t in PACKAGES.types]),
+    (REGISTERED, [t for t in ProjectType if t in PACKAGES.types and t is not ProjectType.LEARNING])])   # goal: no coaching
+def test_every_other_type_reads_as_it_does_without_the_file(packages, untouched):
+    without = replace(packages, coaching_text="")
+    for project_type in untouched:
+        assert packages.skill_text(project_type) == without.skill_text(project_type)
+        assert packages.type_skill_text(project_type) == without.type_skill_text(project_type)
 
 
 def test_no_type_is_registered_before_its_turns_carry_the_text():
