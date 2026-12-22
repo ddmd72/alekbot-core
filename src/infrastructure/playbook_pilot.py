@@ -43,8 +43,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
-from ..domain.code_signal import CodeSignal
-from ..domain.coaching_types.learning.learning_signal import card_kind
+from ..domain.code_signal import CodeSignal, SignalCards
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
     EVENT_POINTERS, PLAYBOOK_ROOT, Playbook, PlaybookEvent, PlaybookFile, PlaybookGeneration, PlaybookHistoryTurn, PlaybookPlacement,
@@ -143,6 +142,7 @@ class PlaybookPilot:
                  slicer: Optional[PlaybookSlicer] = None, result_ranker: Optional[ResultRanker] = None,
                  result_natures: Optional[Mapping[str, ResultNature]] = None,
                  generation_reader: Optional[GenerationReader] = None,
+                 signal_cards: SignalCards = SignalCards(),
                  _shared: Optional[_Shared] = None) -> None:
         named = [p for paths in event_pointers.values() for p in paths]
         named += [p for by_type in event_overrides.values() for paths in by_type.values() for p in paths]
@@ -163,6 +163,9 @@ class PlaybookPilot:
         self._result_ranker = result_ranker
         self._result_natures: Mapping[str, ResultNature] = dict(result_natures or {})
         self._generation_reader = generation_reader
+        # The open code-signal card registry composition builds from what each type registers (`code_signal`): which
+        # ranked card carries which kind's facts. Empty: no card carries any.
+        self._signal_cards = signal_cards
         self._shared = _shared if _shared is not None else _Shared()
 
     @property
@@ -182,7 +185,8 @@ class PlaybookPilot:
                              history_reader=self._history_reader,
                              ranker=self._ranker, slicer=self._slicer, result_ranker=self._result_ranker,
                              result_natures=self._result_natures,
-                             generation_reader=self._generation_reader, _shared=self._shared)
+                             generation_reader=self._generation_reader, signal_cards=self._signal_cards,
+                             _shared=self._shared)
 
     # -- the turn ------------------------------------------------------------------------------------------------
 
@@ -454,13 +458,13 @@ class PlaybookPilot:
             contours.append(Contour(path=(parent, child.title), type=child_kind, mode=child.mode))
         return contours
 
-    @staticmethod
-    def _facts(trace: Optional[PlaybookTrace], path: str) -> Tuple[str, ...]:
-        """The fact lines a ranked card carries: its kind's pending signals when it is a code-signal card, else none."""
-        kind = card_kind(path)
+    def _facts(self, trace: Optional[PlaybookTrace], path: str) -> Tuple[str, ...]:
+        """The fact lines a ranked card carries: its kind's pending signals when it is a code-signal card of the
+        registry, else none."""
+        kind = self._signal_cards.kind_of(path)
         if trace is None or kind is None:
             return ()
-        return tuple(signal.line() for signal in trace.code_signals if signal.kind is kind)
+        return tuple(signal.line() for signal in trace.code_signals if signal.kind_name() == kind)
 
     def _part_names(self, trace: PlaybookTrace) -> Optional[Dict[Tuple[str, ...], str]]:
         """The card names of the run's parts (parent first, then the record's order); None without a subproject."""
