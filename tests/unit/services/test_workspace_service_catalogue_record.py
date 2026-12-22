@@ -387,3 +387,14 @@ class TestTheRoundsDirectionFollowsTheProjectsMode:
     async def test_a_word_to_say_is_asked_meaning_to_word_in_every_stage(self, mode, use, direction):
         answer = await self._round(mode, use)
         assert not answer.failed and f"W1 · das Haus · {direction}" in answer.text
+
+
+async def test_a_types_own_record_tool_finds_no_registry_here():
+    # P8 (COACHING_PLATFORM_RFC §6.2 row 29): a type's tool writes through its own service; the host's record write
+    # takes the general tools only, even on a project whose ledgers that tool writes.
+    w = World()
+    await w.sessions.create_project(USER, "vokabeln", "learning", SETTING)
+    r = await w.service.catalogue_record(w.call(tools={"learner_record"}), "vokabeln", "learner_record",
+                                         {"kind": "word", "op": "add", "word": "das Haus"}, TODAY)
+    assert r.failed and "keeps no file this tool writes" in r.text
+    assert w.store.live_text(USER, "projects/vokabeln/words.md") is None

@@ -845,6 +845,15 @@ class TestTypedEvents:
         assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if pointers else [])
         assert trace.event_pointers == pointers
 
+    @pytest.mark.parametrize("gap, days, fires", [(3, 2, False), (3, 3, True), (None, 3, False), (None, 14, True)])
+    async def test_a_gap_the_runs_start_gives_wins_over_the_hosts(self, gap, days, fires):
+        # Hook 1's `RunStart.return_gap_days` (COACHING_PLATFORM_RFC §5.7, P8): handed to `begin` by Smart; None keeps
+        # the host's knob (14 days).
+        pilot = self._pilot(TestRunStartEvents._stored(True, NOW - timedelta(days=days)))
+        trace = await pilot.begin(user_id=USER, slug=SLUG, project_type="goal", generation=3, run_origin="chat",
+                                  owner_turn=True, title="Lessons", description=PURPOSE, return_gap_days=gap)
+        assert trace.events == ([PlaybookEvent.OWNER_RETURNS.value] if fires else [])
+
     async def test_a_goal_run_keeps_the_general_texts_with_the_overrides_installed(self):
         pilot = self._pilot(TestRunStartEvents._stored(False))
         trace = await self._begin(pilot, "goal")

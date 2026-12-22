@@ -14,8 +14,8 @@ import json
 import secrets
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError
 
@@ -42,17 +42,10 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
-from ...domain.coaching_types.learning.learner_record_texts import (
-    LEARNER_RECORD_TOOL, REASON_TUTOR_UNAVAILABLE, SPOKEN_TURN_NOTE, tutor_bound,
-)
-from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL, refused as record_refused
+from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RecordWrite, RunStart
+from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from ...infrastructure.workspace_tools import WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler
 from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
-from ...infrastructure.coaching_types.learning.learner_tool import (
-    build_learner_record_declaration,
-    make_learner_record_handler,
-    spoken_learning_turn,
-)
 from ...domain.skill import DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, visible_skill_names
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
@@ -130,7 +123,6 @@ if TYPE_CHECKING:
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
     from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
-    from ...services.coaching_types.learning.tutor_binding_service import TutorBindingService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
@@ -359,11 +351,13 @@ class SmartResponseAgent(BaseAgent):
         project_management: Optional["ProjectManagementService"] = None,
         playbook_pilot: Optional["PlaybookPilot"] = None,
         project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
-        tutor_binding: Optional["TutorBindingService"] = None,
+        project_run_hooks: ProjectRunHooks = ProjectRunHooks(),
     ):
         super().__init__(config)
-        # The voice tutor's binding: `learner_record`'s `bind_tutor` in a Learning project's run (None: refused).
-        self._tutor_binding = tutor_binding
+        # Hooks 1 and 2 of the coaching seam (COACHING_PLATFORM_RFC §5.7): what a project's type adds to its run (the
+        # summary part, the code-signal cards, the return gap, its tools' handlers) and its own tool declarations. The
+        # no-op pair: a project run as without a type's part.
+        self._project_run_hooks = project_run_hooks
         # The project's awaiting-answers list (the `awaiting_answers` tool and the run's "What you asked and are waiting on" part).
         self._project_awaiting_answers = project_awaiting_answers
         self.execution_context = execution_context
@@ -657,6 +651,29 @@ class SmartResponseAgent(BaseAgent):
             enriched_context = None if project_mode else message.context.get("enriched_context")
             agent_notes = [] if project_mode else (message.context.get("agent_notes") or [])
             prompt_user_id = self.user_id or user_id
+            # The run's workspace session: the workspace tool and the project's record tools share its lock, so the
+            # calls of one response land in the order the model wrote them (a copy, then its catalogue record).
+            workspace_session = WorkspaceSession()
+            run_origin = self._run_origin(message) if self.workspace_service and prompt_user_id else ""
+            # The project's record writes, bound to this run (decision project_catalogue_tool.md): a record tool's
+            # handler writes through the session, with the run's origin and the day its records belong to (a tutor
+            # call's review: the call's day). Only a project whose template has a registry writes records.
+            record_binding: Optional[Callable[[RecordWrite], Any]] = None
+            if project is not None and self.workspace_service and prompt_user_id and project.registries:
+                record_binding = self._record_binding(
+                    WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
+                                  fire_key=message.context.get("run_fire_key")),
+                    project.slug, record_day_of(message.context.get(RECORD_DAY_KEY)), workspace_session)
+            # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
+            # and its own tools, from its template alone (one tool list per generation).
+            run_start, type_tools = RunStart(), ()
+            if project is not None:
+                view = ProjectView(slug=project.slug, project_type=project.project_type,
+                                   registries=tuple(project.registries))
+                type_tools = tuple(self._project_run_hooks.project_tools(view))
+                run_start = await self._project_run_hooks.run_start(view, ProjectRun(
+                    user_id=prompt_user_id or "", owner_present=bool(message.context.get("interactive_delivery")),
+                    context=message.context, record=record_binding))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
@@ -665,7 +682,8 @@ class SmartResponseAgent(BaseAgent):
                     subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
-                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context)
+                    owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
+                    signals=run_start.cards, return_gap_days=run_start.return_gap_days)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],
@@ -833,10 +851,6 @@ class SmartResponseAgent(BaseAgent):
             # execution when the owner is not in the run (`owner_only_refusal`).
             project_tools = project is not None
             owner_present = bool(message.context.get("interactive_delivery"))
-            # A Learning project's owner turn that came as a voice note gets a note and gives no word result (Learning's
-            # tool holds the rule, `learner_tool.spoken_learning_turn`).
-            spoken_learning, spoken_results_refused = spoken_learning_turn(
-                project.project_type if project is not None else None, owner_present, message.context)
             offer_external_tasks = bool(
                 prompt_user_id and self._external_tasks_enabled
                 and (project_tools or self._entry_chain_holds(message)))
@@ -894,36 +908,22 @@ class SmartResponseAgent(BaseAgent):
                 local_tools[AWAITING_ANSWERS_TOOL] = make_awaiting_answers_handler(
                     lambda args: log.record(owner, slug, args, self._user_timezone))
 
-            # The run's workspace session: the workspace tool and the project's record tools share its lock, so the
-            # calls of one response land in the order the model wrote them (a copy, then its catalogue record).
-            workspace_session = WorkspaceSession()
-            run_origin = self._run_origin(message) if self.workspace_service and prompt_user_id else ""
-
             # The project's record tools (decision project_catalogue_tool.md): `catalogue` and `learning` write the
-            # registries code builds the lines of. Declared on every run of a project whose template has such a
-            # registry (one tool list per generation, §5.3), whoever runs it: provenance comes from the run's origin.
-            if project is not None and self.workspace_service and prompt_user_id and project.registries:
-                records, record_slug, zone = self.workspace_service, project.slug, self._user_timezone
-                record_call = WorkspaceCall(user_id=prompt_user_id, origin=run_origin,
-                                            fire_key=message.context.get("run_fire_key"))
-                # A run whose records belong to another day (a tutor call's review: the call's day) dates them by it.
-                record_day = record_day_of(message.context.get(RECORD_DAY_KEY))
-
-                async def write_record(name: str, args: Any) -> Any:
-                    return await records.catalogue_record(record_call, record_slug, name, args,
-                                                          record_day or local_date(time.time(), zone))
-                learner_declaration = build_learner_record_declaration(project.registries)
-                for declaration in [*record_tool_declarations(project.registries),
-                                    *([learner_declaration] if learner_declaration else [])]:
+            # registries code builds the lines of, and the type's own tools (hook 2) theirs, through the handlers its
+            # hook 1 bound to this run. Declared on every run of a project whose template has such a registry (one tool
+            # list per generation, §5.3), whoever runs it: provenance comes from the run's origin. A type's tool its
+            # hook 1 gave no handler is answered by the engine as an unknown tool.
+            if record_binding is not None and self.workspace_service is not None:
+                for declaration in record_tool_declarations(project.registries):
                     tools.append(declaration)
                     local_tools = dict(local_tools or {})
-                    local_tools[declaration["name"]] = make_record_handler(write_record, workspace_session)
-                if LEARNER_RECORD_TOOL in local_tools:
-                    # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
-                    bind = (self._tutor_bind(prompt_user_id, record_slug)
-                            if owner_present and self._tutor_binding is not None else None)
-                    local_tools[LEARNER_RECORD_TOOL] = make_learner_record_handler(
-                        local_tools[LEARNER_RECORD_TOOL], bind, spoken=spoken_results_refused)
+                    local_tools[declaration["name"]] = record_binding(self.workspace_service.catalogue_record)
+                for declaration in type_tools:
+                    tools.append(declaration)
+                    handler = run_start.handlers.get(declaration["name"])
+                    if handler is not None:
+                        local_tools = dict(local_tools or {})
+                        local_tools[declaration["name"]] = handler
 
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
@@ -959,9 +959,11 @@ class SmartResponseAgent(BaseAgent):
                 # The bot's own note on its latest reply: a hint from then, turn-local, never stored.
                 note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
                 end_last_user_message(keyed_header(note_header, note_lines, turn_key))
-            if spoken_learning and clean_history and clean_history[-1].role == "user":
-                # Code's note on how the owner's words arrived: the system's, keyed, turn-local and never stored.
-                end_last_user_message(wrap_system(SPOKEN_TURN_NOTE, turn_key))
+            if run_start.summary and clean_history and clean_history[-1].role == "user":
+                # The type's summary part (hook 1; Learning: how the owner's words arrived): code's text in the system's
+                # voice, keyed, turn-local and never stored.
+                for line in run_start.summary:
+                    end_last_user_message(wrap_system(line, turn_key))
 
             # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
             # the handler. Shown after the owner's own words as one more turn-local part, never stored; this turn's
@@ -1033,7 +1035,7 @@ class SmartResponseAgent(BaseAgent):
             # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write
             # to a registry one of them writes; a prefix that predates them leaves those writes to the workspace.
             workspace_session.record_tools = frozenset(
-                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL, LEARNER_RECORD_TOOL})
+                {t.get("name") for t in tools} & {CATALOGUE_TOOL, LEARNING_TOOL, *(d.get("name") for d in type_tools)})
 
             if asks_slot is not None and AWAITING_ANSWERS_TOOL not in {t.get("name") for t in tools}:
                 message_at, part_at = asks_slot
@@ -1449,15 +1451,17 @@ class SmartResponseAgent(BaseAgent):
         view."""
         return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
 
-    def _tutor_bind(self, user_id: str, slug: str) -> Callable[[], Awaitable[str]]:
-        """`learner_record`'s bind_tutor for this run: binds the voice tutor to `slug` and says which project lost it."""
-        service = self._tutor_binding
+    def _record_binding(self, call: WorkspaceCall, slug: str, record_day: Optional[date],
+                        session: WorkspaceSession) -> Callable[[RecordWrite], Any]:
+        """This run's binding of a record write (`ProjectRun.record`): a write with the run's call, the project's slug
+        and the day its records belong to (`record_day`, else the owner's day at the write), made a tool handler over
+        the run's workspace session (`make_record_handler`)."""
+        zone = self._user_timezone
 
-        async def bind() -> str:
-            if service is None:
-                return record_refused(REASON_TUTOR_UNAVAILABLE)
-            outcome = await service.bind(user_id, slug)
-            return tutor_bound(slug, outcome.previous) if outcome.bound else record_refused(REASON_TUTOR_UNAVAILABLE)
+        def bind(write: RecordWrite) -> Any:
+            async def write_record(name: str, args: Any) -> Any:
+                return await write(call, slug, name, args, record_day or local_date(time.time(), zone))
+            return make_record_handler(write_record, session)
         return bind
 
     async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
@@ -1657,7 +1661,7 @@ def create_smart_response_agent(
     project_management: Optional["ProjectManagementService"] = None,
     playbook_pilot: Optional["PlaybookPilot"] = None,
     project_awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None,
-    tutor_binding: Optional["TutorBindingService"] = None,
+    project_run_hooks: ProjectRunHooks = ProjectRunHooks(),
 ) -> SmartResponseAgent:
     """Factory function to create SmartResponseAgent."""
     agent_id = f"smart_response_agent_{user_id}" if user_id else "smart_response_agent"
@@ -1700,6 +1704,6 @@ def create_smart_response_agent(
         project_management=project_management,
         playbook_pilot=playbook_pilot,
         project_awaiting_answers=project_awaiting_answers,
-        tutor_binding=tutor_binding,
+        project_run_hooks=project_run_hooks,
     )
 

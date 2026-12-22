@@ -104,6 +104,7 @@ from ..services.skill_file_resolver import SkillFileResolver
 from ..services.document_service import DocumentService
 from ..services.file_conversion_service import FileConversionService
 from .document_service_setup import DocumentBackends, build_document_service
+from ..domain.coaching_hooks import ProjectRunHooks
 from .workspace_service_setup import build_workspace_service
 from .email_card_setup import attach_email_card_step
 from .email_classifier_runner import EmailClassifierRunner
@@ -134,7 +135,8 @@ class ServiceContainer:
     # `propose_project_text`; the application graph sets it, None elsewhere.
     project_texts: Any = None
     project_awaiting_answers: Any = None   # the project's awaiting-answers list service (Smart's `awaiting_answers` tool); set by the graph
-    tutor_binding: Any = None   # the voice tutor's binding (`TutorBindingService`: learner_record's bind_tutor); set by the graph
+    # Hooks 1 and 2 for Smart (`coaching_setup.learning_run_hooks`); set by the graph, the no-op pair elsewhere.
+    project_run_hooks: ProjectRunHooks = ProjectRunHooks()
     # The projects specialist's service (alek-ops design project_conversational_management.md): Smart's offer of
     # `manage_project` and the specialist; the application graph sets it, None elsewhere.
     project_management: Any = None
@@ -577,7 +579,7 @@ class ServiceContainer:
             project_management=self.project_management, project_structure=self.project_structure,
             playbook_pilot=self.playbook_pilot,
             project_awaiting_answers=self.project_awaiting_answers,
-            tutor_binding=self.tutor_binding,
+            project_run_hooks=self.project_run_hooks,
         )
 
     def create_fact_management_adapter(

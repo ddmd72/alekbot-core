@@ -11,20 +11,44 @@ that calls it is built.
 |---|---|---|
 | `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
+| `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
+| `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
 """
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from ..adapters.filesystem_project_template_loader import load_yaml_text
-from ..domain.coaching_hooks import Feed, FeedHook, LifecycleEvent, LifecycleHook, no_feed, no_lifecycle
+from ..domain.coaching_hooks import (
+    Feed,
+    FeedHook,
+    LifecycleEvent,
+    LifecycleHook,
+    ProjectRun,
+    ProjectRunHooks,
+    ProjectView,
+    RunStart,
+    ToolHandler,
+    no_feed,
+    no_lifecycle,
+)
+from ..domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, SPOKEN_TURN_NOTE
 from ..domain.coaching_types.learning.course_pack import CoursePack, parse_packs
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import ProjectType
 from ..domain.voice_mode import VoiceMode
+from ..infrastructure.coaching_types.learning.learner_tool import (
+    build_learner_record_declaration,
+    make_learner_record_handler,
+    spoken_learning_turn,
+    tutor_bind,
+)
+from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
+from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
+from ..services.project_registry_guard import ProjectRegistryGuard
 
 
 def learning_packs(packages: ProjectPackages) -> Tuple[CoursePack, ...]:
@@ -67,3 +91,39 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
                     tools=(learnt_phrases_tool(tutor.learnt),) if tutor.learnt is not None else ())
 
     return feed
+
+
+def build_words_ledger(store: Optional[WorkspaceStorePort],
+                       registry_guard: Optional[ProjectRegistryGuard]) -> Optional[WordsLedgerService]:
+    """`learner_record`'s service, over the workspace store, the composed templates and the project's mode, as the
+    workspace service read them before the cut (P8); None without the store or the projects."""
+    if store is None or registry_guard is None:
+        return None
+    return WordsLedgerService(store, registry_guard.catalogues, project_mode=registry_guard.mode_of)
+
+
+def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService]) -> ProjectRunHooks:
+    """Hooks 1 and 2's Learning part (COACHING_PLATFORM_RFC §5.7, §6.2 row 4).
+
+    Hook 2 declares `learner_record` for a project whose composed template has Learning's words or blocks registries
+    (from the template alone: one tool list per generation). Hook 1, for any project: a Learning project's owner turn
+    that came as a voice note gets its note as the summary; when the run writes records, `learner_record`'s handler
+    writes through `words` inside the run's workspace session, binds the voice tutor on the owner's turn (with the
+    binding service), and refuses a word's result on a spoken turn that shows no tutor call's account."""
+
+    def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
+        declaration = build_learner_record_declaration(project.registries)
+        return (declaration,) if declaration is not None else ()
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        spoken, results_refused = spoken_learning_turn(project.project_type, run.owner_present, run.context)
+        handlers: Dict[str, ToolHandler] = {}
+        if run.record is not None and words is not None:
+            # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
+            bind = (tutor_bind(binding.bind, run.user_id, project.slug)
+                    if run.owner_present and binding is not None else None)
+            handlers[LEARNER_RECORD_TOOL] = make_learner_record_handler(
+                run.record(words.learner_record), bind, spoken=results_refused)
+        return RunStart(summary=(SPOKEN_TURN_NOTE,) if spoken else (), handlers=handlers)
+
+    return ProjectRunHooks(run_start=run_start, project_tools=project_tools)

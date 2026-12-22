@@ -31,8 +31,8 @@ Public interface:
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     Feed(block, opening, tools)                   hook 6's answer
-    ToolHandler, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook, LifecycleHook, FeedHook
-                                                  the signatures
+    ToolHandler, RecordWrite, RecordBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
+    LifecycleHook, FeedHook                       the signatures
     no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed
                                                   the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
@@ -40,7 +40,7 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -64,17 +64,26 @@ class ProjectView:
     registries: Tuple[LedgerFile, ...] = ()
 
 
+# A record write as the host's record tools make it (`WorkspaceService.catalogue_record`'s form): the run's
+# `WorkspaceCall`, the project's slug, the tool's name, its arguments and the day the record belongs to, in; a
+# `WorkspaceResult` out (both the host's types, so `Any` here).
+RecordWrite = Callable[[Any, str, str, Mapping[str, Any], date], Awaitable[Any]]
+# The host's binding of a record write to the run (its call, slug and day) and its workspace session (its lock, so the
+# calls of one response land in the order the model wrote them, and the generations they wrote): the tool's handler.
+RecordBinding = Callable[[RecordWrite], ToolHandler]
+
+
 @dataclass(frozen=True)
 class ProjectRun:
     """The run hook 1 starts (RFC §5.7): its user, whether the owner is in it, its context (read, never written), the
-    skill names visible in this generation, and `record`, the host's handler of a record tool (it writes through the
-    run's workspace session, in the order the model wrote the calls); None when the run writes no record."""
+    skill names visible in this generation, and `record`, the host's binding of a record write to this run (a type's
+    own record tool writes through it); None when the run writes no record."""
 
     user_id: str
     owner_present: bool
     context: Mapping[str, Any] = field(default_factory=dict)
     skill_names: Tuple[str, ...] = ()
-    record: Optional[ToolHandler] = None
+    record: Optional[RecordBinding] = None
 
 
 @dataclass(frozen=True)

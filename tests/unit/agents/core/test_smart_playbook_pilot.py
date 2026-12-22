@@ -794,3 +794,46 @@ class TestSubprojectsReachThePilot:
         (chain,) = ranker.chains
         heading = f"### 1 of 1 · {chain.moment.path} · for the subproject Kitchen garden [S1]"
         assert heading in _carried(request).split("\n") and FOR_EACH not in _carried(request)
+
+
+class TestRunStartReachesThePilot:
+    """Hook 1's answer reaches the pilot's turn (COACHING_PLATFORM_RFC §5.7, P8): `RunStart.cards` are the run's code
+    signals and `RunStart.return_gap_days` its owner-return gap; the no-op hook hands neither."""
+
+    @staticmethod
+    async def _begin_kwargs(hooks=None):
+        from src.domain.code_signal import CodeSignal
+        world = await _world()
+        seen = []
+        begin = world.pilot.begin
+
+        async def spy(**kwargs):
+            seen.append(kwargs)
+            return await begin(**kwargs)
+        world.pilot.begin = spy
+        smart = world.process.smart
+
+        def with_hooks(llm):
+            agent = smart(llm)
+            if hooks is not None:
+                agent._project_run_hooks = hooks(CodeSignal)
+            return agent
+        world.process.smart = with_hooks
+        await world.owner_turn(OWN[0])
+        (kwargs,) = seen
+        return kwargs, world.traces[0]
+
+    async def test_the_types_cards_and_gap_are_the_turns(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+        def hooks(signal):
+            async def run_start(project, run):
+                return RunStart(cards=(signal("stub", "A pending fact about the roof.", "R1"),), return_gap_days=3)
+            return ProjectRunHooks(run_start=run_start)
+        kwargs, trace = await self._begin_kwargs(hooks)
+        assert [(s.kind, s.subject) for s in kwargs["signals"]] == [("stub", "R1")]
+        assert kwargs["return_gap_days"] == 3 and trace.signals == ["stub"]
+
+    async def test_the_no_op_hook_hands_no_card_and_no_gap(self):
+        kwargs, trace = await self._begin_kwargs()
+        assert tuple(kwargs["signals"]) == () and kwargs["return_gap_days"] is None and trace.signals == []

@@ -195,7 +195,7 @@ class PlaybookPilot:
                     description: Optional[str] = None, mode: Optional[str] = None,
                     context: Optional[Mapping[str, Any]] = None,
                     subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
-                    learning_state: Sequence[str] = ()) -> PlaybookTrace:
+                    learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -203,7 +203,8 @@ class PlaybookPilot:
         `run_events.events_for_run` from the facts gathered here. `subprojects` are the project's open children, fresh from
         the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
         start: recorded on the trace for every ranker call of the run; none places anything here. `learning_state` is a
-        state block's lines, rendered by the caller: every ranker call of the run reads them."""
+        state block's lines, rendered by the caller: every ranker call of the run reads them. `return_gap_days` is the
+        owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
@@ -220,7 +221,8 @@ class PlaybookPilot:
             last_owner_turn_at=read.last_owner_turn_at if read is not None else None,
             outside_items=outside_item_count(owner_turn=owner_turn, context=context or {}))
         gap_days = owner_return_gap_days(project_type,
-                                         _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS))
+                                         _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS),
+                                         return_gap_days)
         events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
                                 many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))
         trace.events.extend(event.value for event in events)

@@ -41,7 +41,7 @@ from src.composition.external_task_setup import build_external_task_service, bui
 from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.domain.coaching_hooks import FeedHook
-from src.composition.coaching_setup import learning_feed
+from src.composition.coaching_setup import build_words_ledger, learning_feed, learning_run_hooks
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -270,7 +270,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     billing_agent = build_billing_agent(container.quota_service)
     projects = build_projects(db_client, env_config, session_store=container.session_store, users=identity.user_repo,
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
-    container.history_reader, container.project_awaiting_answers, container.tutor_binding = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), projects.tutor_binding
+    container.history_reader, container.project_awaiting_answers, container.project_run_hooks = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), learning_run_hooks(build_words_ledger(container.workspace_store, project_basis.registry_guard), projects.tutor_binding)   # hooks 1-2: Learning's part (COACHING_PLATFORM_RFC §5.7)
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
@@ -386,8 +386,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         task_dispatch=jobs.task_dispatch, file_token_service=delivery.file_token_service,
         media_storage=delivery.media_storage, short_link_service=delivery.short_link_service,
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
-        tutor_calls=companions.tutor_calls, call_feed=learning_feed(companions.tutor_calls),
-        geo_marks=chat.geo_mark_service,
+        tutor_calls=companions.tutor_calls, call_feed=learning_feed(companions.tutor_calls), geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox, owner_inbox=owner_inbox,
         config_admin=config_admin, provider_catalogue=container.config_service.built_in.catalogue,
