@@ -1,7 +1,7 @@
 """Learning's declarations (COACHING_PLATFORM_RFC §5.6.1; `src/domain/coaching_types/learning/descriptor.py`): what the
 golden file of stored names does not show (key kinds, merge, standing, who concludes, sources, the boxes' flags), the
-step texts still owed, and that a descriptor with them registers. Built as at startup: the shipped package's own data
-and the shipped system skills. Learning is not registered (`COACHING_TYPES` is empty), so nothing here runs live."""
+step texts it is run by, and that it registers with all of them and not with one missing. Built as at startup: the
+shipped package's own data and the shipped system skills. Learning is not registered (`COACHING_TYPES` is empty), so nothing here runs live."""
 from dataclasses import replace
 
 import pytest
@@ -28,8 +28,8 @@ LEARNING = descriptor(DATA)
 V = LEARNING.vocabulary
 SERVED = coaching_setup._host_assets(PACKAGES, [ENTRY])["learning"]
 
-# The step texts still to be written, with the steps that name each. The list may only shrink.
-OWED = {
+# The step texts, with the steps that name each.
+STEP_TEXTS = {
     "coach-intake": ("start", "intake", "goals", "learning:early_check"),
     "coach-unit-map": ("plan",),
     "coach-plan-check": ("plan_check",),
@@ -41,22 +41,27 @@ OWED = {
 }
 
 
-def test_the_only_problems_are_the_step_texts_still_owed():
-    owed = {f"step {step}: skill {text!r} is not in the catalog for learning"
-            for text, named_by in OWED.items() for step in named_by}
-    owed |= {f"step {step}: text {text!r} does not exist"
-             for text, named_by in OWED.items() for step in named_by if step.startswith("learning:")}
-    problems = descriptor_problems(LEARNING, SERVED)
-    assert set(problems) == owed and len(problems) == len(owed)
+def _without(text):
+    return TypeAssets(SERVED.skills - {text}, SERVED.texts - {text})
 
 
-def test_a_missing_step_text_refuses_startup_and_with_all_of_them_learning_registers(monkeypatch):
-    with pytest.raises(TemplateError, match="learning: step intake: skill 'coach-intake' is not in the catalog"):
-        build_coaching_kernel(PACKAGES, [ENTRY])
-    everything = SERVED.skills | set(OWED)
-    monkeypatch.setattr(coaching_setup, "type_assets", lambda *args: TypeAssets(everything, everything))
+def test_the_shipped_step_texts_leave_no_problem_and_learning_registers_with_them():
+    assert descriptor_problems(LEARNING, SERVED) == ()
     entry = build_coaching_kernel(PACKAGES, [ENTRY]).entry("learning")
     assert entry.descriptor == LEARNING and entry.switches == Switches()      # no switch of the kernel is overridden
+
+
+@pytest.mark.parametrize("text", sorted(STEP_TEXTS))
+def test_a_missing_step_text_is_a_problem_of_each_step_that_names_it_and_refuses_startup(monkeypatch, text):
+    named_by = STEP_TEXTS[text]
+    missing = {f"step {step}: skill {text!r} is not in the catalog for learning" for step in named_by}
+    missing |= {f"step {step}: text {text!r} does not exist" for step in named_by if step.startswith("learning:")}
+    problems = descriptor_problems(LEARNING, _without(text))
+    assert set(problems) == missing and len(problems) == len(missing)
+    monkeypatch.setattr(coaching_setup, "type_assets", lambda *args: _without(text))
+    with pytest.raises(TemplateError) as refused:
+        build_coaching_kernel(PACKAGES, [ENTRY])
+    assert all(f"learning: {problem}" in str(refused.value) for problem in missing)
 
 
 def test_every_step_a_course_runs_says_which_text_it_is_run_by():
