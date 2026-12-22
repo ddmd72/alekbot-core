@@ -75,6 +75,7 @@ tests/unit/adapters/sandbox_engine/test_parse_engine_container_facts_ole.py :: s
 tests/unit/adapters/sandbox_engine/test_render_html_filter.py :: skipif :: _NODE is None :: x4  # ci: node is on the ubuntu-latest runner image
 tests/unit/adapters/test_adapter_none_guards.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/adapters/test_bigquery_prompt_content_flush.py :: marker :: timing  # timing: skipped unless RUN_TIMING_TESTS=1: `make test-timing`, CI job `timing` after a merge to main
+tests/unit/adapters/test_coaching_store_kit.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/adapters/test_dateutil_recurrence_adapter.py :: marker :: slow  # ci-slow: skipped unless RUN_SLOW_TESTS=1, which `make ci` sets
 tests/unit/adapters/test_delete_user_transcripts_except.py :: skip :: 'Firestore wire only' :: x1  # param: a case of a backend-parametrised or contract test that does not apply here; the other cases run in check
 tests/unit/adapters/test_delete_user_transcripts_except.py :: skip :: 'parts are separate documents on Firestore only' :: x1  # param: a case of a backend-parametrised or contract test that does not apply here; the other cases run in check
