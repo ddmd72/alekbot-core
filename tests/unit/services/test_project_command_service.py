@@ -1534,14 +1534,17 @@ async def test_a_create_refused_before_its_files_tells_the_lifecycle_hook_nothin
     assert told == []
 
 
-async def test_the_lifecycle_hook_is_told_of_a_close_after_it_is_recorded_and_of_a_reopen_after_it(world):
+async def test_the_lifecycle_hook_is_told_of_a_close_after_it_is_recorded_and_of_a_reopen_before_it(world):
+    # RFC §5.7 row 5: the type may refuse a reopen, so it is asked while the project is still closed.
     await world.existing(bound_channel=P2)
     told = _recording_lifecycle(world)
     assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
     applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
     assert applied.done and M.PROJECT_REOPENED in applied.reply.messages()
     assert [(event, user, slug, kind, archived) for event, user, slug, kind, _, archived in told] == [
-        ("closed", "u1", SLUG, "goal", True), ("reopened", "u1", SLUG, "goal", False)]
+        ("closed", "u1", SLUG, "goal", True), ("reopened", "u1", SLUG, "goal", True)]
+    project = await world.store.get_project("u1", SLUG)
+    assert project is not None and project.archived is None
 
 
 async def test_a_refused_reopen_tells_the_lifecycle_hook_nothing(world):
