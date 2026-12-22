@@ -1,0 +1,230 @@
+"""Learning's declarations (COACHING_PLATFORM_RFC §5.6.1; `src/domain/coaching_types/learning/descriptor.py`): what the
+golden file of stored names does not show (key kinds, merge, standing, who concludes, sources, the boxes' flags), the
+step texts still owed, and that a descriptor with them registers. Built as at startup: the shipped package's own data
+and the shipped system skills. Learning is not registered (`COACHING_TYPES` is empty), so nothing here runs live."""
+from dataclasses import replace
+
+import pytest
+
+from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_ROOT, load_project_packages,
+                                                             load_yaml_text)
+from src.composition import coaching_setup
+from src.composition.coaching_setup import TypeEntry, build_coaching_kernel
+from src.domain.coaching.api import KeyKind, Layer, MergeRule, TypeData
+from src.domain.coaching.names import KERNEL_STEPS
+from src.domain.coaching.switches import Switches
+from src.domain.coaching.validation import TypeAssets, descriptor_problems
+from src.domain.coaching_types.learning import boxes, steps, vocabulary
+from src.domain.coaching_types.learning.descriptor import PACK_PARTS, descriptor
+from src.domain.moment_vocabulary import MODES, ContourType
+from src.domain.project_template import TemplateError
+from tests.support.shipped_coaching_types import stored_name_lines
+
+PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
+ENTRY = TypeEntry("learning", descriptor)
+DATA = coaching_setup._type_data(PACKAGES, "learning")
+LEARNING = descriptor(DATA)
+V = LEARNING.vocabulary
+SERVED = coaching_setup._host_assets(PACKAGES, [ENTRY])["learning"]
+
+# The step texts still to be written, with the steps that name each. The list may only shrink.
+OWED = {
+    "coach-intake": ("start", "intake", "goals", "learning:early_check"),
+    "coach-unit-map": ("plan",),
+    "coach-plan-check": ("plan_check",),
+    "coach-unit-plan": ("unit_plan", "learning:homework_load"),
+    "coach-unit-end": ("unit_end",),
+    "coach-block-check": ("learning:skill_check", "learning:level_check", "learning:level_change", "plateau"),
+    "coach-review": ("review", "finish"),
+    "coach-pause-return": ("return_entry", "return_end"),
+}
+
+
+def test_the_only_problems_are_the_step_texts_still_owed():
+    owed = {f"step {step}: skill {text!r} is not in the catalog for learning"
+            for text, named_by in OWED.items() for step in named_by}
+    owed |= {f"step {step}: text {text!r} does not exist"
+             for text, named_by in OWED.items() for step in named_by if step.startswith("learning:")}
+    problems = descriptor_problems(LEARNING, SERVED)
+    assert set(problems) == owed and len(problems) == len(owed)
+
+
+def test_a_missing_step_text_refuses_startup_and_with_all_of_them_learning_registers(monkeypatch):
+    with pytest.raises(TemplateError, match="learning: step intake: skill 'coach-intake' is not in the catalog"):
+        build_coaching_kernel(PACKAGES, [ENTRY])
+    everything = SERVED.skills | set(OWED)
+    monkeypatch.setattr(coaching_setup, "type_assets", lambda *args: TypeAssets(everything, everything))
+    entry = build_coaching_kernel(PACKAGES, [ENTRY]).entry("learning")
+    assert entry.descriptor == LEARNING and entry.switches == Switches()      # no switch of the kernel is overridden
+
+
+def test_every_step_a_course_runs_says_which_text_it_is_run_by():
+    assert {use.step for use in LEARNING.steps.uses} == set(KERNEL_STEPS) | {t.id for t in LEARNING.steps.type_steps}
+    assert len(LEARNING.steps.uses) == len({use.step for use in LEARNING.steps.uses})
+    common = {use.step for use in LEARNING.steps.uses if use.skill == "common"}
+    assert common == {"sitting", "check", "client_message", "pause"}
+    texts = {t.id: t.text for t in LEARNING.steps.type_steps}
+    assert all(LEARNING.steps.use(step).skill == text for step, text in texts.items())
+
+
+# ------------------------------------------------------------------------------------------------ the vocabulary
+
+SINGLE, PARTS, KEYED = KeyKind.SINGLE, KeyKind.PARTS, KeyKind.KEYED_OPEN
+ATTRIBUTES = {
+    "learning:level": (Layer.BELIEF, PARTS, MergeRule.STANDING),
+    "learning:level_certified": (Layer.BELIEF, SINGLE, MergeRule.REPLACE),
+    "learning:stage": (Layer.PROCESS, SINGLE, MergeRule.REPLACE),
+    "learning:item_label": (Layer.BELIEF, KEYED, MergeRule.REPLACE),
+    "learning:can_do": (Layer.BELIEF, KEYED, MergeRule.REPLACE),
+    "learning:homework": (Layer.PROCESS, PARTS, MergeRule.REPLACE),
+    "learning:return_pace": (Layer.PROCESS, SINGLE, MergeRule.REPLACE),
+    "learning:language": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
+    "learning:first_language": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
+    "learning:lesson_length": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
+}
+
+
+def test_the_attributes_and_how_each_is_kept():
+    assert {a.key: (a.layer, a.key_kind, a.merge) for a in V.attributes} == ATTRIBUTES
+
+
+def test_a_level_is_concluded_by_the_early_check_the_skill_check_and_the_level_change_alone():
+    level = V.attribute("learning:level")
+    assert level.parts == vocabulary.SKILLS == ("listening", "reading", "speaking", "writing")
+    assert level.standing.levels == ("confirmed", "measured") and level.standing.epoch_steps == ("intake",)
+    assert level.standing.override_steps == ("learning:level_change",)
+    assert level.concluders == ("learning:early_check", "learning:skill_check", "learning:level_change")
+    assert not set(level.concluders) & {"intake", "learning:level_check"}
+
+
+def test_the_stage_is_one_of_the_hosts_modes_for_a_learning_project():
+    modes = {name for name, mode in MODES.items() if mode.type is ContourType.LEARNING}
+    assert set(V.attribute("learning:stage").fields[0].values) == modes
+
+
+def test_a_lesson_is_between_ten_minutes_and_four_hours_long():
+    minutes = V.attribute("learning:lesson_length").fields[0]
+    assert (minutes.name, minutes.minimum, minutes.maximum) == ("minutes", 10, 240)
+
+
+EVIDENCE_SOURCES = {
+    "learning:sample": ("turn", "file_quote"), "learning:verdict": ("turn_quote", "file_quote"),
+    "learning:can_do_attempt": ("turn", "file_quote"), "learning:task_step": ("turn", "file_quote"),
+    "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
+    "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
+}
+
+
+def test_the_evidence_kinds_and_where_each_may_come_from():
+    assert {e.id: e.sources for e in V.evidence_kinds} == EVIDENCE_SOURCES
+    skills = {tuple(f.values) for e in V.evidence_kinds for f in e.fields if f.name == "skill"}
+    assert skills == {vocabulary.SKILLS}
+
+
+def test_the_names_the_code_refers_to_are_the_datas():
+    named = {getattr(vocabulary, n) for n in dir(vocabulary) if n.isupper()}
+    named = {n for n in named if isinstance(n, str) and n.startswith("learning:")}
+    declared = {a.key for a in V.attributes} | {e.id for e in V.evidence_kinds} | {o.id for o in V.origins}
+    assert named <= declared
+
+
+def _data(**changes):
+    return replace(DATA, **changes)
+
+
+def test_a_package_without_its_vocabulary_is_refused():
+    with pytest.raises(ValueError, match="coaching/vocabulary.yaml: missing"):
+        descriptor(_data(coaching={}))
+
+
+@pytest.mark.parametrize("packs", [{}, {**DATA.packs, "pt/pack.yaml": "language: Portuguese"},
+                                   {"pt/pack.yaml": "language: Portuguese"}])
+def test_the_languages_a_course_may_name_are_the_packs_shipped(packs):
+    with pytest.raises(ValueError, match="learning:language takes \\['es'\\], the packs are"):
+        descriptor(_data(packs=packs))
+
+
+def test_a_vocabulary_with_no_language_is_refused():
+    with pytest.raises(ValueError, match="learning:language takes \\[\\], the packs are \\['es'\\]"):
+        descriptor(TypeData({"vocabulary.yaml": "attributes: []"}, DATA.packs, load_yaml_text))
+
+
+# ------------------------------------------------------------------------------------------------ steps and boxes
+
+def test_what_each_check_and_decision_may_conclude():
+    assert {t.id: t.concludes for t in LEARNING.steps.type_steps} == {
+        "learning:early_check": ("learning:level",),
+        "learning:skill_check": ("learning:level", "learning:can_do"),
+        "learning:level_check": (),
+        "learning:level_change": ("learning:level", "learning:level_certified", "learning:stage", "learning:can_do",
+                                  "frame", "bound_for"),
+        "learning:homework_load": ("learning:homework",),
+    }
+    assert {t.id for t in LEARNING.steps.type_steps if t.takes_phase} == {
+        "learning:skill_check", "learning:level_check", "learning:level_change"}
+
+
+def test_only_a_skill_check_can_be_a_gain_or_the_lack_of_one():
+    progress = {t.id: {k: v.value for k, v in t.progress.items()} for t in LEARNING.steps.type_steps if t.progress}
+    assert set(progress) == {"learning:early_check", "learning:skill_check", "learning:level_check"}
+    assert progress["learning:skill_check"] == {"most": "gained", "some": "gained", "none": "no_gain",
+                                                "not_shown": "not_counted", "too_early": "not_counted",
+                                                "beyond": "not_counted"}
+    for check in ("learning:early_check", "learning:level_check"):
+        assert set(progress[check].values()) == {"not_counted"}
+
+
+def _checklist(step):
+    return [(item.kind.value, item.name, item.key) for item in LEARNING.steps.use(step).checklist]
+
+
+def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_each_skill():
+    assert _checklist("start") == [
+        ("attribute", "rhythm", None), ("attribute", "availability", "sittings"), ("attribute", "availability", "window"),
+        ("attribute", "learning:lesson_length", None), ("attribute", "learning:language", None)]
+    skills = ("listening", "reading", "speaking", "writing")
+    assert _checklist("intake") == [("attribute", "learning:level", s) for s in skills] + [
+        ("attribute", "learning:first_language", None)] + [("evidence", "learning:sample", s) for s in skills]
+    assert {use.step for use in LEARNING.steps.uses if use.checklist} == {"start", "intake"}
+
+
+def test_a_course_waits_for_a_sample_at_the_intake_and_for_a_call_at_a_level_change():
+    assert {(w.step, w.evidence_kind) for w in LEARNING.steps.client_waits} == {
+        ("intake", "learning:sample"), ("learning:level_change", "learning:call_result")}
+
+
+def test_only_the_lesson_makes_sitting_records_and_only_it_is_the_learners_presence():
+    flags = {b.id: (b.activity, b.presence, b.held, b.makes_sittings) for b in LEARNING.boxes}
+    assert flags == {"learning:lesson": (True, True, True, True), "learning:sent_call": (True, False, False, False),
+                     "learning:practice": (True, False, False, False)}
+    lesson = LEARNING.box(boxes.LESSON)
+    assert lesson.origins == ("chat", "intake", "fallback", "learning:sent_call")
+    assert lesson.closers == ("sheet", "tutor")
+    origin = next(o for o in V.origins if o.id == "learning:sent_call")
+    assert (origin.activity, origin.presence) == (None, False)
+
+
+def test_the_parts_a_pack_is_copied_in():
+    assert LEARNING.pack.parts == PACK_PARTS == (
+        "grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>", "checks", "lists")
+
+
+# A repeat in two namespaces is one meaning, never a chance: a call sent to the course is both the box that takes it and
+# the origin of a lesson held as that call. A new repeat is a review question.
+ONE_MEANING_REPEATS = {"learning:sent_call": {"box", "origin"}}
+
+
+def test_a_name_in_two_namespaces_has_one_meaning():
+    by_name = {}
+    lines = stored_name_lines(LEARNING) | {f"attribute {a.key}" for a in V.attributes}
+    lines |= {f"evidence_kind {e.id}" for e in V.evidence_kinds}
+    for namespace, name in (line.split(" ", 1) for line in lines):
+        if ":" not in namespace:                                 # not a field's or an enumeration's owner
+            by_name.setdefault(name, set()).add(namespace)
+    assert {name: spaces for name, spaces in by_name.items() if len(spaces) > 1} == ONE_MEANING_REPEATS
+
+
+def test_the_milestones_and_what_each_checks():
+    assert {m.id: m.checks for m in LEARNING.steps.milestones} == {
+        steps.NEXT_LEVEL: "programme_plan", steps.RE_AIM: "unit_plan"}
+    assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete is None
