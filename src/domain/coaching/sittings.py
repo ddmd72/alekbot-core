@@ -25,7 +25,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a line run again after `done` | as any other | goes back only to a line the coach names, then as a close | starts anew: nothing up to its last `done` counts |
 | a late report, the day's latest record closed | that record amended | see the amendment | see the amendment |
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
-| a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold | as a close | as a close |
+| a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, the outcome as it was | stays | same |

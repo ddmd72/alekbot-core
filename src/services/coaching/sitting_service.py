@@ -8,8 +8,8 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   pointer's is refused, since a sitting of it could move nothing and the client would be taught the line again; the
   refusal names the line to send. A line its plan does not hold is refused too, with the lines it holds: the plan's
   version is read before the transaction, since a saved one never changes. With no pointer to compare with, or no plan
-  found, nothing is refused. A report of a day with no record is held to its own plan's lines alone, not to the
-  pointer's plan, since it tells what was run then.
+  found, nothing is refused. A report of a day with no record may be of an older plan, since it tells what was run
+  then; it is held to its own plan's lines, and in the pointer's plan to that plan's version, attempt and unit.
 - **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -242,6 +242,10 @@ class SittingService:
             landing = late_report(reads.day_sittings, spec.id, performed_on)
             if isinstance(landing, Amend):      # another report of the day came first
                 return CommitWrites(answer=MOVED.format(key=landing.key))
+            pointer = reads.pointer     # an older plan's line may be told of; a line of this plan must be its own
+            if isinstance(line, SittingLine) and pointer is not None and line.plan == pointer.plan and (
+                    refused := _replaced(line, pointer)):
+                return CommitWrites(answer=refused)
             record = self._new(run, spec, landing.key, landing.seq, line, origin, performed_on, act.at)
             judged = closed(record, spec, act, read)
             moved = advance(spec.rule, reads.pointer, judged, None, read.sittings)
