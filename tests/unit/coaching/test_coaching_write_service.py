@@ -1193,6 +1193,27 @@ async def test_each_miss_in_a_row_sends_the_unit_further_and_names_its_failing_p
     assert (await world.current("unit_result")).fields == {"result": "met", "unit": "u1", "attempt": 5}
 
 
+@pytest.mark.parametrize("earlier, said", [
+    ((("u1", "not_met"), ("u1", "met"), ("u2", "met")), "plan the unit again, carrying that part"),
+    ((("u1", "not_met"), ("u1", "not_met"), ("u2", "met")), "3 times in a row"),
+])
+async def test_a_unit_opened_again_after_another_one_keeps_its_own_row_of_misses(world, earlier, said):
+    """PP-28 counts the unit's misses since its last `met`, in the order they came: a unit left for another one and
+    opened again (its attempts start over at 1, `write_rules.unit_attempt`) still ends in the next step of its row."""
+    for n, (unit, outcome) in enumerate((*earlier, ("u1", "not_met"))):
+        if n:
+            world.clock.day(1)
+        planned = await world.write("unit_plan", item("plan", kind="unit_plan", for_=unit, in_force=True,
+                                                      outline=[{"drill": f"toy stand {n}"}]),
+                                    run=world.run(f"t-p{n}", days=n))
+        assert not planned.failed, planned.text
+        part = {} if outcome == "met" else {"part": "toy hold"}
+        ended = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": outcome, **part}),
+                                  run=world.run(f"t-e{n}", days=n))
+        assert not ended.failed, ended.text
+    assert said in ended.text
+
+
 async def test_a_gate_not_met_without_its_part_is_refused_and_never_takes_an_earlier_attempts(world):
     await _unit_attempt(world, 1, result="not_met", part="toy hold")
     world.clock.day(1)
