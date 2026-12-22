@@ -3,7 +3,8 @@ day plan (and, from P19, every due kind) receives, plus what the day plan needs 
 
 What it reads, in order: the projection documents of every attribute (the kernel's and the type's; a `keyed: open`
 attribute's key documents are not read: no kernel rule needs them yet), with their anchors, the newest evidence per
-kind and the pointer (one `read_projection`); the sittings performed within the look-back (`LOOKBACK_DAYS`); the
+kind and the pointer (one `read_projection`); the sittings performed within the look-back (`LOOKBACK_DAYS`; the last
+two weeks' of them are `recent_sittings` too); the
 spans of `pauses`, parsed with the type's break kinds; the engine's return marks and the inbound contact days within
 the look-back; then the type facts from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`).
 A goal's `outcome: open` is no outcome, as an event's or a situation's missing one: the facts carry the values as
@@ -25,7 +26,7 @@ from typing import Dict, List, Mapping, Optional, Tuple
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.vocabulary import KeyKind
-from ...domain.coaching.facts import LOOKBACK_DAYS, Facts, type_facts_problems
+from ...domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import PAUSES, RecordKind
 from ...domain.coaching.records import ContactIn, ReturnMark, ValueRecord
@@ -76,7 +77,8 @@ class EngineReader:
         facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, sittings=sittings,
                       spans=spans_of(values.get(PAUSES, ()), registered_break_kinds(d.vocabulary)),
-                      return_marks=marks, contact_days=contact_days)
+                      return_marks=marks, contact_days=contact_days,
+                      recent_sittings=tuple(s for s in sittings if s.performed_on >= day - timedelta(days=RECENT_DAYS)))
         facts = await self._with_type_facts(facts, package, user_id, slug)
         line, _ = await next_line(self._store, user_id, slug, facts, read.pointer)
         what = line[1].get("what") if line is not None else None
