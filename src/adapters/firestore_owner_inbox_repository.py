@@ -30,7 +30,6 @@ single-field indexes.
 from datetime import datetime
 from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -45,6 +44,7 @@ from ..domain.owner_inbox import (
 )
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 T = TypeVar("T")
 _INSTANTS = ("received_at", "occurred_at", "state_at", "purge_after")
@@ -107,7 +107,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.create(item_ref, _doc(item))
             return ReceiveOutcome.CREATED
 
-        return await self._in_transaction(body, f"receipt of item {item.label}")
+        return await self._in_transaction(body, "owner inbox receipt")
 
     async def get(self, item_id: str) -> Optional[OwnerInboxItem]:
         if not item_id:
@@ -139,7 +139,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.set(ref, _doc(transition.item))
             return True
 
-        return await self._in_transaction(body, f"item {transition.item_id[:8]}")
+        return await self._in_transaction(body, "owner inbox transition")
 
     # ------------------------------------------------------------------------------------------------ the tick's queries
 
@@ -178,7 +178,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.delete(ref)
             return True
 
-        return await self._in_transaction(body, f"purge of item {item_id[:8]}")
+        return await self._in_transaction(body, "owner inbox purge")
 
     # ------------------------------------------------------------------------------------------------ schedule states
 
@@ -191,7 +191,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.create(ref, {"user_id": user_id, "account_id": account_id, "type_id": type_id,
                                      "created_at": now, "failed_runs": 0, **{name: None for name in _SCHEDULE_FIELDS}})
 
-        await self._in_transaction(body, f"schedule of user {user_id[:8]} type {type_id}")
+        await self._in_transaction(body, "owner inbox schedule")
 
     async def schedule(self, user_id: str, type_id: str) -> Optional[InboxScheduleState]:
         snap = await self._schedules.document(_schedule_id(user_id, type_id)).get()
@@ -223,7 +223,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.update(ref, {"run_id": run_id, "lock_until": until, **{name: None for name in _RUN_FIELDS}})
             return True
 
-        return await self._in_transaction(body, f"run lock of user {user_id[:8]} type {type_id}")
+        return await self._in_transaction(body, "owner inbox run lock")
 
     async def mark_requested(self, user_id: str, type_id: str, now: datetime) -> None:
         ref = self._schedules.document(_schedule_id(user_id, type_id))
@@ -232,7 +232,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             if (await ref.get(transaction=transaction)).exists:
                 transaction.update(ref, {"requested_at": now})
 
-        await self._in_transaction(body, f"run request of user {user_id[:8]} type {type_id}")
+        await self._in_transaction(body, "owner inbox run request")
 
     async def run_progress(self, user_id: str, type_id: str, done: int, total: int) -> None:
         await self._schedules.document(_schedule_id(user_id, type_id)).update({"run_done": done, "run_total": total})
@@ -258,7 +258,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
                                         "not_read": result.not_read, "left": result.left}
             transaction.update(ref, write)
 
-        await self._in_transaction(body, f"run end of user {user_id[:8]} type {type_id}")
+        await self._in_transaction(body, "owner inbox run end")
 
     async def mark_skill_seeded(self, user_id: str, type_id: str, now: datetime, refusal: Optional[str] = None) -> bool:
         ref = self._schedules.document(_schedule_id(user_id, type_id))
@@ -270,7 +270,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             transaction.update(ref, {"skill_seeded_at": now, "skill_seed_refusal": refusal})
             return True
 
-        return await self._in_transaction(body, f"skill seed marker of user {user_id[:8]} type {type_id}")
+        return await self._in_transaction(body, "owner inbox skill seed marker")
 
     # ------------------------------------------------------------------------------------------------ plumbing
 
@@ -289,14 +289,7 @@ class FirestoreOwnerInboxRepository(OwnerInboxRepository):
             return None
 
     async def _in_transaction(self, body: Callable[[Any], Awaitable[T]], what: str) -> T:
-        """Run `body` in a fresh transaction; an aborted commit re-runs it (the client's retries), so every decision is
-        taken again on what the retry reads. An error after the last attempt is logged and raised."""
-        @firestore.async_transactional
-        async def run(transaction: Any) -> T:
-            return await body(transaction)
-
-        try:
-            return await run(self._db.transaction())
-        except Exception as exc:
-            logger.error(f"❌ [OwnerInboxStore] transaction on {what} failed: {type(exc).__name__}")
-            raise
+        """Run `body` in a fresh transaction through `run_transaction`: contention (an aborted read or commit) re-runs it
+        on a new transaction, so every decision is taken again on what the retry reads; past the bound the caller gets
+        `StoreContentionError`. `body` is a function of its transaction alone. `what` is a short label, no ids."""
+        return await run_transaction(self._db, body, what=what)

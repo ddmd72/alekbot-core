@@ -15,8 +15,10 @@ import pytest
 
 import src.adapters.firestore_ephemeral_store as ephemeral_module
 from src.adapters.firestore_ephemeral_store import FirestoreEphemeralStore
+from src.domain.exceptions import StoreContentionError
 from src.ports.ephemeral_store import EphemeralStore
 from tests.support.clock_instants import UTC_MIDNIGHT, pin_datetime
+from tests.support.firestore_contention import COMMIT_ATTEMPTS, contention_rounds_without_pauses
 from tests.support.firestore_eval import EvalDocRef
 from tests.support.redelivery_world import require
 
@@ -289,11 +291,24 @@ async def test_a_backend_error_propagates(store, monkeypatch, method):
 
 
 @pytest.mark.h1_only("forces an abort on every attempt with interfere_on_txn_read")
-async def test_a_transaction_aborted_on_every_attempt_raises_value_error(store):
+async def test_a_transaction_aborted_on_every_attempt_raises_store_contention(store, monkeypatch):
+    rounds = contention_rounds_without_pauses(monkeypatch)
     await store.store.set(TICKET_KEY, TICKET, ttl_s=300)
-    for _ in range(5):      # every attempt: another transaction rewrites the document after this one read it
+    # every attempt of every round, and one more: another transaction rewrites the document after this one read it
+    for _ in range(rounds * COMMIT_ATTEMPTS + 1):
         store.db.interfere_on_txn_read(TICKETS, TICKET_KEY, {"value": dict(TICKET)}, after_read=True)
-    with pytest.raises(ValueError):
+    with pytest.raises(StoreContentionError):
         await store.store.get_and_delete(TICKET_KEY)
     assert TICKET_KEY in store.docs                 # not consumed
     assert await store.store.get(TICKET_KEY) == TICKET
+
+
+@pytest.mark.h1_only("forces an abort on every attempt of one round with interfere_on_txn_read")
+async def test_a_round_aborted_on_every_attempt_is_retried_and_consumes_the_ticket_once(store, monkeypatch):
+    contention_rounds_without_pauses(monkeypatch)
+    await store.store.set(TICKET_KEY, TICKET, ttl_s=300)
+    for _ in range(COMMIT_ATTEMPTS):                # the first round's every commit aborts; the next round commits
+        store.db.interfere_on_txn_read(TICKETS, TICKET_KEY, {"value": dict(TICKET)}, after_read=True)
+    assert await store.store.get_and_delete(TICKET_KEY) == TICKET
+    assert TICKET_KEY not in store.docs
+    assert await store.store.get_and_delete(TICKET_KEY) is None

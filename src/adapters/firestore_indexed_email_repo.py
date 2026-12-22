@@ -12,7 +12,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 from google.api_core.exceptions import NotFound
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -23,6 +22,7 @@ from ..domain.reconnect_policy import Cleared
 from ..ports.email_memory_batches import EmailMemoryBatches
 from ..ports.indexed_email_repository import IndexedEmailRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 # What Stage 3 reads of a mail: the v1 record, and the card fields `card_from_document` needs.
 _CARD_READ_FIELDS = ("card_state", "card_version", "template_key", "card")
@@ -179,7 +179,6 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
                                 mailbox: str, account: str) -> PurgeWindow:
         ref = self.indexing_state_col.document(f"{user_id}_{provider}")
 
-        @firestore.async_transactional
         async def _open(transaction: Any) -> PurgeWindow:
             snap = await ref.get(transaction=transaction)
             stored = self._window(snap.to_dict() or {}) if snap.exists else None
@@ -193,7 +192,7 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
             }, merge=True)
             return PurgeWindow(deletes_at=self._strip_tz(window.deletes_at), cause=window.cause)   # as read back
 
-        return await _open(self.db.transaction())
+        return await run_transaction(self.db, _open, what="purge window open")
 
     async def set_purge_marks(self, user_id: str, provider: str, *, alerted_at: Optional[datetime] = None,
                               notified: Optional[bool] = None) -> None:
@@ -213,13 +212,12 @@ class FirestoreIndexedEmailRepository(IndexedEmailRepository, EmailMemoryBatches
     async def _update_open_window(self, user_id: str, provider: str, changes: Dict[str, Any]) -> None:
         ref = self.indexing_state_col.document(f"{user_id}_{provider}")
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> None:
             snap = await ref.get(transaction=transaction)
             if snap.exists and (snap.to_dict() or {}).get("deletion_after") is not None:
                 transaction.update(ref, changes)
 
-        await _update(self.db.transaction())
+        await run_transaction(self.db, _update, what="purge window update")
 
     async def set_reconnect_flags(
         self, user_id: str, provider: str, *,
