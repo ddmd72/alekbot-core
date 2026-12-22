@@ -71,6 +71,7 @@ from ....domain.coaching_types.learning.lesson_texts import (
     LESSON_DESCRIPTION,
     LESSON_PARAMS,
     OP_WITH_LESSON,
+    RECORDS_ITEM_WITH_LESSON,
 )
 from ....domain.coaching_types.learning.learner_record_write import learner_kind, learner_model_fields, learner_registries
 from ....domain.coaching_types.learning.phrase_sheet import SHEET_SCOPES
@@ -114,6 +115,16 @@ def _evidence_schema(kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
             "items": {"type": "object", "properties": item, "required": ["kind"]}}
 
 
+def _bare(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """The schema with its types and enums alone, no description at any depth."""
+    bare = {k: v for k, v in schema.items() if k != "description"}
+    if "properties" in bare:
+        bare["properties"] = {name: _bare(prop) for name, prop in bare["properties"].items()}
+    if "items" in bare:
+        bare["items"] = _bare(bare["items"])
+    return bare
+
+
 def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
     """The parameters `props` with the op `lesson` and its own."""
     kind, op = props["kind"], props["op"]
@@ -136,7 +147,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's
     scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither. `evidence_kinds`: what a lesson of the
-    course may record; none, and the tool has no lesson (module docstring)."""
+    course may record; none, and the tool has no lesson (module docstring). With a lesson the parameters are described
+    once, at the top level: inside `records` they keep types and enums, and the item says where the words are."""
     files = learner_registries(registries)
     if not files:
         return None
@@ -166,7 +178,9 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
             props[IDS_PARAM] = {"type": "array", "items": {"type": "string"}, "description": LEARNER_PARAMS[IDS_PARAM]}
     if evidence_kinds:
         props = _with_lesson(props, evidence_kinds)
-    item = {"type": "object", "properties": dict(props), "required": ["op"]}
+    item: Dict[str, Any] = {"type": "object", "properties": dict(props), "required": ["op"]}
+    if evidence_kinds:
+        item = {**_bare(item), "description": RECORDS_ITEM_WITH_LESSON}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     description = LEARNER_RECORD_DESCRIPTION + (LESSON_DESCRIPTION if evidence_kinds else "")
     return {"name": LEARNER_RECORD_TOOL, "description": description,

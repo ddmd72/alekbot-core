@@ -423,3 +423,29 @@ def test_a_lessons_answer_takes_the_boxs_kinds_and_their_fields_but_the_one_code
     fields = answer["properties"]["fields"]["properties"]
     assert set(fields) == {f.name for k in kinds for f in k.fields} - {"pack_version"}
     assert fields["help"]["enum"] == ["alone", "with_help", "not_done"]
+
+
+def _described(schema):
+    """The paths of a schema that carry a description of their own."""
+    found = [()] if "description" in schema else []
+    for name, prop in schema.get("properties", {}).items():
+        found += [(name, *path) for path in _described(prop)]
+    return found + ([("[]", *path) for path in _described(schema["items"])] if "items" in schema else [])
+
+
+def test_a_course_describes_each_parameter_once_and_the_items_of_records_say_where():
+    from src.domain.coaching_types.learning.lesson_texts import RECORDS_ITEM_WITH_LESSON
+    course, _ = _with_a_lesson()
+    props = course["parameters"]["properties"]
+    item = props["records"]["items"]
+    assert _described(item) == [()] and item["description"] == RECORDS_ITEM_WITH_LESSON
+    assert "top-level parameters" in item["description"] and item["required"] == ["op"]
+    assert set(item["properties"]) == set(props) - {"records"}
+    assert all(p.get("description") for p in props.values())                # each is described at the top level
+
+    def bare(schema):
+        kept = {k: v for k, v in schema.items() if k != "description"}
+        return {**kept, **({"properties": {n: bare(p) for n, p in kept["properties"].items()}} if "properties" in kept else {}),
+                **({"items": bare(kept["items"])} if "items" in kept else {})}
+
+    assert item["properties"] == {n: bare(p) for n, p in props.items() if n != "records"}      # the types and enums hold
