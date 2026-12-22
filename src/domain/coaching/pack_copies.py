@@ -14,12 +14,13 @@ not name the copy: it is code's record.
 
 **The version evidence names** (`version_in_force`): an evidence kind that declares the integer field `pack_version` gets
 it from the copy that serves the frame in force, else from the newest copy (before a frame's first plan, the one made at
-`start`); with no copy the evidence is stored without it, never refused. A pack that changes in the middle of a frame
+`start`; `copy_in_force`, which a page that shows a part reads by too); with no copy the evidence is stored without it, never refused. A pack that changes in the middle of a frame
 reaches the programme at the next copy.
 
 Public interface:
     copy_point(pack, op, args) -> Optional[str]
     with_copy(pack, point, day, envelope, names, apply) -> (names, apply)
+    copy_in_force(copies, frame) -> Optional[PackCopy]
     names_version(kind) -> bool, version_in_force(copies, frame) -> Optional[int]
 """
 from __future__ import annotations
@@ -98,7 +99,13 @@ def names_version(kind: EvidenceKind) -> bool:
     return any(spec.name == PACK_VERSION for spec in kind.fields)
 
 
+def copy_in_force(copies: Sequence[PackCopy], frame: Optional[str]) -> Optional[PackCopy]:
+    """The copy the programme works by now; `copies` oldest first (module docstring)."""
+    serving = [c for c in copies if frame and c.serves == frame] or list(copies)
+    return serving[-1] if serving else None
+
+
 def version_in_force(copies: Sequence[PackCopy], frame: Optional[str]) -> Optional[int]:
     """The pack version evidence written now is judged by; `copies` oldest first (module docstring)."""
-    serving = [c for c in copies if frame and c.serves == frame] or list(copies)
-    return serving[-1].pack_version if serving else None
+    copy = copy_in_force(copies, frame)
+    return copy.pack_version if copy is not None else None

@@ -163,6 +163,23 @@ async def test_a_keyed_attribute_has_one_document_per_key(kit):
     assert set(one.anchors()) >= {"toy:skill_label/one-leg"}
 
 
+async def test_the_values_of_an_open_keyed_attribute_are_read_by_key_to_a_limit(kit):
+    await kit.append(value("val-1", "toy:skill_label", {"label": "new"}, key="one-leg"),
+                     value("val-2", "toy:skill_label", {"label": "shaky"}, minute=1, key="heel-walk"),
+                     value("val-3", "toy:skill_label", {"label": "steady"}, minute=2, key="heel-walk"))
+    kit.meter.take()
+    every = await kit.store.values_by_key(USER, SLUG, "toy:skill_label", 5)
+    assert [(v.key, v.fields) for v in every.records] == [("heel-walk", {"label": "steady"}), ("one-leg", {"label": "new"})]
+    assert kit.meter.take() == 2 and every.skipped == 0
+    first = await kit.store.values_by_key(USER, SLUG, "toy:skill_label", 1)
+    assert [v.key for v in first.records] == ["heel-walk"] and kit.meter.take() == 1      # billed by the limit
+    kit.raw("coaching_current/toy:skill_label/keys")["one-leg"]["values"][0]["kind"] = "a later kind"
+    later = await kit.store.values_by_key(USER, SLUG, "toy:skill_label", 5)
+    assert [v.key for v in later.records] == ["heel-walk"] and later.skipped == 1
+    with pytest.raises(ValueError, match="'toy:level' is no keyed attribute of the schema"):
+        await kit.store.values_by_key(USER, SLUG, "toy:level", 5)
+
+
 async def test_a_list_keeps_its_open_entries_and_the_latest_closed_ones(kit):
     total = CLOSED_KEPT + 5
     for n in range(1, total + 1):

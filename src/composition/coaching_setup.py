@@ -38,7 +38,7 @@ from ..domain.coaching.store_schema import StoreSchema
 from ..domain.coaching.registry import CoachingRegistry, TypeRegistration
 from ..domain.coaching.run import CoachingRun
 from ..domain.coaching.type_data import TypeData
-from ..domain.coaching.validation import TypeAssets, services_problems
+from ..domain.coaching.validation import TypeAssets, page_ledgers, services_problems
 from ..domain.coaching_hooks import (
     CLIENT_ROOT,
     ClientPages,
@@ -182,13 +182,16 @@ def build_coaching_services(deps: ServicesDeps,
 
 def _check_services(registry: CoachingRegistry, services: Mapping[str, TypeServices]) -> None:
     """Startup refused when a type's services do not fit its descriptor (RFC §5.5.10): a type that is not registered,
-    a fact its vocabulary does not declare, a subscription to an unknown attribute."""
+    a fact its vocabulary does not declare, a subscription to an unknown attribute, a page's ledger they do not name."""
     problems: List[str] = []
     for package, half in services.items():
         if not registry.is_coaching(package):
             problems.append(f"{package}: services of a type that is not registered")
         else:
             problems.extend(f"{package}: {p}" for p in services_problems(registry.entry(package).descriptor, half))
+    for d in registry.descriptors():
+        if d.package not in services and page_ledgers(d):
+            problems.append(f"{d.package}: its pages read {', '.join(page_ledgers(d))} and it brings no services")
     if problems:
         _refuse_startup(problems)
 

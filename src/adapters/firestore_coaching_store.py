@@ -742,11 +742,8 @@ class FirestoreCoachingStore(CoachingStorePort):
             docs[name], unread = _projection(name, raws[name.attribute], self._schema)
             skipped += unread
         for attribute, wanted in (keys or {}).items():
-            spec = self._schema.attribute(attribute)
-            if spec is None or spec.key_kind is not KeyKind.KEYED_OPEN:
-                raise ValueError(f"{attribute!r} is no keyed attribute of the schema")
+            listing = self._keys(base, attribute)
             if wanted is None:
-                listing = self._current(base).document(attribute).collection(KEYS_COLLECTION)
                 for raw in await self._query(listing):
                     name = DocName(attribute, raw.get("key"))
                     docs[name], unread = _projection(name, raw, self._schema)
@@ -769,6 +766,23 @@ class FirestoreCoachingStore(CoachingStorePort):
         return ProjectionRead(docs=docs, exits=exits, latest_evidence=latest,
                               pointer=(raws.get(POINTER) or {}).get("line"), mirror=_mirror(raws.get(MIRROR)),
                               skipped=skipped)
+
+    async def values_by_key(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
+        listing = self._keys(self._base(user_id, slug), attribute)
+        values: List[ValueRecord] = []
+        skipped = 0
+        for raw in await self._query(listing.limit(limit)):         # by document id, which is the key
+            doc, unread = _projection(DocName(attribute, raw.get("key")), raw, self._schema)
+            values.extend(doc.values)
+            skipped += unread
+        return Page(tuple(values), skipped)
+
+    def _keys(self, base: Any, attribute: str) -> Any:
+        """The key documents of a `keyed: open` attribute."""
+        spec = self._schema.attribute(attribute)
+        if spec is None or spec.key_kind is not KeyKind.KEYED_OPEN:
+            raise ValueError(f"{attribute!r} is no keyed attribute of the schema")
+        return self._current(base).document(attribute).collection(KEYS_COLLECTION)
 
     async def history(self, user_id: str, slug: str, attribute: str, key: Optional[str] = None,
                       since: Optional[date] = None) -> Page[ValueRecord]:

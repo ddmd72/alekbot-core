@@ -16,7 +16,8 @@ the Firestore adapter to it on the fake and on the test database):
   rewrite.
 - **Bounded reads (§5.2.5).** No run re-reads the growing log: the projection documents, the small documents and the
   look-back reads (`sittings_since`, `records_on`) are what a run reads; `history`, `plan_versions` and
-  `programme_records` are for pages, a coach write that names a saved plan, the rebuild and the data export.
+  `programme_records` are for pages, a coach write that names a saved plan, the rebuild and the data export;
+  `values_by_key` is for a page that shows a `keyed: open` attribute whole, and takes a limit.
 - **Typed fields stay typed.** A field declared `date` comes back a `date`, `time` a `time`, `integer` an `int`.
 
 Errors: a failed read or write propagates; a refusal is an answer (None, False, or `apply`'s own), never an exception,
@@ -65,6 +66,11 @@ class CoachingStorePort(ABC):
         """The documents of `attributes` (a `keyed: open` attribute's key documents only when `keys` names it: the
         keys given, or every key for None), the record-kind exits' anchors, the newest evidence per kind, the pointer
         and the mirror."""
+
+    @abstractmethod
+    async def values_by_key(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
+        """The values in force of the `keyed: open` attribute, by key, of at most `limit` keys, for a page that shows
+        them (§5.3.3): no run reads them to build its facts. ValueError for any other attribute."""
 
     @abstractmethod
     async def history(self, user_id: str, slug: str, attribute: str, key: Optional[str] = None,

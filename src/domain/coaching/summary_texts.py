@@ -11,7 +11,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from typing import Final, Iterable
+from typing import Final, Iterable, Sequence
 
 # ----------------------------------------------------------------------------- the anchor lines (§5.3.7 item 4)
 
@@ -184,6 +184,10 @@ HISTORY_NEEDS_PAGE: Final[str] = "history of client/ names one page: history cli
 
 def history_group(attribute: str, key: str) -> str:
     return f"## {attribute}:{key}" if key else f"## {attribute}"
+
+
+def page_cut(names: Sequence[str], limit: int) -> str:
+    return f"[page cut: it holds the first {limit} of {', '.join(names)}, and there are more]"
 
 
 def history_cut(limit: int) -> str:
