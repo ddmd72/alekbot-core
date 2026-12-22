@@ -142,8 +142,8 @@ def _attribute_item(item: ChecklistItem, descriptor: TypeDescriptor, facts: Fact
 def _evidence_item(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Tuple[EvidenceRecord, ...],
                    since: Optional[Anchor]) -> ProgressItem:
     name = f"{item.name}:{item.key}" if item.key else item.name
-    kind = descriptor.vocabulary.evidence_kind(item.name)
-    assert kind is not None, "registration refuses a checklist's undeclared evidence kind (validation.py)"
+    # Registration refuses a checklist's undeclared evidence kind (validation.py), so the kind is declared.
+    kind = {k.id: k for k in descriptor.vocabulary.evidence_kinds}[item.name]
     have = sum(1 for e in evidence if e.evidence_kind == item.name and _in_window(e.envelope, since)
                and (item.key is None or item.key in e.about) and _counted(e, kind))
     if have >= item.count:
