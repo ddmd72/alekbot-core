@@ -72,3 +72,15 @@ def test_a_due_reads_only_the_exiting_steps_anchor_on_its_exit_write():
     toy = {"toy:check_result": with_record(Anchors(), value("val-9", "toy:check_result", {"result": "flat"},
                                                              by="toy:retest_check"))}
     assert exit_anchor(toy, "toy:retest_check", target="toy:check_result").id == "val-9"
+
+
+def test_an_exit_on_every_entry_answered_is_not_ended_by_one_answer():
+    # plan_check exits when every finding is answered (§5.3.7 item 2, R4): one answered finding of two is no exit,
+    # and "every finding answered" is computed over the findings (P14), never read from one anchor.
+    one_answered = with_record(Anchors(), value("val-11", "finding", {"status": "accepted"}, by="plan_check",
+                                                key="find-1"))
+    assert exit_anchor({"finding": one_answered}, "plan_check") is None
+    toy = {"toy:check_result": with_record(Anchors(), value("val-12", "toy:check_result", {"result": "better"},
+                                                             by="toy:retest_check"))}
+    assert exit_anchor(toy, "toy:retest_check", target="toy:check_result", every_entry=True) is None
+    assert exit_anchor(toy, "toy:retest_check", target="toy:check_result").id == "val-12"

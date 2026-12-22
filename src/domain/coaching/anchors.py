@@ -14,7 +14,7 @@ due (`not_before`).
 Public interface:
     Anchor(id, on, at), Anchors(by_step, by_value)
     with_record(anchors, record, anchor_values) -> Anchors
-    exit_anchor(anchors, step, target=None) -> Optional[Anchor]
+    exit_anchor(anchors, step, target=None, every_entry=False) -> Optional[Anchor]
     not_before(anchor, intake) -> Optional[Anchor]
 """
 from __future__ import annotations
@@ -60,15 +60,20 @@ def with_record(anchors: Anchors, record: ValueRecord, anchor_values: Tuple[Tupl
     return Anchors(by_step=by_step, by_value=by_value)
 
 
-def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str] = None) -> Optional[Anchor]:
+def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str] = None,
+                every_entry: bool = False) -> Optional[Anchor]:
     """The anchor that ends `step`'s due: that step's own latest write on its exit-write target (a kernel step's from
-    `EXIT_WRITES`; a type step's `target` is its `StepUse.exit_write`). None while the step has not exited."""
+    `EXIT_WRITES`; a type step's `target` and `every_entry` are its `StepUse.exit_write`'s). None while the step has
+    not exited, and for an exit on every entry answered: one answered entry is not the exit (R4), and "every entry
+    answered" is computed over the entries, not read from one anchor (P14)."""
     if target is None:
         exit_write = EXIT_WRITES.get(step)
         if exit_write is None or exit_write.record_kind is not None:
             # A record kind's exit (the plan, a sitting's close) is anchored by the store, not here (§5.2.5; P10).
             return None
-        target = exit_write.attribute
+        target, every_entry = exit_write.attribute, exit_write.every_entry
+    if every_entry:
+        return None
     projection = anchors.get(target)
     return projection.by_step.get(step) if projection is not None else None
 
