@@ -66,8 +66,7 @@ def generated() -> Set[str]:
     for enum, owner in ((n.Actor, "envelope.actor"), (n.Flag, "envelope.flags"), (n.EntryStatus, "value.status"),
                         (n.Modality, "source.modality"), (n.PlanKind, "plan.plan_kind"),
                         (n.SittingStatus, "sitting.status"), (n.Outcome, "sitting.outcome"),
-                        (n.KernelCloser, "sitting.closed_by"), (n.ClaimState, "day_claim.state"),
-                        (n.CheckProgress, "check_progress")):
+                        (n.KernelCloser, "sitting.closed_by"), (n.ClaimState, "day_claim.state")):
         add(f"value:{owner}", _values(enum))
     add("value:envelope.by", [n.ENGINE])     # `by` is a step (namespace `step`) or `engine` (§5.2.3)
     add("value:value.standing", (n.PROVISIONAL, n.NOT_SHOWN))
@@ -82,6 +81,8 @@ def generated() -> Set[str]:
     add("field:sitting.amendment", [f.name for f in dc_fields(Amendment)])
     add("field:root", stored_fields(ProgrammeRoot))
     add("field:client_day", n.CLIENT_DAY_FIELDS)
+    add("field:_claims", n.CLAIMS_FIELDS)
+    add("field:_mirror", n.MIRROR_FIELDS)
     for vocabulary in SHIPPED_VOCABULARIES:
         for a in vocabulary.attributes:
             lines.add(f"attribute {a.key}")
@@ -90,7 +91,7 @@ def generated() -> Set[str]:
             for owner, specs in owners:
                 add(f"field:{owner}", (f.name for f in specs))
                 for f in specs:
-                    if f.kind is FieldKind.ENUM:
+                    if f.kind in (FieldKind.ENUM, FieldKind.IDS):
                         add(f"value:{owner}.{f.name}", f.values)
             if a.standing is not None:
                 add(f"value:{a.key}.standing", (n.PROVISIONAL,) + a.standing.levels)

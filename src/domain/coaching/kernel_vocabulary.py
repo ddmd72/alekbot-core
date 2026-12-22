@@ -2,13 +2,15 @@
 its attributes, origins, sources and break kinds with the shapes a type uses (`extension/vocabulary.py`). Pure.
 
 Layers are the concept's four (§4.1); a list attribute is one with an entry id prefix (§5.2.3), merged M2; the
-other attributes are merged M1 except `patterns`, a belief merged M3 (provisional · confirmed). The typed fields come
-from the RFC and, where it is silent, from the concept's step contracts (§3): goals (§3.3), the unit and its result
-(§3.7, §3.8), check progress (§3.9), the last re-plan (§3.10, §3.11), the last return (§3.14, §3.15), a pause span
-(§5.2.3), the plan check and its findings (§3.5), availability's daily-message part (§4.1), situations and events
-with a date and an outcome (§5.4.3's `date_passed`). Every other attribute is a text attribute with one field `text`
-(§5.2.3); a one-enumeration attribute's field is `value` (the tool's `set … value`). A reason is never a field: every
-coach write carries `why` in its envelope (I10).
+other attributes are merged M1 except `patterns`, a belief merged M3 (provisional · confirmed). A stored field has the
+type the code reading it needs, since no code reads `text` (§5.2.1): the RFC's readers type `bound_for` and `phase`
+(a step), `frame` and `setting` (the vocabulary's values), the plan in force (id and version, §5.3.6), the plan
+check (its version and failures, X11), availability's parts (weekdays, the day run's start, the daily message, the
+limit, §5.4.1, §5.4.6), the agreed one-off moves, events and situations (a date and an outcome, `date_passed`) and the
+unit result's code-stamped unit and attempt; where the RFC is silent the concept's step contracts (§3) name the
+fields (goals, the unit, check progress, the last re-plan, the last return). Every other attribute is a text
+attribute with one field `text` (§5.2.3); a one-value attribute's field is `value` (the tool's `set … value`). A reason
+is never a field: every coach write carries `why` in its envelope (I10).
 
 The two kernel break kinds carry d9's values (concept §4.6): `ordinary` keeps a little practice (none when the client
 says so) and PP-9's note; `illness_or_loss` keeps no practice and no note. Their reply text ids land with the texts
@@ -22,12 +24,14 @@ from __future__ import annotations
 from typing import Tuple
 
 from .extension.vocabulary import (Attribute, BreakKind, FieldKind, FieldSpec, KeyKind, Layer, MergeRule,
-                                   Origin, StandingScheme, TEXT_FIELD, VALUE_FIELD, Vocabulary)
-from .names import (AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRIBUTES, CHECK_PROGRESS, CONFIRMED, CheckProgress,
-                    Contact, DailyMessage, EVENTS, FINDING, FindingAnswer, GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome,
-                    ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN, LAST_RETURN, LIST_PREFIXES, ORDINARY, PATTERNS,
-                    PAUSES, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES, PlanCheckStatus, Practice, ReplanMode, SITUATIONS,
-                    SOURCE_KINDS, SpanKind, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult)
+                                   FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS, Origin,
+                                   StandingScheme, TEXT_FIELD, VALUE_FIELD, Vocabulary)
+from .names import (AGREED_DATES, AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRIBUTES, BOUND_FOR, CHECK_PROGRESS,
+                    CONFIRMED, CheckProgress, Contact, DailyMessage, EVENTS, FINDING, FRAME, FindingAnswer,
+                    GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome, ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN,
+                    LAST_RETURN, LIST_PREFIXES, ORDINARY, PATTERNS, PAUSES, PHASE, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES,
+                    PROGRAMME_PLAN, PlanCheckStatus, Practice, ReplanMode, SETTING, SITUATIONS, SOURCE_KINDS,
+                    SpanKind, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult, WEEKDAYS)
 
 # The kernel's pages under `client/` (§5.3.3); a folder ends with `/`.
 KERNEL_PAGES: Tuple[str, ...] = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "sittings/",
@@ -42,32 +46,56 @@ _SPAN_FIELDS: Tuple[FieldSpec, ...] = (
     FieldSpec("start", FieldKind.DATE),
     FieldSpec("resumes_on", FieldKind.DATE),
     FieldSpec("ended_on", FieldKind.DATE),
-    FieldSpec("break_kind", FieldKind.ENUM),            # a registered kind: the registry's, not a fixed list
+    FieldSpec("break_kind", FieldKind.ENUM, values_from=FROM_BREAK_KINDS),
     FieldSpec("practice", FieldKind.ENUM, _values(Practice)),
     FieldSpec("contact", FieldKind.ENUM, _values(Contact)),
     FieldSpec("span_kind", FieldKind.ENUM, _values(SpanKind)),
 )
 _DATED_OUTCOME: Tuple[FieldSpec, ...] = (TEXT_FIELD, FieldSpec("date", FieldKind.DATE),
                                          FieldSpec("outcome", FieldKind.TEXT))
+
+
+def _one(kind: FieldKind, values: Tuple[str, ...] = (), values_from: str = "") -> Tuple[FieldSpec, ...]:
+    """A one-value attribute's one field, `value`."""
+    return (FieldSpec(VALUE_FIELD, kind, values, values_from),)
+
+
+_PLAN_IN_FORCE: Tuple[FieldSpec, ...] = (FieldSpec("plan"), FieldSpec("version", FieldKind.INTEGER))   # §5.3.6 item 4
 _KNOWN_FIELDS = {
     GOALS_ATTR: (FieldSpec("what"), FieldSpec("priority"), FieldSpec("success"), FieldSpec("date", FieldKind.DATE),
                  FieldSpec("outcome", FieldKind.ENUM, _values(GoalOutcome))),
     SITUATIONS: _DATED_OUTCOME,
     EVENTS: _DATED_OUTCOME,
-    UNIT: (FieldSpec("id"), FieldSpec("lineage"), FieldSpec("attempt", FieldKind.NUMBER),
-           FieldSpec("kind", FieldKind.ENUM)),          # a unit kind the type's plan fields declare
-    UNIT_RESULT: (FieldSpec("result", FieldKind.ENUM, _values(UnitResult)), FieldSpec("part")),
-    CHECK_PROGRESS: (FieldSpec(VALUE_FIELD, FieldKind.ENUM, _values(CheckProgress)),),
+    AGREED_DATES: (FieldSpec("moved_from", FieldKind.DATE), FieldSpec("moved_to", FieldKind.DATE)),   # a one-off move
+    PHASE: _one(FieldKind.ENUM, values_from=FROM_STEPS),         # the step at its exit (concept §1, §3)
+    BOUND_FOR: _one(FieldKind.ENUM, values_from=FROM_STEPS),     # the next step (§5.3.7 item 3, §5.4.3)
+    FRAME: _one(FieldKind.ENUM, values_from=FROM_FRAMES),
+    SETTING: _one(FieldKind.ENUM, values_from=FROM_SETTINGS),
+    PROGRAMME_PLAN: _PLAN_IN_FORCE,
+    UNIT_PLAN_ATTR: _PLAN_IN_FORCE + (FieldSpec(UNDER_CHECK, FieldKind.INTEGER),),   # under_check: the plan's version
+    UNIT: (FieldSpec("id"), FieldSpec("lineage"), FieldSpec("attempt", FieldKind.INTEGER),
+           FieldSpec("kind", FieldKind.ENUM, values_from=FROM_UNIT_KINDS)),
+    # `unit` and `attempt` are stamped by code: the lineage's failure count reads them (§5.4.3, concept §3.8).
+    UNIT_RESULT: (FieldSpec("result", FieldKind.ENUM, _values(UnitResult)), FieldSpec("part"), FieldSpec("unit"),
+                  FieldSpec("attempt", FieldKind.INTEGER)),
+    CHECK_PROGRESS: _one(FieldKind.ENUM, _values(CheckProgress)),
     LAST_REPLAN: (FieldSpec("mode", FieldKind.ENUM, _values(ReplanMode)), FieldSpec("triggers", FieldKind.IDS),
                   FieldSpec("changed"), FieldSpec("option")),     # `option`: the plateau's write
-    LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"), FieldSpec("exit", FieldKind.ENUM)),   # exit: a step
+    LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"),
+                  FieldSpec("exit", FieldKind.ENUM, values_from=FROM_STEPS)),   # P11 checks the exit is a step
     PAUSES: _SPAN_FIELDS,
-    PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)),),
+    # the version under check and the checker's failures in a row (`plan_check_failed`, X11)
+    PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)),
+                      FieldSpec("version", FieldKind.INTEGER), FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
-    UNIT_PLAN_ATTR: (TEXT_FIELD, FieldSpec(UNDER_CHECK, FieldKind.NUMBER)),   # under_check: the plan version
 }
 _PART_FIELDS = {
-    AVAILABILITY: (("daily_message", (FieldSpec(VALUE_FIELD, FieldKind.ENUM, _values(DailyMessage)),)),),
+    AVAILABILITY: (
+        ("sittings", (FieldSpec(VALUE_FIELD, FieldKind.IDS, WEEKDAYS),)),    # the agreed weekdays (§5.4.6)
+        ("window", _one(FieldKind.TIME)),                                    # the day run's start (§5.4.1)
+        ("daily_message", _one(FieldKind.ENUM, _values(DailyMessage))),
+        ("limit", _one(FieldKind.INTEGER)),                                  # unprompted messages a day (§5.4.1 step 4)
+    ),
 }
 
 

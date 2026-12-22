@@ -10,7 +10,6 @@ This module holds the frozen shapes of one concept, the stored records, waiving 
 Public interface:
     ValueRecord, EvidenceSource, EvidenceRecord, NoteRecord, PlanRecord        the coach's kinds, through the tool
     SittingLine, Amendment, SittingRecord                                      sittings, written by code
-    amendment_problems(amendment, record_fields) -> tuple                      an amendment against its box's fields
     PlanFinding, PackCopy, EpochRecord, DayClaim, ReturnMark, ContactIn        the code kinds
     ProgrammeRoot                                                              `coaching_programme/root`
     stored_fields(cls) -> tuple                                                a record's stored field names
@@ -22,7 +21,6 @@ from datetime import date, datetime
 from typing import Any, Mapping, Optional, Tuple, Union
 
 from .envelope import Envelope
-from .extension.vocabulary import FieldSpec, field_problems
 from .names import Actor, Outcome, SittingStatus
 
 _FOR = {"stored_name": "for"}
@@ -101,21 +99,16 @@ class SittingLine:
 
 @dataclass(frozen=True)
 class Amendment:
-    """A later addition to a sitting's "what was done" (§5.2.3, §5.3.2): the client day it was added on, who added it
-    (the coach's amendment re-runs the box's outcome rule, which ends a `sitting_outcome_unknown` due), and the
-    fields, the box's record fields."""
+    """A later addition to a sitting's "what was done" (§5.2.3, §5.3.2): the client day and instant it was added (the
+    instant orders a sitting's amendments), who added it (`actor`: the coach's re-runs the box's outcome rule, which
+    ends a `sitting_outcome_unknown` due), the reason (required of the coach, I10), and the fields, in the box's record
+    fields (checked against its box, `sittings.amendment_problems`)."""
 
     on: date
-    by: Actor
+    at: datetime
+    actor: Actor
     record: Mapping[str, Any]
-
-
-def amendment_problems(amendment: Amendment, record_fields: Tuple[FieldSpec, ...]) -> Tuple[str, ...]:
-    """What is wrong with `amendment` against its box's record fields: nothing added, an undeclared field, a value
-    not of its field's kind."""
-    if not amendment.record:
-        return ("an amendment adds at least one field",)
-    return field_problems(record_fields, amendment.record)
+    why: str = ""
 
 
 @dataclass(frozen=True)

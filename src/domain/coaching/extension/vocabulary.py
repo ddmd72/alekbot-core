@@ -14,7 +14,7 @@ This module holds the frozen shapes of one extension point, waiving the one-publ
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from enum import Enum
 from typing import Any, Mapping, Optional, Tuple
 
@@ -25,18 +25,28 @@ class FieldKind(str, Enum):
     TEXT = "text"
     ENUM = "enum"
     NUMBER = "number"
-    DATE = "date"
+    INTEGER = "integer"
+    DATE = "date"        # a calendar day, never an instant
+    TIME = "time"        # a time of day
     FLAG = "flag"
     IDS = "ids"
 
 
+# Where an enumeration's values come from when they are not a fixed list: a set the registry holds, which the write
+# tool checks (P11) since `field_problems` has no registry.
+FROM_STEPS, FROM_FRAMES, FROM_SETTINGS = "steps", "frame_values", "setting_values"
+FROM_UNIT_KINDS, FROM_BREAK_KINDS = "unit_kinds", "break_kinds"
+
+
 @dataclass(frozen=True)
 class FieldSpec:
-    """One typed field: its stored name, its kind and, for an enumeration, its values."""
+    """One typed field: its stored name, its kind and, for an enumeration (or a list of ids drawn from one), its fixed
+    values, or `values_from`, the registered set its values come from."""
 
     name: str
     kind: FieldKind = FieldKind.TEXT
     values: Tuple[str, ...] = ()
+    values_from: str = ""
 
 
 TEXT_FIELD = FieldSpec("text")   # a text attribute has one field `text` (§5.2.3)
@@ -50,11 +60,16 @@ def _of_kind(value: Any, spec: FieldSpec) -> bool:
         return isinstance(value, str) and (not spec.values or value in spec.values)
     if spec.kind is FieldKind.NUMBER:
         return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if spec.kind is FieldKind.INTEGER:
+        return isinstance(value, int) and not isinstance(value, bool)
     if spec.kind is FieldKind.DATE:
-        return isinstance(value, date)
+        return isinstance(value, date) and not isinstance(value, datetime)
+    if spec.kind is FieldKind.TIME:
+        return isinstance(value, time)
     if spec.kind is FieldKind.FLAG:
         return isinstance(value, bool)
-    return isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)
+    return (isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value)
+            and (not spec.values or set(value) <= set(spec.values)))
 
 
 def field_problems(specs: Tuple[FieldSpec, ...], values: Mapping[str, Any]) -> Tuple[str, ...]:

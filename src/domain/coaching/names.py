@@ -71,12 +71,15 @@ COMPUTED_NAMES: Tuple[str, ...] = ("status", "sittings_run", "review_due", "sile
                                    "agenda")
 
 AVAILABILITY_PARTS: Tuple[str, ...] = ("sittings", "window", "daily_message", "limit")
+# The agreed sitting days (`availability:sittings`, read by `sitting_day`, §5.4.6).
+WEEKDAYS: Tuple[str, ...] = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 # The entry id prefix of each kernel list attribute (§5.2.3: `goal-3`, `wish-5`, `trig-1`, `brk-1`, `date-4`,
-# situations `situ-`; the open wishes are `how_coached` entries, §5.6.3).
+# situations `situ-`; the open wishes are `how_coached` entries, §5.6.3). Events are a list too, each with its date and
+# outcome (`date_passed` reads every event, §5.4.3; concept §3.14: "each passed or near date"), `evt-`.
 LIST_PREFIXES: Mapping[str, str] = {
     GOALS_ATTR: "goal", HOW_COACHED: "wish", REPLAN_TRIGGER: "trig", PAUSES: "brk", AGREED_DATES: "date",
-    SITUATIONS: "situ",
+    SITUATIONS: "situ", EVENTS: "evt",
 }
 
 # The typed fields of a pause span, an entry of `pauses` (§5.2.3): both ends are the first active day.
@@ -118,6 +121,8 @@ SMALL_DOCUMENTS: Tuple[str, ...] = ("_latest_evidence", "_pointer", "_claims", "
 ID_COUNTERS: Final[str] = "_ids"                                         # coaching_current/_ids/{kind}
 ROOT_FIELDS: Tuple[str, ...] = ("package", "form_version", "created_at", "start_on")
 CLIENT_DAY_FIELDS: Tuple[str, ...] = ("sent",)
+CLAIMS_FIELDS: Tuple[str, ...] = ("last_claimed_on",)                    # _claims: the day tick's guard (§5.4.1)
+MIRROR_FIELDS: Tuple[str, ...] = ("mode", "generation", "day")            # _mirror: the stage mirror's last write
 
 # How each stored key is shaped (§5.2.2, §5.2.3, §5.4.6), for the golden file; `ids.py` makes them.
 KEY_SHAPES: Mapping[str, str] = {
@@ -128,6 +133,7 @@ KEY_SHAPES: Mapping[str, str] = {
     "contact_in": "<yyyy-mm-dd>:<origin>",
     "client_day": "<user_id>:<yyyy-mm-dd>",
     "keyed_open": "<attribute>/keys/<key>",
+    "pack_copy_part": "<pack copy id>/parts/<part>",
     "return_mark": "brk-<n> | silence:<yyyy-mm-dd> | sittings:<yyyy-mm-dd>",
 }
 
@@ -332,19 +338,19 @@ class KernelExitWrite:
         return self.record_kind.value if self.record_kind is not None else self.attribute
 
 
-# Every kernel step, with its exit write, or None for a step that has none (a sitting ends by its close, a client
-# message by its send). The RFC names intake's, plan_check's and the return's (§5.3.7, §5.4.3); the others follow the
-# concept's step contracts (§3): the plan step's exit is the plan record itself, `unit_plan`'s the unit, `check`'s its
-# check progress, `plateau`'s and `review`'s the last re-plan, `unit_end`'s the unit result, a pause and the finish a
-# span of `pauses`.
+# Every kernel step, with its exit write, or None for a step that has none (a client message ends by its send). The
+# RFC names intake's, plan_check's and the return's (§5.3.7, §5.4.3); the others follow the concept's step contracts
+# (§3): the plan step's exit is the plan record itself, a sitting's its record's close, `unit_plan`'s the unit,
+# `check`'s its check progress, `plateau`'s and `review`'s the last re-plan, `unit_end`'s the unit result, a pause and
+# the finish a span of `pauses`.
 EXIT_WRITES: Mapping[str, Optional[KernelExitWrite]] = {
     START: KernelExitWrite(BOUND_FOR),
     INTAKE: KernelExitWrite(BOUND_FOR),
     GOALS: KernelExitWrite(BOUND_FOR),
     PLAN: KernelExitWrite(record_kind=RecordKind.PLAN),
     PLAN_CHECK: KernelExitWrite(FINDING, every_entry=True),
-    UNIT_PLAN: KernelExitWrite(UNIT),
-    SITTING: None,
+    UNIT_PLAN: KernelExitWrite(UNIT),        # P11: the unit a unit plan's coming into force opens is written by=unit_plan
+    SITTING: KernelExitWrite(record_kind=RecordKind.SITTING),   # its record's close; lesson writes carry by=sitting
     UNIT_END: KernelExitWrite(UNIT_RESULT),
     CHECK: KernelExitWrite(CHECK_PROGRESS),
     PLATEAU: KernelExitWrite(LAST_REPLAN),

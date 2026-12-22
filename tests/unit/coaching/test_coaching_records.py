@@ -9,9 +9,8 @@ import pytest
 
 from src.domain.coaching.envelope import envelope_problem
 from src.domain.coaching.ids import RECORD_PREFIXES, contact_key, day_key, entry_id, is_kernel_id, record_id, sitting_key
-from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
-from src.domain.coaching.names import KERNEL_STEPS, LIST_PREFIXES, Actor, RecordKind
-from src.domain.coaching.records import Amendment, PlanRecord, SittingRecord, amendment_problems, stored_fields
+from src.domain.coaching.names import KERNEL_STEPS, LIST_PREFIXES, RecordKind
+from src.domain.coaching.records import PlanRecord, SittingRecord, stored_fields
 
 from .kit import env
 
@@ -81,27 +80,3 @@ def test_a_keyword_field_is_stored_under_its_name():
     assert "for" in stored_fields(PlanRecord) and "for_" not in stored_fields(PlanRecord)
     assert "envelope" not in stored_fields(SittingRecord)
 
-
-DRILLS = (FieldSpec("drills", FieldKind.NUMBER), FieldSpec("side", FieldKind.ENUM, ("left", "right")))
-
-
-@pytest.mark.parametrize("record, problems", [
-    ({"drills": 2, "side": "left"}, ()),
-    ({"side": None}, ()),                                                   # None clears a field
-    ({}, ("an amendment adds at least one field",)),
-    ({"laps": 2}, ("field 'laps' is not declared",)),
-    ({"drills": "two"}, ("field 'drills' takes number, got 'two'",)),
-    ({"drills": True}, ("field 'drills' takes number, got True",)),
-    ({"side": "up"}, ("field 'side' takes enum of left, right, got 'up'",)),
-])
-def test_an_amendment_is_checked_against_its_boxs_record_fields(record, problems):
-    assert amendment_problems(Amendment(date(2027, 3, 9), Actor.COACH_TURN, record), DRILLS) == problems
-
-
-def test_a_sitting_keeps_its_amendments_dated_and_typed():
-    later = Amendment(date(2027, 3, 9), Actor.COACH_TURN, {"drills": 3})
-    record = replace(SittingRecord(envelope=env("2027-03-08:toy:session:1", "sitting", by="sitting", actor="code",
-                                                why=""), box="toy:session", seq=1, line="u1:l1", origin="chat",
-                                   performed_on=date(2027, 3, 8), recorded_on=date(2027, 3, 8),
-                                   opened_at=datetime(2027, 3, 8, 12, 0)), amendments=(later,))
-    assert record.amendments[0].on == date(2027, 3, 9) and record.amendments[0].record == {"drills": 3}

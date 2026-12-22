@@ -11,7 +11,8 @@
 #   value:<owner>.<field>  the values of each enumeration field with a fixed list (`<owner>.standing`: a belief's
 #                          standings; an attribute part's owner is `<attribute>.<part>`);
 #   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line, a
-#                          record kind, the envelope, or a nested shape (`evidence.source`, `sitting.line`)
+#                          record kind, the envelope, a nested shape (`evidence.source`, `sitting.line`,
+#                          `sitting.amendment`) or a small document (`_claims`, `_mirror`)
 #                          (generated from `src/domain/coaching/names.py`, the records and the vocabularies).
 # A token may appear in two namespaces only with one meaning (the step `plan_check` and the attribute `plan_check`).
 # A type's names carry its package prefix (`<package>:<name>`); the kernel's have none. Ids from the concept (I1,
@@ -151,6 +152,7 @@ reserved:break_kind_field ends_on
 reserved:break_kind_field return
 id_prefix:agreed_dates date
 id_prefix:epoch epoch
+id_prefix:events evt
 id_prefix:evidence ev
 id_prefix:goals goal
 id_prefix:how_coached wish
@@ -167,6 +169,7 @@ key_shape:contact_in <yyyy-mm-dd>:<origin>
 key_shape:day_claim <yyyy-mm-dd>
 key_shape:entry_id <attribute prefix>-<n>
 key_shape:keyed_open <attribute>/keys/<key>
+key_shape:pack_copy_part <pack copy id>/parts/<part>
 key_shape:record_id <prefix>-<n>
 key_shape:return_mark brk-<n>
 key_shape:return_mark silence:<yyyy-mm-dd>
@@ -175,9 +178,13 @@ key_shape:sitting <yyyy-mm-dd>:<box>:<seq>
 value:availability.daily_message.value lighter
 value:availability.daily_message.value off
 value:availability.daily_message.value on
-value:check_progress gained
-value:check_progress no_gain
-value:check_progress not_counted
+value:availability.sittings.value friday
+value:availability.sittings.value monday
+value:availability.sittings.value saturday
+value:availability.sittings.value sunday
+value:availability.sittings.value thursday
+value:availability.sittings.value tuesday
+value:availability.sittings.value wednesday
 value:check_progress.value gained
 value:check_progress.value no_gain
 value:check_progress.value not_counted
@@ -235,12 +242,17 @@ value:value.standing provisional
 value:value.status ended
 value:value.status open
 value:value.status taken
-field:agreed_dates text
+field:_claims last_claimed_on
+field:_mirror day
+field:_mirror generation
+field:_mirror mode
+field:agreed_dates moved_from
+field:agreed_dates moved_to
 field:availability.daily_message value
-field:availability.limit text
-field:availability.sittings text
-field:availability.window text
-field:bound_for text
+field:availability.limit value
+field:availability.sittings value
+field:availability.window value
+field:bound_for value
 field:check_progress value
 field:client_day sent
 field:contact_in day
@@ -283,7 +295,7 @@ field:evidence.source modality
 field:evidence.source span
 field:evidence.source turn_ids
 field:finding status
-field:frame text
+field:frame value
 field:goals date
 field:goals outcome
 field:goals priority
@@ -316,7 +328,7 @@ field:pauses practice
 field:pauses resumes_on
 field:pauses span_kind
 field:pauses start
-field:phase text
+field:phase value
 field:plan cites
 field:plan derived_from
 field:plan for
@@ -324,14 +336,17 @@ field:plan outline
 field:plan plan_kind
 field:plan text
 field:plan version
+field:plan_check failures
 field:plan_check status
+field:plan_check version
 field:plan_finding criterion
 field:plan_finding milestone
 field:plan_finding part
 field:plan_finding plan
 field:plan_finding text
 field:plan_finding version
-field:programme_plan text
+field:programme_plan plan
+field:programme_plan version
 field:replan_trigger text
 field:requests text
 field:return_mark band
@@ -343,7 +358,7 @@ field:root form_version
 field:root package
 field:root start_on
 field:self_view text
-field:setting text
+field:setting value
 field:sitting amendments
 field:sitting box
 field:sitting closed_at
@@ -357,9 +372,11 @@ field:sitting record
 field:sitting recorded_on
 field:sitting seq
 field:sitting status
-field:sitting.amendment by
+field:sitting.amendment actor
+field:sitting.amendment at
 field:sitting.amendment on
 field:sitting.amendment record
+field:sitting.amendment why
 field:sitting.line attempt
 field:sitting.line line
 field:sitting.line plan
@@ -374,10 +391,13 @@ field:unit attempt
 field:unit id
 field:unit kind
 field:unit lineage
-field:unit_plan text
+field:unit_plan plan
 field:unit_plan under_check
+field:unit_plan version
+field:unit_result attempt
 field:unit_result part
 field:unit_result result
+field:unit_result unit
 field:value attribute
 field:value cites
 field:value epoch
