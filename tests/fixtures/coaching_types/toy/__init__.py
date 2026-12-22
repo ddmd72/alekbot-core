@@ -32,7 +32,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
-    Opener, Outcome, PackSpec, Page, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    Opener, Outcome, PackSpec, Page, PageExtra, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
 PACKAGE = "toy"
@@ -158,7 +158,7 @@ COVER_BOX = replace(BOXES[0], rule=COVER_RULE, record_fields=BOXES[0].record_fie
     FieldSpec(NEXT_LINE_FIELD)))
 
 
-def _page(facts: Facts) -> str:
+def _page(facts: Facts, extra: PageExtra = PageExtra()) -> str:
     return "\n".join(f"{v.envelope.id} kit {v.fields.get('item', '')}" for v in facts.values.get("toy:kit", ()))
 
 
