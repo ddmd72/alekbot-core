@@ -2218,6 +2218,76 @@ async def test_refusal_does_not_trigger_same_provider_fallback():
     assert models == ["claude-sonnet-5-5"]
 
 
+# ============================================================================
+# stop_reason="schema_enforcement_failed" (HTTP 200; models after 5.5): the response is discarded and the same
+# request is sent once more; a second failure is an LLMServerError (the failover path).
+# ============================================================================
+
+_SCHEMA = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+
+
+def _schema_failed_response():
+    """A failed response with a cut JSON text and a tool call: neither may reach the caller."""
+    text = MagicMock()
+    text.type = "text"
+    text.text = '{"a": '
+    call = MagicMock()
+    call.type = "tool_use"
+    call.name = "search_memory"
+    call.input = {"q": "x"}
+    call.id = "call_failed"
+    response = _make_sdk_response()
+    response.content = [text, call]
+    response.stop_reason = "schema_enforcement_failed"
+    return response
+
+
+def _scripted_stream(calls, responses):
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        return _make_claude_cm(responses[len(calls) - 1])
+    return stream
+
+
+@pytest.mark.parametrize("use_grounding", [False, True])
+@pytest.mark.asyncio
+async def test_schema_enforcement_failed_is_discarded_and_the_same_request_sent_again(use_grounding, caplog):
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    ok = _make_sdk_response('{"a": 1}')
+    ok.stop_reason = "end_turn"
+    adapter.client.messages.stream = _scripted_stream(calls, [_schema_failed_response(), ok])
+    with caplog.at_level("WARNING"):
+        result = await adapter.generate_content(request=LLMRequest(
+            model_name="claude-sonnet-5-6", messages=_MESSAGES, response_schema=_SCHEMA,
+            use_grounding=use_grounding,
+        ))
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+    assert result.text == '{"a": 1}'
+    assert result.tool_calls == []
+    assert "call_failed" not in repr(result.raw_content)
+    lines = [r.getMessage() for r in caplog.records if "schema_enforcement_failed" in r.getMessage()]
+    assert len(lines) == 1 and "claude-sonnet-5-6" in lines[0]
+
+
+@pytest.mark.parametrize("use_grounding", [False, True])
+@pytest.mark.asyncio
+async def test_schema_enforcement_failed_twice_raises_the_failover_error(use_grounding, caplog):
+    """Two failures: an LLMServerError (a FAILOVER_TRIGGER_TYPES member), logged, after exactly two requests on
+    the same model (no same-provider model fallback: Opus 5.6 would otherwise go to Sonnet 5.6)."""
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    adapter.client.messages.stream = _scripted_stream(calls, [_schema_failed_response(), _schema_failed_response()])
+    with caplog.at_level("WARNING"), pytest.raises(LLMServerError, match="schema_enforcement_failed"):
+        await adapter.generate_content(request=LLMRequest(
+            model_name="claude-opus-5-6", messages=_MESSAGES, response_schema=_SCHEMA,
+            use_grounding=use_grounding,
+        ))
+    assert [c["model"] for c in calls] == ["claude-opus-5-6", "claude-opus-5-6"]
+    assert any(r.levelname == "ERROR" and "schema_enforcement_failed" in r.getMessage() for r in caplog.records)
+
+
 @pytest.mark.asyncio
 async def test_fable_5_1_request_shape():
     """ULTRA model: no sampling, no thinking off-switch, forced tools degrade to auto."""
