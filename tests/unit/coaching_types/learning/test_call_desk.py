@@ -174,6 +174,28 @@ async def test_the_calls_answers_count_for_the_line_that_names_them_whatever_les
     assert [outcome(lesson) for lesson in world.lessons() if lesson is not call] == [None]
 
 
+async def test_a_call_on_a_line_begun_the_evening_before_is_a_lesson_of_its_own_day(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01"), verdict("G02")]))
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    world.night()
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G03")])
+    assert "is closed: done" in done.result_str and world.next_line() == "u1:l2"
+    assert [(lesson["performed_on"], lesson["origin"], outcome(lesson)) for lesson in world.lessons()] == [
+        ("2027-03-08", "chat", "partial"), ("2027-03-09", "learning:sent_call", "done")]
+
+
+async def test_a_call_counts_for_the_plan_version_it_was_given_and_not_for_the_same_line_of_a_newer_one(world):
+    run = await review(world)                                       # the call had the first version's line
+    await world.plan(({"items": ["G04", "G05"]},))
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G04")]))
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    await world.wrote(run.lesson("close", line_ran="yes", evidence=ALL))
+    chat, call = world.lessons()
+    assert (chat["line"]["version"], outcome(chat), chat["record"]["items"]) == (2, "partial", ["G04"])
+    assert (call["line"]["version"], outcome(call), call["record"]["items"]) == (1, "done", ["G01", "G02", "G03"])
+    assert world.next_line() == "u1:l1"                             # the newer plan's course did not move
+
+
 async def test_two_calls_of_a_day_on_one_line_make_one_lesson(world):
     await world.wrote((await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")]))
     second = await (await review(world, name="call-b")).lesson("close", line_ran="yes", evidence=[said("G02"), said("G03")])
