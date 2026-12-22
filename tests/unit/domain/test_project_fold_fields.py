@@ -110,6 +110,13 @@ class TestTheBasisIsCopiedFromTheOwnersTurn:
         assert result.ok, result.violations
         assert 'D3 Decision three · 2026-11-02 · "The roof waits No second-hand felt"' in result.state_text.splitlines()
 
+    @pytest.mark.parametrize("quote", ["the roof waits then the shed", "the rof waits than the shed"])
+    def test_a_quote_across_a_dash_and_an_emoji_passes_the_folds_own_check_whole(self, quote):
+        turns = {2: "Fine: the roof waits 🙂 —\nthen the shed.", 4: "Fine."}
+        result = _apply([_decision({"turn": 2, "quote": quote})], turns=turns)
+        assert result.ok, result.violations
+        assert 'D3 Decision three · 2026-11-02 · "the roof waits 🙂 — then the shed."' in result.state_text.splitlines()
+
     def test_a_quote_of_only_whitespace_is_a_shape_error(self):
         fold = {"sections": {}, "items": [_decision({"turn": 2, "quote": " \n "})], "log": [], "keep": [],
                 "off_topic": []}
@@ -193,6 +200,13 @@ class TestClosestSpan:
 
     def test_a_dash_beside_the_span_is_not_copied(self):
         assert closest_span("The roof - the shed waits - for spring", "the shed waits") == "the shed waits"
+
+    def test_a_dash_at_the_end_of_a_turn_shorter_than_the_quote_is_not_copied(self):
+        assert closest_span("Roof waits —", "the roof waits for spring") == "Roof waits"
+
+    @pytest.mark.parametrize("mark", ["🙂", "•", "…", "**", ">", "/", "«", "- - -"])
+    def test_any_word_with_no_letter_or_digit_is_copied_but_not_counted(self, mark):
+        assert closest_span(f"The roof waits {mark} then the shed.", "waits then the") == f"waits {mark} then the"
 
     def test_a_turn_or_quote_of_dashes_only_is_none(self):
         assert closest_span("— - —", "the roof") is None
