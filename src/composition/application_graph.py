@@ -42,7 +42,7 @@ from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.domain.coaching_hooks import FeedHook
 from src.services.voice_bound_project import VoiceBoundProject
-from src.composition.coaching_setup import build_words_ledger, learning_feed, learning_run_hooks
+from src.composition.coaching_setup import build_words_ledger, coaching_export, learning_feed, learning_run_hooks
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -350,7 +350,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                                if drafts.service is not None else None))
     user_data_export = build_user_data_export(db_client, env_config, container=container, user_repo=identity.user_repo,
                                               account_repo=identity.account_repo,
-                                              projects=projects.store, inbox=projects.inbox, awaiting_answers=projects.awaiting_answers)
+                                              projects=projects.store, inbox=projects.inbox, awaiting_answers=projects.awaiting_answers, coaching=coaching_export(project_basis.coaching_store))
     user_data_import = build_user_data_import(db_client, env_config, container=container, user_repo=identity.user_repo)
     chat, slack_adapter = _build_slack(config, db_client, container=container, coordinator=coordinator, boot=boot,
                                        identity=identity, ops=ops, routing=routing, documents=documents,

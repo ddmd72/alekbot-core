@@ -83,6 +83,19 @@ def generated() -> Set[str]:
     add("field:client_day", n.CLIENT_DAY_FIELDS)
     add("field:_claims", n.CLAIMS_FIELDS)
     add("field:_mirror", n.MIRROR_FIELDS)
+    # The store's own documents (P10): the collections under a document, the record-kind exits' documents, a
+    # projection document and its anchors, and the small documents' fields.
+    add("collection", (n.KEYS_COLLECTION, n.COUNTERS_COLLECTION))
+    add("document", n.EXIT_DOCUMENTS.values())
+    add("field:projection", n.PROJECTION_FIELDS)
+    add("field:projection.anchors", n.ANCHORS_FIELDS)
+    add("field:anchor", n.ANCHOR_FIELDS)
+    add("field:anchor.by_value", n.ANCHOR_VALUE_FIELDS)
+    for exit_document in n.EXIT_DOCUMENTS.values():
+        add(f"field:{exit_document}", n.EXIT_FIELDS)
+    add("field:_latest_evidence", n.LATEST_EVIDENCE_FIELDS)
+    add("field:_pointer", n.POINTER_FIELDS)
+    add("field:counter", n.COUNTER_FIELDS)
     for vocabulary in SHIPPED_VOCABULARIES:
         for a in vocabulary.attributes:
             lines.add(f"attribute {a.key}")

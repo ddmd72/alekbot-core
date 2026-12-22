@@ -70,6 +70,8 @@ BUILDERS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
         _STORE + "firestore_owner_inbox_repository.FirestoreOwnerInboxRepository",)),
     "owner_inbox_delivery_store": ("tests/support/owner_inbox_delivery_store.py", (
         _STORE + "firestore_owner_inbox_delivery_ledger.FirestoreInboxDeliveryLedger",)),
+    "CoachingStoreKit": ("tests/support/coaching_store_kit.py", (
+        _STORE + "firestore_coaching_store.FirestoreCoachingStore",)),
 }
 
 _A = "tests/unit/adapters/"
@@ -185,6 +187,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_project_inbox.FirestoreProjectInbox": (_A + "test_project_inbox_store_kit.py",),
     # The project's awaiting-answers list (what the bot asked and awaits), under its record
     _STORE + "firestore_project_awaiting_answers.FirestoreProjectAwaitingAnswers": (_A + "test_project_awaiting_answers_store_kit.py",),
+    # The coaching kernel's store (COACHING_PLATFORM_RFC §5.2): the programme's log, projection and claims
+    _STORE + "firestore_coaching_store.FirestoreCoachingStore": (_A + "test_coaching_store_kit.py",),
 }
 
 ALLOWLIST_FILE = REPO / "tests" / "unit" / "adapters" / "stateful_store_allowlist.txt"

@@ -7,7 +7,7 @@ written record by record, so memory stays bounded by the largest single record (
 never by the user's data. The archive builder (`utils/zip_stream.py`) frames the chunks; the manifest comes last because
 its counts are known only then.
 
-Files: `profile.json`, `settings.json` (feature switches), `consents.json` (consent records), one `jsonl` file per `ExportArea` (every line `{"id", "data"}`), the workspace
+Files: `profile.json`, `settings.json` (feature switches), `consents.json` (consent records), one `jsonl` file per `ExportArea` (every line `{"id", "data"}`), the projects' files (records, turns, inbox, awaiting answers, coaching programmes), the workspace
 (`workspace/files.jsonl`), the uploaded files' metadata (`uploads/files.jsonl`), the drive connections
 (`drive/connections.jsonl`) and `manifest.json`. Every record passes `strip_secrets` and `to_jsonable`.
 
@@ -21,7 +21,7 @@ import base64
 import json
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from ..domain.exceptions import WorkspaceRefused
 from ..domain.integration import Integration
@@ -48,6 +48,10 @@ PROJECTS_FILE = "projects/projects.jsonl"          # one record per project: the
 PROJECT_TURNS_FILE = "projects/turns.jsonl"        # the stored turns of every project's current generation
 PROJECT_INBOX_FILE = "projects/inbox.jsonl"        # the items waiting in each project's inbox (PROJECT_INBOX_RFC §4.3)
 PROJECT_AWAITING_ANSWERS_FILE = "projects/awaiting_answers.jsonl"    # every entry of each project's awaiting-answers list, open and closed
+PROJECT_COACHING_FILE = "projects/coaching.jsonl"  # each coaching programme's root and records (COACHING_PLATFORM_RFC §5.7)
+# The coaching source (the export's twelfth, a plain callable, no protocol: composition's `coaching_export`): for one
+# project, `(path, data)` per stored record of its programme, nothing for a project that is no programme.
+CoachingSource = Callable[[str, str], AsyncIterator[Tuple[str, Dict[str, Any]]]]
 # A binary workspace file is exported as base64 up to this size; a larger one is listed without its content.
 BINARY_FILE_CAP_BYTES = 5 * 1024 * 1024
 # What is deliberately not exported (the manifest says so): derived, operational or ephemeral, or a secret.
@@ -82,6 +86,7 @@ class UserDataExportService:
                  credentials: Optional[OAuthCredentialsPort] = None, workspace: Optional[WorkspaceStorePort] = None,
                  uploads: Optional[UserFileListingPort] = None, projects: Optional[ProjectStorePort] = None,
                  inbox: Optional[ProjectInboxPort] = None, awaiting_answers: Optional[ProjectAwaitingAnswersPort] = None,
+                 coaching: Optional[CoachingSource] = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self._source, self._users, self._accounts = source, users, accounts
         self._connections, self._credentials = drive_connections, credentials
@@ -89,6 +94,7 @@ class UserDataExportService:
         self._projects = projects
         self._awaiting_answers = awaiting_answers   # every entry of each project's awaiting-answers list; without it the file is left out
         self._inbox = inbox   # the open items of each project; without it the inbox file is left out
+        self._coaching = coaching   # each project's coaching programme, its records whole; without it the file is left out
 
     async def export(self, user_id: str, account_id: str) -> AsyncIterator[ExportChunk]:
         """The archive's files in order, `manifest.json` last. A failed read raises: the archive is then never closed
@@ -211,6 +217,21 @@ class UserDataExportService:
             yield chunk
         async for chunk in self._project_awaiting_answers(user_id, counts):
             yield chunk
+        async for chunk in self._project_coaching(user_id, counts):
+            yield chunk
+
+    async def _project_coaching(self, user_id: str, counts: Dict[str, int]) -> AsyncIterator[ExportChunk]:
+        """Each project's coaching programme: its root and every record (values, evidence, notes, plans, sittings and
+        the code kinds), one line each, `<slug>:<path under the project record>`; a project with no programme adds
+        nothing, and a failed read raises, as every read of the export does."""
+        if self._projects is None or self._coaching is None:
+            return
+        counts[PROJECT_COACHING_FILE] = 0
+        yield ExportChunk(PROJECT_COACHING_FILE, b"")
+        for project in sorted(await self._projects.list_projects(user_id), key=lambda p: p.slug):
+            async for path, data in self._coaching(project.user_id, project.slug):
+                counts[PROJECT_COACHING_FILE] += 1
+                yield ExportChunk(PROJECT_COACHING_FILE, _line(f"{project.slug}:{path}", {"slug": project.slug, **data}))
 
     async def _project_awaiting_answers(self, user_id: str, counts: Dict[str, int]) -> AsyncIterator[ExportChunk]:
         """Every awaiting-answers entry of each project, open and closed; a failed read raises, as every read of the export does."""

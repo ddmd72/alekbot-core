@@ -63,15 +63,18 @@ def with_record(anchors: Anchors, record: ValueRecord, anchor_values: Tuple[Tupl
 def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str] = None,
                 every_entry: bool = False) -> Optional[Anchor]:
     """The anchor that ends `step`'s due: that step's own latest write on its exit-write target (a kernel step's from
-    `EXIT_WRITES`; a type step's `target` and `every_entry` are its `StepUse.exit_write`'s). None while the step has
-    not exited, and for an exit on every entry answered: one answered entry is not the exit (R4), and "every entry
+    `EXIT_WRITES`, an attribute or a record kind; a type step's `target` and `every_entry` are its
+    `StepUse.exit_write`'s). `anchors` is keyed as `Facts.anchors` is: an attribute's (or key's) path, and a record
+    kind's value for the store's exit anchors. None while the step has not exited, and for an exit on every entry
+    answered: one answered entry is not the exit (R4), and "every entry
     answered" is computed over the entries, not read from one anchor (P14)."""
     if target is None:
         exit_write = EXIT_WRITES.get(step)
-        if exit_write is None or exit_write.record_kind is not None:
-            # A record kind's exit (the plan, a sitting's close) is anchored by the store, not here (§5.2.5; P10).
+        if exit_write is None:
             return None
-        target, every_entry = exit_write.attribute, exit_write.every_entry
+        # A record kind's exit (the plan record, a sitting's close) is anchored by the store beside the record, under
+        # the record kind's value (`projection.with_exit`, P10); an attribute's on its projection document.
+        target, every_entry = exit_write.target, exit_write.every_entry
     if every_entry:
         return None
     projection = anchors.get(target)

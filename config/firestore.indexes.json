@@ -1288,5 +1288,15 @@
   {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "received_at", "order": "ASCENDING"}]},
   {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "type_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "received_at", "order": "ASCENDING"}]},
   {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "user_id", "order": "ASCENDING"}, {"fieldPath": "type_id", "order": "ASCENDING"}, {"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "proposed_at", "order": "ASCENDING"}]},
-  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "state_at", "order": "ASCENDING"}]}
+  {"collectionGroup": "development_owner_inbox", "queryScope": "COLLECTION", "fields": [{"fieldPath": "state", "order": "ASCENDING"}, {"fieldPath": "state_at", "order": "ASCENDING"}]},
+  {"collectionGroup": "coaching_values", "queryScope": "COLLECTION", "fields": [{"fieldPath": "attribute", "order": "ASCENDING"}, {"fieldPath": "on", "order": "DESCENDING"}, {"fieldPath": "at", "order": "DESCENDING"}]},
+  {"collectionGroup": "coaching_values", "fieldPath": "fields.text", "indexes": []},
+  {"collectionGroup": "coaching_evidence", "fieldPath": "answer_text", "indexes": []},
+  {"collectionGroup": "coaching_evidence", "fieldPath": "asked_text", "indexes": []},
+  {"collectionGroup": "coaching_evidence", "fieldPath": "note", "indexes": []},
+  {"collectionGroup": "coaching_evidence", "fieldPath": "fields.text", "indexes": []},
+  {"collectionGroup": "coaching_notes", "fieldPath": "text", "indexes": []},
+  {"collectionGroup": "coaching_plans", "fieldPath": "outline", "indexes": []},
+  {"collectionGroup": "coaching_plans", "fieldPath": "text", "indexes": []},
+  {"collectionGroup": "coaching_code_findings", "fieldPath": "text", "indexes": []}
 ]

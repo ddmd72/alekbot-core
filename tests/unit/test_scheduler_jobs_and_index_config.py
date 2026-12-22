@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from src.domain.coaching.names import (CLIENT_DAYS_COLLECTION, CURRENT_COLLECTION, PROGRAMME_COLLECTION,
+                                       RECORD_COLLECTIONS)
+
 _ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _ROOT / "scripts" / "infrastructure" / "cloudbuild_scheduler_jobs.sh"
 _INDEXES = _ROOT / "config" / "firestore.indexes.json"
@@ -53,9 +56,21 @@ def _entries():
     return json.loads(_INDEXES.read_text())
 
 
+# The coaching kernel's subcollections of the prefixed project record (COACHING_PLATFORM_RFC §5.2.2, §5.2.5). Firestore
+# names a collection group by the collection's own id, whatever its parent, so their entries carry the bare name while
+# their data lives under `development_projects`. Only these names, never the per-client top-level collection, and only
+# COLLECTION scope: a collection-group index on a bare name would serve a query across every parent.
+SUBCOLLECTION_GROUPS = frozenset(RECORD_COLLECTIONS.values()) | {PROGRAMME_COLLECTION, CURRENT_COLLECTION}
+
+
 def test_every_collection_group_carries_the_env_prefix():
-    stray = sorted({e["collectionGroup"] for e in _entries() if not e["collectionGroup"].startswith("development_")})
+    stray = sorted({e["collectionGroup"] for e in _entries() if not e["collectionGroup"].startswith("development_")
+                    and e["collectionGroup"] not in SUBCOLLECTION_GROUPS})
     assert not stray, f"collection groups without the development_ prefix: {stray}"
+    assert CLIENT_DAYS_COLLECTION not in SUBCOLLECTION_GROUPS
+    scopes = {e.get("queryScope", "COLLECTION") for e in _entries()
+              if e["collectionGroup"] in SUBCOLLECTION_GROUPS and "fields" in e}
+    assert scopes <= {"COLLECTION"}, f"a subcollection group indexed beyond its parent: {scopes}"
 
 
 def _fields(collection):
@@ -93,3 +108,16 @@ def test_a_vector_entry_declares_dimension_768_flat():
 
 def test_the_unused_legacy_facts_collection_has_no_entries():
     assert not [e for e in _entries() if e["collectionGroup"] == "development_facts"]
+
+
+def test_the_coaching_store_has_its_one_composite_and_its_text_exemptions():
+    """COACHING_PLATFORM_RFC §5.2.5: one composite, `coaching_values` (attribute asc, on desc, at desc), and the large
+    text fields (`answer_text`, `asked_text`, `note`, `text`, `outline`, `fields.text`) exempt where they are stored."""
+    bare = [e for e in _entries() if e["collectionGroup"] in SUBCOLLECTION_GROUPS]
+    assert [(e["collectionGroup"], [(f["fieldPath"], f["order"]) for f in e["fields"]]) for e in bare
+            if "fields" in e] == [("coaching_values", [("attribute", "ASCENDING"), ("on", "DESCENDING"),
+                                                      ("at", "DESCENDING")])]
+    assert {(e["collectionGroup"], e["fieldPath"]) for e in bare if "fields" not in e and e.get("indexes") == []} == {
+        ("coaching_values", "fields.text"), ("coaching_evidence", "answer_text"), ("coaching_evidence", "asked_text"),
+        ("coaching_evidence", "note"), ("coaching_evidence", "fields.text"), ("coaching_notes", "text"),
+        ("coaching_plans", "outline"), ("coaching_plans", "text"), ("coaching_code_findings", "text")}

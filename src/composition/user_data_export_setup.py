@@ -2,7 +2,8 @@
 "Import").
 
 The export: the service over the graph's user and account stores, the drive connections, the credential store (read
-for the connected addresses only), the agent workspace and the uploaded-files listing; an absent store (no workspace
+for the connected addresses only), the agent workspace, the uploaded-files listing and the projects' stores (the coaching
+programmes through `coaching_setup.coaching_export`); an absent store (no workspace
 bucket, no drive) is listed in the manifest, never silently skipped.
 
 The import: the service over the graph's user store (the lock check), the mail index's own repository (the deletion
@@ -21,7 +22,7 @@ from ..ports.project_awaiting_answers_port import ProjectAwaitingAnswersPort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_file_listing_port import UserFileListingPort
 from ..ports.user_repository import UserRepository
-from ..services.user_data_export_service import UserDataExportService
+from ..services.user_data_export_service import CoachingSource, UserDataExportService
 from ..services.memory_restore_service import MemoryRestoreService
 from ..services.user_data_import_service import UserDataImportService
 from .service_container import ServiceContainer
@@ -31,13 +32,14 @@ def build_user_data_export(db_client: Any, env_config: EnvironmentConfig, *, con
                            user_repo: UserRepository, account_repo: AccountRepository,
                            projects: Optional[ProjectStorePort] = None,
                            inbox: Optional[ProjectInboxPort] = None,
-                           awaiting_answers: Optional[ProjectAwaitingAnswersPort] = None) -> UserDataExportService:
+                           awaiting_answers: Optional[ProjectAwaitingAnswersPort] = None,
+                           coaching: Optional[CoachingSource] = None) -> UserDataExportService:
     uploads = container.file_storage if isinstance(container.file_storage, UserFileListingPort) else None
     return UserDataExportService(
         source=FirestoreUserDataExportSource(db_client, env_config), users=user_repo, accounts=account_repo,
         drive_connections=container.drive_connection_repo, credentials=container.oauth_credentials,
         workspace=container.workspace_store, uploads=uploads, projects=projects,
-        inbox=inbox, awaiting_answers=awaiting_answers)
+        inbox=inbox, awaiting_answers=awaiting_answers, coaching=coaching)
 
 
 def build_user_data_import(db_client: Any, env_config: EnvironmentConfig, *, container: ServiceContainer,

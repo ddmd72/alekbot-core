@@ -45,7 +45,11 @@ collection coaching_plans
 collection coaching_programme
 collection coaching_sittings
 collection coaching_values
+collection counters
+collection keys
 document _claims
+document _exit_plan
+document _exit_sitting
 document _ids
 document _latest_evidence
 document _mirror
@@ -168,6 +172,7 @@ key_shape:client_day <user_id>:<yyyy-mm-dd>
 key_shape:contact_in <yyyy-mm-dd>:<origin>
 key_shape:day_claim <yyyy-mm-dd>
 key_shape:entry_id <attribute prefix>-<n>
+key_shape:id_counter _ids/counters/<counter>
 key_shape:keyed_open <attribute>/keys/<key>
 key_shape:pack_copy_part <pack copy id>/parts/<part>
 key_shape:record_id <prefix>-<n>
@@ -243,11 +248,23 @@ value:value.status ended
 value:value.status open
 value:value.status taken
 field:_claims last_claimed_on
+field:_exit_plan anchors
+field:_exit_sitting anchors
+field:_latest_evidence by_kind
 field:_mirror day
 field:_mirror generation
 field:_mirror mode
+field:_pointer line
 field:agreed_dates moved_from
 field:agreed_dates moved_to
+field:anchor at
+field:anchor id
+field:anchor on
+field:anchor.by_value at
+field:anchor.by_value field
+field:anchor.by_value id
+field:anchor.by_value on
+field:anchor.by_value value
 field:availability.daily_message value
 field:availability.limit value
 field:availability.sittings value
@@ -258,6 +275,7 @@ field:client_day sent
 field:contact_in day
 field:contact_in origin
 field:contact_in turn_id
+field:counter next
 field:day_claim attempt
 field:day_claim day
 field:day_claim state
@@ -348,6 +366,12 @@ field:plan_finding text
 field:plan_finding version
 field:programme_plan plan
 field:programme_plan version
+field:projection anchors
+field:projection attribute
+field:projection key
+field:projection values
+field:projection.anchors by_step
+field:projection.anchors by_value
 field:replan_trigger text
 field:requests text
 field:return_mark band

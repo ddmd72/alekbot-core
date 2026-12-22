@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, FrozenSet, List, Optional, Tuple, TypeVar, Union
 
 from ..adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from ..adapters.firestore_coaching_store import FirestoreCoachingStore
 from ..adapters.firestore_project_awaiting_answers import FirestoreProjectAwaitingAnswers
 from ..adapters.firestore_project_inbox import FirestoreProjectInbox
 from ..adapters.firestore_project_store import FirestoreProjectStore
@@ -47,7 +48,7 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
-from .coaching_setup import build_coaching_kernel, learning_lifecycle, learning_packs
+from .coaching_setup import build_coaching_kernel, build_coaching_store, learning_lifecycle, learning_packs
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -85,14 +86,16 @@ class ProjectBasis:
     store: FirestoreProjectStore
     packages: ProjectPackages
     registry_guard: ProjectRegistryGuard
+    coaching_store: FirestoreCoachingStore      # the coaching kernel's store (dark until P18; read by the export)
 
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     packages = replace(load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES)
     learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
-    build_coaching_kernel(packages)   # the coaching types' descriptors validated: any problem refuses startup (§7.5)
-    return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages))
+    coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
+    return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages),
+                        coaching_store=build_coaching_store(db_client, env_config, coaching))
 
 
 @dataclass(frozen=True)

@@ -171,7 +171,7 @@ Extending the fake with a new Firestore feature = a new scenario in `tests/suppo
     in the test itself) carries `@pytest.mark.h1_only("<why>")` and is skipped there;
     `tests/unit/support/test_h1_only_marks.py` checks each mark names a reason and reaches one of those hooks. `h1_only` is forbidden on
     a test that fails on the real backend: the test database is the arbiter, so the fake is fixed, or an adapter defect is a strict
-    xfail `P12-D<n>`. A missing index is a setup gap, never a mark: `render_indexes` renders composites only, so a kit whose adapter
+    xfail `P12-D<n>`. A missing index is a setup gap, never a mark: `render_indexes` renders composites only (a coaching subcollection of the project record, `SUBCOLLECTION_GROUPS`, gets its group's composites under its bare name on its first use, `render_subcollection_indexes`), so a kit whose adapter
     runs a collection-group query with a filter first adds its COLLECTION_GROUP single-field override to the cloud index model
     (Admin API `update_field`); no converted kit reaches one today (`firestore_drive_index_repo.py`'s `_subdoc_refs` is called
     from `scripts/` only, not by `test_drive_index_v2_parity.py`).

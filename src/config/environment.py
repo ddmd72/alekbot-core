@@ -799,6 +799,17 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}projects"
 
     @property
+    def coaching_client_days_collection(self) -> str:
+        """
+        The coaching platform's one per-client collection (COACHING_PLATFORM_RFC §5.2.2, §5.4.7): doc id
+        `{user_id}:{yyyy-mm-dd}`, `sent` (the slugs whose daily message that client day counted, across all the
+        client's programmes). Every other coaching collection is a subcollection of the project record
+        (`FirestoreCoachingStore`'s module docstring). No TTL policy.
+        Dev: development_coaching_client_days
+        """
+        return f"{self.firestore_collection_prefix}coaching_client_days"
+
+    @property
     def user_context_collection(self) -> str:
         """
         Get user context cache collection (infrastructure).

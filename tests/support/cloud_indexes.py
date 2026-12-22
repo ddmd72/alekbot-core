@@ -2,7 +2,9 @@
 turned into Admin API indexes (TEST_COVERAGE_SYSTEMIC_RFC §4 "Indexes"). Pure: no client, no network, tested offline.
 
 The render keeps the `development_*` composites of one collection group and renames the group to `test_*` (the prefix of
-`APP_ENV=test`); field overrides (single-field configs and exemptions) are not rendered. A signature is the scope plus
+`APP_ENV=test`). A coaching subcollection of the project record (`SUBCOLLECTION_GROUPS`) is a group named by its own
+bare id on the live and the test database alike (Firestore names a group by the collection's id, whatever its parent),
+so `render_subcollection_indexes` keeps its composites under that name. Field overrides (single-field configs and exemptions) are not rendered. A signature is the scope plus
 `(field, mode)` per field without `__name__` (the server appends `__name__` to every composite), where the mode is the
 order, `CONTAINS` or `VECTOR`. The key (`wanted_key`, `existing_key`) adds the vector dimensions and the direction of
 `__name__`: as declared, else the one the server appends (the direction of the last ordered field, ascending without one),
@@ -15,7 +17,12 @@ import json
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional, Tuple, Union
 
+from src.domain.coaching.names import CURRENT_COLLECTION, PROGRAMME_COLLECTION, RECORD_COLLECTIONS
+
 LIVE_PREFIX, TEST_PREFIX = "development_", "test_"
+# The coaching kernel's subcollections of the project record (COACHING_PLATFORM_RFC §5.2.2, §5.2.5): their index
+# entries carry the bare name (the per-client top-level collection is prefixed like any other).
+SUBCOLLECTION_GROUPS = frozenset(RECORD_COLLECTIONS.values()) | {PROGRAMME_COLLECTION, CURRENT_COLLECTION}
 
 
 def rendered_group(group: str) -> Optional[str]:
@@ -37,9 +44,23 @@ def render_indexes(group: str, indexes: Union[str, Path, List[Dict[str, Any]]],
     are short, and Firestore finds a vector only through an index of its own dimension). Empty for a group that is not
     `development_*` or has none."""
     target = rendered_group(group)
-    raw = json.loads(Path(indexes).read_text()) if isinstance(indexes, (str, Path)) else indexes
     if target is None:
         return []
+    return _composites(group, target, indexes, vector_dimension)
+
+
+def render_subcollection_indexes(group: str, indexes: Union[str, Path, List[Dict[str, Any]]],
+                                 vector_dimension: Union[None, int, Collection[int]] = None) -> List[Dict[str, Any]]:
+    """The composites `indexes` declares on the bare subcollection group `group` (one of `SUBCOLLECTION_GROUPS`), under
+    its own name: the test database's group is the same id. Empty for any other name."""
+    if group not in SUBCOLLECTION_GROUPS:
+        return []
+    return _composites(group, group, indexes, vector_dimension)
+
+
+def _composites(group: str, target: str, indexes: Union[str, Path, List[Dict[str, Any]]],
+                vector_dimension: Union[None, int, Collection[int]]) -> List[Dict[str, Any]]:
+    raw = json.loads(Path(indexes).read_text()) if isinstance(indexes, (str, Path)) else indexes
     dims = dimensions(vector_dimension)
     rendered = []
     for index in raw:

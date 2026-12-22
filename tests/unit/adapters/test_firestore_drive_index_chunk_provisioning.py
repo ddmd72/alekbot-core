@@ -12,6 +12,7 @@ from tests.unit.adapters.firestore_drive_chunk_fakes import CHUNKS, ChunkDb, mak
 from tests.unit.adapters.firestore_drive_fakes import RECS, executed
 from tests.unit.adapters.test_firestore_drive_index_provisioning import _deploy_commands
 from tests.unit.services.drive_index_fakes import U_SCOPE
+from tests.unit.test_scheduler_jobs_and_index_config import SUBCOLLECTION_GROUPS
 
 _ROOT = Path(__file__).resolve().parents[3]
 
@@ -93,7 +94,11 @@ def test_chunk_indexes_are_declared_for_the_live_collection_only():
 
 def test_text_and_vector_are_exempt_from_single_field_indexes_on_the_live_collection_only():
     assert _exempt("development_drive_index_chunks") == {"text", "vector", "word_keys"}   # word_keys: §25.2.5
-    assert not any("fields" not in idx and not idx["collectionGroup"].startswith("development_") for idx in _raw())
+    # The live database's groups: the prefixed collections and the coaching subcollections of the prefixed project
+    # record (their group is their own bare id, `SUBCOLLECTION_GROUPS`); never the unprefixed `drive_index_chunks`.
+    assert not any("fields" not in idx and not idx["collectionGroup"].startswith("development_")
+                   and idx["collectionGroup"] not in SUBCOLLECTION_GROUPS for idx in _raw())
+    assert _exempt("drive_index_chunks") == set()
 
 
 async def test_no_chunk_query_relies_on_an_exempt_field(db, mock_env_config):
