@@ -5,12 +5,17 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - every attribute's page exists (a kernel page or one of the type's views);
 - every `ends_with` names a known attribute or kind;
 - every step's and box's text exists, and every step's skill is in the catalog for the type (or `common`);
-- every checklist item names a declared attribute (and a key it has), evidence kind or type fact;
+- every checklist item names a declared attribute (and a key it has), evidence kind (and, where the kind has the
+  field pages are split by, a value of it as its key) or type fact;
+- every evidence kind's sources and modalities are registered, and its `sources_by` names one of its enumerated
+  fields, values of that field, and for each value one or more of the kind's own sources;
 - every stored kind carries the package id (attributes, evidence kinds, steps, due kinds, cards, milestones, boxes,
   origins, sources, break kinds);
 - every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
   or gives a checker input to is one the kernel has;
 - the intake-complete fact is a declared type fact;
+- every page's extra read is of something declared: an attribute of open keys, an evidence kind with a window of 1 to
+  the facts' look-back in days, a part of the pack or one that fits its shape, a ledger; none is read twice;
 - every named predicate has a function;
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
@@ -20,20 +25,23 @@ An unknown policy override fails when the registry resolves the switches (`regis
 
 `services_problems` is the same for the type's I/O half, once composition has built it (§5.5.10: "every type fact the
 provider may return is declared"): a fact name the vocabulary does not declare, and a subscribed `after_write` kind
-that is no attribute. The runtime half, a returned name not declared, is `facts.type_facts_problems`.
+that is no attribute, and a ledger a page reads that the services do not name. The runtime half, a returned name not declared, is `facts.type_facts_problems`.
 
 What a type's assets hold comes in as `TypeAssets`: the names of the system skills the catalog scopes to the type, and
 the names of its texts (its resources and box skills).
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
-from .extension.vocabulary import Attribute, KeyKind, Vocabulary
+from .extension.views import PageRead, PageSource
+from .extension.vocabulary import Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
+from .facts import LOOKBACK_DAYS
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
@@ -69,8 +77,51 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
         attribute = next((a for a in _attributes(v) if a.key == item.name), None)
         return f"undeclared attribute {item.name!r}" if attribute is None else _key_problem(attribute, item.key)
     if item.kind is ChecklistKind.EVIDENCE:
-        return None if v.evidence_kind(item.name) else f"undeclared evidence kind {item.name!r}"
+        kind = v.evidence_kind(item.name)
+        if kind is None:
+            return f"undeclared evidence kind {item.name!r}"
+        split = next((f for f in kind.fields if f.name == d.views.page_by), None)
+        if item.key is not None and split is not None and split.values and item.key not in split.values:
+            return f"{item.name} has no {split.name} {item.key!r}"
+        return None
     return None if any(f.name == item.name for f in v.type_facts) else f"undeclared type fact {item.name!r}"
+
+
+def _fits(part: str, shapes: Tuple[str, ...]) -> bool:
+    """Whether `part` is one the pack declares, or fits a declared shape (`list-<level>`)."""
+    patterns = ("[^/<>]+".join(re.escape(piece) for piece in re.split(r"<[^<>]*>", shape)) for shape in shapes)
+    return any(re.fullmatch(pattern, part) for pattern in patterns)
+
+
+def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
+    v = d.vocabulary
+    if read.source is PageSource.EVIDENCE:
+        if v.evidence_kind(read.name) is None:
+            return f"undeclared evidence kind {read.name!r}"
+        return None if 0 < read.days <= LOOKBACK_DAYS else f"{read.name!r}: a window of 1 to {LOOKBACK_DAYS} days"
+    if read.days:
+        return f"{read.name!r}: a window of days is for evidence alone"
+    if read.source is PageSource.ATTRIBUTE:
+        keyed = any(a.key == read.name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v))
+        return None if keyed else f"{read.name!r} is no attribute of open keys (the facts hold every other)"
+    if read.source is PageSource.PACK_PART:
+        return None if _fits(read.name, d.pack.parts) else f"the pack has no part {read.name!r}"
+    return None                         # a ledger is the services' (`services_problems`)
+
+
+def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
+    by = kind.sources_by
+    if by is None:
+        return
+    values = next((f.values for f in kind.fields if f.name == by.field and f.kind is FieldKind.ENUM), ())
+    if not values:
+        yield f"sources_by: {by.field!r} is no enumerated field of the kind"
+        return
+    for value, sources in by.sources:
+        if value not in values:
+            yield f"sources_by: {by.field} has no value {value!r}"
+        if not sources or set(sources) - set(kind.sources):
+            yield f"sources_by: {value!r} takes one or more of the kind's sources"
 
 
 def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
@@ -182,6 +233,15 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
         for modality in e.modalities:
             if modality not in _MODALITIES:
                 say(f"evidence kind {e.id}: unknown modality {modality!r}")
+        for problem in _sources_by_problems(e):
+            say(f"evidence kind {e.id}: {problem}")
+    for page in d.views.pages:
+        for read in page.reads:
+            problem = _page_read_problem(read, d)
+            if problem:
+                say(f"page {page.name}: reads: {problem}")
+        for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in page.reads)):
+            say(f"page {page.name}: reads: {name!r} is read twice")
     for wait in s.client_waits:
         if wait.step not in steps:
             say(f"client wait: unknown step {wait.step!r}")
@@ -215,6 +275,11 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     return tuple(found)
 
 
+def page_ledgers(d: TypeDescriptor) -> Tuple[str, ...]:
+    """The type's own ledgers its pages read, which its services must name."""
+    return tuple(sorted({r.name for p in d.views.pages for r in p.reads if r.source is PageSource.LEDGER}))
+
+
 def services_problems(d: TypeDescriptor, services: TypeServices) -> Tuple[str, ...]:
     """Why a type's I/O half does not fit its descriptor (module docstring)."""
     facts = {fact.name for fact in d.vocabulary.type_facts}
@@ -222,4 +287,6 @@ def services_problems(d: TypeDescriptor, services: TypeServices) -> Tuple[str, .
     return (tuple(f"type fact {name!r} is not declared in the vocabulary" for name in services.fact_names
                   if name not in facts)
             + tuple(f"after_write: {kind!r} is no declared attribute" for kind in services.after_write_kinds
-                    if kind not in attributes))
+                    if kind not in attributes)
+            + tuple(f"a page reads the ledger {name!r}, which the services do not name" for name in page_ledgers(d)
+                    if name not in services.ledger_names))

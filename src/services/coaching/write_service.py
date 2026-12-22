@@ -44,6 +44,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
+from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.day_message_texts import DAY_RUN_REFUSED
 from ...domain.coaching.names import BOUND_FOR, PAUSES, PLAN_CHECK_ATTR
 from ...domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
@@ -60,7 +61,7 @@ from ...utils.logger import logger
 from .write_reads import WriteReads
 
 STALE_ATTEMPTS = 3                  # a plan write whose plan check, or a pause whose sittings, changed after its read (§9)
-AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
+AfterWrite = Callable[[str, ProgrammeRef, Tuple[Any, ...]], Awaitable[None]]    # the package, the programme, the records
 OnSpans = Callable[[CoachingRun], Awaitable[None]]
 OnCheck = Callable[[CoachingRun, ValueRecord], Awaitable[None]]
 TURNS_KEPT = 256
@@ -160,6 +161,8 @@ class CoachingWriteService:
             problem = self._envelope_problem(run, item, ctx, steps)
             if problem:
                 return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
+            if prepared.already is not None:
+                return (ItemAnswer(item.index, op, texts.no_op_file(prepared.already)), Label(prepared.already), False)
             kept = await self._kept(run, prepared)
             if kept is not None:
                 return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False
@@ -183,7 +186,7 @@ class CoachingWriteService:
         counts[0] += sum(1 for r in committed.written if r.envelope.flags)
         counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
                          and is_correction(r.envelope.why))
-        await self._after_write(run.package, tuple(committed.written))
+        await self._after_write(run.package, ProgrammeRef(run.user_id, run.slug), tuple(committed.written))
         if self._on_spans is not None and any(isinstance(r, ValueRecord) and r.attribute == PAUSES
                                               for r in committed.written):
             try:

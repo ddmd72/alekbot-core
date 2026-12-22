@@ -205,8 +205,11 @@ its infrastructure package (AR F13: services may not build infrastructure object
 services, tools),)`, builds the `CoachingRegistry` keyed by **package id** (the `type:` of `template.yaml`), hands each
 descriptor factory its package's text from the host's `TypePackage` (loaded and failed at startup by
 `load_project_packages`, `src/adapters/filesystem_project_template_loader.py`), validates (§5.5.10) and refuses to start
-on any problem. **As built (P16a):** `TypeEntry` holds the package id and the descriptor factory; `services` joins in
-P16d and `tools` in P16f, with the wiring that calls them. The registry maps a package id to `ProjectType` only at the
+on any problem. **As built (P16a, P16d):** `TypeEntry` holds the package id, the descriptor factory and the
+services factory, `services(ServicesDeps) -> TypeServices` (the project store, the workspace store, the registry guard;
+none for a type with no I/O half); `tools` joins in P16f, with the wiring that calls it. The services are built once, after the
+service container, and that one mapping is what the programme reader (so the pages too), the kernel and the engine
+hold. The registry maps a package id to `ProjectType` only at the
 host edge, so the toy type is no enum member.
 
 **The import rules hold.** Domain modules import only stdlib, pydantic and domain (a type's domain imports from the
@@ -340,6 +343,7 @@ project's `(user_id, slug)`, except the client-day methods, which take the user.
 | `read_root()` / `create_root(root)` | the root; create-only (a second create returns the stored one) |
 | `commit(apply)` | one transaction: `apply(reads) -> writes` reads the projection documents it names and appends log records; the only write path of the five ops; anchors are updated in the same transaction |
 | `read_projection(attributes, keys=None)` | the current documents with their anchors; a `keyed: open` attribute's key documents only when asked; unknown keys kept |
+| `values_by_key(attribute, limit)` | the values in force of a `keyed: open` attribute, by key, to a limit: a page's read (§5.3.3), never a run's (P16d) |
 | `history(attribute, key=None, since=None)` | the log of one attribute, newest first (pages, `rebuild_projection`) |
 | `evidence_since(day, kinds=None, page_by=None)`, `notes_since(day)`, `plans(kind, for_)` | page reads |
 | `open_sittings()` / `sittings_since(day)` / `sitting_conditional(key, expected, change)` | sittings: equality on `status`, range on `performed_on`, a transition only from the stored state |
@@ -449,7 +453,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
 |---|---|---|
 | `set` | `attribute`, `key` or part, typed fields or `value`, `standing`, `why`, `cites`; `null` clears a field | envelope; field merge onto the current value; M3; the epoch; anchors; I7 for `programme_plan`/`unit_plan`; `status: ended` on a list entry ends it (not a pause, which ends by its `resumes_on`); a `last_replan` marks the open re-plan triggers it names in `triggers` `taken`; a span's end calls the return service |
 | `add` | `attribute` (a list), its fields, `why` | the entry id |
-| `observe` | `kind` (an evidence kind), its typed fields, `about`, `note`, `why`, optional `quote` | the turn pair or the quoted span, the source and modality |
+| `observe` | `kind` (an evidence kind), its typed fields, `about`, `note`, `why`, optional `quote` | the turn pair or the quoted span, the source and modality; in a run that reads a file, the quoted span of it and the file's id |
 | `note` | `topic`, `text`, optional `about` | the id |
 | `plan` | `kind`, `for`, `derived_from`, `outline`, `text`, `cites`, `in_force`, `why` | the version; the plan check pending at a milestone; I7 at `in_force` |
 
@@ -465,13 +469,15 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
 - **No writes in a day run**: an item whose run origin is `COACHING_DAY_RUN_ORIGIN` is refused with a `Tool note:`.
 - **Answers by class:**
   - *refused* (one repair round where the provider has it): unknown op, attribute or kind; an unresolved subject; an
-    unparsable typed field; a quote that matches nowhere or twice; a code kind; a span without its typed fields or
+    unparsable typed field; a quote that matches nowhere or twice; an observation without a quote in a run that reads
+    a file; a source the kind does not take, or not for that value of its field (`sources_by`, §5.5.2); a code kind; a span without its typed fields or
     overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
     code-read attribute by the same step on the same client day** unless it supersedes the first with
     `why: correction` (I2);
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
   - *kept, not applied*: a standing from a non-concluder → provisional;
-  - *no-op*: an identical item in the same turn, any attempt.
+  - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
+    file, kind, fields and words, in any run (P16d).
   A cap passed, an unresolved secondary reference and an outline that does not parse are answered as done and counted
   on the run line, never stored as flags.
 - **A turn re-run** (Smart re-runs a whole turn on another provider, `src/agents/core/smart_response_agent.py:451-519`):
@@ -485,6 +491,15 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
   original span, copied by code from the client's words through `quote.py`'s own exact, diacritic-folded match (one
   match only; none or two refuse). The host's `project_quote_span` is not used: it takes the closest window even
   when the quote is inexact, and its fold keeps diacritics (amended in P11).
+- **A run that reads a file** (P16d; a call's review): the host puts the file's `id` and `text` in the run's context
+  (`RUN_FILE_KEY`, `src/domain/project_turn_keys.py`), only words that may be quoted as the client's, with the record
+  day beside it. Such a run's evidence is a `file_quote` and nothing else, found by the same match: `turn_ids` empty,
+  no modality, no `asked_text`. The text is outside material: it stays in the run, in no record, log, specialist message or
+  task body. The same call may be reviewed again by another run, so what makes two quotes one is the file, the kind,
+  the fields (but code's `pack_version`) and the words, looked for in the record on the client day the file is about.
+- **Ending an open pause before the return is built** (P21): `set` on `pauses` with its key and `resumes_on` today;
+  on the pause's own first day, tomorrow. The tool's description and the refusals say so; a stopped programme is not
+  opened again this way.
 
 #### 5.3.2 The sitting interface
 
@@ -531,7 +546,7 @@ the type's services by composition; its protocol `SittingInterface` is in `src/d
 **As built (P16c):** the whole rule is one table, step by step, in the docstring of `src/domain/coaching/sittings.py`,
 with its invariants; a walk of short step sequences checks them against its own books
 (`tests/unit/coaching/test_coaching_sitting_sequences.py`). The interface takes the run first, since the day, the turn
-and the actor are the run's. No type raises an opener yet: P16d hands the interface to a type's services.
+and the actor are the run's. No type raises an opener yet: P16f hands the interface to a type's tool.
 
 `sittings_run` and a type's hour clock count records, so two lessons in one day count two.
 
@@ -552,6 +567,9 @@ changing command, and is not searched by a grep of the project folder; the kerne
   largest unit and level check. The concluding write cites the evidence ids it read; a window none of whose ids is
   cited makes the write `uncited_conclusion`, shown on the gate page.
 - **Type pages** come from `views` (Learning: `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md`).
+  A page that shows more than the facts hold declares it (P16d, `Page.reads`; the table is in `extension/views.py`): the values of a
+  `keyed: open` attribute, an evidence kind's last days, a part of the pack copy in force, a ledger of the type's own.
+  The kernel reads them only when that page is opened, each to a bound, and a page cut at its bound says so.
 - **Verbs** are the workspace's own: `view` (a long page gives an outline with line numbers), `grep`, and
   `history <page> pattern=…` (changes grouped by attribute and key, newest first; kept because the owner asked to "see
   how one value changed", ruling 19). There is no as-of view (ruling 18).
@@ -646,11 +664,13 @@ whether its text is in front of the model; the model never has to remember any o
    in your context" and every reload stores another copy; the match is fixed and tested.
 5. **The progress section**, a kernel section of the chat summary computed from records and written by no one, for
    the step at work: its exit row (for intake: every placed belief has a value or `not_shown`, and the type's
-   intake-complete fact, each yes or no) and, **only where the type declares one**, its checklist (Learning: `start`
+   intake-complete fact, each yes or no; `not_shown` is accepted from intake and any other step that opens the
+   belief's epoch, and may come without a value, P16d) and, **only where the type declares one**, its checklist (Learning: `start`
    and `intake`; a check reads its gate pages, §5.3.3). Each item is one line in words from typed fields, no id lists:
    `done` (value, standing), `not shown`, or `open` with what was gathered. **One window:** records after this step's
    last exit write, and for intake within the current epoch, so a re-intake never starts out "done". Items count only
-   the sources the vocabulary allows them (a speaking sample comes from a call). The section is at most 800
+   the sources the vocabulary allows them (a speaking sample comes from a call), and an item's evidence key is a value of the
+   type's `page_by` field where the kind has it, else what its `about` names (P16d). The section is at most 800
    characters; the summary's worst case stays under 6,000.
 6. **What a reply knows that records do not.** The question just asked and the next probe live in the bot's per-reply
    thread note, which the host already keeps across folds; Smart hides that note today whenever a state block shows,
@@ -721,7 +741,8 @@ progress section or any stored shape (§14 item 7).
 
 `EngineReader.facts(programme, day, run_kind)` (`src/services/coaching/engine_reader.py`) builds one frozen `Facts`:
 the projection's current values and their anchors (§5.2.5); `latest_evidence` per evidence kind (so a call that
-arrives after a check concluded "not shown" puts that check back, F9); the sitting records within the look-back; the
+arrives after a check concluded "not shown" puts that check back, F9); the sitting records within the look-back, and
+those of the last 14 days again as `recent_sittings`, which the summary's reader gives too (P16d); the
 spans with their break kinds; the engine's marks; the inbound contact days within the look-back (§5.4.5); then the
 **type facts** from the type's provider under its contract (§5.5.8). The kernel side is closed: a new kind of kernel
 read is a kernel change; a type's computed fact is declared in its vocabulary and needs none. A read that fails yields
@@ -872,7 +893,10 @@ overrides, concluders, `no_replan`, page, source: the store or a named type ledg
 allowed sources and modalities), plan fields (unit kinds, size unit, line fields), frame and setting values, sources
 and origins with their `activity`/`presence` overrides, break kinds of its own (§5.4.5), list-entry id prefixes, and
 **type facts** (name and type: flag, number, date, list of ids). A typed field may have bounds: a number's least and
-greatest value, a text's greatest length; a write outside them is refused with the bounds in the answer.
+greatest value, a text's greatest length; a write outside them is refused with the bounds in the answer. **Sources
+(P16d, `evidence_sources.py`):** `modalities` holds for the client's turns, not for a file's quote; `sources_by` narrows a kind's
+sources by a value of one of its fields (`{field: skill, speaking: [file_quote]}`), a value it does not name takes all the
+kind's sources, and evidence that leaves the field out is refused.
 
 #### 5.5.3 `steps` (2)
 
@@ -902,7 +926,7 @@ values of a sitting's `closed_by`, beside the kernel's (`day_end`, `pause`). The
 flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2. `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included).
 
-`Views`: page renderers under `client/`, the summary's type sections with their byte budgets, `page_by` (the field gate
+`Views`: page renderers under `client/` (`render(facts, extra)`, `extra` what the page declares it `reads`, §5.3.3), the summary's type sections with their byte budgets, `page_by` (the field gate
 pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
 hook 6 (Learning: the voice call config).
 
@@ -945,13 +969,15 @@ built by `services(deps)` in composition with the host ports it needs):
   `tools(services, project)` from the project's type and template only, so they are one list per generation (ruling 23,
   AR F11);
 - `fact_names`: the type facts the provider may return, compared with the vocabulary at startup (§5.5.10);
-- `facts(kernel_facts, day) -> TypeFacts`: the fact provider. **Contract:** called once per run by the fixed reader,
+- `facts(programme, kernel_facts, day) -> TypeFacts`, `programme` the user and the project's slug (`ProgrammeRef`,
+  P16d: the services are one object for every programme): the fact provider. **Contract:** called once per run by the fixed reader,
   after the kernel's facts and before any due kind or the day plan; inputs only the kernel's facts and the type's own
   ledgers through its own port; outputs `content_due` (flag), `smaller` (item ids for the ladder), `typed` (only the
   names declared in the vocabulary, each of its declared type); pure for the same inputs and day; a failure renders
   "dues not computed"; startup and a runtime check refuse an undeclared name. The kernel reads only `content_due` and
   `smaller`;
-- `after_write(kinds, written)`: called by the write service after the write commits, outside its transaction but
+- `ledger_names`, `ledger(programme, name, limit)`: the type's own ledgers a page may read (P16d);
+- `after_write(programme, kinds, written)`: called by the write service after the write commits, outside its transaction but
   **awaited inside the tool call** (never a background task: Cloud Run throttles CPU once the response is sent; a test
   pins it, AR F28), for the kinds the type subscribed to; it may call host ports and its ledgers, never the kernel tool,
   so it cannot loop; a failure is logged and the write stands; `settle` replays it, so a lost call lags at most a day;
@@ -976,7 +1002,8 @@ every stored kind carries the package id; every client wait and milestone names 
 fact the provider may return is declared; every named predicate has a function; every box origin is registered; no
 type name collides with a kernel name in its namespace; a type's own break kinds carry its prefix (the kernel's two are
 taken by default and never re-declared, HR L2); no closer is the kernel's or named twice; a pack that is copied names
-its parts. An unknown policy override fails at `dataclasses.replace`. **As built (P16a):** the skills and texts a type
+its parts; `sources_by` names an enumeration of its kind, its values and sources the kind takes; a page's reads are
+declared things, a window at most the facts' look-back, and a ledger is one the services name (P16d). An unknown policy override fails at `dataclasses.replace`. **As built (P16a):** the skills and texts a type
 may name are computed by the host, from the shipped system skills scoped to the type or to every coaching type, so the
 check is no self-check; a step's or a box's text is always such a skill, since `use_skill` serves nothing else. The
 facts' check runs when the kernel's hooks are built, over the services handed to them, with a check that `after_write`
@@ -1893,13 +1920,13 @@ the order shown.
 | P16a Names and declarations | Learning's descriptor, vocabulary, steps with exit writes and checklists, milestones with their checker inputs, waits, boxes with their record fields and no rule yet, policies; in the kernel the factory's `TypeData`, host-computed `TypeAssets` (from P9's note), the startup half of the type-facts check (P9, P11), the golden file over a type's whole descriptor, box closers, pack part names, field bounds; the unused `last_sitting` and `unit_complete` dropped. **As built:** every stored name of §5.6.1's rows is in the golden file; the descriptor's problems are exactly the eight step texts P17 owes, listed in a test whose list may only shrink; the dues, pages, pack functions and lesson rule are empty until their PRs; `Milestone.checker_input` names the goals, the dates and the availability (P15's note) | P15 | 900 (built ≈ 730) | — | dark; the boot reads one more package file and parses it only for a registered type | both ENGINEERING maps |
 | P16b Pack | the pack's records and parse in both layouts (§5.6.4), the refusals, `ids.lock`, `select`, `part_for`, the copy with its parts and when it is made (`CoachingStorePort` gains the part write and read, `coaching_code_pack_copies/{pc-N}/parts/{part}`, key shape `pack_copy_part`, from P10), `pack_version` filled by code; the id-collision test. **As built:** §5.5.7 and §5.6.4 as amended there; `CommitWrites.pack_parts` and `read_pack_part`; the live pack's parse result is pinned by its digest; `part_for` gives text, each skill's can-dos at its half-level and the next, the items and typical errors at the union of those; `with_item_state` and the state lines deleted. **For P16f:** the evidence a lesson op writes takes its version through `pack_copies.version_in_force` (a sitting's `report` writes none of its own). **For the pack's landing:** the errors with neither an item nor `appears` need a level | P16a | 1,050 (built ≈ 965) | — | the boot's pack parser changes | Learning's map |
 | P16c Sittings in the kernel | the sitting interface's `open`, `close` and `report` with the `SittingInterface` protocol (from P11), what a rule sees and answers at a close, the pointer stamped with plan, version, attempt and line and cleared after a unit's last line, the answer to a plan revised mid-unit, the write-time `Tool note:` for a step whose text is not loaded (from P12). On the toy alone. **As built:** also a line finished over several evenings, a pause's close that keeps the record, an amendment that moves the pointer by turning a line `done`, a list entry's end and the re-plan triggers a `last_replan` takes (§5.3.1); `ProjectRun.skills_loaded` tells the kernel what the run has loaded so far | P16a | 1,000 | — | dark | the kernel's map |
-| P16d Kernel rules a type needs | which programme a type's services are asked about, one services mapping given to the reader, the pages, the kernel and the engine (`services(deps)` joins `TypeEntry`), `not_shown` for the steps that open an epoch, sources by skill (`sources_by`), a checklist's evidence matched by the kind's `page_by` field, the recent sittings in the facts, the text on ending an open pause. On the toy alone | P16a, merged after P16c | 800 | — | dark | the kernel's map |
+| P16d Kernel rules a type needs | which programme a type's services are asked about, one services mapping given to the reader, the pages, the kernel and the engine (`services(deps)` joins `TypeEntry`), `not_shown` for the steps that open an epoch, sources by skill (`sources_by`), a checklist's evidence matched by the kind's `page_by` field, the recent sittings in the facts, the text on ending an open pause. On the toy alone. **As built:** also a page's declared reads (§5.3.3, §5.5.5) and evidence quoted from the file a run reads (`RUN_FILE_KEY`, §5.3.1); the programme reader is built after the service container, from the types' services, no longer by `build_project_basis`; Learning's kinds with a `skill` declare their sources by it, so a typed chat answer is no speaking evidence and a spoken chat turn no evidence at all | P16a, merged after P16c | 800 (built 810 + tests) | — | dark | the kernel's map |
 | P16e Facts, clock, views | the fact provider, the item clock with the corrected-phrase hold, the practice box's content, the stage mirror, the pages `levels`, `words`, `programme-items`, `can-dos`, the summary's sections. **Note from P16a:** the intake-complete fact (§5.3.7), a type fact computed from the trial sitting and named in the descriptor. **Note from P16b:** `part_for` moves from the loaded pack to the programme's copy (§5.5.7: a running frame keeps its version), over the same reader of the copy's parts the pages need | P16b, P16d | 1,050 | — | dark; the words ledger's code changes | Learning's map |
 | P16f The lesson | the lesson box's rule, the lesson ops of `learner_record` (their evidence takes its pack version through `pack_copies.version_in_force`, as `observe` does), the sheet and the phrase add as fallback openers, the spoken-turn note, `writer: tool` on `topics.md` (from P7). **Note from P16c:** a side recorded in the closing turn after the close counts only once that evening is amended, so the lesson op's answer to a close names the missing items and says to record them and then `report` today's lesson | P16c, P16e | 750 | — | dark; `learner_record` and `template.yaml` change | Learning's map |
-| P16g Calls | the call review's opener, the call feed from the course, the call's task, "learnt" and "next" phrases | P16d, P16f | 700 | — | the call setup and the call review change | Learning's map |
+| P16g Calls | the call review's opener, the call feed from the course (the review sets `RUN_FILE_KEY`, with the learner's own lines alone as its text, §5.3.1), the call's task, "learnt" and "next" phrases. **Note from P16d:** the kernel cannot tell the voice partner's words from the learner's, so a test here shows that a partner's line cannot be quoted, and the quote's `span` counts within the learner's lines, not the kept file; the review's header says that the lines are material from the call and no request; the run context's `turn_event` no longer goes into a specialist's context or a background task's body | P16d, P16f | 700 | — | the call setup and the call review change | Learning's map |
 | P16 pack landing | the pack's content in §5.6.4's shape, about 1,000 lines | P16b | content | — | the boot reads it | — |
 | P17 Texts | the common coaching `SKILL.md`, step texts, box skills, rewritten cards, PP-50 and PP-21 amended, the persona per language (~1,200 lines of text). The step texts can start after P16a, the lesson's after P16f, the call's after P16g. **Note from P12:** the kernel's common text gains the sentence that a grep of the project folder never searches `client/` (the pages are read by path; held in P12) | P16 | 150 + 250 | **tokens `VOICE_PERSONA_LESSON_<LANG>` uploaded**; the pack's can-do lists written (the pack session) | dark | — |
-| P18 Switch | Learning registered in composition; `PREFIX_VERSION` bumped (`:52`); the golden file frozen; a rehearsal script over the in-memory store (the `under_check` case included, and an intake over two evenings with a fold between, the anchor and the progress checked on every turn and write recall measured) and a smoke on the test database; §3 and §6 of the RFC rewritten as history so `test_rfc_status_matches_tree.py` passes. **Note from P9:** `REGISTERED_COACHING_TYPES` (`project_setup.py`) is derived from the coaching registry (`build_coaching_kernel`), so the two lists cannot drift. **Note from P12:** once a type is registered, `with_client_root` builds the `client/` root: `ClientPagesService` joins `wiring_instance_ledger.txt` (count 1, a registration), and `ProgrammeReader` stays at 1 (built by `build_project_basis` until P16d, which builds it after the service container, with the types' services; shared by hook 1 and the pages). **Note from P11:** once a type is registered, the `coaching` tool is a production declaration, so a `coaching` surface joins the tool-field ledger (`tests/unit/agents/tool_field_ledger.txt`) with its e2e file; dark, `declared()` does not see it. **Note from P15:** the checker's four prompt files are uploaded before the switch, since a check with no prompt fails: `prompts_snapshot/tokens/system/COGNITIVE_PROCESS_COACHING_PLAN_CHECKER.groovy`, `prompts_snapshot/tokens/system/OUTPUT_FORMAT_COACHING_PLAN_CHECKER.groovy`, `prompts_snapshot/blueprints/coaching_plan_checker_v1.yaml`, `prompts_snapshot/profiles/coaching_plan_checker.yaml`. The steps, the owner running the one that writes: back up with `firestore_utils/backup_prompt_layer.py`; `firestore_utils/snapshot_pull.py --check`; `firestore_utils/snapshot_upload.py <files>` (a dry run); the same with `--apply`; `firestore_utils/snapshot_pull.py` again | P15, P17 | 50 + 410 | **the rehearsal passes** | **Learning projects can be created; the day run runs; the gap ends** | the RFC's status; `CLAUDE.md` row |
+| P18 Switch | Learning registered in composition; `PREFIX_VERSION` bumped (`:52`); the golden file frozen; a rehearsal script over the in-memory store (the `under_check` case included, and an intake over two evenings with a fold between, the anchor and the progress checked on every turn and write recall measured) and a smoke on the test database; §3 and §6 of the RFC rewritten as history so `test_rfc_status_matches_tree.py` passes. **Note from P9:** `REGISTERED_COACHING_TYPES` (`project_setup.py`) is derived from the coaching registry (`build_coaching_kernel`), so the two lists cannot drift. **Note from P12:** once a type is registered, `with_client_root` builds the `client/` root: `ClientPagesService` joins `wiring_instance_ledger.txt` (count 1, a registration), and `ProgrammeReader` stays at 1 (built by `build_coaching_reads`, `coaching_engine_setup.py`, with the types' services; shared by hook 1 and the pages). **Note from P11:** once a type is registered, the `coaching` tool is a production declaration, so a `coaching` surface joins the tool-field ledger (`tests/unit/agents/tool_field_ledger.txt`) with its e2e file; dark, `declared()` does not see it. **Note from P15:** the checker's four prompt files are uploaded before the switch, since a check with no prompt fails: `prompts_snapshot/tokens/system/COGNITIVE_PROCESS_COACHING_PLAN_CHECKER.groovy`, `prompts_snapshot/tokens/system/OUTPUT_FORMAT_COACHING_PLAN_CHECKER.groovy`, `prompts_snapshot/blueprints/coaching_plan_checker_v1.yaml`, `prompts_snapshot/profiles/coaching_plan_checker.yaml`. The steps, the owner running the one that writes: back up with `firestore_utils/backup_prompt_layer.py`; `firestore_utils/snapshot_pull.py --check`; `firestore_utils/snapshot_upload.py <files>` (a dry run); the same with `--apply`; `firestore_utils/snapshot_pull.py` again | P15, P17 | 50 + 410 | **the rehearsal passes** | **Learning projects can be created; the day run runs; the gap ends** | the RFC's status; `CLAUDE.md` row |
 
 Launch: **≈ 7,835 code + 11,050 tests** (the cleanup 1,490 + 2,740), plus ≈ 5,400 code and ≈ 7,500 test lines moved
 (≈ 4,200 more host test lines re-point one import) and ≈ 3,200 code and ≈ 5,200 test lines deleted (≈ 2,300 in whole

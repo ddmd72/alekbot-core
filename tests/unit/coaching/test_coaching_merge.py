@@ -40,3 +40,10 @@ def test_m3_replaces_within_an_epoch_only_with_equal_or_stronger_standing(curren
 def test_m1_and_m2_always_replace():
     weaker = Standing("stated", "epoch-1", "sitting")
     assert m3_replaces(KIT, Standing("tested", "epoch-1", "sitting"), weaker)
+
+
+def test_a_step_that_opens_the_epoch_may_say_not_shown_and_nothing_firmer():
+    """Its exit is that every belief is placed or not shown; a level is still not its to conclude."""
+    assert effective_standing(LEVEL, "intake", "not_shown") == "not_shown"
+    assert effective_standing(LEVEL, "intake", "tested") == "provisional"
+    assert effective_standing(LEVEL, "sitting", "not_shown") == "provisional"

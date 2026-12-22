@@ -25,7 +25,9 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   its evidence by the type's `page_by`; the log of `unit_result` and the programme plans too, for the misses of the
   unit's lineage (`unit_end.py`);
 - **the pack copies** (an `observe` of a kind that names a pack version): the `pack_copy` records, never their parts; one
-  at the start and one per frame.
+  at the start and one per frame;
+- **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
+  which is the day of what the file holds, so the same file read again finds what it already gave.
 
 A failed read raises: the write service answers the item as a store failure.
 
@@ -115,7 +117,10 @@ class WriteReads:
             found["attempts"] = lineage_attempts(units, await self._programmes(run)) if units else ()
             found["windows"] = await self._windows(run, descriptor, units, results)
         if item.op is Op.OBSERVE:
-            observed = descriptor.vocabulary.evidence_kind(str(args.get("kind") or "").strip())
+            observes = str(args.get("kind") or "").strip()
+            if run.file_text and observes:
+                found["filed"] = (await self._store.evidence_since(run.user_id, run.slug, day, (observes,))).records
+            observed = descriptor.vocabulary.evidence_kind(observes)
             if observed is not None and names_version(observed):
                 page = await self._store.records_on(run.user_id, run.slug, RecordKind.PACK_COPY, date.min)
                 found["copies"] = tuple(r for r in page.records if isinstance(r, PackCopy))

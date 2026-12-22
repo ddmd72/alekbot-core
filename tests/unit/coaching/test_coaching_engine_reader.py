@@ -13,7 +13,7 @@ from tests.unit.coaching.day_world import DAY, START, DayWorld
 
 
 class BrokenServices(toy.ToyServices):
-    async def facts(self, kernel_facts, day):
+    async def facts(self, programme, kernel_facts, day):
         raise RuntimeError("toy provider down")
 
 

@@ -3,7 +3,8 @@
 
 What it reads: the projection documents of every attribute (a `keyed: open` attribute's key documents only for the
 keys a checklist names), the record-kind exits, the newest evidence per kind, the pointer and the skipped count (one
-`read_projection`); the open sittings and the client day's sittings; the pause spans from `pauses`; the type facts
+`read_projection`); the open sittings, and the sittings of the last two weeks (`RECENT_DAYS`, one query: `Facts.recent_sittings`), of which
+the client day's are `Facts.sittings`; the pause spans from `pauses`; the type facts
 from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`; a failure or a refused answer marks
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
 of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
@@ -17,17 +18,18 @@ Public interface:
     ProgrammeReader(store, registry, services)
     read(user_id, slug, package, day, floor) -> SummaryInput
     descriptor(package) -> TypeDescriptor, switches(package) -> Switches
+    services(package) -> Optional[TypeServices]
 """
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_of
 from ...domain.coaching.descriptor import TypeDescriptor
-from ...domain.coaching.extension.services import TypeServices
+from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.steps import ChecklistKind
 from ...domain.coaching.extension.vocabulary import KeyKind
-from ...domain.coaching.facts import Facts, type_facts_problems
+from ...domain.coaching.facts import RECENT_DAYS, Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.anchors import Anchors, every_entry_path
 from ...domain.coaching.names import BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, RecordKind
@@ -50,13 +52,17 @@ class ProgrammeReader:
                  services: Optional[Mapping[str, TypeServices]] = None) -> None:
         self._store = store
         self._registry = registry
-        self._services = dict(services or {})
+        self._services = services if services is not None else {}    # the one shared mapping, never a copy
 
     def descriptor(self, package: str) -> TypeDescriptor:
         return self._registry.entry(package).descriptor
 
     def switches(self, package: str) -> Switches:
         return self._registry.entry(package).switches
+
+    def services(self, package: str) -> Optional[TypeServices]:
+        """The type's own half, whose ledgers a page may read."""
+        return self._services.get(package)
 
     async def read(self, user_id: str, slug: str, package: str, day: date, floor: date) -> SummaryInput:
         """The programme as of client day `day`; `floor` is the programme's first day (the root's `start_on`), the
@@ -76,10 +82,12 @@ class ProgrammeReader:
             values.setdefault(name.attribute, []).extend(doc.values)
         spans = self._spans(values.get(PAUSES, ()), d)
         open_sittings = (await self._store.open_sittings(user_id, slug)).records
-        today = tuple(s for s in (await self._store.sittings_since(user_id, slug, day)).records
-                      if s.performed_on == day)
+        since = day - timedelta(days=RECENT_DAYS)
+        recent = tuple(s for s in (await self._store.sittings_since(user_id, slug, since)).records
+                       if s.performed_on <= day)
         facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
-                      latest_evidence=read.latest_evidence, sittings=today, spans=spans)
+                      latest_evidence=read.latest_evidence, spans=spans,
+                      sittings=tuple(s for s in recent if s.performed_on == day), recent_sittings=recent)
         facts = await self._with_type_facts(facts, package, day, user_id, slug)
         check, passed = await self._check(user_id, slug, read.docs[DocName(PLAN_CHECK_ATTR)], d, facts)
         if check is not None:
@@ -104,11 +112,11 @@ class ProgrammeReader:
         return spans_of(pauses, registered_break_kinds(d.vocabulary))
 
     async def _with_type_facts(self, facts: Facts, package: str, day: date, user_id: str, slug: str) -> Facts:
-        services = self._services.get(package)
+        services = self.services(package)
         if services is None:
             return facts
         try:
-            typed = await services.facts(facts, day)
+            typed = await services.facts(ProgrammeRef(user_id, slug), facts, day)
         except Exception as e:      # "not computed" in the summary; the kernel's own sections still show
             logger.error("[CoachingRead] %s:%s type facts failed: %s: %s", user_id[:8], slug, type(e).__name__, e)
             return replace(facts, unread_sources=facts.unread_sources + (TYPE_FACTS,))

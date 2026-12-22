@@ -32,7 +32,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
-    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
 PACKAGE = "toy"
@@ -158,7 +158,7 @@ COVER_BOX = replace(BOXES[0], rule=COVER_RULE, record_fields=BOXES[0].record_fie
     FieldSpec(NEXT_LINE_FIELD)))
 
 
-def _page(facts: Facts) -> str:
+def _page(facts: Facts, extra: PageExtra = PageExtra()) -> str:
     return "\n".join(f"{v.envelope.id} kit {v.fields.get('item', '')}" for v in facts.values.get("toy:kit", ()))
 
 
@@ -183,20 +183,51 @@ def cover_descriptor() -> TypeDescriptor:
     return replace(descriptor(), boxes=(COVER_BOX, BOXES[1]))
 
 
+def _sides_page(facts: Facts, extra: PageExtra) -> str:
+    """One line per thing each of its reads gave."""
+    lines = [f"label {v.key} {v.fields['label']}" for v in extra.values["toy:skill_label"]]
+    lines += [f"{kind} {e.envelope.id}" for kind, found in extra.evidence.items() for e in found]
+    lines += [f"{part} {r['id']}" for part, records in extra.parts.items() for r in records]
+    return "\n".join(lines + [f"log {row['id']}" for row in extra.ledgers["log"]]) + "\n"
+
+
+# A page with each kind of read beside the facts; `paged_descriptor()` is the toy with it.
+SIDES_PAGE = Page("sides.md", _sides_page, reads=(
+    PageRead(PageSource.ATTRIBUTE, "toy:skill_label"), PageRead(PageSource.EVIDENCE, "toy:drill", days=14),
+    PageRead(PageSource.EVIDENCE, "toy:remark", days=3), PageRead(PageSource.PACK_PART, "drills-left"),
+    PageRead(PageSource.PACK_PART, "drills-right"), PageRead(PageSource.LEDGER, "log")))
+
+
+def paged_descriptor() -> TypeDescriptor:
+    return replace(descriptor(), views=replace(VIEWS, pages=VIEWS.pages + (SIDES_PAGE,)))
+
+
 class ToyServices:
-    """The toy's I/O half (`TypeServices`): a fact provider over an in-memory ledger, and one `after_write`."""
+    """The toy's I/O half (`TypeServices`): a fact provider over an in-memory ledger, one `after_write`, and one
+    ledger a page may read."""
 
     fact_names: Tuple[str, ...] = ("toy:due_count", "toy:intake_done")
     after_write_kinds: Tuple[str, ...] = ("toy:level",)
+    ledger_names: Tuple[str, ...] = ("log",)
 
     def __init__(self, due_items: Tuple[str, ...] = ()) -> None:
         self.due_items = due_items
         self.mirrored: List[Tuple[str, ...]] = []
+        self.programmes: List[ProgrammeRef] = []            # whose programme each call named, in order
+        self.log: Tuple[Mapping[str, Any], ...] = ()        # its own ledger's rows
+        self.log_asked: List[Tuple[ProgrammeRef, str, int]] = []
 
-    async def facts(self, kernel_facts: Facts, day: date) -> TypeFacts:
+    async def facts(self, programme: ProgrammeRef, kernel_facts: Facts, day: date) -> TypeFacts:
+        self.programmes.append(programme)
         return TypeFacts(content_due=bool(self.due_items), smaller=self.due_items[:2],
                          typed={"toy:due_count": len(self.due_items),
                                 "toy:intake_done": kernel_facts.value("bound_for") is not None})
 
-    async def after_write(self, kinds: Tuple[str, ...], written: Tuple[ValueRecord, ...]) -> None:
+    async def after_write(self, programme: ProgrammeRef, kinds: Tuple[str, ...],
+                          written: Tuple[ValueRecord, ...]) -> None:
+        self.programmes.append(programme)
         self.mirrored.append(tuple(v.envelope.id for v in written if v.attribute in self.after_write_kinds))
+
+    async def ledger(self, programme: ProgrammeRef, name: str, limit: int) -> Tuple[Mapping[str, Any], ...]:
+        self.log_asked.append((programme, name, limit))
+        return self.log[:limit]

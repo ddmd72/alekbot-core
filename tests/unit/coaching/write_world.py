@@ -47,7 +47,7 @@ class Clock:
 
 
 class FailingServices(toy.ToyServices):
-    async def after_write(self, kinds, written) -> None:
+    async def after_write(self, programme, kinds, written) -> None:
         raise RuntimeError("the mirror is down")
 
 

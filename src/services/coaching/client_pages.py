@@ -12,7 +12,7 @@ run's summary does (§5.4.1).
 - `read(user_id, slug, path)`: a page's text (`index.md`, `now.md`, `for-client.md`, `about.md`, `programme.md`,
   `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
   a plan version `plans/<kind>-<for>-v<n>.md` (its kind's value in force, and the findings naming it with the answer
-  in force to each), a type page);
+  in force to each), a type page, with what it declares it reads beside the facts (`page_reads.py`), read only here);
 - `listing(user_id, slug, folder)`: the pages of `""` (the root), `plans/` (every saved version), `sittings/`,
   `evidence/` (the months and the unit attempts' folders) or one attempt's folder (its windows);
 - `history(user_id, slug, path, pattern)`: for a page, every value of the attributes it shows (`Attribute.page`), each
@@ -27,6 +27,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from ...domain.coaching import summary_texts as texts
 from ...domain.coaching.client_day import client_day
+from ...domain.coaching.extension.services import ProgrammeRef
+from ...domain.coaching.extension.views import PAGE_READ_LIMIT, Page
+from ...domain.coaching.facts import Facts
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import FINDING, RecordKind, UNIT, UNIT_RESULT
 from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, for_client_page, gate_windows,
@@ -39,6 +42,7 @@ from ...domain.exceptions import WorkspaceRefused
 from ...domain.run_project import current_run_zone
 from ...domain.workspace import VIEW_MAX_BYTES
 from ...ports.coaching_store_port import CoachingStorePort
+from .page_reads import read_page_extra
 from .programme_reader import ProgrammeReader
 
 _TOP = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "notes.md")
@@ -70,7 +74,7 @@ class ClientPagesService:
             if path == "programme.md":
                 marks = (await self._store.records_on(user_id, slug, RecordKind.RETURN_MARK, root.start_on)).records
                 return programme_page(inp.facts.values, d, [m for m in marks if isinstance(m, ReturnMark)])
-            return type_pages[path].render(inp.facts)
+            return await self._type_page(ProgrammeRef(user_id, slug), root, type_pages[path], inp.facts)
         if path == "index.md":
             return index_page(d, tuple(type_pages))
         if path == "notes.md":
@@ -158,6 +162,13 @@ class ClientPagesService:
         units = (await self._store.history(user_id, slug, UNIT)).records
         results = (await self._store.history(user_id, slug, UNIT_RESULT)).records
         return unit_attempts(units, results)
+
+    async def _type_page(self, programme: ProgrammeRef, root: ProgrammeRoot, page: Page, facts: Facts) -> str:
+        """The type's render over the facts and its declared reads, with the kernel's line under a page cut short."""
+        extra = await read_page_extra(self._store, self._reader.services(root.package), programme, page.reads, facts,
+                                      root.start_on)
+        text = page.render(facts, extra)
+        return f"{text}\n{texts.page_cut(extra.cut, PAGE_READ_LIMIT)}\n" if extra.cut else text
 
     async def _plan_page(self, user_id: str, slug: str, root: ProgrammeRoot, plan: PlanRecord) -> str:
         d = self._reader.descriptor(root.package)

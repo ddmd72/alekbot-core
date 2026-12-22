@@ -2,7 +2,7 @@
 
 Attributes with their stored key, layer, key kind, parts, typed fields, merge rule, anchor values, standing scheme,
 concluders, `no_replan`, page and source; evidence kinds with their typed fields and the sources and modalities they
-allow; the plan's fields; the frame and setting values; the sources and origins the type adds (an origin may override
+allow (`evidence_sources.py` holds the rule); the plan's fields; the frame and setting values; the sources and origins the type adds (an origin may override
 its box's `activity` and `presence`); break kinds of its own; and the type facts its fact provider may return. The
 kernel declares its own attributes with the same shapes (`kernel_vocabulary.py`).
 
@@ -154,11 +154,21 @@ class Attribute:
 
 
 @dataclass(frozen=True)
+class SourcesBy:
+    """One enumerated field of an evidence kind and, for the values that need it, the sources a record holding that
+    value may come from; the kind's own `sources` hold for its other values."""
+
+    field: str
+    sources: Tuple[Tuple[str, Tuple[str, ...]], ...]
+
+
+@dataclass(frozen=True)
 class EvidenceKind:
     id: str
     fields: Tuple[FieldSpec, ...]
     sources: Tuple[str, ...]
-    modalities: Tuple[str, ...] = ()                   # empty: any modality the source records
+    modalities: Tuple[str, ...] = ()                   # of a turn's words; empty: any
+    sources_by: Optional[SourcesBy] = None
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,9 @@
 """The facts every due kind, card and the day plan receive (COACHING_PLATFORM_RFC §5.4.2, §5.5.8). Pure.
 
 One frozen `Facts` per run, built by the fixed reader (`EngineReader.facts`, P13): the projection's current values
-with their anchors, the latest evidence per kind, the sitting records within the look-back, the spans with their
-break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
+with their anchors, the latest evidence per kind, the sitting records within the look-back (`sittings`; the summary's
+and the pages' reader puts today's alone there) and those of the last two weeks (`recent_sittings`, from both readers:
+what was done lately, for a run that opens with it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
 side is closed: a new kind of kernel read is a kernel change; a type's computed fact is declared in its vocabulary.
 A read that fails yields `Facts.unread(day, source)`, which renders "dues not computed".
 
@@ -28,6 +29,9 @@ from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
 # days back; a count a due needs beyond it lives in the unit's own values. The descriptors declare no clock yet (P19):
 # when they do, the look-back becomes the longest they declare plus the review period.
 LOOKBACK_DAYS = (12 + 8) * 7
+# What `recent_sittings` reaches back to: two weeks hold the last sittings of any rhythm a programme works at, a pause
+# aside, and their number stays that of the days.
+RECENT_DAYS = 14
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,7 @@ class Facts:
     contact_days: Tuple[date, ...] = ()
     type_facts: TypeFacts = TypeFacts()
     unread_sources: Tuple[str, ...] = ()
+    recent_sittings: Tuple[SittingRecord, ...] = ()        # of the last RECENT_DAYS days and today, oldest first
 
     @classmethod
     def unread(cls, day: date, source: str) -> "Facts":

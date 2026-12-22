@@ -227,6 +227,24 @@ async def test_not_shown_places_a_belief_and_a_value_of_an_earlier_epoch_does_no
     assert refused.failed and "toy:level" in refused.text
 
 
+async def test_intake_concludes_a_belief_as_not_shown_without_a_value_and_another_step_does_not(world):
+    await _bound_for(world, "intake")
+    other = await world.write("sitting", item("set", attribute="toy:level", standing="not_shown"))
+    assert other.failed and texts.FIELDS_MISSING in other.text         # it would be kept provisional, with no value
+    said = await world.write("intake", item("set", attribute="toy:level", standing="not_shown"))
+    assert not said.failed and texts.STANDING_NOT_PROVISIONAL not in said.text
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields), level.epoch) == ("not_shown", {}, "epoch-1")
+    firmer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="tested",
+                                              why="Correction: they stood once"))
+    assert texts.STANDING_NOT_PROVISIONAL in firmer.text and (await world.current("toy:level")).standing == "provisional"
+    await world.write("intake", item("set", attribute="toy:level", standing="not_shown", why="Correction: held on"),
+                      run=world.run("t-2"))
+    done = await world.write("intake", item("set", attribute="bound_for", value="goals",
+                                            why="Correction: intake is done"))
+    assert not done.failed, done.text
+
+
 # ----------------------------------------------------------------------------- add, spans and sittings
 
 
@@ -1447,6 +1465,46 @@ async def test_a_revision_says_its_lines_are_offered_again_and_a_first_plan_does
                                run=world.run("t-2"))
     assert "next line u1:l1" in second.text and "is offered again" in second.text
     assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 1}
+
+
+async def test_not_shown_keeps_the_level_last_known_and_says_nothing_showed_it_now(world):
+    """The level and its standing are two things: a check or a new intake that saw nothing of a skill leaves the last
+    level where it was, unsure again, and a level given with it is the one kept."""
+    await _bound_for(world, "intake")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}))
+    await world.write("intake", item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
+    await world.write("sitting", item("set", attribute="bound_for", value="intake"), run=world.run("t-2", days=40))
+    said = await world.write("intake", item("set", attribute="toy:level", standing="not_shown"),
+                             run=world.run("t-3", days=41))
+    assert not said.failed, said.text
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields), level.epoch) == ("not_shown", {"grade": 2}, "epoch-2")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 1}, standing="not_shown",
+                                     why="Correction: the grade was read wrong"), run=world.run("t-4", days=41))
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields)) == ("not_shown", {"grade": 1})
+
+
+async def test_an_open_pause_is_ended_by_its_resumes_on_from_the_day_after_it_began(world):
+    """What the tool's description and the refusals tell the coach to send (§5.3.1): today's date, and tomorrow's on the
+    pause's own first day."""
+    begun = {"start": "2027-03-08", "break_kind": "toy:travel", "practice": "none", "contact": "unsaid"}
+    await world.write("intake", item("add", attribute="pauses", fields=begun))
+    correction = "Correction: they said they are back"
+    today = await world.write("intake", item("set", correction, attribute="pauses", key="brk-1",
+                                             fields={"resumes_on": "2027-03-08"}), run=world.run("t-2"))
+    assert today.failed and "a pause that began today ends tomorrow at the earliest" in today.text
+    tomorrow = await world.write("intake", item("set", correction, attribute="pauses", key="brk-1",
+                                                fields={"resumes_on": "2027-03-09"}), run=world.run("t-3"))
+    assert not tomorrow.failed, tomorrow.text
+    later = {**begun, "start": "2027-03-10"}
+    await world.write("intake", item("add", attribute="pauses", fields=later), run=world.run("t-4", days=2))
+    back = await world.write("intake", item("set", attribute="pauses", key="brk-2", fields={"resumes_on": "2027-03-13"}),
+                             run=world.run("t-5", days=5))
+    assert not back.failed, back.text
+    for text in (texts.PAUSE_ENDS_BY_DAY, texts.PARAMS["fields"]):
+        assert "resumes_on" in text and "tomorrow's on the day the pause itself began" in text
+        assert "a stopped programme is not opened again this way" in text
 
 
 async def test_a_pause_reads_again_when_a_sitting_opens_after_its_read(world, monkeypatch):

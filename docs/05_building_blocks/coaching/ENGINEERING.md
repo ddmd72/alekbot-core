@@ -33,7 +33,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `names.py` | every stored name of the kernel, by namespace; the closed enumerations; the kernel milestones; each kernel step's exit write (`EXIT_WRITES`: an attribute or a record kind, or none) |
 | `ids.py` | the id maker: `val-231`, `goal-3`, `<day>:<box>:<seq>`; every id starts with a small letter or a digit |
 | `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment` |
-| `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds, origins, break kinds, type facts |
+| `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds (their sources, also by a value of a field: `SourcesBy`), origins, break kinds, type facts |
 | `kernel_vocabulary.py` | the kernel's attributes with their typed fields, sources, origins and its two break kinds, declared with the types' shapes |
 
 ## What lives where: `src/domain/coaching/` (P9b, the rules)
@@ -41,11 +41,12 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views`, `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, and the `after_write` protocol); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
 | `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
+| `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
 | `switches.py` | the frozen `Switches` (id and reader per field); a type's overrides by `dataclasses.replace` |
 | `merge.py`, `anchors.py` | field merge and M3; the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status |
@@ -53,13 +54,17 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
 | `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`) and its `SittingAnswer`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
-| `facts.py` | the frozen `Facts` a run reads, `TypeFacts`, and the provider's runtime check |
+| `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
 
 Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until the switch, P18) and
 `build_coaching_kernel`, which hands each type's factory its package's text, validates the descriptor against the skills
 the host serves the type (the shipped system skills scoped to it or to `coaching`; `type_assets`) and refuses startup on
-any problem. With no type registered it reads nothing. `coaching_kernel` refuses startup when a type's services do not
-fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a type that is not registered). `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
+any problem. With no type registered it reads nothing. `build_coaching_services` builds each type's I/O half once from `ServicesDeps`
+(the project store, the workspace store, the registry guard); `coaching_engine_setup.build_coaching_reads` puts that mapping
+and the one `ProgrammeReader` over it together (`CoachingReads`), after the service container and before the `client/` root, and
+`build_coaching_wiring` hands the same mapping to the kernel and the `EngineReader`. No reader holds a copy of it. `coaching_kernel` refuses startup when a type's services do not
+fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ledger a page reads and they do not name, a type
+that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, beside Learning's pack parse;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
 `test_coaching_setup_inputs.py` the inputs and the services.
 
@@ -75,7 +80,7 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
 | `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes; `pack_parts` are the parts of the commit's one pack copy), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
-| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts |
+| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
@@ -105,12 +110,12 @@ Rules the store keeps:
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the record day; `day(cutoff)` |
+| `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the file the run quotes them from when it reads one (`RUN_FILE_KEY`), the record day; `day(cutoff)` |
 | `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
 | `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
-| `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records) |
+| `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records); its docstring has the table of where an observation's words come from |
 | `src/domain/coaching/pack_copies.py` | when a write copies the type's pack (P16b), the copy and its parts built inside that write's `apply`, and the version evidence names |
-| `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
+| `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
 | `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
@@ -144,6 +149,9 @@ Rules the write path keeps:
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
   An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
+- **A quote of a file is known by its file** (P16d): file, kind, fields and words, looked for among the evidence, from the run's client day on, of
+  the kind before the commit, whatever turn, run or process reads the file. Two reviews of one call running at the same
+  moment could still write it twice.
 - **Sittings** change in place only through `sitting_conditional`, or inside a pause's commit. A new one is written by a
   `commit` that read the day's sittings (`CommitNames.sittings_on`) and holds its key, so two openers at once make one.
   Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
@@ -165,8 +173,8 @@ sitting open.
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
-row and stays held, an owner question below); `file_quote`; the types' own handlers (P16f; the startup half of the
-type-facts check is built, P16a); handing the sitting interface to a type's services (P16d). The gate pages, the re-run
+row and stays held, an owner question below; an open pause is ended by its `resumes_on`, which the tool's texts say); the types' own handlers (P16f; the startup half of the
+type-facts check is built, P16a); handing the sitting interface to a type's tool (P16f). The gate pages, the re-run
 note, the summary and `TurnRef.seq` are
 P12's (below).
 
@@ -179,8 +187,9 @@ P12's (below).
 | `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line and capped (the summary, the progress section), whole on a page; `quoted_whole` for the chat row's next line |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
-| `src/services/coaching/programme_reader.py` | one per graph (`ProjectBasis.coaching_reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings and the day's, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
+| `src/services/coaching/programme_reader.py` | one per graph (`CoachingReads.reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings, the sittings of the last two weeks, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
+| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), a part of the pack copy in force; a page cut at the limit says so. A run's start performs none |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
 
@@ -188,7 +197,7 @@ The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills 
 `visible_skill_names` over the neutralised history; a project turn's `Tool result: [Skill "x" vN]` line counts) and
 `ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, listing, history). Smart
-reads the history before hook 1 for both. Composition: `coaching_run_hooks` builds the reader, `with_client_root`
+reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
 adds `client/` only when the registry holds a type, so both stay dark.
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored

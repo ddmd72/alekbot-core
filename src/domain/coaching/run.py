@@ -8,14 +8,16 @@ sitting interface are bound to it, so a write never takes its owner, project, ti
 - `turn` is the turn the run serves, stable across a turn's re-runs (Smart re-runs a whole turn on another provider,
   `attempt` counts them), and None when the run serves none: the re-run keys then key on nothing;
 - `turn_text` is the client's own words of the turn (what `observe` copies, and a quote is matched in); `asked_text` the
-  coach's words before them, when the host gives them.
+  coach's words before them, when the host gives them;
+- `file_id` and `file_text` are the file the run quotes the client from (a call's text), when the host gives one: the
+  run's evidence is then quoted from it alone (`write_ops.py`). The text is in no record, no log and no `repr`.
 
 Public interface:
     CoachingRun(...) with .day(cutoff_hour)
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional
 
@@ -36,6 +38,8 @@ class CoachingRun:
     turn: Optional[TurnRef] = None
     turn_text: str = ""
     asked_text: str = ""
+    file_id: str = ""
+    file_text: str = field(default="", repr=False)
     actor: str = Actor.COACH_TURN.value
     record_day: Optional[date] = None
 

@@ -35,7 +35,7 @@ except for their import paths, but for the first group (P16a):
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues, the
-  pages and summary sections, the lesson's rule (P16d–P16g, P19–P22).
+  pages and summary sections, the lesson's rule (P16e–P16g, P19–P22).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `word_leech.py` (the leech threshold).
 - The learner record tool's pure side: `learner_record_write.py` (the lines code builds) and `learner_record_texts.py`
@@ -118,6 +118,10 @@ owed texts), `test_learning_steps.py` (the milestones, the exit writes and the c
 
 ## Invariants and traps
 
+- **What a skill's evidence may come from** is declared per kind in `vocabulary.yaml` (`sources_by`, P16d): speaking only as a
+  quote of a call's text, writing only from the learner's typed turns, reading and listening from either. Every kind with
+  a `skill` also takes typed turns alone (`modalities`): a spoken chat turn is a request, never evidence. Whether the
+  homework was done may be said aloud.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of

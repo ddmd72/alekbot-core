@@ -7,7 +7,7 @@ The mapping mirrors the shapes of `extension/vocabulary.py`, key for key: `attri
 `{name, kind, values}` (`kind` defaults to text; a number may add `minimum` and `maximum`, a text `maximum`); an
 enumeration is written by its value (`layer: belief`, `key_kind: keyed_open`, `merge: standing`, `practice: none`); a
 pair (`anchor_values`) is a two-item list; a standing scheme is `{levels, epoch_steps, override_steps}`; `part_fields`
-maps a part to its fields. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`
+maps a part to its fields; an evidence kind's `sources_by` is `{field: <name>, <value>: [sources], ...}`. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`
 naming where, so a type's data fails at startup.
 
 Public interface:
@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, Mapping, Tuple, Type, TypeVar
 
 from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind, FieldSpec, KeyKind, Layer, MergeRule,
-                                   Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
+                                   Origin, PlanFields, SourcesBy, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .names import Practice
 
 T = TypeVar("T")
@@ -115,8 +115,18 @@ def _attribute(data: Any, where: str) -> Attribute:
         "part_fields": _part_fields})
 
 
+def _sources_by(data: Any, where: str) -> SourcesBy:
+    given = _mapping(data, where)
+    name = given.get("field")
+    if not isinstance(name, str):
+        raise ValueError(f"{where}: missing 'field'")
+    return SourcesBy(name, tuple((str(value), _strings(sources, f"{where}.{value}"))
+                                 for value, sources in given.items() if value != "field"))
+
+
 def _evidence_kind(data: Any, where: str) -> EvidenceKind:
-    return _build(EvidenceKind, data, where, {"fields": _fields, "sources": _strings, "modalities": _strings})
+    return _build(EvidenceKind, data, where, {"fields": _fields, "sources": _strings, "modalities": _strings,
+                                               "sources_by": _sources_by})
 
 
 def _plan_fields(data: Any, where: str) -> PlanFields:
