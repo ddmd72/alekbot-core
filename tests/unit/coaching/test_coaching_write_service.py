@@ -1125,3 +1125,37 @@ async def test_an_item_committed_again_is_dated_after_the_check_it_read_again(wo
     bound = await world.current("programme_plan")
     assert not answer.failed and bound.fields["plan"] == "plan-1" and bound.envelope.at > landed[0]
     assert len([v for v in world.values().values() if v["attribute"] == "programme_plan"]) == 1
+
+
+async def test_a_kernel_milestone_names_the_types_milestones_an_open_check_already_holds(world, monkeypatch):
+    """§5.3.6 item 2: the checker reads every milestone that held at the save, so a type's milestone still holding
+    beside a new kernel trigger is named on the new pending record too, and fires no third check."""
+    from src.domain.coaching.api import Milestone
+    _toy_steps(monkeypatch, milestones=(Milestone("toy:moved", when="toy.always", checks="programme_plan"),),
+               milestones_off=())
+    await world.write("plan", programme_item())
+    world.clock.day(1)
+    await world.write("review", item("set", attribute="setting", value="toy:park"), run=world.run("t-2", days=1))
+    await world.write("plan", programme_item(), run=world.run("t-3", days=1))
+    pending = _checks(world)[-1]["fields"]
+    assert (pending["plan"], pending["milestone"], list(pending["held"])) == ("plan-2", "setting_change", ["toy:moved"])
+    await world.write("plan", programme_item(derived_from="plan-2"), run=world.run("t-4", days=1))
+    assert len(_checks(world)) == 2
+
+
+async def test_a_version_derived_from_another_frames_unchecked_plan_waits_for_that_plans_check(world):
+    """§5.3.6 item 4: outside its own check and its scope's, a version is gated by the check of the version it derives
+    from while that one has not passed."""
+    await world.write("plan", programme_item(FRAME_A))
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-2"))
+    await findings_in(world, plan="plan-2")
+    await world.write("plan", _bind("plan-2"), run=world.run("t-3"))
+    world.clock.day(1)
+    held = await world.write("plan", programme_item(FRAME_B, derived_from="plan-1", in_force=True),
+                             run=world.run("t-4", days=1))
+    assert texts.i7_no_findings("plan-1", 1, "plan-3") in held.text
+    assert (await world.current("programme_plan")).fields["plan"] == "plan-2"
+    await findings_in(world, plan="plan-1")
+    world.clock.day(1)
+    bound = await world.write("plan", _bind("plan-3"), run=world.run("t-5", days=2))
+    assert not bound.failed and (await world.current("programme_plan")).fields["plan"] == "plan-3"
