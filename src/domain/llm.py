@@ -360,6 +360,10 @@ class LLMRequest(BaseModel):
     # setting unchanged (the setting is part of the cached prefix). Claude: `max_tokens` 1 on its streamed path; OpenAI:
     # the smallest `max_output_tokens`. Other adapters ignore it and keep `max_tokens`.
     prefill_only: bool = False
+    # The request is answered by the model it names or fails: an adapter that would ask a sibling model of its own after
+    # a server error (Claude) raises that error instead. For work whose model the owner chose, where a smaller model's
+    # answer is worth less than none (the coaching plan check). It changes nothing in what is sent to the provider.
+    no_model_fallback: bool = False
     # The orchestrator's key for this execution attempt (SYSTEM_TURN_FINGERPRINT_RFC §4.8): the Claude and Gemini
     # adapters key the turn anchor with it. None (specialists, consolidation, Lelik) = no keying. Never in a repr.
     turn_key: Optional[str] = Field(default=None, repr=False)

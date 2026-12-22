@@ -19,8 +19,9 @@ whole fails the check, and no inline text exists. Out: one JSON object, read by 
 rare, so it runs on the model and the thinking level the project runs on). `setting` comes with each message, read
 fresh by the task, and is resolved by `project_execution_override`, the function Smart's project turn resolves it with,
 so the two cannot drift; a setting with no thinking effort means the user's own default for Smart, as in the turn. No
-failover to another provider: a check made on another model would not be the one the owner chose. An unavailable model
-fails the call, and the task retries it.
+other model serves a check, neither another provider's nor a sibling the adapter would step to
+(`LLMRequest.no_model_fallback`): it would not be the one the owner chose. An unavailable model fails the call, and the
+task retries it.
 
 **Retries** (the output-format standard): an answer `read_answer` refuses (`ValueError`: not JSON, or not the shape) is
 asked for again in the same request, up to `MAX_PARSE_RETRIES` times, with the answer and what was wrong with it. An
@@ -118,7 +119,7 @@ class CoachingPlanCheckerAgent(BaseAgent):
             request = LLMRequest(
                 model_name=ctx.model_name, system_instruction=instruction, messages=list(messages), thinking=thinking,
                 max_tokens=self.MAX_TOKENS, timeout=self.CALL_TIMEOUT_S, response_mime_type="application/json",
-                response_schema=self._response_schema)
+                response_schema=self._response_schema, no_model_fallback=True)
             response = await self._call_llm(request, attempt, llm_override=ctx.provider,
                                             fallback_ctx_override=no_failover)
             tokens += response.usage_metadata.total_tokens if response.usage_metadata else 0
