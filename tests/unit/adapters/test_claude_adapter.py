@@ -2093,6 +2093,100 @@ async def test_5_6_falls_back_to_its_5_5_with_the_fallbacks_own_thinking_setting
     assert result.text == "recovered"
 
 
+# Clean 5.6 migration (owner, 2026-12-22): "no thinking" on a model whose thinking cannot be turned off is adaptive
+# at effort low (the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools`); Opus 5.6 falls back to
+# Sonnet 5.6 and Sonnet 5.6 has no same-provider fallback, so no automatic path reaches a 5.5 model.
+
+
+@pytest.mark.parametrize("model, expected_thinking, expected_output_config", [
+    ("claude-sonnet-5-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-opus-5-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-sonnet-5-7", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-opus-6", {"type": "adaptive"}, {"effort": "low"}),
+    ("claude-sonnet-5-5", {"type": "between_tools"}, None),
+    ("claude-sonnet-5", {"type": "disabled"}, None),
+    ("claude-opus-5-5", None, None),
+    ("claude-fable-5-2", None, None),
+    ("claude-haiku-5-5", None, None),
+])
+@pytest.mark.asyncio
+async def test_no_thinking_on_an_always_thinking_5_6_model_is_adaptive_at_low_effort(
+    model, expected_thinking, expected_output_config,
+):
+    captured = await _version_gate_kwargs(model)
+    assert captured.get("thinking") == expected_thinking
+    assert captured.get("output_config") == expected_output_config
+
+
+@pytest.mark.asyncio
+async def test_explicit_effort_on_5_6_is_not_replaced_by_the_low_floor():
+    captured = await _version_gate_kwargs("claude-sonnet-5-6", thinking="high")
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": "high"}
+
+
+@pytest.mark.asyncio
+async def test_consolidation_request_shape_on_sonnet_5_6():
+    """Consolidation's request (tools, no schema, CONSOLIDATION.thinking_effort, its max_tokens) on its pinned
+    model: adaptive at the configured effort, `auto` tool choice, no forced tool and no output format."""
+    from src.infrastructure.agent_config import CONSOLIDATION
+    assert CONSOLIDATION.claude_model == "claude-sonnet-5-6"
+    captured = await _version_gate_kwargs(
+        CONSOLIDATION.claude_model, tools=_TOOLS, max_tokens=CONSOLIDATION.max_tokens,
+        thinking=CONSOLIDATION.thinking_effort or None,
+    )
+    assert captured["model"] == "claude-sonnet-5-6"
+    assert captured["thinking"] == {"type": "adaptive"}
+    assert captured["output_config"] == {"effort": CONSOLIDATION.thinking_effort}
+    assert "tool_choice" not in captured
+    assert [t["name"] for t in captured["tools"]] == [t["name"] for t in _TOOLS]
+
+
+@pytest.mark.parametrize("primary, fallback, primary_kwargs, fallback_kwargs", [
+    ("claude-opus-5-6", "claude-sonnet-5-6",
+     {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
+     {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}),
+    ("claude-opus-5-5", "claude-sonnet-5-5", {}, {"thinking": {"type": "between_tools"}}),
+])
+@pytest.mark.asyncio
+async def test_same_provider_fallback_stays_within_the_models_generation(
+    primary, fallback, primary_kwargs, fallback_kwargs,
+):
+    adapter = ClaudeAdapter(api_key="test-key")
+    calls = []
+    exc = _FakeAPIStatusError("server error", status_code=500)
+
+    def stream(**kwargs):
+        calls.append(dict(kwargs))
+        if kwargs.get("model") == primary:
+            return _make_raising_cm(exc)
+        return _make_claude_cm(_make_sdk_response("recovered"))
+
+    adapter.client.messages.stream = stream
+    result = await adapter.generate_content(request=LLMRequest(model_name=primary, messages=_MESSAGES))
+    assert [c["model"] for c in calls] == [primary, fallback]
+    for call, expected in ((calls[0], primary_kwargs), (calls[1], fallback_kwargs)):
+        assert {k: call[k] for k in ("thinking", "output_config") if k in call} == expected
+    assert result.text == "recovered"
+
+
+@pytest.mark.asyncio
+async def test_sonnet_5_6_has_no_same_provider_fallback():
+    """A transient error on Sonnet 5.6 propagates to the cross-provider failover: no retry on a 5.5 model."""
+    adapter = ClaudeAdapter(api_key="test-key")
+    models = []
+    exc = _FakeAPIStatusError("server error", status_code=500)
+
+    def stream(**kwargs):
+        models.append(kwargs["model"])
+        return _make_raising_cm(exc)
+
+    adapter.client.messages.stream = stream
+    with pytest.raises(LLMServerError):
+        await adapter.generate_content(request=LLMRequest(model_name="claude-sonnet-5-6", messages=_MESSAGES))
+    assert models == ["claude-sonnet-5-6"]
+
+
 # ============================================================================
 # Safety-classifier refusals (stop_reason="refusal", HTTP 200)
 # ============================================================================

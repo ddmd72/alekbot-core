@@ -272,9 +272,7 @@ def _build() -> dict[str, Shape]:
     add("schema/non_dict_schema_ignored", "claude-sonnet-5-5", response_schema="not a schema")
 
     # --- the same-provider model fallback: a 529 on the first request, then the request for the next model down
-    add("fallback/opus_5_6_to_opus_5_5_no_thinking", "claude-opus-5-6", fallback=True)
-    add("fallback/sonnet_5_6_to_sonnet_5_5_no_thinking", "claude-sonnet-5-6", fallback=True)
-    add("fallback/sonnet_5_6_to_sonnet_5_5_effort", "claude-sonnet-5-6", fallback=True, thinking="xhigh")
+    add("fallback/opus_5_6_to_sonnet_5_6_no_thinking", "claude-opus-5-6", fallback=True)
     add("fallback/opus_5_5_to_sonnet_5_5", "claude-opus-5-5", fallback=True, thinking="high")
     add("fallback/sonnet_5_5_to_sonnet_5_no_thinking", "claude-sonnet-5-5", fallback=True)
     add("fallback/sonnet_5_5_to_sonnet_5_effort", "claude-sonnet-5-5", fallback=True, thinking="xhigh")
