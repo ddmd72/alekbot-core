@@ -8,7 +8,8 @@ version, so a course on it runs with no pack and no copy, as one whose language 
 - **part_for**: the content a plan for a frame is checked against, as text. For each skill, its current half-level and
   the next one: that skill's can-dos at both. For the course items, which belong to no one skill, every half-level any
   skill stands at or comes to next: the grammar, sounds and phrases taught there, and the typical errors of the
-  learner's first language that belong there, when a layer covers it. A skill with no level yet is taken at the
+  learner's first language that belong there, when a layer covers it, and the order those half-levels are taught in,
+  each step with its reason, for a plan that leaves the order has to give its own. A skill with no level yet is taken at the
   half-level its frame starts at; `pre_A1` stands at A1 (the pack starts there); B2 has no next half-level, and a skill
   past B2 (`beyond`) brings nothing. Each line is an id and its words, with the level a mistake is corrected from: the
   prompts, the sources and the retired records are left out, for the checker judges coverage by the words alone.
@@ -35,7 +36,8 @@ _PRE_A1: Final[str] = "pre_A1"
 _ITEMS: Final[Tuple[Tuple[str, str], ...]] = ((GRAMMAR, "grammar"), (SOUND_PRODUCE, "sounds to say"),
                                               (SOUND_RECOGNISE, "sounds to recognise"), (PHRASE, "phrases"))
 _WHOLE: Final[Tuple[str, ...]] = ("sounds", "phrases")              # one part for every half-level
-_BY_HALF: Final[Tuple[str, ...]] = ("grammar-", "cando-", "errors-")
+_BY_HALF: Final[Tuple[str, ...]] = ("grammar-", "cando-", "errors-", "order-")
+_ORDER_TITLE: Final[str] = "the order the course teaches in; a plan may depart from it with a reason"
 
 
 def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
@@ -90,6 +92,8 @@ def _part_for(frame: str, facts: Facts, parts: PackRecords) -> Optional[str]:
     language = _said(facts, FIRST_LANGUAGE)
     sections.append((f"typical errors ({language})",
                      [_line(r) for r in _taken(parts, "errors", halves) if language in r["languages"]]))
+    sections.append((_ORDER_TITLE, [_line(r) + (f" · why: {r['reason']}" if r.get("reason") else "")
+                                    for r in _taken(parts, "order", halves)]))
     return "\n".join("\n".join([f"{title}:", *lines]) for title, lines in sections if lines) or None
 
 
