@@ -636,10 +636,11 @@ def test_a_word_whose_clock_does_not_hold_together_is_kept_as_written_out_of_the
 def test_a_word_the_fold_adds_starts_its_clock_and_the_fold_never_writes_one():
     added = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "add", "id": "W2", "fields": {"word": "der Tisch"}}])
     assert not added.violations
-    # the line ends with the word's block and origin, both empty: the fold names no block and never sets an origin
+    # the line ends with the word's block, its origin and the hold's two days, all empty: the fold names no block and
+    # never sets the others
     assert _lines(added, "words.md")[-1] == (
-        f"W2 · der Tisch · - · - · - · {FOLD_DAY} · 0 · {FOLD_DAY} · - · 0 · - · - · - · - · -")
-    for field in ("due", "parked_until", "dropped"):
+        f"W2 · der Tisch · - · - · - · {FOLD_DAY} · 0 · {FOLD_DAY} · - · 0 · - · - · - · - · - · - · -")
+    for field in ("due", "parked_until", "dropped", "corrected", "said_in_call"):
         refused = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "update", "id": "W1", "fields": {field: "2026-12-01"}}])
         assert [v.check for v in refused.violations] == [FoldCheck.RECORD_CODE_FIELD], field
     refused = _learning_run(WORD_SEEN, WORD_SEEN, [{"op": "update", "id": "W1", "fields": {"origin": "call"}}])

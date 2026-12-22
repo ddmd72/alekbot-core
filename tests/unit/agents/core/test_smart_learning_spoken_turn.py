@@ -104,4 +104,4 @@ async def test_a_call_reviews_records_are_dated_by_the_calls_day_and_its_added_p
 
     assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
     (line,) = [entry for entry in world.workspace.live_text(USER, f"projects/{SLUG}/words.md").splitlines() if entry]
-    assert " · 2026-03-01 · " in line and "2026-03-01 pass" in line and line.endswith(" · call")
+    assert " · 2026-03-01 · " in line and "2026-03-01 pass" in line and line.endswith(" · call · - · 2026-03-01")

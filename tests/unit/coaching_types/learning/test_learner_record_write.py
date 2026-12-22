@@ -152,12 +152,13 @@ def _three(text: str = "", block: str = "B1") -> str:
     return text
 
 
-def test_an_old_word_line_without_block_or_origin_still_reads_and_takes_a_result():
+def test_an_old_word_line_without_the_later_fields_still_reads_and_takes_a_result():
     record = read_registry(OLD_WORD, WORDS)[0]
-    assert record.fields is not None and record.fields["block"] == "" and record.fields["origin"] == ""
+    assert record.fields is not None
+    assert [record.fields[name] for name in ("block", "origin", "corrected", "said_in_call")] == ["", "", "", ""]
     out = _write(WORDS, OLD_WORD, op="update", id="W1", result="pass")
     assert out.written and out.line == ("W1 · phrase old · meaning old · say · - · 2026-03-01 · 1 · 2026-03-03 · - · 0 · "
-                                        "2026-03-02 pass · - · - · - · -")
+                                        "2026-03-02 pass · - · - · - · - · - · -")
 
 
 def test_three_phrases_of_a_block_pass_and_a_fourth_the_same_day_is_refused_naming_the_rule():
@@ -192,7 +193,7 @@ def test_a_call_review_word_is_never_capped_and_never_counts_toward_a_lesson():
     text = _three()
     call = write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": "phrase call", "block": "B1"},
                                 today=DAY, blocks_text=TOPICS, origin="call")
-    assert call.written and call.line is not None and call.line.endswith(" · B1 · call")
+    assert call.written and call.line is not None and call.line.endswith(" · B1 · call · - · -")
     first_call = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "phrase call", "block": "B1"},
                                       today=DAY, blocks_text=TOPICS, origin="call")
     after_call = _three(first_call.text)                    # three lesson phrases still fit beside the call's word
@@ -201,7 +202,7 @@ def test_a_call_review_word_is_never_capped_and_never_counts_toward_a_lesson():
 
 def test_a_lesson_word_carries_origin_lesson_and_the_model_cannot_set_origin():
     out = _phrase("", 1)
-    assert out.written and out.line is not None and out.line.endswith(" · B1 · lesson")
+    assert out.written and out.line is not None and out.line.endswith(" · B1 · lesson · - · -")
     forced = _write(WORDS, "", op="add", word="phrase two", origin="call")
     assert not forced.written and "origin is not a field of word" in forced.message
 
@@ -216,7 +217,7 @@ def test_an_unknown_block_is_refused_and_a_word_without_a_block_is_never_capped(
     assert not no_topics.written and "B1 is not a block of topics.md" in no_topics.message
     text = _three()
     loose = _write(WORDS, text, op="add", word="phrase loose")
-    assert loose.written and loose.line is not None and loose.line.endswith(" · - · lesson")
+    assert loose.written and loose.line is not None and loose.line.endswith(" · - · lesson · - · -")
 
 
 def test_asked_for_more_belongs_to_a_word_add_only():

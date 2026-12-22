@@ -96,12 +96,15 @@ class TestAWriteIsChecked:
         template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
         words = template.ledgers_with_role(RegistryRole.WORDS)[0]
         short = "W1 · phrase one · meaning one · say · - · 2026-03-01 · 0 · 2026-03-01 · - · 0 · - · - · -"
-        [record] = read_registry(short, words)                         # without block and origin: read, both empty
-        assert record.fields is not None and (record.fields["block"], record.fields["origin"]) == ("", "")
+        [record] = read_registry(short, words)                         # without the later fields: read, each empty
+        assert record.fields is not None
+        assert [record.fields[f] for f in ("block", "origin", "corrected", "said_in_call")] == ["", "", "", ""]
         assert check_written_lines(short, short + "\n", words) == []   # a line there before is not judged
         [problem] = check_written_lines("", short + "\n", words)       # the same line new in a write is refused
         assert problem.startswith(f"line {short!r} does not parse as <id> · word")
-        assert check_written_lines("", short + " · - · lesson\n", words) == []
+        [problem] = check_written_lines("", short + " · - · lesson\n", words)        # so is one without the hold's two days
+        assert problem.startswith(f"line {short + ' · - · lesson'!r} does not parse as <id> · word")
+        assert check_written_lines("", short + " · - · lesson · - · -\n", words) == []
 
 
 class TestTheFieldSeparator:

@@ -507,7 +507,8 @@ def test_the_learning_type_declares_the_topic_blocks_registry():
     assert (blocks.path, blocks.id_prefix) == ("topics.md", "B")
     assert [s.spec_text() for s in blocks.fields] == ["topic!", "name!", "plan:open|complete|dropped"]
     (words,) = template.ledgers_with_role(RegistryRole.WORDS)
-    assert [s.name for s in words.fields][-2:] == ["block", "origin"] and "origin" in words.code_fields
+    assert [s.name for s in words.fields][-4:] == ["block", "origin", "corrected", "said_in_call"]
+    assert {"origin", "corrected", "said_in_call"} <= set(words.code_fields) and "block" not in words.code_fields
 
 
 # --- a registry only a tool writes (`writer: tool`, COACHING_PLATFORM_RFC §5.7) ---------------------------------------
