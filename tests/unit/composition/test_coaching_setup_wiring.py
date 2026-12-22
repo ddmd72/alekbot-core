@@ -2,6 +2,7 @@
 the toy type registered, over the store kit: a span written through the coaching tool moves the status mirror through
 the host's Passport writer (the write service's `on_spans`), and the workspace serves `client/` pages for a registered
 type's programme and none while no type is registered. Every value is invented."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -123,3 +124,32 @@ async def test_a_learning_project_with_no_course_keeps_its_spoken_note_and_is_re
     answer = await seen[0](world.host.call(tools={"learner_record"}), SLUG, "learner_record",
                            {"op": "lesson", "action": "open"}, world.today())
     assert answer.failed and REASON_NO_COURSE in answer.text and world.lessons() == []
+
+
+async def test_a_course_of_another_type_gets_no_lesson_desk_though_its_run_is_bound_to_a_programme():
+    from src.composition.coaching_setup import learning_lessons, learning_run_hooks
+    from src.domain.coaching_types.learning.lesson_texts import REASON_NO_COURSE
+    from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+    from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+    from tests.unit.coaching_types.learning.test_learning_records import REGISTRY as WITH_LEARNING
+    from tests.support.firestore_eval import EvalDb
+
+    class Reached(Exception):
+        """The desk asked the kernel something."""
+
+    class Sittings:
+        async def standing(self, run, box):
+            raise Reached
+
+    world = LessonWorld(EvalDb)
+    await world.begin()
+    seen = []
+    hooks = learning_run_hooks(world.words, None, learning_lessons(WITH_LEARNING, Sittings()))
+    for project_type in ("goal", "learning"):
+        await hooks.run_start(
+            replace(world.view, project_type=project_type),
+            ProjectRun(user_id=USER, owner_present=True, record=seen.append, context={SPOKEN_TURN_KEY: True},
+                       programme=SimpleNamespace(run=None, write=None)))
+    other, course = [await write(world.host.call(tools={"learner_record"}), SLUG, "learner_record",
+                                 {"op": "lesson", "action": "open"}, world.today()) for write in seen]
+    assert REASON_NO_COURSE in other.text and REASON_NO_COURSE not in course.text
