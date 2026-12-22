@@ -42,7 +42,7 @@ from .descriptor import TypeDescriptor
 from .extension.vocabulary import Attribute, Layer
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import ENGAGEMENT, PATTERNS
-from .names import UNDER_CHECK
+from .names import UNCHECKED, UNDER_CHECK
 from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
 from .references import cited_ids
 from .value_words import value_words
@@ -326,6 +326,8 @@ def plan_page(plan: PlanRecord, in_force: Optional[ValueRecord], findings: Seque
         state = f"in force ({in_force.envelope.id})"
         if in_force.fields.get(UNDER_CHECK):
             state += f", under the check of the programme plan's version {in_force.fields[UNDER_CHECK]}"
+        if in_force.fields.get(UNCHECKED):
+            state += ", unchecked: its plan check failed and is still owed"
     else:
         state = "not in force"
     body.extend(_wrapped(head, _plain(f"state: {state}")))

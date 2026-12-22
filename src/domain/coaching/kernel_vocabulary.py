@@ -33,7 +33,7 @@ from .names import (AGREED_DATES, AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRI
                     GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome, ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN,
                     LAST_RETURN, LIST_PREFIXES, ORDINARY, PATTERNS, PAUSES, PHASE, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES,
                     PROGRAMME_PLAN, PlanCheckStatus, Practice, ReplanMode, SETTING, SITUATIONS, SOURCE_KINDS,
-                    SpanKind, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult, WEEKDAYS)
+                    SpanKind, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult, WEEKDAYS)
 
 # The kernel's pages under `client/` (§5.3.3); a folder ends with `/`.
 KERNEL_PAGES: Tuple[str, ...] = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "sittings/",
@@ -74,7 +74,8 @@ _KNOWN_FIELDS = {
     FRAME: _one(FieldKind.ENUM, values_from=FROM_FRAMES),
     SETTING: _one(FieldKind.ENUM, values_from=FROM_SETTINGS),
     PROGRAMME_PLAN: _PLAN_IN_FORCE,
-    UNIT_PLAN_ATTR: _PLAN_IN_FORCE + (FieldSpec(UNDER_CHECK, FieldKind.INTEGER),),   # under_check: the plan's version
+    # under_check: the programme plan's version; unchecked: the unit plan's own check failed (§5.3.6 item 5).
+    UNIT_PLAN_ATTR: _PLAN_IN_FORCE + (FieldSpec(UNDER_CHECK, FieldKind.INTEGER), FieldSpec(UNCHECKED, FieldKind.FLAG)),
     UNIT: (FieldSpec("id"), FieldSpec("lineage"), FieldSpec("attempt", FieldKind.INTEGER),
            FieldSpec("kind", FieldKind.ENUM, values_from=FROM_UNIT_KINDS)),
     # `unit` and `attempt` are stamped by code: the lineage's failure count reads them (§5.4.3, concept §3.8).

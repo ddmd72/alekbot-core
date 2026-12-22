@@ -2,7 +2,7 @@
 (queries, a plan record, a type predicate over the projection) made once per item, before `prepare`, and handed to
 the write ops as `write_ops.PreRead`. Every read is made only for an item that needs it:
 
-- **the plan check** (a `plan`, a `set programme_plan`, a `set finding`): the `plan_check` document (its value's id
+- **the plan check** (a `plan`, a `set programme_plan`, a `set finding`, a `set plan_check`; `check_log_read.py`): the `plan_check` document (its value's id
   goes with the read: the commit answers `stale` when it, or a plan in force, changed in between, and the service
   reads again), the history of `plan_check`, every saved plan version and the history of both kinds' value in force
   (`CheckLog`), and the findings of client days from the oldest candidate's pending on (`records_on(plan_finding)`)
@@ -18,7 +18,7 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   day's sittings for `sitting:today`, and for a plan line the programme plan and unit plan in force, the unit and the
   frame, and the saved versions; a name that resolves to nothing is counted (`unresolved`);
 - **the gate windows** (a `set unit_result`): the unit attempt in force, from the log of `unit` and `unit_result`, and
-  its evidence by the type's `page_by`.
+  its evidence by the type's `page_by`; the log of `unit_result` too, for the lineage's misses (`unit_end.py`).
 
 A failed read raises: the write service answers the item as a store failure.
 
@@ -45,6 +45,7 @@ from ...domain.coaching.write_call import Op, WriteItem
 from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .check_log_read import oldest_first, read_check_log
 
 
 def _named(plans: Tuple[PlanRecord, ...], args: Mapping[str, Any]) -> Optional[PlanRecord]:
@@ -60,10 +61,6 @@ def _candidates(log: CheckLog, named: Tuple[Optional[str], Optional[str]]) -> Di
     wanted = {str(r.fields.get("plan")) for r in log.open_checks()} | {p for p in named if p}
     return {str(r.fields.get("plan")): r.fields.get("version") for r in log.pendings()
             if r.fields.get("plan") in wanted}
-
-
-def _oldest_first(records: Any) -> Tuple[ValueRecord, ...]:
-    return tuple(r for r in reversed(records) if isinstance(r, ValueRecord))
 
 
 def _names(raw: Any) -> Tuple[str, ...]:
@@ -84,7 +81,7 @@ class WriteReads:
         found: Dict[str, Any] = {}
         planning = item.op is Op.PLAN or (setting and attribute == PROGRAMME_PLAN)
         kind = str(args.get("kind") or "").strip() if item.op is Op.PLAN else PROGRAMME_PLAN
-        if planning or (setting and attribute == FINDING):
+        if planning or (setting and attribute in (FINDING, PLAN_CHECK_ATTR)):
             plans = (await self._store.plan_versions(run.user_id, run.slug)).records
             if setting and attribute == PROGRAMME_PLAN:
                 found["plan"] = _named(tuple(p for p in plans if p.plan_kind == PROGRAMME_PLAN), args)
@@ -97,7 +94,9 @@ class WriteReads:
             if kind == PROGRAMME_PLAN:
                 found["triggers"] = Triggers(await self._setting_changed(run))
         if setting and attribute == UNIT_RESULT:
-            found["windows"] = await self._windows(run, descriptor)
+            results = (await self._store.history(run.user_id, run.slug, UNIT_RESULT)).records
+            found["results"] = oldest_first(results)
+            found["windows"] = await self._windows(run, descriptor, results)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -105,14 +104,7 @@ class WriteReads:
 
     async def _check(self, run: CoachingRun, d: TypeDescriptor, plans: Tuple[PlanRecord, ...],
                      named: Tuple[Optional[str], Optional[str]]) -> Dict[str, Any]:
-        read = await self._store.read_projection(run.user_id, run.slug, (PLAN_CHECK_ATTR,))
-        value = read.docs[DocName(PLAN_CHECK_ATTR)].value()
-        forced = {}
-        for kind in (PROGRAMME_PLAN, UNIT_PLAN_ATTR):
-            forced[kind] = _oldest_first((await self._store.history(run.user_id, run.slug, kind)).records)
-        history = (await self._store.history(run.user_id, run.slug, PLAN_CHECK_ATTR)).records
-        log = CheckLog(d, _oldest_first(history), {p.envelope.id: p for p in plans}, forced)
-        check_id = value.envelope.id if value is not None else None
+        log, check_id = await read_check_log(self._store, run.user_id, run.slug, d, plans)
         candidates = _candidates(log, named)
         if not candidates:
             return {"checks": log, "check_id": check_id}
@@ -155,11 +147,11 @@ class WriteReads:
                 holding.append(milestone.id)
         return tuple(holding)
 
-    async def _windows(self, run: CoachingRun, d: TypeDescriptor) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+    async def _windows(self, run: CoachingRun, d: TypeDescriptor,
+                       results: Tuple[Any, ...]) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
         units = (await self._store.history(run.user_id, run.slug, UNIT)).records
         if not units:
             return ()
-        results = (await self._store.history(run.user_id, run.slug, UNIT_RESULT)).records
         attempt = unit_attempts(units, results)[-1]
         evidence = (await self._store.evidence_since(run.user_id, run.slug, attempt.since[0])).records
         return tuple(gate_window_ids(attempt, evidence, d.views.page_by, d).items())

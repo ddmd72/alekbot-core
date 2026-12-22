@@ -14,7 +14,10 @@ on every run's path, reads no log (§5.2.5) and has a simpler rule of its own (t
 | its scope | K and F when M is `first_plan`; K alone otherwise |
 | what it holds back | a version V of its scope that has no check of its own, while C is the newest check holding V (`holding`: open, in V's scope, not released): V comes into force only as W or derived from W, past I7 on C's findings. Accepted limit, one pass per milestone: a V saved while C was open is no milestone version, so once C itself passed, V comes into force on the coach's write though no check saw it; a newer check's pass is not C's pass (next row) |
 | an abandoned version | C is released for V once a newer check whose scope covers V was passed, when V was saved after that newer check's pending record (a `first_plan` check only by a check on a plan of its own frame; `released`, given V's own instant): it then holds V back no more, and blocks no type milestone of V's save; a version saved before that check stays held, since no check saw it; C's findings stay answerable, and a version that descends from W stays gated by C (the parent's check). Known limit, only after a derivation across frames: a version of frame G derived from another frame's checked plan can come into force through that plan's check while G's own `first_plan` check stays open; G's next plain revision is then held by it, until its findings are answered and its version, or one derived from it, comes in, or a later check on a plan of G passes |
-| what closes it | W, or a version derived from W, comes into force after C's pending record (`CheckLog.passed_by`, over the history of K's value in force); nothing else: another plan in force passes no check |
+| what closes it | W, or a version derived from W, comes into force after C's pending record (`CheckLog.passed_by`, over the history of K's value in force), and not `unchecked` (the row below); nothing else: another plan in force passes no check |
+| its run | the checker's task (`check_run.py`): the pending record is queued; the result is C's findings and `findings_in`, by the engine, in one transaction, or `failed` once the queue's deliveries are spent (`failures` counts them over every round); the coach's `status=retry` queues a failed check again, and one whose run was lost (no result since an earlier client day) |
+| a check nobody waits for | C is not run, and a late result of it is dropped, once a newer check whose scope covers W is opened (`check_run.superseded`): that one is the current check, and W was given up for its version |
+| a failed check | holds back what C holds, the answer naming the failure and the retry; for K `unit_plan`, a version derived from W comes into force on the coach's write marked `unchecked` (concept §3.5, §4.5). That value closes nothing: C stays open and is retried. Code ends the mark, writing the value again without it, which closes C: with the result when it has no finding, else with the last answer when none was accepted; an accepted finding asks for a revision that cites it |
 | a second frame | a `first_plan` check of frame G is another scope: it holds back G's versions only, F's plan in force closes it not |
 | a unit-plan milestone | a check of kind `unit_plan`, scope the kind; none fires while the frame in force has no programme plan in force and an open programme check of its scope: the first unit then runs `under_check` of that check (PP-34) |
 | a derived version V | its own check first (when V was queued), then the newest check holding V, then the parent's: `derived_from` followed through versions of V's kind to the nearest one that has a check of its own, that check when not passed (`ancestor_check`; a loop ends the walk); with none, V comes into force on the coach's write (concept §4.5) |
@@ -42,7 +45,8 @@ a revision of a settled plan in force comes into force, names no gate):
 **I7 at coming into force** (`gate_of`, `in_force_problem`): the gate passes only if its check's findings are in
 (status `findings_in` or `answered`) for the version or the one it derives from, every finding is answered (`finding`
 keyed by its id, `accepted` or `rejected`) and every accepted one is cited (by its id or as `finding:<id>`). Otherwise
-the version is kept, not in force, and the answer says why.
+the version is kept, not in force, and the answer says why. A unit plan whose check failed comes in `unchecked` instead
+(`failed_gate`; the table's row).
 
 **`under_check`** (item 5; `frame_check`): the frame in force is the `frame` value, else the frame of the programme
 plan in force (`frame_in_force`). While it has no programme plan in force (with no frame known: while none is), a
@@ -66,9 +70,12 @@ Public interface:
     frame_in_force(frame, programme_in_force, plans) -> Optional[str]
     milestone_kind(descriptor, milestone) -> Optional[str]
     Triggers(setting_changed)                           what the write service read of a kernel milestone's trigger
+    held_milestones(pending) -> tuple of milestone ids  every milestone that held at a pending record's save
     milestones_at_save(log, plan, doc_of, holding, triggers, frame) -> tuple of milestone ids
     gate_of(log, plan) -> Optional[str]                 the plan whose check gates `plan`
     in_force_problem(plan_id, derived_from, cites, check) -> Optional[str]
+    failed_gate(plan, check) -> bool                    a unit plan that comes into force `unchecked`
+    passes_check(value, plans, plan_id) -> bool         whether a value in force is of a check's version, or derived
     second_unit_problem(unit_plan, unit, for_) -> Optional[str]
     MarkEnd, mark_end(log, marked, plan) -> MarkEnd
     answered_exit(check, descriptor, passed) -> Optional[Anchor]
@@ -83,8 +90,8 @@ from . import coaching_tool_texts as texts
 from .anchors import Anchor
 from .descriptor import TypeDescriptor
 from .envelope import Envelope
-from .names import (BOUND_FOR, INTAKE, KERNEL_MILESTONES, LAST_REPLAN, PLATEAU, PROGRAMME_PLAN, UNDER_CHECK,
-                    FindingAnswer, PlanCheckStatus)
+from .names import (BOUND_FOR, INTAKE, KERNEL_MILESTONES, LAST_REPLAN, PLATEAU, PROGRAMME_PLAN, UNCHECKED,
+                    UNDER_CHECK, UNIT_PLAN_ATTR, FindingAnswer, PlanCheckStatus)
 from .projection import ProjectionDoc
 from .records import PlanFinding, PlanRecord, ValueRecord
 from .references import cited_findings
@@ -137,6 +144,16 @@ class CheckState:
     def findings_in(self) -> bool:
         return self._field("status") in _SET_IN
 
+    @property
+    def failed(self) -> bool:
+        return self._field("status") == PlanCheckStatus.FAILED.value
+
+    @property
+    def failures(self) -> int:
+        """How many times the checker failed on this check, over every round."""
+        failures = self._field("failures")
+        return failures if isinstance(failures, int) else 0
+
     def checked(self) -> Tuple[PlanFinding, ...]:
         """This check's findings: those naming its plan and version."""
         return tuple(f for f in self.findings if f.plan == self.plan and f.version == self.version)
@@ -174,13 +191,15 @@ def check_state(plan_check: ProjectionDoc, findings: Iterable[PlanFinding] = (),
 def _passing_value(plan: str, since: Instant, values: Iterable[ValueRecord],
                   plans: Mapping[str, PlanRecord]) -> Optional[ValueRecord]:
     """The first value in force, after `since` (a check's pending record), of the checked `plan` or of a version
-    derived from it: the value that passed the check, or None while it is open. `values` is the history of the
-    kind's value in force, any order."""
-    passed = [v for v in values if _when(v.envelope) > since and _of(v, plans, plan)]
+    derived from it: the value that passed the check, or None while it is open (an `unchecked` value passes none).
+    `values` is the history of the kind's value in force, any order."""
+    passed = [v for v in values if _when(v.envelope) > since and not v.fields.get(UNCHECKED)
+              and passes_check(v, plans, plan)]
     return min(passed, key=lambda v: _when(v.envelope), default=None)
 
 
-def _of(value: ValueRecord, plans: Mapping[str, PlanRecord], plan: str) -> bool:
+def passes_check(value: ValueRecord, plans: Mapping[str, PlanRecord], plan: str) -> bool:
+    """Whether the plan `value` brought into force is the checked `plan` or a version derived from it."""
     named = str(value.fields.get("plan") or "")
     saved = plans.get(named)
     return named == plan or (saved is not None and saved.derived_from == plan)
@@ -310,7 +329,7 @@ def milestone_kind(descriptor: TypeDescriptor, milestone: str) -> Optional[str]:
     return declared.checks if declared is not None else None
 
 
-def _held(record: ValueRecord) -> Tuple[str, ...]:
+def held_milestones(record: ValueRecord) -> Tuple[str, ...]:
     """Every milestone that held at a pending record's save: the one it names, then the others (`held`)."""
     held = record.fields.get("held")
     others = tuple(str(h) for h in held) if isinstance(held, (list, tuple)) else ()
@@ -349,12 +368,12 @@ def milestones_at_save(log: CheckLog, plan: PlanRecord, doc_of: Callable[[str], 
             trigger = found[milestone]
             if milestone in off or trigger is None or not any(t < trigger for t in before):
                 continue                # no programme plan before it: the first intake, the first plan's setting
-            last = max((_when(r.envelope) for r in log.pendings() if milestone in _held(r)), default=None)
+            last = max((_when(r.envelope) for r in log.pendings() if milestone in held_milestones(r)), default=None)
             if last is None or trigger > last:
                 held.append(milestone)
     elif log.frame_check(frame, saved) is not None:
         return ()                       # the first unit plan runs under the frame's programme check (PP-34)
-    blocked = {m for r in log.holding(kind, plan.for_, saved) for m in _held(r)}
+    blocked = {m for r in log.holding(kind, plan.for_, saved) for m in held_milestones(r)}
     types = [m.id for m in d.steps.milestones if m.checks == kind and m.id in holding]
     held += [m for m in types if m not in blocked]
     # A pending record names every type milestone that holds, so its checker reads them all and none fires again
@@ -375,6 +394,8 @@ def gate_of(log: CheckLog, plan: PlanRecord) -> Optional[str]:
 def in_force_problem(plan_id: str, derived_from: Optional[str], cites: Tuple[str, ...],
                      check: CheckState) -> Optional[str]:
     """Why a version may not come into force past `check` (I7), or None."""
+    if check.failed:
+        return texts.i7_failed(check.plan, check.version, check.failures, plan_id)
     if check.plan not in (plan_id, derived_from) or not check.findings_in:
         return texts.i7_no_findings(check.plan, check.version, plan_id)
     unanswered = check.unanswered()
@@ -385,6 +406,13 @@ def in_force_problem(plan_id: str, derived_from: Optional[str], cites: Tuple[str
     if uncited:
         return texts.i7_uncited(uncited)
     return None
+
+
+def failed_gate(plan: PlanRecord, check: CheckState) -> bool:
+    """Whether `plan` comes into force `unchecked` past `check`: a unit plan derived from the version whose check
+    failed (concept §3.5, §4.5). The checked version itself has no way in later: a unit plan comes into force only
+    as it is saved (§5.3.6 item 4), when its check is still pending."""
+    return plan.plan_kind == UNIT_PLAN_ATTR and check.failed and check.plan == plan.derived_from
 
 
 def second_unit_problem(unit_plan: Optional[ValueRecord], unit: Optional[ValueRecord], for_: str) -> Optional[str]:

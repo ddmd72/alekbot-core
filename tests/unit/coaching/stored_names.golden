@@ -422,6 +422,7 @@ field:unit id
 field:unit kind
 field:unit lineage
 field:unit_plan plan
+field:unit_plan unchecked
 field:unit_plan under_check
 field:unit_plan version
 field:unit_result attempt

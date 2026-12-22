@@ -14,8 +14,9 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
 - **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
   scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
 - **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's, and so is the
-  plan check (`plan_check`: code writes it pending at a milestone, and I7 reads it, so a coach write could open or close
-  a check; the coach's re-queue after a failure, `status=retry`, X11, is P15's); a programme plan comes into force by
+  plan check (`plan_check`: code writes it pending at a milestone and the checker's task its result, and I7 reads it,
+  so a coach write could open or close a check; one form is the coach's, the re-queue after a failure,
+  `status=retry`, X11: `check_run.retry_target`); a programme plan comes into force by
   `set programme_plan` naming a saved version or by `plan … in_force`, a unit plan only by the latter (§5.3.6 item 4);
   a span's end day, a unit result's stamped unit and attempt and the version of a plan in force are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,

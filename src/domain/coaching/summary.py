@@ -4,7 +4,8 @@ records on every run of a coaching project and never stored. Pure: stdlib and do
 What it holds, by run kind (the kernel's sections; a type's sections follow, each within its byte budget):
 - **chat**: the anchor lines first (an open sitting of a `held` box, then each step at work that has a skill: whether
   its text is in this generation, from the skill names the host saw), the header, the re-run note on a turn's later
-  attempt, the position (phase, bound for, unit, attempt), the next line whole while a unit is in progress, the open
+  attempt, the position (phase, bound for, unit, attempt), the failed line while the plan check in force failed or
+  its run was lost (P15, from the projection alone; the agenda takes it over in P19), the next line whole while a unit is in progress, the open
   sittings, the progress section of each step at work, the with-client lines (open wishes, direction, engagement),
   what is coming up (dated entries from today on), today, the ids in force, the policies in force (every switch a
   text reads, `reader: text`) and the count of records this version cannot show;
@@ -46,8 +47,9 @@ from typing import Any, List, Mapping, Optional, Tuple
 from . import summary_texts as texts
 from .descriptor import TypeDescriptor
 from .facts import Facts
+from .check_run import overdue
 from .names import (AGREED_DATES, BOUND_FOR, COMMON_TEXT, DIRECTION, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED,
-                    PAUSES, PHASE, PLAN_CHECK, PROGRAMME_PLAN, SITUATIONS, UNIT, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus,
+                    PAUSES, PHASE, PLAN_CHECK, PROGRAMME_PLAN, SITUATIONS, UNCHECKED, UNIT, UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus,
                     GoalOutcome)
 from .plan_check import CheckState
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
@@ -148,6 +150,16 @@ def _check_row(check: Optional[CheckState]) -> List[str]:
     return [texts.progress_exit_findings(len(findings) - len(check.unanswered()), len(findings))]
 
 
+def _check_failed(inp: SummaryInput) -> str:
+    """The line of a plan check nothing but the coach's retry will make: it failed, or its run was lost."""
+    check = inp.check
+    if check is None or check.value is None:
+        return ""
+    if check.failed:
+        return texts.plan_check_failed(check.plan, check.version, check.failures)
+    return texts.plan_check_lost(check.plan, check.version) if overdue(check.value, inp.facts.day) else ""
+
+
 def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     since = step_exit(inp.facts.anchors, step, inp.descriptor)
     items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since)
@@ -218,6 +230,7 @@ def _ids(inp: SummaryInput) -> List[str]:
         value = facts.value(name)
         if value is not None:
             extra = f" under_check v{value.fields['under_check']}" if value.fields.get("under_check") else ""
+            extra += " unchecked" if value.fields.get(UNCHECKED) else ""
             parts.append(f"{name} {value.fields.get('plan')} v{value.fields.get('version')}{extra}")
     unit = facts.value(UNIT)
     if unit is not None:
@@ -353,6 +366,9 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     head = [texts.position_line(str(_one(facts, PHASE) or texts.NONE), str(bound or texts.NONE),
                                 str(unit.fields.get("id")) if unit else texts.NONE,
                                 str(unit.fields.get("attempt")) if unit else texts.NONE)]
+    failed = _check_failed(inp)
+    if failed:
+        head.append(failed)
     if inp.unit_in_progress:
         if inp.next_line is None:
             head.append(texts.NO_NEXT_LINE)

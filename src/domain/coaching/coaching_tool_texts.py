@@ -34,7 +34,10 @@ COACHING_DESCRIPTION: Final[str] = (
     "marks the check pending, the check's findings arrive as records, you answer each finding with set on the "
     "attribute finding, keyed by the finding's id, and a revision cites the findings it accepted. Until every finding "
     "is answered and the accepted ones are cited, the version stays out of force, and the answer says what is "
-    "missing.")
+    "missing. A check can fail to be made; the summary says so, and nothing else asks for it again: set plan_check "
+    "with the single field status retry queues it once more. Until it is made a programme plan stays out of force, "
+    "and a unit plan derived from the checked version comes into force marked unchecked, a mark code takes off when "
+    "the check asks nothing more of it.")
 
 PARAMS: Final = {
     "step": ("The step every item of this call is written by: a step the programme runs. It becomes each record's "
@@ -187,6 +190,23 @@ def i7_no_findings(checked: str, version: object, plan: str) -> str:
             f"from; the version is kept out of force until they are, and are answered")
 
 
+def i7_failed(checked: str, version: object, failures: int, plan: str) -> str:
+    return (f"the plan check of {checked} version {version} was not made: the checker failed {failures} times; ask "
+            f"for it again with set on plan_check, status retry, and {plan} is kept out of force until its findings "
+            f"are in and answered; a unit plan derived from {checked} may come into force unchecked meanwhile")
+
+
+CHECK_RETRY_ONLY: Final[str] = ("plan_check is written by code, all but one write: set plan_check with the single "
+                                "field status retry, no key, asks for a check that failed once more")
+CHECK_NOT_FAILED: Final[str] = ("no plan check asks to be made again: none failed, and one queued today is still "
+                                "under way; its findings arrive on their own")
+
+
+def check_retry(plan: str, version: object, record_id: str) -> str:
+    return (f"the plan check of {plan} version {version} is queued again ({record_id}); its findings arrive as "
+            f"records")
+
+
 def i7_unanswered(findings: Sequence[str]) -> str:
     return (f"findings not answered yet: {_listed(findings)}; answer each with set on finding, keyed by its id, "
             f"status accepted or rejected, then bring the version into force")
@@ -195,6 +215,11 @@ def i7_unanswered(findings: Sequence[str]) -> str:
 def i7_uncited(findings: Sequence[str]) -> str:
     return (f"accepted findings not cited by this version: {_listed(findings)}; save a revision, derived from the "
             f"checked version, that takes them in and cites them, and bring that one into force")
+
+
+def unit_part_missing(result: str) -> str:
+    what = "the part the gate was not met on" if result == "not_met" else "the part that was not run"
+    return f"a unit_result of {result} names in part {what}; the next unit plan carries it"
 
 
 def second_unit(running: str) -> str:
@@ -288,8 +313,12 @@ def plan_what(kind: str, for_: str, version: int) -> str:
     return f"{kind} for {for_}, version {version},"
 
 
-def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0) -> str:
+def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,
+                  unchecked: bool = False) -> str:
     tail = "; in force"
+    if unchecked:
+        tail += (" marked unchecked: its plan check failed and is still owed; ask for it with set on plan_check, "
+                 "status retry")
     if under_check:
         tail += f" under the check of the programme plan's version {under_check}"
     if unit:
@@ -321,6 +350,26 @@ def replan_tail(entry: str) -> str:
 
 def mark_ended_tail(unit_plan: str) -> str:
     return f"; the unit plan in force ({unit_plan}) runs under it now, no longer under check"
+
+
+UNCHECKED_ENDED: Final[str] = ("; every finding of its plan check is answered and none was accepted, so the unit plan "
+                               "in force is no longer marked unchecked")
+
+
+def unit_end_tail(result: str, part: str, unit: str, misses: int) -> str:
+    """What follows a unit's result (kernel concept 3.8, PP-28)."""
+    if result == "unscored":
+        return (f"; the gate of unit {unit} was not scored on {part}: run it once more; an unscored gate counts as no "
+                f"miss")
+    if misses == 1:
+        return f"; unit {unit} missed its gate on {part}: plan the unit again, carrying that part"
+    if misses == 2:
+        return (f"; unit {unit} missed its gate a second time in a row, now on {part}: this goes to review before the "
+                f"unit is planned again")
+    if misses > 2:
+        return (f"; unit {unit} missed its gate {misses} times in a row, now on {part}: the plan it stands in is what "
+                f"to change, so add a replan_trigger naming the unit and the part")
+    return ""
 
 
 def uncited_tail(windows: Sequence[str]) -> str:
