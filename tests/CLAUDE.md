@@ -260,7 +260,9 @@ Several of these checks are `slow` (they parse all of `src/`).
 `test_arch_coaching_wall.py`, `test_arch_coaching_no_type_literal.py` and `test_arch_no_import_cycles.py` (COACHING_PLATFORM_RFC §7.1-7.3)
 read imports through `tests/support/arch_imports.py`, the collector REQ-ARCH uses. Where the kernel and the types live, and
 the Learning list, is `tests/support/coaching_wall.py`: a PR that deletes a listed module or moves it under `coaching_types/`
-deletes its line there (the list only shrinks; a listed module that is gone fails). The cycle allowlist only shrinks too:
+deletes its line there (the list only shrinks; a listed module that is gone fails). Rule 3 (no file outside `src/composition/`, its own
+type's folders and `tests/` imports a type package; `scripts/` included) has no allowlist: a host file that needs a
+type's behaviour gets it through a hook of `src/domain/coaching_hooks.py` that composition fills. The cycle allowlist only shrinks too:
 a cycle that is gone or smaller fails until its line is deleted or replaced.
 
 ## Mutation check: the weekly run
