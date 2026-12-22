@@ -1484,15 +1484,15 @@ async def test_a_close_releases_the_tutor_binding_that_names_the_project_and_no_
     await users.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com"))
     await world.existing(bound_channel=P2)
     from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
-    tutor = TutorBindingService(users)      # the binding's own reads, over the same user records
+    tutor = TutorBindingService(users)      # the binding's own writes, over the same user records
     await tutor.bind("u1", "palavras")
     assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
-    assert await tutor.bound_project("u1") == "palavras"          # bound elsewhere: this close leaves it
+    assert (await users.get_user("u1")).tutor_project == "palavras"    # bound elsewhere: this close leaves it
 
     await world.store.reopen_project("u1", SLUG)
     assert (await tutor.bind("u1", SLUG)).previous == "palavras"
     assert (await world.service.close_project("u1", SLUG, "reached", channel_id=None)).done
-    assert await tutor.bound_project("u1") is None
+    assert (await users.get_user("u1")).tutor_project is None
 
 
 async def test_a_failed_tutor_release_is_logged_and_the_close_stands(world, monkeypatch, caplog):
