@@ -1,17 +1,18 @@
-"""`domain/lesson_call`: the kept lesson call's payload (built, capped, read back strictly), its lines for the Cabinet
+"""`domain/coaching_types/learning/lesson_call`: the kept lesson call's payload (built, capped, read back strictly), its
+lines for the Cabinet
 card, its span and its type's policy (decisions/lesson_calls_in_owner_inbox.md)."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.domain.lesson_call import (
+from src.domain.coaching_types.learning.lesson_call import (
     LESSON_CALL_KEEP, LESSON_CALL_POLICY, MAX_LESSON_CALL_BYTES, LessonCall, LessonCallTooLarge, call_span,
     lesson_call_payload, payload_hash, with_title,
 )
 from src.domain.owner_inbox_cabinet_view import InboxCardLine, Speaker
 from src.domain.owner_inbox_policy import InboxSchedule, Provenance
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_lesson_opening import LessonOpening
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from src.domain.voice_mode import VoiceMode
 
 UTC = timezone.utc

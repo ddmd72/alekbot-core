@@ -285,11 +285,11 @@ def _tree(root: Path, files: Dict[str, str]) -> Path:
     return root
 
 
-# A small invented layout: the kernel, two type packages, one host file and one Learning-list module.
+# A small invented layout: the kernel, three type packages (Learning's with one module), one host file.
 BASE = {
     "src/__init__.py": "",
     "src/domain/__init__.py": "",
-    "src/domain/word_schedule.py": "STEP_DAYS = (1, 4)\n",
+    "src/domain/coaching_types/learning/word_schedule.py": "STEP_DAYS = (1, 4)\n",
     "src/domain/coaching/__init__.py": "",
     "src/domain/coaching/records.py": "class Record: ...\n",
     "src/domain/coaching/api.py": "from .records import Record\n\n__all__ = [\"Record\"]\n",
@@ -321,18 +321,21 @@ def test_a_clean_synthetic_tree_passes_every_rule(tmp_path, rule):
 
 
 @pytest.mark.parametrize("rel,text", [
-    ("src/domain/coaching/merge.py", "from src.domain import word_schedule\n"),
-    ("src/domain/coaching/merge.py", "from src.domain.word_schedule import STEP_DAYS\n"),
+    ("src/domain/coaching/merge.py", "from src.domain.coaching_types.learning import word_schedule\n"),
+    ("src/domain/coaching/merge.py", "from src.domain.coaching_types.learning.word_schedule import STEP_DAYS\n"),
     ("src/domain/coaching/merge.py", "from src.domain.coaching_types.toy import vocabulary\n"),
     ("src/domain/coaching/merge.py", "import src.domain.coaching_types\n"),
-    ("src/domain/coaching/merge.py", "def f():\n    from src.domain import word_schedule\n"),
-    ("src/domain/coaching/merge.py", "import importlib\nM = importlib.import_module('src.domain.word_schedule')\n"),
+    ("src/domain/coaching/merge.py", "def f():\n    from src.domain.coaching_types.learning import word_schedule\n"),
+    ("src/domain/coaching/merge.py",
+     "import importlib\nM = importlib.import_module('src.domain.coaching_types.learning.word_schedule')\n"),
     ("src/domain/coaching/merge.py", "M = __import__('src.domain.coaching_types.toy')\n"),
     ("src/services/coaching/day_task.py", "from src.services.tutor_call_service import TutorCallService\n"),
-    ("src/infrastructure/coaching/coaching_tool.py", "from src.domain.course_map import CourseMap\n"),
-    ("src/ports/coaching_store_port.py", "from src.domain.learning_silence import QUIET_DAYS\n"),
+    ("src/infrastructure/coaching/coaching_tool.py",
+     "from src.domain.coaching_types.learning.course_map import CourseMap\n"),
+    ("src/ports/coaching_store_port.py",
+     "from src.domain.coaching_types.learning.learning_silence import QUIET_DAYS\n"),
     ("src/adapters/firestore_coaching_store.py", "from src.domain.coaching_types.toy import vocabulary\n"),
-    ("src/domain/coaching_hooks.py", "from src.domain import word_schedule\n"),
+    ("src/domain/coaching_hooks.py", "from src.domain.coaching_types.learning import word_schedule\n"),
     ("src/agents/coaching_plan_checker_agent.py", "from src.domain.coaching_types.toy import vocabulary\n"),
 ])
 def test_rule1_fails_when_the_kernel_imports_a_type_or_learning(tmp_path, rel, text):
@@ -341,15 +344,17 @@ def test_rule1_fails_when_the_kernel_imports_a_type_or_learning(tmp_path, rel, t
 
 
 def test_rule1_skips_type_checking_imports_and_reads_their_else(tmp_path):
-    guarded = ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.domain import word_schedule\n")
+    guarded = ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
+               "    from src.domain.coaching_types.learning import word_schedule\n")
     assert rule1(_with(tmp_path, {"src/domain/coaching/merge.py": guarded})) == []
     with_else = guarded + "else:\n    from src.domain.coaching_types.toy import vocabulary\n"
     assert len(rule1(_with(tmp_path, {"src/domain/coaching/merge.py": with_else}))) == 1
 
 
 def test_rule1_ignores_files_outside_the_kernel(tmp_path):
-    root = _with(tmp_path, {"src/domain/coaching_extra.py": "from src.domain import word_schedule\n",
-                            "src/services/coaching_types/toy/words.py": "from src.domain import word_schedule\n"})
+    root = _with(tmp_path, {
+        "src/domain/coaching_extra.py": "from src.domain.coaching_types.learning import word_schedule\n",
+        "src/services/coaching_types/toy/words.py": "from src.domain.coaching_types.learning import word_schedule\n"})
     assert rule1(root) == []
 
 
@@ -413,7 +418,8 @@ def test_rule4_lets_the_engine_read_through_the_port_and_the_contact_service(tmp
     {"src/domain/coaching_types/toy/steps.py": "from src.domain.coaching import api\n\nX = api.Hidden\n"},
     {"src/domain/coaching_types/toy/steps.py": "from src.domain.coaching import api as k\n\nX = k.Hidden\n"},
     {"src/domain/coaching_types/toy/steps.py": "import src.domain.coaching.api\n\nX = src.domain.coaching.api.Hidden\n"},
-    {"src/domain/coaching/api.py": ("from .records import Record\nfrom src.domain.word_schedule import STEP_DAYS\n\n"
+    {"src/domain/coaching/api.py": ("from .records import Record\n"
+                                    "from src.domain.coaching_types.learning.word_schedule import STEP_DAYS\n\n"
                                     "__all__ = [\"Record\", \"STEP_DAYS\"]\n")},
     {"src/domain/coaching/api.py": "from .records import Record\n"},
     {"src/domain/coaching/api.py": "from .records import Record\n\n__all__ = sorted([\"Record\"])\n"},
@@ -482,7 +488,8 @@ TOY_RULES = ("from __future__ import annotations\nfrom datetime import date\n"
     (PLUG_IN_FILE, PLUG_IN_LOADER.replace(".ledger_rules", ".views")),
     (PLUG_IN_FILE, PLUG_IN_LOADER + "M = importlib.import_module(NAME)\n"),
     ("src/adapters/other_loader.py", PLUG_IN_LOADER),
-    ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "from src.domain import word_schedule\n"),
+    ("src/domain/coaching_types/toy/ledger_rules.py",
+     TOY_RULES + "from src.domain.coaching_types.learning import word_schedule\n"),
     ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "import yaml\n"),
     ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "from src.domain.coaching.api import Record\n"),
     ("src/domain/coaching_types/toy/ledger_rules.py", TOY_RULES + "import importlib\nM = importlib.import_module(N)\n"),

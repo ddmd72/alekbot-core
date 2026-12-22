@@ -207,12 +207,12 @@ async def learner():
 
 class TestTheLearnerRecord:
     async def _record(self, world, args: dict, today: date = TODAY):
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         call = world.call(tools={LEARNER_RECORD_TOOL})
         return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, today)
 
     async def test_a_word_and_its_result_are_written_by_kind_and_the_workspace_may_not_write_the_file(self, learner):
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         added = await self._record(learner, {"kind": "word", "op": "add", "word": "das Haus", "meaning": "the house"})
         assert not added.failed, added.text
         passed = await self._record(learner, {"kind": "word", "op": "update", "id": "W1", "result": "pass"})
@@ -248,7 +248,7 @@ class TestTheTopicMap:
     nothing."""
 
     async def _record(self, world, args: dict, origin: str = "chat"):
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         call = world.call(origin=origin, tools={LEARNER_RECORD_TOOL})
         return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
 
@@ -262,7 +262,7 @@ class TestTheTopicMap:
         assert fourth.failed and "B1 already has three new phrases today" in fourth.text
         unknown = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 5", "block": "B2"})
         assert unknown.failed and "B2 is not a block of topics.md" in unknown.text
-        from src.domain.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+        from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
         call = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 6", "block": "B1"},
                                   origin=TUTOR_CALL_RUN_ORIGIN)
         assert not call.failed and call.text.endswith(" · B1 · call")
@@ -283,7 +283,7 @@ class TestThePhraseSheet:
     JOURNAL_FILE = f"projects/{LEARNING_SLUG}/journal.md"
 
     async def _record(self, world, args: dict):
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         call = world.call(tools={LEARNER_RECORD_TOOL})
         return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
 
@@ -316,7 +316,7 @@ class TestThePhraseSheet:
         assert not (await self._record(learner, {"kind": "block", "op": "add", "topic": "Topic one",
                                                  "name": "Block two"})).failed
         empty = await self._record(learner, {"op": "send_sheet", "scope": "block", "block": "B2"})
-        from src.domain.learner_record_texts import SHEET_EMPTY
+        from src.domain.coaching_types.learning.learner_record_texts import SHEET_EMPTY
         assert not empty.failed and empty.text == SHEET_EMPTY
         assert empty.delivery_items == ()
 
@@ -329,7 +329,7 @@ class TestTheSheetOnlyOnAChatTurn:
     JOURNAL_FILE = f"projects/{LEARNING_SLUG}/journal.md"
 
     async def _record(self, world, args: dict, origin: str = "chat"):
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         call = world.call(origin=origin, tools={LEARNER_RECORD_TOOL})
         return await world.service.catalogue_record(call, LEARNING_SLUG, LEARNER_RECORD_TOOL, args, TODAY)
 
@@ -343,7 +343,7 @@ class TestTheSheetOnlyOnAChatTurn:
     @pytest.mark.parametrize("origin", ["background:tutor_call", "background:learning_clock", "voice:send_to_chat"])
     async def test_a_sheet_on_a_run_no_chat_handler_delivers_is_a_tool_error_with_no_file_and_no_row(self, learner,
                                                                                                    origin):
-        from src.domain.learner_record_texts import SHEET_NOT_IN_CHAT
+        from src.domain.coaching_types.learning.learner_record_texts import SHEET_NOT_IN_CHAT
         await self._lesson(learner)
         refused = await self._record(learner, {"op": "send_sheet", "scope": "lesson"}, origin=origin)
         assert refused.failed and refused.text == SHEET_NOT_IN_CHAT and refused.text.startswith("Tool error:")
@@ -369,7 +369,7 @@ class TestTheRoundsDirectionFollowsTheProjectsMode:
     async def _round(self, mode, use):
         from datetime import datetime, timezone
 
-        from src.domain.learner_record_texts import LEARNER_RECORD_TOOL
+        from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
         from src.domain.project_mode import ProjectModeEntry
         world = World()
         world.service = WorkspaceService(world.store, registry_ledger=world.guard.ledger_for,

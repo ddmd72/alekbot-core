@@ -1,10 +1,11 @@
-"""The word clock (`domain/word_schedule.py`): steps 1/4/10/25/60/150, a fail's recheck and two steps down, nothing
+"""The word clock (`domain/coaching_types/learning/word_schedule.py`): steps 1/4/10/25/60/150, a fail's recheck and two
+steps down, nothing
 leaving review, and the round `due_today` composes."""
 from datetime import date, timedelta
 
 import pytest
 
-from src.domain.word_schedule import (
+from src.domain.coaching_types.learning.word_schedule import (
     LAST_STEP,
     NEW_STEP,
     ROUND_CAP,

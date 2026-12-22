@@ -1,4 +1,5 @@
-"""`learnt_phrases` (`domain/voice_learnt_phrases.py`): the learnt list drawn at call start from the project's files
+"""`learnt_phrases` (`domain/coaching_types/learning/voice_learnt_phrases.py`): the learnt list drawn at call start from
+the project's files
 (every word not dropped with a result, the weakest first, capped), its config round trip, and the relay's answer:
 at most twelve, filtered by topic and days, a phrase given once per call, a note for each empty case. The files are
 written by the tool that writes them in production."""
@@ -9,9 +10,9 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.voice_learnt_phrases import (
+from src.domain.coaching_types.learning.voice_learnt_phrases import (
     ALL_GIVEN,
     ANSWER_CAP,
     BAD_DAYS,

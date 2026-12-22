@@ -13,9 +13,9 @@ from src.domain.drive_connection import DriveConnection
 from src.domain.drive_user_settings import DriveUserSettings
 from src.domain.language import LanguageCode
 from src.domain.notification import NotificationChannel
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_call_review_texts import MUST_SAY_HEADING
-from src.domain.tutor_lesson_opening import LessonOpening
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING
+from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from src.domain.ui_messages import StatusType, UIMessage
 from src.domain.user import UserBotConfig, UserProfile
 from src.domain.voice_mode import VoiceMode

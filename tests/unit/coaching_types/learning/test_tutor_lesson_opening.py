@@ -1,9 +1,10 @@
-"""`LessonOpening` (`domain/tutor_lesson_opening.py`): the record a tutor call's opening list is kept as, read back
+"""`LessonOpening` (`domain/coaching_types/learning/tutor_lesson_opening.py`): the record a tutor call's opening list is
+kept as, read back
 whole or not at all."""
 import pytest
 
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_lesson_opening import LessonOpening
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 
 OPENING = LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"), MustSayWord("W3", "die Katze")))
 

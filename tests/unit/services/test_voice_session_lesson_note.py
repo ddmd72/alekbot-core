@@ -1,4 +1,5 @@
-"""A tutor call's `lesson_note` (domain/voice_lesson_note.py): the relay answers it at once with "ok", before anything
+"""A tutor call's `lesson_note` (domain/coaching_types/learning/voice_lesson_note.py): the relay answers it at once with
+"ok", before anything
 else, never delegates it and never starts a response for it; the note is kept on the call and reaches the page as a
 `note` line. A response that only wrote a note owes the caller a reply; one that spoke owes nothing."""
 import asyncio
@@ -6,7 +7,7 @@ import json
 from typing import List
 from unittest.mock import AsyncMock, MagicMock
 
-from src.domain.voice_lesson_note import LESSON_NOTE
+from src.domain.coaching_types.learning.voice_lesson_note import LESSON_NOTE
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.ports.realtime_session_port import RealtimeSessionEvent as E

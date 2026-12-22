@@ -1,4 +1,5 @@
-"""What code counts to raise a Learning code signal (`domain/learning_signal_finders.py`): the leech over the learner's
+"""What code counts to raise a Learning code signal (`domain/coaching_types/learning/learning_signal_finders.py`): the
+leech over the learner's
 words (the thresholds of `word_leech`, its re-raise rule), each signal carrying its subject. Words are written by the
 record tool's own code (`write_learner_record`), so their clocks are real."""
 from datetime import date, timedelta
@@ -7,13 +8,13 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import write_learner_record
-from src.domain.learning_signal_texts import leech_fact
-from src.domain.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind
-from src.domain.learning_signal_finders import find_signals, known_words
+from src.domain.coaching_types.learning.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.learning_signal_texts import leech_fact
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_VALUE_MAX, CodeSignal, SignalKind
+from src.domain.coaching_types.learning.learning_signal_finders import find_signals, known_words
 from src.domain.project_registry import read_registry
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.word_leech import LeechReason
+from src.domain.coaching_types.learning.word_leech import LeechReason
 
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
 WORDS = TEMPLATE.ledgers_with_role(RegistryRole.WORDS)[0]
@@ -120,7 +121,7 @@ def test_an_unhandled_leech_is_found_on_every_run_since_nothing_is_stored():
 
 
 def test_at_most_three_facts_of_one_kind_the_first_in_file_order_and_the_next_when_one_closes():
-    from src.domain.learning_signal import MAX_FACTS_PER_KIND
+    from src.domain.coaching_types.learning.learning_signal import MAX_FACTS_PER_KIND
     words = Words()
     ids = [words.leech(w, date(2026, 12, 5)) for w in ("Tisch", "Stuhl", "Lampe", "Fenster")]
     assert MAX_FACTS_PER_KIND == 3 and [s.subject for s in _found(words)] == ids[:3]

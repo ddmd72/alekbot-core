@@ -19,7 +19,7 @@ from src.domain.project_template import (
     parse_ledger,
     parse_project_template,
 )
-from src.domain.word_schedule import LAST_STEP, STEP_DAYS, clock_from_fields, new_word
+from src.domain.coaching_types.learning.word_schedule import LAST_STEP, STEP_DAYS, clock_from_fields, new_word
 
 DAY = date(2026, 3, 2)
 

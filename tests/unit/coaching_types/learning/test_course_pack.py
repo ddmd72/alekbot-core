@@ -1,4 +1,5 @@
-"""A language's course pack (`domain/course_pack.py`) and the shipped Spanish pack. Nothing seeds a project from a pack
+"""A language's course pack (`domain/coaching_types/learning/course_pack.py`) and the shipped Spanish pack. Nothing
+seeds a project from a pack
 since the seed went with the profile (COACHING_PLATFORM_RFC §6.3 P5b2)."""
 import re
 import shutil
@@ -7,8 +8,8 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.course_map import parse_course_map
-from src.domain.course_pack import (
+from src.domain.coaching_types.learning.course_map import parse_course_map
+from src.domain.coaching_types.learning.course_pack import (
     CoursePack,
     PackStage,
     check_pack_names,

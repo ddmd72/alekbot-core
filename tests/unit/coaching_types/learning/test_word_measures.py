@@ -1,5 +1,6 @@
 """The measures on a problem word and the direction a word is asked in, kept by code: `park`, `drop`, `reset` through
-`learner_record` (`domain/learner_record_write.py`, `domain/word_schedule.py`), the dated `measure` entries, and the
+`learner_record` (`domain/coaching_types/learning/learner_record_write.py`,
+`domain/coaching_types/learning/word_schedule.py`), the dated `measure` entries, and the
 direction `due_today` returns with each word."""
 from datetime import date, timedelta
 
@@ -7,10 +8,10 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import due_today_result, write_learner_record
+from src.domain.coaching_types.learning.learner_record_write import due_today_result, write_learner_record
 from src.domain.project_registry import read_registry
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.word_schedule import (
+from src.domain.coaching_types.learning.word_schedule import (
     HistoryEntry,
     WordClock,
     WordResult,

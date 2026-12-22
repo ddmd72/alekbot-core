@@ -15,7 +15,7 @@ from quart import Quart
 
 from src.composition.connector_registry import ConnectorRegistry
 from src.domain.call_text_file import CallTextFileOutcome
-from src.domain.lesson_call import LESSON_CALL_TYPE_ID
+from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID
 from src.domain.owner_inbox import OwnerInboxState, SendOutcome
 from src.services.owner_inbox_cabinet import OwnerInboxCabinet
 from src.web.user_cabinet_app import create_user_cabinet_blueprint

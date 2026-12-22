@@ -708,7 +708,7 @@ async def _lesson_call_send(w: World) -> None:
     """A lesson call kept for its project (received as the relay's report is, decisions/lesson_calls_in_owner_inbox.md):
     a press on it after the lock (any of the three, they share `send_one`) answers locked, sends nothing and leaves the
     call in the inbox."""
-    from src.domain.lesson_call import LESSON_CALL_TYPE_ID, lesson_call_payload, payload_hash
+    from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID, lesson_call_payload, payload_hash
     from src.domain.owner_inbox import OwnerInboxState, SendOutcome, item_id_for
     from tests.support.lesson_call_world import NOW, OPENING, turns
     assert w.app.owner_inbox is not None

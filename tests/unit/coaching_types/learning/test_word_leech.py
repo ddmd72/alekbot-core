@@ -1,9 +1,10 @@
-"""The leech threshold (`domain/word_leech.py`, method P5) at its boundaries: three fails after the first spaced pass,
+"""The leech threshold (`domain/coaching_types/learning/word_leech.py`, method P5) at its boundaries: three fails after
+the first spaced pass,
 more than four fails in the last ten after five or more results, raised again only after two new fails."""
 from datetime import date, timedelta
 
-from src.domain.word_leech import LeechReason, first_spaced_pass, leech_finding
-from src.domain.word_schedule import HistoryEntry, WordResult
+from src.domain.coaching_types.learning.word_leech import LeechReason, first_spaced_pass, leech_finding
+from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 
 ADDED = date(2026, 3, 1)
 

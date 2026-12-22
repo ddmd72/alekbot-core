@@ -7,7 +7,8 @@ from tests.unit.agents.test_lelik_agent_voice_profile import _agent
 from tests.unit.agents.test_lelik_session_config_mcp_servers import _config, _lelik
 
 
-# The tutor's lesson notes (domain/voice_lesson_note.py) are switched off by the owner: no mode declares
+# The tutor's lesson notes (domain/coaching_types/learning/voice_lesson_note.py) are switched off by the owner: no mode
+# declares
 # `lesson_note`; tutor and plain Lelik keep their usual tools, the interpreter declares none.
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode,expected", [

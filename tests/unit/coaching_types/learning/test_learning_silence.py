@@ -1,4 +1,5 @@
-"""The silence ladder of a Learning project (`domain/learning_silence.py`, method P18): the last active day from the
+"""The silence ladder of a Learning project (`domain/coaching_types/learning/learning_silence.py`, method P18): the last
+active day from the
 stored owner turn and the kept calls, the round's cut after two full silent days, the comeback line on the day the
 silence reaches a week and nothing past it."""
 from datetime import date, datetime, timezone
@@ -6,10 +7,10 @@ from datetime import date, datetime, timezone
 import pytest
 
 from src.domain.call_text_markdown import call_project_file_day, call_project_filename
-from src.domain.learning_silence import (CUT_ROUND_CAP, QUIET_DAYS, ClockStep, call_days, clock_step, last_active_day,
-                                         quiet_days, round_cap)
-from src.domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path
-from src.domain.word_schedule import ROUND_CAP
+from src.domain.coaching_types.learning.learning_silence import (CUT_ROUND_CAP, QUIET_DAYS, ClockStep, call_days,
+                                                                 clock_step, last_active_day, quiet_days, round_cap)
+from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path
+from src.domain.coaching_types.learning.word_schedule import ROUND_CAP
 from src.domain.workspace import WorkspaceEntry
 
 SLUG = "vokabeln"
@@ -73,7 +74,7 @@ def test_the_call_file_day_reads_back_the_name_the_call_is_kept_under():
 
 
 def test_a_projects_last_active_day_takes_its_owner_turn_and_its_kept_calls():
-    from src.domain.learning_silence import project_last_active_day
+    from src.domain.coaching_types.learning.learning_silence import project_last_active_day
     from src.domain.project import Project, ProjectExecutionSetting, ProjectSessionState
     from src.domain.user import PerformanceTier
 

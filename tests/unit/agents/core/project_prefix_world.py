@@ -44,7 +44,7 @@ from src.domain.project_turn_keys import (
 )
 from src.domain.system_fingerprint import render_session_key
 from src.domain.turn_event import TurnEvent
-from src.domain.tutor_call_review_texts import TUTOR_CALL_ORIGIN, alert_frame, event_header
+from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, alert_frame, event_header
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.domain.voice_note import voice_note_path

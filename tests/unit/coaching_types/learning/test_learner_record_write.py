@@ -1,4 +1,5 @@
-"""`learner_record` builds a Learning project's lines in code (`domain/learner_record_write.py`): the word clock computed
+"""`learner_record` builds a Learning project's lines in code
+(`domain/coaching_types/learning/learner_record_write.py`): the word clock computed
 when a result is written, one result per word a day, no code field from the model, and `due_today` computed at the
 call. The template is the shipped Learning type's."""
 from datetime import date, timedelta
@@ -7,7 +8,7 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import (
+from src.domain.coaching_types.learning.learner_record_write import (
     due_today_result,
     learner_kind,
     learner_registries,
@@ -15,7 +16,7 @@ from src.domain.learner_record_write import (
 )
 from src.domain.project_registry import read_registry
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.word_schedule import ROUND_CAP, WordClock, clock_from_fields
+from src.domain.coaching_types.learning.word_schedule import ROUND_CAP, WordClock, clock_from_fields
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
@@ -106,7 +107,7 @@ def test_due_today_lists_the_round_most_overdue_first_capped():
 
 # --- the day of a word's last measure, read back from its code-dated `measure` entries (U3 rework) --------------------
 
-from src.domain.learner_record_write import last_measure_on  # noqa: E402
+from src.domain.coaching_types.learning.learner_record_write import last_measure_on  # noqa: E402
 
 
 def test_the_last_measure_day_is_read_from_the_code_dated_entries():
@@ -240,7 +241,7 @@ def test_a_block_is_added_open_updated_by_id_and_never_twice():
 
 
 def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_latest_lesson():
-    from src.domain.learner_record_write import topic_map_result
+    from src.domain.coaching_types.learning.learner_record_write import topic_map_result
     text = _three()
     text = _write(WORDS, text, op="update", id="W1", result="pass").text
     topics = TOPICS + "B3 · Topic two · Block three · dropped\n"
@@ -270,7 +271,7 @@ def test_topic_map_shows_each_topic_its_blocks_with_computed_status_and_the_late
 # --- send_sheet: the phrase sheet code renders --------------------------------------------------------------------
 
 def _sheet(text: str, **args):
-    from src.domain.learner_record_write import send_sheet_result
+    from src.domain.coaching_types.learning.learner_record_write import send_sheet_result
     return send_sheet_result(WORDS, text, BLOCKS, TOPICS, args, DAY)
 
 
@@ -294,7 +295,7 @@ def test_a_sheet_that_names_nothing_it_can_send_attaches_nothing_and_says_why(ar
 
 
 def test_with_no_phrase_at_all_a_lesson_sheet_attaches_nothing():
-    from src.domain.learner_record_texts import SHEET_EMPTY
+    from src.domain.coaching_types.learning.learner_record_texts import SHEET_EMPTY
     assert _sheet("", scope="lesson") == (SHEET_EMPTY, None)
 
 
@@ -315,14 +316,14 @@ def test_a_sent_sheet_tells_the_model_it_is_attached_and_that_a_lesson_sheet_clo
 
 
 def test_nothing_to_send_says_there_is_nothing_to_send_again():
-    from src.domain.learner_record_texts import SHEET_EMPTY
+    from src.domain.coaching_types.learning.learner_record_texts import SHEET_EMPTY
     assert _sheet(_three(), scope="block", block="B2") == (SHEET_EMPTY, None)
     assert "nothing to send again" in SHEET_EMPTY
 
 
 def test_only_the_call_review_run_adds_a_calls_word():
-    from src.domain.learner_record_write import word_origin_for
-    from src.domain.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+    from src.domain.coaching_types.learning.learner_record_write import word_origin_for
+    from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 
     assert word_origin_for(TUTOR_CALL_RUN_ORIGIN) == "call"
     for origin in ("chat", "background:execute_reminder", "background:unknown", ""):
@@ -332,7 +333,7 @@ def test_only_the_call_review_run_adds_a_calls_word():
 # --- no lesson is held open (the session record left in COACHING_PLATFORM_RFC §6.3 P5b1) ---------------------------------
 
 def test_topic_map_always_marks_the_latest_lesson_closed():
-    from src.domain.learner_record_write import topic_map_result
+    from src.domain.coaching_types.learning.learner_record_write import topic_map_result
     text = ""
     for n in (1, 2):
         out = write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": f"phrase {n}", "block": "B1"},
@@ -345,7 +346,7 @@ def test_topic_map_always_marks_the_latest_lesson_closed():
 
 
 def test_dated_entries_split_only_where_a_day_follows_the_join():
-    from src.domain.learner_record_write import dated_entries
+    from src.domain.coaching_types.learning.learner_record_write import dated_entries
     assert dated_entries("2026-12-01 slow pace; with pauses; 2026-12-10 normal pace") == (
         "2026-12-01 slow pace; with pauses", "2026-12-10 normal pace")
     assert dated_entries("") == ()

@@ -1461,7 +1461,7 @@ class TestAPhraseSheetReachesTheChat:
     async def test_the_sheet_item_is_uploaded_as_the_file_code_rendered(self, platform):
         from src.adapters.slack.media_adapter import SlackMediaAdapter
         from src.adapters.telegram.media_adapter import TelegramMediaAdapter
-        from src.domain.phrase_sheet import PhraseSheet, SheetPhrase, sheet_delivery_item
+        from src.domain.coaching_types.learning.phrase_sheet import PhraseSheet, SheetPhrase, sheet_delivery_item
 
         content = "# Topic one · Block one · 2026-12-08\n\nphrase 1 — é\nmeaning 1\n\n"
         sheet = PhraseSheet("Topic one · Block one · 2026-12-08", "phrases-B1-2026-12-08.md", content,

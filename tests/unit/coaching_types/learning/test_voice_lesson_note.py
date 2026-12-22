@@ -1,10 +1,17 @@
-"""The `lesson_note` tool of a tutor call (domain/voice_lesson_note.py): its declaration and the parsing of its one
+"""The `lesson_note` tool of a tutor call (domain/coaching_types/learning/voice_lesson_note.py): its declaration and the
+parsing of its one
 argument. The relay answers every call; parsing decides only whether a note is kept."""
 import json
 
 import pytest
 
-from src.domain.voice_lesson_note import LESSON_NOTE, LESSON_NOTE_OK, NOTE, lesson_note_tool_declaration, parse_lesson_note
+from src.domain.coaching_types.learning.voice_lesson_note import (
+    LESSON_NOTE,
+    LESSON_NOTE_OK,
+    NOTE,
+    lesson_note_tool_declaration,
+    parse_lesson_note,
+)
 
 
 def test_the_declaration_takes_one_required_string_note():

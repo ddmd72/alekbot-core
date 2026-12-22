@@ -15,7 +15,7 @@ from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem,
 from src.domain.owner_inbox_policy import (
     InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
 )
-from src.domain.lesson_call import LESSON_CALL_TYPE_ID
+from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID
 from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort

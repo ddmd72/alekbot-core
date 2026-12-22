@@ -1,13 +1,14 @@
-"""The tutor call's block (`domain/tutor_call_block.py`): today's must-say words from the clock, the learner fields, the
+"""The tutor call's block (`domain/coaching_types/learning/tutor_call_block.py`): today's must-say words from the clock,
+the learner fields, the
 data form. The files are written by the same tool that writes them in production."""
 from datetime import date, timedelta
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.learner_record_write import write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.word_schedule import ROUND_CAP
-from src.domain.tutor_call_block import (
+from src.domain.coaching_types.learning.word_schedule import ROUND_CAP
+from src.domain.coaching_types.learning.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
     MustSayWord,
     lesson_lists,
@@ -294,7 +295,7 @@ def _ids(words):
 
 
 def test_the_three_lists_together_hold_at_most_three_phrases_when_all_three_are_full():
-    from src.domain.tutor_call_block import CALL_PHRASES_CAP
+    from src.domain.coaching_types.learning.tutor_call_block import CALL_PHRASES_CAP
 
     text, topics = _shop(due=("¿Cuánto cuesta?",), lesson=("Con tarjeta, por favor", "La cuenta, por favor",
                                                          "¿Tiene bolsa?"), answered=("Nada más, gracias", "Hola"))

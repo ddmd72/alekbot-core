@@ -6,9 +6,15 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import due_today_result, write_learner_record
+from src.domain.coaching_types.learning.learner_record_write import due_today_result, write_learner_record
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.word_schedule import Direction, HistoryEntry, WordClock, WordResult, direction_for
+from src.domain.coaching_types.learning.word_schedule import (
+    Direction,
+    HistoryEntry,
+    WordClock,
+    WordResult,
+    direction_for,
+)
 
 DAY = date(2031, 3, 10)
 

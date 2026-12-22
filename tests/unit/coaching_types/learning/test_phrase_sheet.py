@@ -1,4 +1,5 @@
-"""A Learning project's phrase sheet (`domain/phrase_sheet.py`): code renders it from words.md, byte for byte, each
+"""A Learning project's phrase sheet (`domain/coaching_types/learning/phrase_sheet.py`): code renders it from words.md,
+byte for byte, each
 phrase on its line and its meaning under it, under a title line; a dropped word is never on it; a lesson's sheet holds
 only the latest lesson's lesson-origin phrases; a topic's sheet is grouped by block; the sheet goes out as a file
 delivery item. The words file is written by the record tool itself, so the lines are the ones production keeps."""
@@ -6,8 +7,8 @@ from datetime import date, timedelta
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.learner_record_write import write_learner_record
-from src.domain.phrase_sheet import (
+from src.domain.coaching_types.learning.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.phrase_sheet import (
     block_sheet,
     ids_sheet,
     lesson_sheet,
@@ -16,7 +17,7 @@ from src.domain.phrase_sheet import (
     topic_sheet,
 )
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.topic_map import read_blocks, read_phrases
+from src.domain.coaching_types.learning.topic_map import read_blocks, read_phrases
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])

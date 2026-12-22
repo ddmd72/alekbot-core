@@ -1,9 +1,10 @@
-"""Learning code signals (`domain/learning_signal.py`): the `<kind>: <fact>` line a fact reads as in the CODE SIGNALS block
+"""Learning code signals (`domain/coaching_types/learning/learning_signal.py`): the `<kind>: <fact>` line a fact reads
+as in the CODE SIGNALS block
 and under a ranked card, the one table that registers each kind's card, and the quoting of record values."""
 import pytest
 
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
-from src.domain.learning_signal import (
+from src.domain.coaching_types.learning.learning_signal import (
     SIGNAL_CARDS,
     CodeSignal,
     SignalKind,
@@ -37,7 +38,7 @@ def test_every_code_signal_card_has_a_kind_and_every_kind_has_its_card_in_the_tr
 
 # --- the rework: a signal is a `<kind>: <fact>` line of ranker context; its card is ranked (U3 rework) --------------
 
-from src.domain.learning_signal import (  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import (  # noqa: E402
     SIGNAL_VALUE_MAX, card_kind, in_card_order, signal_value,
 )
 

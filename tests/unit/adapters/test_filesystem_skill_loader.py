@@ -6,7 +6,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.domain.exceptions import SkillValidationError
-from src.domain.tutor_call_review_texts import MUST_SAY_HEADING
+from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING
 from src.ports.security_port import SecurityPort
 from src.ports.skill_repository import SkillRepository
 from src.services.skill_service import SkillService

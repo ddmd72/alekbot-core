@@ -9,9 +9,9 @@ from datetime import timedelta
 import pytest
 
 from src.domain.call_text_file import CallTextEntry, CallTextFileOutcome
-from src.domain.lesson_call import LessonCallTooLarge
+from src.domain.coaching_types.learning.lesson_call import LessonCallTooLarge
 from src.domain.owner_inbox import OwnerInboxState
-from src.domain.tutor_lesson_opening import OPENING_FIELD
+from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from src.domain.voice_mode import VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key
 from src.services.call_text_file_service import CallTextFileService

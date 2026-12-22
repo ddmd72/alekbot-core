@@ -12,11 +12,11 @@ from typing import Any, Dict, List, Optional
 
 from src.domain.billing import BillingAccount
 from src.domain.call_text_file import CallTextFileOutcome
-from src.domain.lesson_call import LESSON_CALL_TYPE_ID
+from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID
 from src.domain.owner_inbox import OwnerInboxItem, item_id_for
 from src.domain.owner_inbox_policy import InboxSettings
-from src.domain.tutor_call_block import MustSayWord
-from src.domain.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
+from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.user import UserBotConfig, UserProfile
 from src.domain.voice_ticket_keys import lesson_call_source
 from src.services.inactive_user_check import InactiveUserCheck

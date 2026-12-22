@@ -1,4 +1,5 @@
-"""A Learning project's topic map (`domain/topic_map.py`): a block's status computed from its phrases (held = step 3 or
+"""A Learning project's topic map (`domain/coaching_types/learning/topic_map.py`): a block's status computed from its
+phrases (held = step 3 or
 more with no recheck pending: the lesson day's pass, then two later days' passes), the latest lesson (block, day added; ties by the highest id; call-review words never a
 lesson's) and the lesson's count the cap is held on."""
 from datetime import date, timedelta
@@ -9,7 +10,7 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.project_template import ProjectType, RegistryRole
-from src.domain.topic_map import (
+from src.domain.coaching_types.learning.topic_map import (
     Block,
     BlockStatus,
     Phrase,
@@ -22,7 +23,7 @@ from src.domain.topic_map import (
     read_blocks,
     read_phrases,
 )
-from src.domain.word_schedule import WordClock
+from src.domain.coaching_types.learning.word_schedule import WordClock
 
 DAY = date(2026, 3, 2)
 TEMPLATE = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])

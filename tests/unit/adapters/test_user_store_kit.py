@@ -320,7 +320,7 @@ async def test_a_stored_config_with_the_retired_keys_loads_and_a_field_write_lea
 # --- the tutor binding (one learning project per user drives the voice tutor) ----------------------------------------
 
 async def test_binding_the_tutor_elsewhere_replaces_it_and_names_the_project_that_lost_it(repo):
-    from src.domain.tutor_binding import TutorBinding
+    from src.domain.coaching_types.learning.tutor_binding import TutorBinding
     await repo.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com",
                                        created_at=T0, updated_at=T0))
     assert await repo.bind_tutor_project("u1", "vocabulario") == TutorBinding(bound=True, previous=None)

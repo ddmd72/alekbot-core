@@ -1,11 +1,12 @@
-"""A Learning project's course map (`domain/course_map.py`): code reads only the parts, the item ids in their order and
+"""A Learning project's course map (`domain/coaching_types/learning/course_map.py`): code reads only the parts, the item
+ids in their order and
 the state lines it writes under an item; the rest of the file is the model's text."""
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from src.domain.course_map import (
+from src.domain.coaching_types.learning.course_map import (
     ITEM_STATES,
     CourseMapError,
     correct_from_of,
@@ -98,7 +99,7 @@ def test_the_four_states_are_the_models_words():
     assert ITEM_STATES == ("passed", "another_round", "too_early", "assumed")
 
 
-SPANISH_MAP = Path(__file__).parents[3] / "src/skills/projects/types/learning/packs/es/course_map.md"
+SPANISH_MAP = Path(__file__).parents[4] / "src/skills/projects/types/learning/packs/es/course_map.md"
 
 
 @pytest.mark.parametrize("text, level", [
