@@ -441,6 +441,20 @@ class ProjectFoldAgentConfig:
     max_tokens: int = 32_000
 
 
+# CoachingPlanCheckerAgent (COACHING_PLATFORM_RFC §5.3.6): one call over a code-chosen input, run by the
+# coaching_plan_check worker task (never on the chat path), on the project's own execution setting.
+@dataclass
+class CoachingPlanCheckerConfig:
+    # One model call: a plan and what it is checked against, read once, at the project's thinking effort.
+    call_timeout_s: int = 600
+    # The whole agent run (the prompt read, the call and its retries); under the task's 30-minute deadline.
+    timeout_ms: int = 1_320_000
+    # Retries of an answer that is no list of findings: the request again with the answer and what is wrong with it.
+    max_parse_retries: int = 2
+    # The output ceiling; on Claude the adaptive thinking spends from the same budget.
+    max_tokens: int = 32_000
+
+
 # ProjectKeepaliveAgent (decisions/project_cache_keepalive.md): one request that reads a project's cached prefix and
 # generates nothing (`LLMRequest.prefill_only`), run by the project_keepalive worker task (never on the chat path).
 @dataclass
@@ -500,6 +514,7 @@ DRIVE_PASSAGES = DrivePassageAgentConfig()
 FACT_PROFILER = FactProfilerAgentConfig()
 EMAIL_CARD = EmailCardAgentConfig()
 PROJECT_FOLD = ProjectFoldAgentConfig()
+COACHING_PLAN_CHECKER = CoachingPlanCheckerConfig()
 PROJECT_KEEPALIVE = ProjectKeepaliveAgentConfig()
 DRIVE_TRANSCRIBER = DriveTranscriberAgentConfig()
 

@@ -15,7 +15,7 @@ import asyncio
 import os
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set
 
 from .agent_services import AgentServices
 from .sandbox_client_setup import docx_runner_factory, pdf_runner_factory
@@ -75,6 +75,7 @@ from ..infrastructure.agent_config import (
 from ..agents.agent_runtime import AgentRuntime
 from ..agents.core.quick_response_agent import create_quick_response_agent
 from ..agents.core.smart_response_agent import create_smart_response_agent
+from ..agents.coaching_plan_checker_agent import CoachingPlanCheckerAgent, ReadAnswer, create_coaching_plan_checker_agent
 from ..agents.project_fold_agent import ProjectFoldAgent, create_project_fold_agent
 from ..agents.project_keepalive_agent import ProjectKeepaliveAgent, create_project_keepalive_agent
 from ..infrastructure.task_execution_resolver import TaskExecutionResolver
@@ -921,6 +922,22 @@ class UserAgentFactory(AgentFactoryPort):
             user_timezone=ctx.user_profile.config.timezone,
             check=check,
         )
+        agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
+                                        quota_service=self.quota_service, project_spend=self.project_spend))
+        return agent
+
+    async def build_coaching_plan_checker_agent(self, user_id: str, read_answer: ReadAnswer,
+                                                response_schema: Dict[str, Any]) -> CoachingPlanCheckerAgent:
+        """A plan checker for one check of a coaching programme (COACHING_PLATFORM_RFC §5.3.6), for the
+        `coaching_plan_check` worker task. Like the fold agent: never routed, not cached, bound to the runtime so its
+        call is billed (to the account) and recorded, with Smart's resolver and the user's settings, since it runs on
+        the project's execution setting. Raises when the user is unknown or inactive."""
+        cached = await self.ensure_agents_for_user(user_id)
+        ctx: _UserContext = cached["_user_context"]  # type: ignore[assignment]
+        agent = create_coaching_plan_checker_agent(
+            user_id=user_id, execution_context=self.context_builder.build("smart", ctx.model_settings),
+            prompt_builder=ctx.prompt_builder, resolver=TaskExecutionResolver(self.context_builder),
+            user_config=ctx.model_settings, read_answer=read_answer, response_schema=response_schema)
         agent.bind_runtime(AgentRuntime(coordinator=self.coordinator, prompt_content_store=self.prompt_content_store,
                                         quota_service=self.quota_service, project_spend=self.project_spend))
         return agent
