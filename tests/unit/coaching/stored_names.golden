@@ -424,7 +424,10 @@ field:_latest_evidence by_kind
 field:_mirror day
 field:_mirror generation
 field:_mirror mode
+field:_pointer attempt
 field:_pointer line
+field:_pointer plan
+field:_pointer version
 field:agreed_dates moved_from
 field:agreed_dates moved_to
 field:anchor at
@@ -618,6 +621,7 @@ field:sitting amendments
 field:sitting box
 field:sitting closed_at
 field:sitting closed_by
+field:sitting closed_turn
 field:sitting line
 field:sitting opened_at
 field:sitting origin
@@ -631,6 +635,7 @@ field:sitting.amendment actor
 field:sitting.amendment at
 field:sitting.amendment on
 field:sitting.amendment record
+field:sitting.amendment turn
 field:sitting.amendment why
 field:sitting.line attempt
 field:sitting.line line

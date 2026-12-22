@@ -1,12 +1,21 @@
-"""The kernel's `settle` (COACHING_PLATFORM_RFC §5.3.2): `SittingService` over the store kit with the toy type's held
+"""The kernel's sittings (COACHING_PLATFORM_RFC §5.3.2): `SittingService` over the store kit with the toy type's held
 session box. `settle` closes the ended days' sittings by the box's rule, moves the pointer only to a line of the unit
-plan in force, and replays the after-write mirrors. (`open`, `close` and `report` land in P16 with their tests.)"""
+plan in force, and replays the after-write mirrors; `open`, `close` and `report` run on the toy with `COVER_RULE`."""
+import asyncio
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
-from src.domain.coaching.names import Outcome
-from tests.support.coaching_store_kit import sitting
+from src.domain.coaching.names import TRIAL_LINE, Outcome, SittingStatus
+from src.domain.coaching.records import SittingLine
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.store_calls import SittingChange
+from src.domain.coaching.validation import TypeAssets
+from src.services.coaching.sitting_service import SittingService
+from src.services.coaching.write_service import CoachingWriteService
+from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import SLUG, USER, sitting
 from tests.unit.coaching.write_world import DAY, World, item
 
 YESTERDAY = DAY - timedelta(days=1)
@@ -64,3 +73,281 @@ async def test_settle_leaves_the_pointer_when_no_unit_plan_is_in_force(world):
     await world.kit.open(sitting(1, on=YESTERDAY))
     await world.sittings.settle(world.run())
     assert "_pointer" not in world.raw("coaching_current")
+
+
+# ----------------------------------------------------------------------------- open, close, report
+
+COVER = CoachingRegistry.build([TypeRegistration(toy.cover_descriptor(), assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+BOX, YES = toy.SESSION, {"ran": "yes"}
+
+
+class CoverWorld(World):
+    """The world with the toy whose line needs both sides (`COVER_RULE`), and its interface's calls."""
+
+    def __init__(self, kit_db) -> None:
+        super().__init__(kit_db)
+
+        async def nothing(user_id, slug, package) -> None:
+            return None
+
+        self.writes = CoachingWriteService(self.store, COVER, self.dispatch.dispatch, clock=self.clock)
+        self.sittings = SittingService(self.store, COVER, nothing, clock=self.clock)
+
+    def line(self, line="u1:l1", plan="plan-1", version=1, attempt=1):
+        return SittingLine(plan, version, "u1", attempt, line)
+
+    async def open(self, days=0, line=None, turn="t-open", origin="chat", on=None, box=BOX):
+        return await self.sittings.open(self.run(turn=turn, days=days), box, origin, line or self.line(),
+                                        on or DAY + timedelta(days=days))
+
+    async def close(self, fields=None, days=0, turn="t-close", closer="toy:close", box=BOX):
+        return await self.sittings.close(self.run(turn=turn, days=days), box, closer, fields or {})
+
+    async def report(self, back, fields, days=1, turn="t-late", why="they told it later", line=None, closer="toy:close"):
+        return await self.sittings.report(self.run(turn=turn, days=days), BOX, closer, DAY + timedelta(days=days - back),
+                                          fields, why, "chat", line or self.line())
+
+    async def side(self, side, days=0, turn="t-drill"):
+        answer = await self.write("sitting", item("observe", kind="toy:drill", fields={"side": side}),
+                                  run=self.run(turn=turn, days=days))
+        assert not answer.failed, answer.text
+
+    def stored(self):
+        return self.raw("coaching_sittings")
+
+    def next_line(self):
+        return self.raw("coaching_current")["_pointer"]["line"]
+
+
+@pytest.fixture
+async def cover(kit_db):
+    world = CoverWorld(kit_db)
+    outline = [{"drill": "stand"}, {"drill": "hop"}]
+    answer = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True),
+                               run=world.run(turn="t-plan"))
+    assert not answer.failed, answer.text
+    return world
+
+
+async def test_an_opener_opens_one_sitting_and_the_next_one_that_day_feeds_it(cover):
+    first = await cover.open()
+    assert first.opened and first.record.envelope.id == f"{DAY}:{BOX}:1" and first.record.line == cover.line()
+    assert (first.record.recorded_on, first.record.origin, first.record.envelope.turn.id) == (DAY, "chat", "t-open")
+    again = await cover.open(turn="t-other", origin="toy:phone")
+    assert not again.opened and again.record == first.record
+    await cover.close()
+    assert (await cover.open()).record.envelope.id == f"{DAY}:{BOX}:2" and len(cover.stored()) == 2
+
+
+async def test_two_openers_at_once_make_one_sitting(cover):
+    answers = await asyncio.gather(*(cover.open(turn=f"t-{n}") for n in range(4)))
+    assert sorted(a.opened for a in answers) == [False, False, False, True] and len(cover.stored()) == 1
+    assert len({a.record.envelope.id for a in answers}) == 1
+
+
+async def test_an_opener_closes_what_an_ended_day_left_open_and_opens_its_own(cover):
+    await cover.open()
+    await cover.side("left")
+    second = await cover.open(days=1)
+    assert second.opened and second.record.performed_on == DAY + timedelta(days=1)
+    yesterday = cover.stored()[f"{DAY}:{BOX}:1"]
+    assert (yesterday["closed_by"], yesterday["outcome"], yesterday["record"]) == ("day_end", "partial",
+                                                                                   {"sides": ["left"]})
+    refused = await cover.open(days=1, on=DAY)          # a day before the one that is open
+    assert isinstance(refused, str) and second.record.envelope.id in refused
+
+
+async def test_an_opener_that_may_not_open_is_told_why(cover):
+    assert "no box 'toy:gone'" in await cover.open(box="toy:gone")
+    assert "makes no sittings" in await cover.open(box=toy.CHECKIN)
+    assert "opens from chat, toy:phone, not from 'mail'" in await cover.open(origin="mail")
+    assert "a line of a unit plan, or the trial" in await cover.open(line="u1:l1")
+    assert "has not come yet" in await cover.open(on=DAY + timedelta(days=1))
+    assert (await cover.open(line=TRIAL_LINE)).opened
+    await cover.close()
+    paused = await cover.write("start", item("add", attribute="pauses", fields={
+        "start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    assert not paused.failed, paused.text
+    assert await cover.open() == "a sitting opens only while the programme is active"
+
+
+async def test_a_close_judges_the_sitting_and_moves_the_pointer_to_the_next_line_then_to_none(cover):
+    await cover.open()
+    await cover.side("left")
+    await cover.side("right", turn="t-close")
+    done = await cover.close({**YES, "felt": "steady"})
+    assert (done.record.outcome, done.record.closed_by, done.record.closed_turn) == (Outcome.DONE, "toy:close", "t-close")
+    assert done.record.record == {"ran": "yes", "felt": "steady", "sides": ["left", "right"]} and not done.opened
+    assert done.pointer.line == cover.next_line() == "u1:l2" and done.view.line_fields == {"drill": "stand"}
+    await cover.open(line=cover.line("u1:l2"))
+    await cover.side("left", turn="t-2")
+    await cover.side("right", turn="t-2")
+    last = await cover.close(YES)
+    assert last.pointer.line is None
+    assert cover.raw("coaching_current")["_pointer"] == {"line": None, "plan": "plan-1", "version": 1, "attempt": 1}
+
+
+async def test_a_close_that_may_not_close_is_told_why(cover):
+    assert "no box" in await cover.close(box="toy:gone")
+    assert await cover.close() == f"no sitting of the box '{BOX}' is open"
+    await cover.open()
+    assert "is closed by toy:close, not by 'day_end'" in await cover.close(closer="day_end")
+    assert "field 'laps' is not declared" in await cover.close({"laps": 2})
+    assert "a line of the unit plan: u1:l1, u1:l2" in await cover.close({"next_line": "u9:l1"})
+    assert cover.stored()[f"{DAY}:{BOX}:1"]["status"] == "open"
+
+
+async def test_a_line_is_finished_the_next_evening(cover):
+    await cover.open()
+    await cover.side("left")
+    first = await cover.close(YES)
+    assert first.record.outcome is Outcome.PARTIAL and toy.missing(first.view) == ("right",)
+    assert first.pointer is None and cover.next_line() == "u1:l1"
+    assert cover.stored()[first.record.envelope.id]["flags"] == ["yes_kept_partial"]
+    await cover.open(days=1)
+    await cover.side("right", days=1)
+    second = await cover.close(YES, days=1)
+    assert second.record.outcome is Outcome.DONE and second.view.earlier == (first.record,)
+    assert cover.next_line() == "u1:l2"
+
+
+async def test_an_evening_before_a_break_no_longer_counts(cover):
+    await cover.open()
+    await cover.side("left")
+    fields = {"start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+    paused = await cover.write("start", item("add", attribute="pauses", fields=fields), run=cover.run(turn="t-pause"))
+    assert "closed partial" in paused.text
+    shut = cover.stored()[f"{DAY}:{BOX}:1"]
+    assert (shut["closed_by"], shut["outcome"], shut["closed_turn"], shut["record"]) == (
+        "pause", "partial", "t-pause", {"sides": ["left"]})
+    assert cover.next_line() == "u1:l1"
+    back = await cover.write("start", item("set", attribute="pauses", key="brk-1", fields={
+        "resumes_on": str(DAY + timedelta(days=2))}, why="correction: they are back"), run=cover.run("t-back", days=2))
+    assert not back.failed, back.text
+    await cover.open(days=2)
+    await cover.side("right", days=2)
+    after = await cover.close(YES, days=2)
+    assert after.view.earlier == () and after.record.outcome is Outcome.PARTIAL
+
+
+async def test_a_line_of_a_plan_since_revised_closes_and_moves_nothing(cover):
+    await cover.open()
+    await cover.side("left")
+    await cover.side("right")
+    revised = await cover.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
+                                                  in_force=True, why="correction: one line is enough"),
+                                run=cover.run("t-revise"))
+    assert "goes on under this version" in revised.text
+    done = await cover.close(YES)
+    assert done.record.outcome is Outcome.DONE and done.pointer is None
+    assert cover.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 1}
+
+
+async def test_a_late_report_amends_the_closed_record_and_moves_the_pointer_it_left(cover):
+    await cover.open()
+    await cover.side("left")
+    await cover.close(YES)
+    await cover.side("right", days=1, turn="t-late")            # what the client tells the next day
+    late = await cover.report(1, {"felt": "shaky"})
+    assert late.record.outcome is Outcome.DONE and len(cover.stored()) == 1 and not late.opened
+    assert [(a.turn, a.why, a.on) for a in late.record.amendments] == [
+        ("t-late", "they told it later", DAY + timedelta(days=1))]
+    assert late.pointer.line == cover.next_line() == "u1:l2" and late.view.closer is None
+    assert "needs its why" in await cover.report(1, {"felt": "steady"}, why=" ")
+    assert "names a line of the unit plan" in await cover.report(1, {"next_line": "u7:l1"})
+    assert len(cover.stored()[late.record.envelope.id]["amendments"]) == 1
+
+
+async def test_a_late_report_closes_a_sitting_still_open_and_writes_one_closed_when_the_day_has_none(cover):
+    await cover.open()
+    await cover.side("left", turn="t-late")
+    await cover.side("right", turn="t-late")
+    shut = await cover.report(0, YES, days=0)
+    assert (shut.record.closed_by, shut.record.outcome) == ("toy:close", Outcome.DONE) and cover.next_line() == "u1:l2"
+    await cover.side("left", days=3, turn="t-3")
+    await cover.side("right", days=3, turn="t-3")
+    told = await cover.report(2, YES, days=3, turn="t-3", line=cover.line("u1:l2"))
+    assert told.opened and told.record.status is SittingStatus.CLOSED and told.record.outcome is Outcome.DONE
+    assert (told.record.performed_on, told.record.recorded_on) == (DAY + timedelta(days=1), DAY + timedelta(days=3))
+    assert told.pointer.line is None and cover.next_line() is None
+    kept = (await cover.store.read_projection(USER, SLUG, ())).exits["sitting"].by_step["sitting"]
+    assert kept.id == told.record.envelope.id
+
+
+async def test_a_report_that_may_not_be_taken_is_told_why(cover):
+    assert "has not come yet" in await cover.report(-1, YES)
+    assert "not by 'pause'" in await cover.report(1, YES, closer="pause")
+    assert "names a line of the unit plan" in await cover.report(1, {"next_line": "u7:l1"})
+    assert "no box" in await cover.sittings.report(cover.run(), "toy:gone", "toy:close", DAY, YES, "late", "chat",
+                                                   cover.line())
+    assert cover.stored() == {}
+
+
+async def test_a_report_by_a_role_agent_adds_its_fields_and_decides_nothing(cover):
+    await cover.open()
+    held = (await cover.close()).record
+    run = replace(cover.run(turn="t-review", days=1), actor="role_agent:toy")
+    added = await cover.sittings.report(run, BOX, "toy:close", DAY, YES, "", "chat", cover.line())
+    assert added.record.outcome is held.outcome and added.record.amendments[0].actor.value == "role_agent"
+
+
+async def test_a_sitting_that_changed_meanwhile_is_not_written_over(cover, monkeypatch):
+    opened = (await cover.open()).record
+    read = cover.store.open_sittings
+
+    async def closed_since(user_id, slug):
+        page = await read(user_id, slug)
+        await cover.store.sitting_conditional(USER, SLUG, opened.envelope.id, SittingStatus.OPEN, lambda s, p: (
+            SittingChange(replace(s, status=SittingStatus.CLOSED, closed_at=cover.clock(), closed_by="toy:close",
+                                  outcome=Outcome.UNKNOWN))))
+        return page
+
+    monkeypatch.setattr(cover.store, "open_sittings", closed_since)
+    assert "changed while this was written" in await cover.close(YES)
+    assert cover.stored()[opened.envelope.id]["outcome"] == "unknown"
+
+
+async def test_settle_reports_only_the_sittings_it_closed_itself(cover, monkeypatch):
+    from src.domain.coaching.store_calls import Page
+    opened = (await cover.open()).record
+    await cover.close()
+
+    async def as_it_was(user_id, slug):
+        return Page((opened,))
+
+    monkeypatch.setattr(cover.store, "open_sittings", as_it_was)
+    assert await cover.sittings.settle(cover.run(days=1)) == ()
+    assert cover.stored()[opened.envelope.id]["closed_by"] == "toy:close"
+
+
+async def test_two_late_reports_of_a_day_with_no_record_write_one(cover, monkeypatch):
+    read = cover.store.sittings_since
+    other = {}
+
+    async def reported_since(user_id, slug, day):
+        page = await read(user_id, slug, day)
+        if not other:
+            other["first"] = None
+            other["first"] = await cover.report(1, YES, turn="t-first")
+        return page
+
+    monkeypatch.setattr(cover.store, "sittings_since", reported_since)
+    second = await cover.report(1, YES)
+    assert other["first"].opened and isinstance(second, str) and other["first"].record.envelope.id in second
+    assert len(cover.stored()) == 1
+
+
+async def test_a_failed_write_is_logged_and_raised_and_settle_goes_on(cover, monkeypatch, caplog):
+    await cover.open()
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("the store is down")
+
+    monkeypatch.setattr(cover.store, "sitting_conditional", down)
+    with pytest.raises(RuntimeError):
+        await cover.close(YES)
+    assert await cover.sittings.settle(cover.run(days=1)) == ()             # the next settle closes it
+    monkeypatch.setattr(cover.store, "commit", down)
+    with pytest.raises(RuntimeError):
+        await cover.report(1, YES, days=5)
+    assert caplog.text.count("not written: RuntimeError") == 3

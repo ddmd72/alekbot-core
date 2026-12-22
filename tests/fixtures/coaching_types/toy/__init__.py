@@ -17,18 +17,21 @@ What it declares (the RFC's list):
   (`toy:close`) and one pack part (`drills-<side>`);
 - a fact provider with one typed fact (`toy:due_count`) and a `return_sign`; one `after_write` (`toy:level`); one
   client wait (`intake`, `toy:drill`); one policy override (`day_ladder`); one kernel milestone turned off
-  (`setting_change`).
+  (`setting_change`);
+- a second rule for the held box (`COVER_RULE`, on `cover_descriptor()`): a line finished over several sittings, the
+  line the coach names to take next, a yes below the floor, and nothing left after the last line.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
 import yaml
 
-from src.domain.coaching.api import (COMMON_TEXT, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
-    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Milestone,
+from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
+    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
     Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
@@ -113,6 +116,48 @@ BOXES = (
 )
 
 
+# A second rule for the session box, with a line's coverage over several evenings; `cover_descriptor()` is the toy with
+# it. A line is run on both sides: done needs the client's yes (`ran`), one side at least shown in this sitting, and
+# both sides shown by it and the earlier ones that count toward the line. A yes below that stays `partial`, flagged.
+SIDES = ("left", "right")
+
+
+def shown(view: SittingView) -> frozenset:
+    """The sides this sitting's evidence and record hold."""
+    return frozenset(e.fields.get("side") for e in view.evidence if e.kind == "toy:drill") & frozenset(SIDES) | frozenset(
+        view.record.get("sides") or ())
+
+
+def missing(view: SittingView) -> Tuple[str, ...]:
+    """The sides no sitting of the line that counts has shown."""
+    earlier = {side for s in view.earlier for side in s.record.get("sides") or ()}
+    return tuple(side for side in SIDES if side not in shown(view) | earlier)
+
+
+def _judge_cover(view: SittingView) -> Verdict:
+    here, yes = shown(view), view.record.get("ran") == "yes"
+    record = {"sides": sorted(here)}
+    if yes and here and not missing(view):
+        return Verdict(Outcome.DONE, record)
+    if yes:
+        return Verdict(Outcome.PARTIAL, record, flags=(Flag.YES_KEPT_PARTIAL,))
+    return Verdict(Outcome.PARTIAL if here or view.report else Outcome.UNKNOWN, record)
+
+
+def _advance_cover(view: SittingView, verdict: Verdict) -> Optional[str]:
+    """The line the coach names, else the next in order; None after the last."""
+    if view.report.get(NEXT_LINE_FIELD):
+        return view.report[NEXT_LINE_FIELD]
+    after = view.lines[view.lines.index(getattr(view.line, "line", "")) + 1:]
+    return after[0] if after else None
+
+
+COVER_RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),), judge=_judge_cover, advance=_advance_cover)
+COVER_BOX = replace(BOXES[0], rule=COVER_RULE, record_fields=BOXES[0].record_fields + (
+    FieldSpec("sides", FieldKind.IDS), FieldSpec("ran", FieldKind.ENUM, ("yes", "cut_short")),
+    FieldSpec(NEXT_LINE_FIELD)))
+
+
 def _page(facts: Facts) -> str:
     return "\n".join(f"{v.envelope.id} kit {v.fields.get('item', '')}" for v in facts.values.get("toy:kit", ()))
 
@@ -132,6 +177,10 @@ def descriptor() -> TypeDescriptor:
                                         return_sign=_return_sign),
                           boxes=BOXES, views=VIEWS, policies=POLICY_OVERRIDES,
                           pack=PackSpec(parts=("drills-<side>",)), predicates={"toy.shifted": _shifted})
+
+
+def cover_descriptor() -> TypeDescriptor:
+    return replace(descriptor(), boxes=(COVER_BOX, BOXES[1]))
 
 
 class ToyServices:

@@ -5,10 +5,13 @@ from datetime import timedelta
 
 import pytest
 
-from src.domain.coaching.names import Actor, KernelCloser, Outcome, SittingStatus
+from src.domain.coaching.breaks import PauseSpan
+from src.domain.coaching.envelope import TurnRef
+from src.domain.coaching.names import Actor, Contact, KernelCloser, Outcome, Practice, SittingStatus
 from src.domain.coaching.records import (Amendment, EvidenceRecord, EvidenceSource, PlanRecord, SittingLine)
 from src.domain.coaching.sittings import (NOT_ACTIVE, Act, Amend, Feed, NewSitting, SittingRead, advance, amended,
-                                          amendment_problems, close_for_pause, closed, late_report, open_decision, settle)
+                                          amendment_problems, close_for_pause, closed, last_break_end, late_report,
+                                          next_line_problem, open_decision, settle)
 from src.domain.coaching.store_calls import PointerMark
 from tests.fixtures.coaching_types import toy
 from tests.fixtures.coaching_types.toy import LINES, RULE, SESSION
@@ -135,3 +138,187 @@ def test_an_amendment_is_checked_against_its_box(record, why, problems):
 def test_an_amendment_outside_the_boxs_fields_or_of_an_open_sitting_is_refused():
     assert _amended(_unknown(), _late({"laps": 3})) == ("field 'laps' is not declared",)
     assert _amended(sitting(SESSION, 1), _late({"drills": 1})) == ("an open sitting is fed, not amended",)
+
+
+# ----------------------------------------------------------------------------- the view, the line and the pointer
+# (the toy with `COVER_RULE`: a line needs both sides, over one sitting or several, and the client's yes)
+
+COVER = toy.COVER_BOX
+PLAN = PlanRecord(env("plan-1", "plan"), "unit_plan", "u1", 1, outline=({"drill": "stand"}, {"drill": "hop"}))
+MARK = PointerMark("u1:l1", "plan-1", 1, 1)
+YES = {"ran": "yes"}
+
+
+def _at(line="u1:l1", days=0, seq=1, version=1):
+    on = DAY + timedelta(days=days)
+    record = sitting(SESSION, seq, on=on, line=SittingLine("plan-1", version, "u1", 1, line))
+    return replace(record, opened_at=NOON + timedelta(days=days))
+
+
+def _side(name, days=0, minute=1, turn="", kind="toy:drill"):
+    on = DAY + timedelta(days=days)
+    stamp = replace(env(f"ev-{name}-{days}-{minute}", "evidence", on=on, minute=minute),
+                    turn=TurnRef(turn, 1, 0, 1) if turn else None)
+    return EvidenceRecord(stamp, kind, {"side": name}, EvidenceSource("turn"))
+
+
+def _shut(record, *evidence, report=None, closer="toy:close", sittings=(), since=None, plan=PLAN, turn="t-close"):
+    act = Act(closer, record.opened_at + timedelta(hours=1), turn, report or {})
+    return closed(record, COVER, act, SittingRead(tuple(evidence), plan, tuple(sittings), since))
+
+
+def test_the_rule_sees_the_line_its_evidence_the_report_and_the_closer():
+    judged = _shut(_at(), _side("left"), _side("right", kind="toy:kit"), report=YES)
+    view = judged.view
+    assert (view.box, view.origin, view.performed_on, view.closer) == (SESSION, "chat", DAY, "toy:close")
+    assert view.line_fields == {"drill": "stand"} and view.lines == ("u1:l1", "u1:l2")
+    assert [(e.id, e.kind, dict(e.fields)) for e in view.evidence] == [("ev-left-0-1", "toy:drill", {"side": "left"})]
+    assert view.report == YES and view.record == YES and view.earlier == ()
+
+
+def test_the_evidence_of_a_sitting_is_its_days_from_its_opening_to_its_close_and_what_their_turns_wrote():
+    opened = replace(_at(), envelope=replace(_at().envelope, turn=TurnRef("t-open", 1, 0, 1)))
+    seen = _shut(opened, _side("left", minute=-9, turn="t-open"), _side("left", minute=-8, turn="t-before"),
+                 _side("left", minute=5), _side("left", minute=90, turn="t-close"), _side("left", minute=91, turn="t-x"),
+                 _side("left", days=1), _side("right", days=1, turn="t-close"))
+    assert [e.id for e in seen.view.evidence] == ["ev-left-0--9", "ev-left-0-5", "ev-left-0-90", "ev-right-1-1"]
+    again = amended(seen.record, COVER, Amendment(DAY, LATER, Actor.COACH_TURN, {"felt": "steady"}, "late", "t-late"),
+                    Act(None, LATER, "t-late", {"felt": "steady"}),
+                    SittingRead((_side("right", days=1, turn="t-late"), _side("left", minute=90, turn="t-close")), PLAN))
+    assert [e.id for e in again.view.evidence] == ["ev-left-0-90", "ev-right-1-1"] and again.view.closer is None
+    third = amended(again.record, COVER, Amendment(DAY, LATER, Actor.COACH_TURN, YES, "late", "t-3"),
+                    Act(None, LATER, "t-3", YES), SittingRead((_side("right", days=1, turn="t-late"),), PLAN))
+    assert [e.id for e in third.view.evidence] == ["ev-right-1-1"]          # an earlier report's turn still counts
+
+
+def test_a_line_is_finished_over_several_evenings_and_only_by_its_own():
+    first = _shut(_at(), _side("left"), report=YES).record
+    assert (first.outcome, first.envelope.flags) == (Outcome.PARTIAL, ("yes_kept_partial",))
+    evening = _at(days=1)
+    right = _side("right", days=1)
+    done = _shut(evening, right, report=YES, sittings=(first,))
+    assert done.record.outcome is Outcome.DONE and done.view.earlier == (first,) and done.record.envelope.flags == ()
+    for other in (replace(first, line=replace(first.line, line="u1:l2")), replace(first, box="toy:other"),
+                  replace(first, line=replace(first.line, version=2)), replace(first, line=replace(first.line, attempt=2)),
+                  replace(first, status=SittingStatus.OPEN), replace(first, outcome=Outcome.UNKNOWN),
+                  replace(first, performed_on=DAY + timedelta(days=2))):
+        assert _shut(evening, right, report=YES, sittings=(other,)).view.earlier == ()
+    assert _shut(evening, right, report=YES, sittings=(first,), since=DAY).view.earlier == (first,)
+    after_a_break = _shut(evening, right, report=YES, sittings=(first,), since=DAY + timedelta(days=1))
+    assert after_a_break.view.earlier == () and after_a_break.record.outcome is Outcome.PARTIAL
+
+
+def test_the_last_break_that_ended_by_the_day_is_the_one_that_counts():
+    def span(start, end):
+        return PauseSpan("brk", DAY + timedelta(days=start), "ordinary", Practice.NONE, Contact.UNSAID,
+                         resumes_on=None if end is None else DAY + timedelta(days=end))
+
+    spans = (span(-20, -15), span(-9, -4), span(-1, 3), span(5, None))
+    assert last_break_end(spans, DAY) == DAY - timedelta(days=4)
+    assert last_break_end(spans, DAY + timedelta(days=3)) == DAY + timedelta(days=3)
+    assert last_break_end(spans[2:], DAY) is None
+
+
+def test_a_pause_keeps_what_the_sitting_holds_and_an_undeclared_box_closes_too():
+    kept = _side("left", minute=1)
+    act = Act("pause", NOON + timedelta(minutes=5), "t-pause")
+    gone = sitting("toy:gone", 1)
+    shut = close_for_pause((_at(), gone), DAY, {SESSION: COVER}, act, {_at().envelope.id: SittingRead((kept,), PLAN)})
+    assert [(s.box, s.outcome, s.closed_by, s.closed_turn, dict(s.record)) for s in shut] == [
+        (SESSION, Outcome.PARTIAL, "pause", "t-pause", {"sides": ["left"]}),
+        ("toy:gone", Outcome.PARTIAL, "pause", "t-pause", {})]
+
+
+def test_an_opener_never_feeds_a_sitting_of_another_day():
+    answer = open_decision((_at(days=-1),), SESSION, DAY, active=True)
+    assert isinstance(answer, str) and _at(days=-1).envelope.id in answer
+
+
+BOTH = (_side("left"), _side("right"))
+
+
+def _pointer(judged, mark=MARK, was=None, sittings=()):
+    return advance(COVER.rule, mark, judged, was, sittings)
+
+
+def test_a_line_gone_through_moves_the_pointer_and_the_last_one_empties_it():
+    assert _pointer(_shut(_at(), *BOTH, report=YES)) == replace(MARK, line="u1:l2")
+    last = _shut(_at("u1:l2"), *BOTH, report=YES)
+    assert _pointer(last, replace(MARK, line="u1:l2")) == replace(MARK, line=None)      # the stamp stays
+    assert _pointer(_shut(_at(), _side("left"), report=YES)) is None                    # partial: it is run again
+
+
+@pytest.mark.parametrize("mark", [
+    None, replace(MARK, line="u1:l2"), replace(MARK, plan="plan-2"), replace(MARK, version=2), replace(MARK, attempt=2),
+    replace(MARK, line=None),
+])
+def test_a_sitting_moves_only_the_pointer_that_stands_on_its_own_line(mark):
+    assert _pointer(_shut(_at(), *BOTH, report=YES), mark) is None
+
+
+def test_a_trial_and_a_line_whose_plan_was_not_read_move_nothing():
+    trial = _shut(replace(_at(), line="trial"), *BOTH, report=YES, sittings=(_shut(_at(days=-1)).record,))
+    assert trial.record.outcome is Outcome.DONE and trial.view.earlier == () and _pointer(trial) is None
+    unread = _shut(_at(), *BOTH, report=YES, plan=None)
+    assert unread.view.lines == () and _pointer(unread) is None
+    gone = _shut(_at("u1:l7"), *BOTH, report=YES)
+    assert gone.view.line_fields == {} and _pointer(gone) is None
+
+
+def test_the_line_the_coach_names_is_taken_from_any_line_but_not_once_a_later_day_has_run():
+    named = _shut(_at(), _side("left"), report={"next_line": "u1:l2"})
+    assert _pointer(named) == replace(MARK, line="u1:l2")
+    back = _shut(_at("u1:l2"), report={"next_line": "u1:l1"})
+    assert _pointer(back, replace(MARK, line=None)) == MARK                             # an emptied pointer too
+    assert _pointer(named, replace(MARK, line="u1:l2")) is None                         # it stands there already
+    assert _pointer(named, replace(MARK, version=2)) is None                            # the plan was revised
+    assert _pointer(named, sittings=(_at(days=1),)) is None
+    assert _pointer(named, sittings=(replace(_at(days=1), box="toy:other"), _at())) is not None
+
+
+def test_a_rule_may_not_pass_a_line_nor_name_one_outside_the_plan():
+    plan = replace(PLAN, outline=PLAN.outline + ({},))
+    judged = _shut(_at(), *BOTH, report=YES, plan=plan)
+    for proposed, line in (("u1:l3", None), ("u1:l1", None), ("u1:l9", None), ("u1:l2", "u1:l2")):
+        rule = replace(COVER.rule, advance=lambda view, verdict: proposed)
+        moved = advance(rule, MARK, judged, None)
+        assert (moved.line if moved is not None else None) == line
+
+
+def test_an_amendment_moves_the_pointer_only_by_turning_the_line_done():
+    held = _shut(_at(), _side("left")).record
+    late = Amendment(DAY, LATER, Actor.COACH_TURN, YES, "they told it later", "t-late")
+    read = SittingRead((_side("left"), _side("right", days=1, turn="t-late")), PLAN)
+    judged = amended(held, COVER, late, Act(None, LATER, "t-late", YES), read)
+    assert judged.record.outcome is Outcome.DONE and judged.record.record == {"ran": "yes", "sides": ["left", "right"]}
+    assert _pointer(judged, was=held.outcome) == replace(MARK, line="u1:l2")
+    assert _pointer(judged, was=Outcome.DONE) is None                   # it was done before
+    assert _pointer(judged, replace(MARK, line="u1:l2"), held.outcome) is None      # a later sitting moved it
+
+
+def test_an_amendment_may_take_done_back_and_replaces_what_an_earlier_verdict_flagged():
+    flagged = _shut(replace(_at(), envelope=replace(_at().envelope, flags=("fallback_open",))), _side("left"),
+                    report=YES).record
+    assert flagged.envelope.flags == ("fallback_open", "yes_kept_partial")
+    cut = {"ran": "cut_short"}
+    judged = amended(flagged, COVER, Amendment(DAY, LATER, Actor.COACH_TURN, cut, "they stopped early"),
+                     Act(None, LATER, "", cut), SittingRead((_side("left"),), PLAN))
+    assert judged.record.envelope.flags == ("fallback_open",) and judged.record.record["sides"] == ["left"]
+    assert _pointer(judged, was=Outcome.DONE) is None
+
+
+def test_a_box_with_no_rule_closes_undecided_and_its_amendment_decides_nothing():
+    plain = replace(COVER, rule=None)
+    judged = closed(_at(), plain, Act("day_end", NOON))
+    assert judged.record.outcome is Outcome.UNKNOWN and judged.record.record == {}
+    later = amended(judged.record, plain, Amendment(DAY, LATER, Actor.COACH_TURN, YES, "late"), Act(None, LATER))
+    assert later.record.outcome is Outcome.UNKNOWN and later.record.record == YES
+
+
+def test_a_report_names_only_a_line_of_the_plan_its_sitting_runs():
+    line, read = _at().line, SittingRead(plan=PLAN)
+    assert next_line_problem({"next_line": "u1:l2"}, line, read) == ""
+    assert next_line_problem(YES, line, read) == "" and next_line_problem({"next_line": "x"}, "trial", read) == ""
+    assert next_line_problem({"next_line": "x"}, line, SittingRead()) == ""
+    refused = next_line_problem({"next_line": "u2:l1"}, line, read)
+    assert "u1:l1, u1:l2" in refused and refused.startswith("next_line")

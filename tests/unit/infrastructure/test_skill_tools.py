@@ -45,3 +45,12 @@ async def test_handlers_do_not_share_state():
     make_use_skill_handler([S], visible=set())  # first execution
     r = await make_use_skill_handler([S], visible=set())(_call("flight-status"))
     assert r.history_context is not None  # a fresh execution loads again
+
+
+async def test_a_caller_that_passes_its_own_set_sees_what_was_loaded():
+    loaded = set()
+    handle = make_use_skill_handler([S], visible={}, loaded_now=loaded)
+    await handle(_call("no-such-skill"))
+    assert loaded == set()
+    await handle(_call("flight-status"))
+    assert loaded == {"flight-status"}
