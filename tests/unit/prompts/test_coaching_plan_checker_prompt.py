@@ -9,6 +9,7 @@ from unittest.mock import Mock
 from src.agents.coaching_plan_checker_agent import AGENT_TYPE, create_coaching_plan_checker_agent
 from src.domain.coaching.checker_answer import RESPONSE_SCHEMA, read_checker_answer
 from src.domain.coaching.checker_input import NONE_IN_FORCE, SECTION_TITLES
+from src.domain.coaching.names import KERNEL_MILESTONES
 from src.services.prompt_builder import PromptBuilder
 from src.services.prompt_v3.context_formatter import ContextFormatter
 from src.services.prompt_v3.prompt_assembly_service import PromptAssemblyService
@@ -65,3 +66,14 @@ def test_the_output_token_names_the_shape_the_reader_takes():
     assert len(read_checker_answer(answer)) == 1
     [item] = answer["findings"]
     assert list(item) == RESPONSE_SCHEMA["properties"]["findings"]["items"]["required"]
+
+
+def test_the_cognitive_token_explains_every_moment_the_kernel_saves_a_check_at():
+    text = _token(COGNITIVE)
+    assert "'saved at'" in text
+    assert [m for m in KERNEL_MILESTONES if f"'{m}'" not in text] == []
+
+
+def test_the_cognitive_token_claims_no_check_of_the_cited_ids():
+    text = _token(COGNITIVE)
+    assert "ids it cites exist" not in text and "you cannot verify" in text
