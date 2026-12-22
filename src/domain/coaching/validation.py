@@ -172,6 +172,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
         if kernel_milestone not in KERNEL_MILESTONES:
             say(f"unknown kernel milestone {kernel_milestone!r}")
     for kernel_milestone, inputs in s.checker_inputs.items():
+        if kernel_milestone in s.milestones_off:   # a checker input is "for each kernel milestone it keeps" (§5.5.3)
+            say(f"milestone {kernel_milestone}: a checker input for a kernel milestone the type turned off")
         for attribute in inputs:
             if attribute not in attributes:
                 say(f"milestone {kernel_milestone}: checker input names undeclared attribute {attribute!r}")

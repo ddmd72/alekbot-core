@@ -60,6 +60,8 @@ NEGATIVE = [
     ("kernel milestone", _steps(milestones_off=("first_unit",)), "unknown kernel milestone 'first_unit'"),
     ("kernel milestone input", _steps(checker_inputs={"first_plan": ("toy:mood",)}),
      "milestone first_plan: checker input names undeclared attribute 'toy:mood'"),
+    ("input to an off milestone", _steps(checker_inputs={"setting_change": ("toy:level",)}),
+     "milestone setting_change: a checker input for a kernel milestone the type turned off"),
     ("predicate", _steps(milestones=(Milestone("toy:m2", "toy.never", "programme_plan"),)),
      "predicate 'toy.never' has no function"),
     ("intake fact", _steps(intake_complete="toy:ready"), "intake-complete fact 'toy:ready'"),
