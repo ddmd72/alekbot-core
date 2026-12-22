@@ -506,3 +506,23 @@ async def test_a_line_the_plan_in_force_does_not_hold_is_refused_and_nothing_is_
                     await cover.report(1, {**YES, "next_line": "u1:l2"}, line=cover.line("u1:l9"))):
         assert isinstance(refused, str) and "u1:l1" in refused and "u1:l2" in refused       # the lines there are
     assert cover.stored() == {} and cover.next_line() == "u1:l1"
+
+
+async def test_an_openers_line_is_looked_up_once_and_after_what_the_programme_says_first(cover, monkeypatch):
+    asked, plans = [], cover.store.plans
+
+    async def counted(*args):
+        asked.append(args)
+        return await plans(*args)
+
+    monkeypatch.setattr(cover.store, "plans", counted)
+    replaced = await cover.open(line=cover.line("u1:l9", plan="plan-0"))
+    assert "send u1:l1, the next line of the plan in force" in replaced     # not the lines of the plan since replaced
+    refused = await cover.open(line=cover.line("u1:l9"))
+    assert refused == "the plan plan-1, version 1, has no line u1:l9; send one of its lines: u1:l1, u1:l2"
+    assert (await cover.open()).opened and len(asked) == 3
+    assert not (await cover.open(line=cover.line("u1:l9"))).opened          # an open sitting is fed, whatever is named
+    await cover.close()
+    asked.clear()
+    assert (await cover.open(line=TRIAL_LINE)).opened
+    assert len(asked) == 0                                                  # the trial is of no plan

@@ -13,7 +13,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 
 | Step | The open sitting | The pointer | The line |
 |---|---|---|---|
-| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, or for a line of another plan, version or attempt than the pointer's | stays | not begun by it |
+| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version or attempt than the pointer's, or for a line its plan does not hold | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
 | record (evidence) | nothing is written in it; the evidence is its own while it is open and in the turns that open and close it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
@@ -25,7 +25,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a line run again after `done` | as any other | goes back only to a line the coach names, then as a close | starts anew: nothing up to its last `done` counts |
 | a late report, the day's latest record closed | that record amended | see the amendment | see the amendment |
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
-| a late report, no record that day | a new record, written closed: it is never seen open | as a close | as a close |
+| a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold | as a close | as a close |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, the outcome as it was | stays | same |
@@ -69,6 +69,7 @@ Public interface:
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
     amended(record, box, amendment, act, read) -> Judged | tuple of problems
+    line_problem(line, plan) -> str
     next_line_problem(report, line, read) -> str
     advance(rule, pointer, judged, was, sittings) -> Optional[PointerMark]
 """
@@ -309,6 +310,16 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
 
 
 # ----------------------------------------------------------------------------- the pointer
+
+
+def line_problem(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> str:
+    """Why a new sitting may not run `line`: the plan it names holds no such line, so the sitting would count for
+    nothing. "" when it does, for the trial, and when the plan was not found."""
+    if not isinstance(line, SittingLine) or plan is None:
+        return ""
+    lines = line_ids(plan.for_, plan.outline)
+    return "" if line.line in lines else (f"the plan {line.plan}, version {line.version}, has no line {line.line}; "
+                                          f"send one of its lines: {', '.join(lines)}")
 
 
 def next_line_problem(report: Mapping[str, Any], line: Union[SittingLine, str], read: SittingRead) -> str:

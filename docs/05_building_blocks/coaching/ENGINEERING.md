@@ -157,7 +157,7 @@ Rules the write path keeps:
 
 Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
 unit's plans and the look-back's sittings, plus the open sittings (a close) or the reported day's sittings
-(a report). An opener reads the open sittings, and in its commit the pauses, the pointer, the
+(a report). An opener reads the open sittings and the unit's plans, and in its commit the pauses, the pointer, the
 open and the day's sittings. A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.

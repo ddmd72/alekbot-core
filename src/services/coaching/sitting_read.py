@@ -13,9 +13,10 @@ with what was read.
 
 Public interface:
     read_sittings(store, user_id, slug, entry, records) -> SittingRead by the sitting's key
+    read_plan(store, user_id, slug, line) -> the plan version a line names, None for the trial or when not found
 """
 from datetime import date, timedelta
-from typing import Dict, Iterable, Mapping, Optional, Tuple
+from typing import Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from ...domain.coaching.facts import LOOKBACK_DAYS
 from ...domain.coaching.names import PlanKind
@@ -48,6 +49,16 @@ async def read_sittings(store: CoachingStorePort, user_id: str, slug: str, entry
         evidence, plans.get(r.envelope.id),
         tuple(s for s in window if r.envelope.id in since and s.performed_on >= since[r.envelope.id]),
         entry.switches.return_line_only_below) for r in judged}
+
+
+async def read_plan(store: CoachingStorePort, user_id: str, slug: str,
+                    line: Union[SittingLine, str]) -> Optional[PlanRecord]:
+    """The plan version `line` names (one query, none for the trial). A saved version never changes, so it holds for
+    a transaction that comes after."""
+    if not isinstance(line, SittingLine):
+        return None
+    versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, line.unit)).records
+    return next((p for p in versions if p.envelope.id == line.plan), None)
 
 
 async def _plans(store: CoachingStorePort, user_id: str, slug: str,

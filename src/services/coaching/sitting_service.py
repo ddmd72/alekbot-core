@@ -6,8 +6,10 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   writes in one transaction over the open sittings, the day's sittings, the breaks and the pointer, so two openers at
   once make one sitting: the second is answered with the first one's. A line whose plan, version or attempt is not the
   pointer's is refused, since a sitting of it could move nothing and the client would be taught the line again; the
-  refusal names the line to send. With no pointer to compare with, nothing is refused; a report of a past day is not
-  checked, since it tells what was run then.
+  refusal names the line to send. A line its plan does not hold is refused too, with the lines it holds: the plan's
+  version is read before the transaction, since a saved one never changes. With no pointer to compare with, or no plan
+  found, nothing is refused. A report of a day with no record is held to its own plan's lines alone, not to the
+  pointer's plan, since it tells what was run then.
 - **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -41,12 +43,12 @@ from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_interface import SittingAnswer
 from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, late_report,
-                                         next_line_problem, open_decision)
+                                         line_problem, next_line_problem, open_decision)
 from ...domain.coaching.status import ProgrammeStatus, programme_status
 from ...domain.coaching.store_calls import (CommitNames, CommitReads, CommitWrites, PointerMark, SittingChange)
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
-from .sitting_read import read_sittings
+from .sitting_read import read_plan, read_sittings
 
 Replay = Callable[[str, str, str], Awaitable[None]]
 Line = Union[SittingLine, str]
@@ -102,6 +104,7 @@ class SittingService:
             return problem
         await self._end_days(run, performed_on, (spec,))
         kinds = registered_break_kinds(self._registry.entry(run.package).descriptor.vocabulary)
+        plan = await read_plan(self._store, run.user_id, run.slug, line)
         at = self._clock()
 
         def apply(reads: CommitReads) -> CommitWrites:
@@ -113,9 +116,9 @@ class SittingService:
                 return CommitWrites(answer=decision)
             if isinstance(decision, Feed):
                 return CommitWrites(answer=SittingAnswer(known[decision.key]))
-            replaced = _replaced(line, reads.pointer)
-            if replaced:
-                return CommitWrites(answer=replaced)
+            refused = _replaced(line, reads.pointer) or line_problem(line, plan)
+            if refused:
+                return CommitWrites(answer=refused)
             record = self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at)
             return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
 
@@ -229,7 +232,7 @@ class SittingService:
         """A day's first record, told of later: written closed, with the pointer's move, in one transaction."""
         draft = self._new(run, spec, "", 0, line, origin, performed_on, act.at)
         read = await self._read(run, draft)
-        problem = next_line_problem(act.report, line, read)
+        problem = line_problem(line, read.plan) or next_line_problem(act.report, line, read)
         if problem:
             return problem
 
