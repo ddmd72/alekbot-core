@@ -20,7 +20,7 @@ is in doubt, ask one open, plain question in passing and do not wait for the ans
 - **`review`**: two units have ended since the last one, or about eight weeks have gone by. Read everything below.
 - **`triggered`**: something cannot wait. Look only at what the open triggers touch, and change only that. When the
   regular one is due as well, do that one.
-Take every open trigger in either case. After a break of a month or more this waits until the return is concluded,
+Take every open trigger in either case. After a break of four weeks or more this waits until the return is concluded,
 unless a date cannot wait.
 
 ## What to read, and what it may change
@@ -34,8 +34,8 @@ unless a date cannot wait.
 - **Calls**: sent against planned. If they do not come, ask what makes them hard, and plan speaking for the calls that
   do come.
 - **Life**: situations and events that have passed. Ask how it went if you do not know, and write the `outcome`:
-  something managed in the real world outweighs any check. A goal they reached takes the `outcome` reached; dropped
-  only when they say so. What is new and dated goes first.
+  something managed in the real world outweighs any check. A goal takes the `outcome` `reached`, `past` when its day
+  has gone by without it, `dropped` only when they say so. What is new and dated goes first.
 - **What they asked for** (`requests`, `how_coached`, `direction`): done, answered, or still open. `status` ended
   closes a wish that is met. A wish no one answered costs more trust than a refusal.
 - **How they are in it** (`engagement`, its last weeks): when it sinks, look first at size, usefulness and choice of
@@ -51,6 +51,8 @@ tired, less, not a pause; a pause is theirs to ask for.
 One call: the values that changed, `phase` review, `bound_for`, and last `last_replan` with `mode`, `changed` in one
 or two sentences, "nothing" with the reason included, and in `triggers` the ids of every trigger you took. It is
 written also when nothing changed; else the same review comes again.
+- A check that is due comes before all of these, the level check after the map's last unit above all: then `bound_for`
+  names it, or unit_plan when a skill check's tasks have not been done.
 - `bound_for` is plan when the order, the goals or `setting` moved; unit_plan when only the unit ahead or under way is
   touched, or there is none; sitting when the lessons just go on.
 - A change of `setting` has the new map checked. Units already run stay as they are.
@@ -60,6 +62,8 @@ written also when nothing changed; else the same review comes again.
 Only when the learner says the course is over. "Not now" or "I need to stop for a while" is a pause with no end date
 (`pauses`), which leaves everything open; when you cannot tell, take it for a pause. Silence is neither. A goal
 reached or a date passed ends nothing by itself: it is a reason for a review.
+
+In the middle of a lesson it may only mean this task or this evening: stop there and write nothing about the course.
 
 When it is the end, answer once and well: what they can do now that they could not do before, in things and not levels
 unless they ask, that everything is kept, and that they can write any time. No persuading, no farewell task, no

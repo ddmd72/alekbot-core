@@ -1,6 +1,6 @@
 ---
 name: coach-pause-return
-description: "Use in a Learning project when the learner is back after about a month or more away: the first contact, the lighter first lessons, and the decision whether the plan still holds."
+description: "Use in a Learning project when the learner is back after about four weeks or more away: the first contact, the lighter first lessons, and the decision whether the plan still holds."
 project_types: [learning]
 ---
 # Coming back
@@ -19,7 +19,8 @@ not.
 
 A return starts with their own message, never with yours. One that comes in the middle of a pause ends it when they
 want lessons again: set `resumes_on` of the open entry of `pauses`, by its key, to today, or to tomorrow if the pause
-began today. A pause has no other way to end. If they only write something, or do a few words, the pause goes on.
+began today. A course they had ended opens again the same way, by the entry that ended it. If they only write
+something, or do a few words, the pause goes on.
 
 ## The first contact (`return_entry`)
 
@@ -64,4 +65,4 @@ again at the unit's end. If two lessons never come within some eight weeks, conc
 touched here: the next check does that, on what has come since the return.
 
 One call: `phase` return_end, the rest, and last `last_return` with `conclusion`, one sentence with the reason, and
-`exit`. To the learner, nothing of this is said; they are simply back.
+`exit`. To the learner, nothing of this is said.
