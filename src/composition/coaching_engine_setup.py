@@ -1,34 +1,37 @@
-"""The coaching kernel's engine parts (COACHING_PLATFORM_RFC §5.4, P13): what the day task and the reminders gate are
-built from, over the kernel's store and registry; `build_worker_tasks` builds the two `/worker` runners from them
-(`DayTickTask`, `DayTask`) with the task queue, the users, the projects and the notifier. The status mirror writes
-through the project commands' public Passport writer (`ProjectCommandService.passport_status_writer`; None without a
-workspace: no mirror).
+"""The coaching kernel's run wiring (COACHING_PLATFORM_RFC §5.4, §5.7; P13): hooks 1 and 2 (the kernel's part, then
+Learning's) and the engine's parts, built once after the project commands, since the kernel's status mirror writes
+through their public Passport writer (`ProjectCommandService.passport_status_writer`; no commands, no workspace: no
+mirror). `build_worker_tasks` builds the two `/worker` runners from the engine's parts (`DayTickTask`, `DayTask`)
+with the task queue, the users, the projects and the notifier.
 
-| Field | What it is |
+| `CoachingEngine` field | What it is |
 |---|---|
 | `registry`, `store` | the kernel's registry and store |
 | `reader` | the fixed fact reader (`EngineReader`) over the types' fact providers |
-| `settle` | the sitting service's `settle` (`coaching_setup.coaching_settle`) |
-| `mirror` | the status mirror, or None |
+| `settle`, `mirror` | the kernel's one `settle` and status mirror, shared with hook 1 (`coaching_setup.coaching_kernel`) |
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
+| `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 
 Dark while no type is registered: the tick answers at once and reads nothing, the day task posts nothing and the gate
-holds nothing (no project is a registered type's).
+reads and holds nothing (no project is a registered type's).
 """
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Mapping, Optional
+from typing import Any, Awaitable, Callable, NamedTuple, Optional
 
-from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
-from ..domain.coaching_hooks import ReminderFireHook
+from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
+from ..domain.notification_kind import NotificationKind
+from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..ports.coaching_store_port import CoachingStorePort
-from ..ports.project_store_port import ProjectStorePort
 from ..ports.user_repository import UserRepository
+from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.engine_reader import EngineReader
 from ..services.coaching.reminder_gate import ReminderGate
-from ..services.coaching.status_mirror import PassportWriter, StatusMirror
-from .coaching_setup import coaching_settle
+from ..services.coaching.status_mirror import StatusMirror
+from ..services.project_command_service import ProjectCommandService
+from .coaching_setup import build_words_ledger, coaching_kernel, learning_run_hooks
+from .project_setup import ProjectBasis, Projects
 
 
 @dataclass(frozen=True)
@@ -39,14 +42,25 @@ class CoachingEngine:
     settle: Callable[[CoachingRun], Awaitable[Any]]
     mirror: Optional[StatusMirror]
     gate: ReminderFireHook
+    deadline_seconds: int
 
 
-def build_coaching_engine(registry: CoachingRegistry, store: CoachingStorePort, *, users: UserRepository,
-                          projects: ProjectStorePort, passport_writer: Optional[PassportWriter],
-                          services: Optional[Mapping[str, TypeServices]] = None) -> CoachingEngine:
-    """The engine's parts (module docstring)."""
-    return CoachingEngine(
-        registry=registry, store=store, reader=EngineReader(store, registry, services),
-        settle=coaching_settle(registry, store, services),
-        mirror=StatusMirror(passport_writer, store, registry) if passport_writer is not None else None,
-        gate=ReminderGate(projects, users, store, registry).decide)
+class CoachingWiring(NamedTuple):
+    """Hooks 1 and 2 for Smart, and the engine's parts for the worker tasks."""
+
+    run_hooks: ProjectRunHooks
+    engine: CoachingEngine
+
+
+def build_coaching_wiring(basis: ProjectBasis, projects: Projects, workspace_store: Optional[WorkspaceStorePort],
+                          users: UserRepository, commands: Optional[ProjectCommandService]) -> CoachingWiring:
+    """The run hooks and the engine (module docstring)."""
+    registry, store = basis.coaching_registry, basis.coaching_store
+    kernel = coaching_kernel(registry, store, reader=basis.coaching_reader,
+                             passport_writer=commands.passport_status_writer if commands is not None else None)
+    hooks = joined_run_hooks(kernel.hooks, learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard),
+                                                              projects.tutor_binding))
+    engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry), settle=kernel.settle,
+                            mirror=kernel.mirror, gate=ReminderGate(projects.store, users, store, registry).decide,
+                            deadline_seconds=dispatch_deadline_s(NotificationKind.REMINDER))
+    return CoachingWiring(hooks, engine)

@@ -15,7 +15,8 @@ queue): the three owner inbox task types answer 501. `project_fold` None (no wor
 MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501. `coaching` None: the coaching day tick
 and the day task answer 501 and every reminder fire runs (the default gate); with it (`coaching_engine_setup`, dark while
 no coaching type is registered), the reminders gate, and with `task_dispatch` and `project_store` too, the day tick
-and the day task.
+(enqueuing each day under the REMINDER kind's dispatch deadline: the day message is a reminder-kind run) and the day
+task.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -89,8 +90,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
                        owner_inbox: Optional[OwnerInbox] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None,
-                       coaching: Optional[CoachingEngine] = None) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -103,17 +103,13 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             notification_service=notification_service, effective_config=effective_config,
             reminder_fire=coaching.gate if coaching is not None else run_every_reminder)
     if coaching is None or task_dispatch is None or project_store is None:
-        refusal = {"error": "coaching engine not configured"}
-        tasks["coaching_day_tick"] = DisabledTask("coaching_day_tick: not configured", 501, refusal)
-        tasks["coaching_day"] = DisabledTask("coaching_day: not configured", 501, refusal)
+        tasks["coaching_day_tick"] = DisabledTask("coaching_day_tick: not configured", 501, {"error": "not configured"})
+        tasks["coaching_day"] = DisabledTask("coaching_day: not configured", 501, {"error": "not configured"})
     else:
-        # The day message is a REMINDER-kind run: each day is enqueued under that kind's dispatch deadline.
-        tasks["coaching_day_tick"] = DayTickTask(
-            user_repo, project_store, coaching.store, coaching.registry, task_dispatch,
-            dispatch_deadline_s(NotificationKind.REMINDER))
-        tasks["coaching_day"] = DayTask(
-            user_repo, project_store, coaching.store, coaching.registry, coaching.reader, coaching.settle,
-            coaching.mirror, notification_service.notify, ensure_agents)
+        tasks["coaching_day_tick"] = DayTickTask(user_repo, project_store, coaching.store, coaching.registry,
+                                                 task_dispatch, coaching.deadline_seconds)
+        tasks["coaching_day"] = DayTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader,
+                                        coaching.settle, coaching.mirror, notification_service.notify, ensure_agents)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask(
             "video_generation_polling: video_registry or task_dispatch not configured", 500,

@@ -17,7 +17,7 @@ that calls it is built.
 | `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor joined with its package's `coaching/` data, validated (§5.5.10); any problem refuses startup (§7.5) | `build_project_basis` |
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
 | `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, none until P16); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
-| `coaching_settle` | the sitting service's `settle`, shared by hook 1 and the day task (P13) | `coaching_run_hooks`, `coaching_engine_setup` |
+| `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13) | `coaching_engine_setup` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -130,25 +130,21 @@ def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
                                   env_config.coaching_client_days_collection, StoreSchema.of(registry.descriptors()))
 
 
-def coaching_settle(registry: CoachingRegistry, store: CoachingStorePort,
+@dataclass(frozen=True)
+class CoachingKernel:
+    """The kernel's run parts, built once and shared by hook 1 and the day task: the hooks, `settle` (the one sitting
+    service's) and the status mirror (None without the host's Passport writer)."""
+
+    hooks: ProjectRunHooks
+    settle: Callable[[CoachingRun], Awaitable[Any]]
+    mirror: Optional[StatusMirror]
+
+
+def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                     services: Optional[Mapping[str, TypeServices]] = None,
-                    clock: Optional[Callable[[], datetime]] = None) -> Callable[[CoachingRun], Awaitable[Any]]:
-    """The sitting service's `settle` over the store, replaying the types' after-write calls (hook 1 and the day task
-    run it at a run's start); `clock` (tests) is the service's."""
-    dispatch = AfterWriteDispatch(services or {})
-
-    async def replay(user_id: str, slug: str, package: str) -> None:
-        await dispatch.replay(store, user_id, slug, package)
-
-    timed = {"clock": clock} if clock is not None else {}
-    return SittingService(store, registry, replay, **timed).settle
-
-
-def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
-                       services: Optional[Mapping[str, TypeServices]] = None,
-                       reader: Optional[ProgrammeReader] = None,
-                       clock: Optional[Callable[[], datetime]] = None, *,
-                       passport_writer: Optional[PassportWriter] = None) -> ProjectRunHooks:
+                    reader: Optional[ProgrammeReader] = None,
+                    clock: Optional[Callable[[], datetime]] = None, *,
+                    passport_writer: Optional[PassportWriter] = None) -> CoachingKernel:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.4.5, §5.7): the write service and the sitting
     service over the store, the types' after-write calls and fact providers (`services` by package id; none until a
     type brings its own, P16), the programme reader the summary reads with (`reader`: the graph's one, shared with
@@ -159,6 +155,9 @@ def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
     dispatch = AfterWriteDispatch(services or {})
     mirror = StatusMirror(passport_writer, store, registry) if passport_writer is not None else None
 
+    async def replay(user_id: str, slug: str, package: str) -> None:
+        await dispatch.replay(store, user_id, slug, package)
+
     async def on_spans(run: CoachingRun) -> None:
         if mirror is not None:
             await mirror.after_spans(run.user_id, run.slug, run.package, run.day(
@@ -166,11 +165,22 @@ def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
 
     timed = {"clock": clock} if clock is not None else {}
     writes = CoachingWriteService(store, registry, dispatch.dispatch, on_spans=on_spans if mirror else None, **timed)
+    sittings = SittingService(store, registry, replay, **timed)
     read = (reader or ProgrammeReader(store, registry, services)).read
     contact = ContactService(store, **timed)
-    return KernelRunHooks(registry, store, writes.write, coaching_settle(registry, store, services, clock),
-                          build_coaching_declaration, make_coaching_handler, read, writes.recorded,
-                          contact=contact.record, mirror=mirror.mirror if mirror else None, **timed).hooks()
+    hooks = KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
+                           make_coaching_handler, read, writes.recorded, contact=contact.record,
+                           mirror=mirror.mirror if mirror else None, **timed).hooks()
+    return CoachingKernel(hooks=hooks, settle=sittings.settle, mirror=mirror)
+
+
+def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
+                       services: Optional[Mapping[str, TypeServices]] = None,
+                       reader: Optional[ProgrammeReader] = None,
+                       clock: Optional[Callable[[], datetime]] = None, *,
+                       passport_writer: Optional[PassportWriter] = None) -> ProjectRunHooks:
+    """The kernel's hooks 1 and 2 alone (`coaching_kernel`)."""
+    return coaching_kernel(registry, store, services, reader, clock, passport_writer=passport_writer).hooks
 
 
 def coaching_client_root(registry: CoachingRegistry, store: CoachingStorePort,
