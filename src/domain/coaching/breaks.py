@@ -77,7 +77,8 @@ def parse_span(entry_id: str, fields: Mapping[str, Any], kinds: Mapping[str, Bre
         return f"break kind {kind_id!r} keeps practice {kind.practice.value}"
     for end in (resumes_on, ended_on):
         if end is not None and end <= start:
-            return "a span ends after its start (its end is the first active day)"
+            return ("a span ends after its start (its end is the first active day), so a pause that began today ends "
+                    "tomorrow at the earliest")
     return PauseSpan(id=entry_id, start=start, break_kind=kind_id, practice=practice, contact=contact,
                      span_kind=span_kind, resumes_on=resumes_on, ended_on=ended_on)
 

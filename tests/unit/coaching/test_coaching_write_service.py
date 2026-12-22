@@ -1467,6 +1467,28 @@ async def test_a_revision_says_its_lines_are_offered_again_and_a_first_plan_does
     assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 1}
 
 
+async def test_an_open_pause_is_ended_by_its_resumes_on_from_the_day_after_it_began(world):
+    """What the tool's description and the refusals tell the coach to send (§5.3.1): today's date, and tomorrow's on the
+    pause's own first day."""
+    begun = {"start": "2027-03-08", "break_kind": "toy:travel", "practice": "none", "contact": "unsaid"}
+    await world.write("intake", item("add", attribute="pauses", fields=begun))
+    correction = "Correction: they said they are back"
+    today = await world.write("intake", item("set", correction, attribute="pauses", key="brk-1",
+                                             fields={"resumes_on": "2027-03-08"}), run=world.run("t-2"))
+    assert today.failed and "a pause that began today ends tomorrow at the earliest" in today.text
+    tomorrow = await world.write("intake", item("set", correction, attribute="pauses", key="brk-1",
+                                                fields={"resumes_on": "2027-03-09"}), run=world.run("t-3"))
+    assert not tomorrow.failed, tomorrow.text
+    later = {**begun, "start": "2027-03-10"}
+    await world.write("intake", item("add", attribute="pauses", fields=later), run=world.run("t-4", days=2))
+    back = await world.write("intake", item("set", attribute="pauses", key="brk-2", fields={"resumes_on": "2027-03-13"}),
+                             run=world.run("t-5", days=5))
+    assert not back.failed, back.text
+    for text in (texts.PAUSE_ENDS_BY_DAY, texts.PARAMS["fields"]):
+        assert "resumes_on" in text and "tomorrow's on the day the pause itself began" in text
+        assert "a stopped programme is not opened again this way" in text
+
+
 async def test_a_pause_reads_again_when_a_sitting_opens_after_its_read(world, monkeypatch):
     read, opened = world.store.open_sittings, sitting(1, on=DAY)
 

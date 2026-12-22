@@ -55,7 +55,8 @@ PARAMS: Final = {
                "date as yyyy-mm-dd, a time as hh:mm; on set a null clears a field and a field left out keeps its "
                "value. A list entry stays open, and is counted and shown as such, until it is ended: set on it with "
                "status ended closes it, and that is also how an agreed move or an event is called off; a pause ends "
-               "by its resumes_on, and a re-plan trigger is taken up by the last_replan that names it in triggers."),
+               "by its resumes_on, set on it by its key: today's date when the client is back today, tomorrow's on the "
+               "day the pause itself began; a stopped programme is not opened again this way; and a re-plan trigger is taken up by the last_replan that names it in triggers."),
     "value": "set: the one field of an attribute that has a single field, given without its name.",
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
                  "keeps it provisional. not_shown says that nothing has shown it yet and needs no fields; intake may "
@@ -70,7 +71,8 @@ PARAMS: Final = {
               "attribute:key, or sitting:today (sitting:today:<box> names the box)."),
     "note": "observe: a short remark of yours on the evidence; the client's words are copied by code.",
     "quote": ("observe: the client's words this evidence rests on, as they wrote them in this turn; code finds them "
-              "and stores them as written. Leave it out to keep the turn's words whole."),
+              "and stores them as written. Leave it out to keep the turn's words whole. In a run that reads a file with "
+              "the client's words, a call's text, always give it: the words are found in that file, not in this turn."),
     "topic": "note: one word naming what the note is about.",
     "text": "note: the note. plan: the plan's prose.",
     "for": "plan: what the plan is for: the frame value of a programme plan, the unit id of a unit plan.",
@@ -140,6 +142,10 @@ def no_op(record_id: str) -> str:
     return f"already written in this turn as {record_id}; nothing more was written"
 
 
+def no_op_file(record_id: str) -> str:
+    return f"already written from this file as {record_id}; nothing more was written"
+
+
 def item_refused(reason: str) -> str:
     return f"not written: {reason}"
 
@@ -153,6 +159,8 @@ TOPIC_MISSING: Final[str] = "a note gives its topic, one word"
 FOR_MISSING: Final[str] = "a plan names what it is for: a frame value, or a unit id"
 TURN_TEXT_MISSING: Final[str] = ("this run carries no words of the client's, so there is nothing to observe; "
                                  "write a note instead")
+FILE_NEEDS_QUOTE: Final[str] = ("this run reads a file with the client's words, so evidence is a quote from it: give "
+                                "quote with their words as the file has them")
 STANDING_NOT_PROVISIONAL: Final[str] = "this step does not conclude the belief, so its standing is kept provisional"
 STANDING_WEAKER: Final[str] = "the value in force has a stronger standing in this epoch"
 
@@ -260,7 +268,8 @@ def entry_status(attribute: str) -> str:
 
 
 PAUSE_ENDS_BY_DAY: Final[str] = ("a pause has no status to set: it ends on its first active day, so set its resumes_on "
-                                 "to that day, today's when the client is back today")
+                                 "by its key to that day, today's when the client is back today (tomorrow's on the day "
+                                 "the pause itself began); a stopped programme is not opened again this way")
 ENTRY_ENDED: Final[str] = "; the entry is ended"
 SITTING_CHANGED: Final[str] = ("a sitting opened while this pause was written; send the pause again, and it closes "
                                "that sitting with what it holds")
