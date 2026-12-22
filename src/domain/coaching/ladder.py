@@ -1,25 +1,28 @@
-"""The silence ladder (COACHING_PLATFORM_RFC §5.4.5; ruling 9, PP-12; `day.ladder`). Pure: stdlib and domain.
+"""The silence ladder (COACHING_PLATFORM_RFC §5.4.5; ruling 9, PP-12; `day.ladder`), moved from Learning's PoC
+(`learning_silence`) and neutralised. Pure: stdlib and domain.
 
-A client who goes quiet is neither buried in messages nor forgotten: the daily message gets smaller after the
-ladder's first step (day 2), one comeback line comes on its second (day 7), then nothing until they are back. The
-type composes "smaller" from its provider's `smaller` items.
+A client who goes quiet is neither buried in messages nor forgotten: the daily message gets smaller once the silence
+passes the ladder's first step, one comeback line comes on its second, then nothing until they are back. The type
+composes "smaller" from its provider's `smaller` items.
 
 Silence counts client days with no inbound contact (any `contact_in`), from the latest of their last active day and
 the last span's first active day (`resumes_on` or `ended_on`), so a pause's days are never silent days; after a dated
-pause the ladder restarts from the welcome: the welcome day is ladder day 0. With no known contact and no span the
-count starts at the programme's first day.
+pause the ladder restarts from the welcome, ladder day 0. With no known contact and no span the count starts at the
+programme's first day, read as an active day.
 
-The rule is the kernel's, neutral: Learning's PoC ladder (`coaching_types/learning/learning_silence.py`) counted the
-learner's turns and kept calls and cut the round after two full silent days; this one counts inbound contact and its
-steps are the switch's days as the RFC writes them.
+Timing, the PoC's (`day.ladder` (2, 7)): smaller after two full silent days (on the third day after the last active
+day; after the welcome, which is itself silent, on day 2), the comeback line on day 7 counted from the anchor day,
+quiet past it.
 
 Public interface:
     LadderStep                                       FULL | SMALLER | COMEBACK | QUIET
-    silence(day, contact_days, spans, start_on)      the ladder day of `day`
+    Silence(days, since_welcome)                     days since the anchor, and whether the anchor is a welcome
+    silence(day, contact_days, spans, start_on)      the silence of `day`
     ladder_step(silence, ladder)                     the step for that day under `day.ladder`
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 from typing import Iterable, Tuple
@@ -34,21 +37,31 @@ class LadderStep(str, Enum):
     QUIET = "quiet"
 
 
-def silence(day: date, contact_days: Iterable[date], spans: Iterable[PauseSpan], start_on: date) -> int:
-    anchors = [start_on] + [d for d in contact_days if d <= day]
-    for span in spans:
-        end = span_end(span)
-        if end is not None and end <= day:
-            anchors.append(end)
-    return max((day - max(anchors)).days, 0)
+@dataclass(frozen=True)
+class Silence:
+    days: int
+    since_welcome: bool = False
 
 
-def ladder_step(days_silent: int, ladder: Tuple[int, int]) -> LadderStep:
-    smaller_from, comeback_on = ladder
-    if days_silent > comeback_on:
+def silence(day: date, contact_days: Iterable[date], spans: Iterable[PauseSpan], start_on: date) -> Silence:
+    """Days from the anchor (the latest active day, or a span's end on or before `day`) to `day`; on one day an
+    active day outranks the welcome."""
+    active = max([start_on] + [d for d in contact_days if d <= day])
+    welcome = max((e for e in (span_end(s) for s in spans) if e is not None and e <= day), default=None)
+    if welcome is not None and welcome > active:
+        return Silence((day - welcome).days, since_welcome=True)
+    return Silence(max((day - active).days, 0))
+
+
+def ladder_step(quiet: Silence, ladder: Tuple[int, int]) -> LadderStep:
+    smaller_after, comeback_on = ladder
+    # Open question for the owner: the RFC says both "smaller after two silent days" and, from the welcome, "smaller on
+    # day 2" (§5.4.5); until he rules, the PoC's timing holds: the anchor's own day is silent only when it is a welcome.
+    silent_days = quiet.days if quiet.since_welcome else quiet.days - 1
+    if quiet.days > comeback_on:
         return LadderStep.QUIET
-    if days_silent == comeback_on:
+    if quiet.days == comeback_on:
         return LadderStep.COMEBACK
-    if days_silent >= smaller_from:
+    if silent_days >= smaller_after:
         return LadderStep.SMALLER
     return LadderStep.FULL

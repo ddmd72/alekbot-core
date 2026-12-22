@@ -50,9 +50,9 @@ def test_the_welcome_is_not_sent_once_they_wrote_on_the_day():
     assert _plan(spans=[_span(resumes_on=DAY)], contact_days=[DAY]).row is DayRow.PRACTICE
 
 
-def test_practice_after_two_silent_days_is_smaller():
-    assert _plan(contact_days=[DAY - timedelta(days=2)]) == DayPlan(DayRow.PRACTICE, smaller=True)
-    assert not _plan(contact_days=[DAY - timedelta(days=1)]).smaller
+def test_practice_after_two_full_silent_days_is_smaller():
+    assert _plan(contact_days=[DAY - timedelta(days=3)]) == DayPlan(DayRow.PRACTICE, smaller=True)
+    assert not _plan(contact_days=[DAY - timedelta(days=2)]).smaller
 
 
 def test_the_sitting_offer_rides_an_agreed_day_with_a_next_line_and_no_sitting_yet():

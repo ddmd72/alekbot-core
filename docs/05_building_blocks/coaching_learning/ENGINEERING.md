@@ -34,12 +34,12 @@ except for their import paths:
   (its declaration and answer texts).
 - The course: `course_map.py`, `course_pack.py` (a language's pack under `src/skills/projects/types/learning/packs/`),
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
-- Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`; the silence ladder:
-  `learning_silence.py`.
+- Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`. The silence ladder
+  (`learning_silence.py`) was deleted in P9: the kernel's ladder replaced it (`src/domain/coaching/ladder.py`).
 - The voice tutor's pure side: `tutor_binding.py`, `tutor_call_block.py`, `tutor_call_review_texts.py`,
   `tutor_lesson_opening.py`, `voice_learnt_phrases.py`, `voice_lesson_note.py`, `lesson_call.py`.
 
-`learning_signal_finders.py`, `learning_silence.py` and `voice_lesson_note.py` have no production importer left (only
+`learning_signal_finders.py` and `voice_lesson_note.py` have no production importer left (only
 their tests import them); the RFC keeps them for the type's later steps (§5.6.1), so they
 moved with the rest.
 

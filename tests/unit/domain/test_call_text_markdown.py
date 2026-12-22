@@ -1,6 +1,6 @@
 """The call file's name and Markdown layout (pure functions)."""
 import re
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -8,6 +8,7 @@ import pytest
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import (
     CALL_FILE_FALLBACK_TITLE,
+    call_project_file_day,
     call_project_filename,
     call_text_filename,
     render_call_text_file,
@@ -97,3 +98,10 @@ def test_a_call_across_midnight_ends_on_the_next_day_clock():
     started = datetime(2026, 11, 16, 23, 50, tzinfo=ZoneInfo("UTC"))
     text = render_call_text_file("Call", started, 1200, "", [CallTextEntry("a", "b")])
     assert "2026-11-16 23:50–00:10" in text
+
+
+def test_the_call_file_day_reads_back_the_name_the_call_is_kept_under():
+    assert call_project_file_day(call_project_filename(datetime(2026, 12, 4, 18, 30), [])) == date(2026, 12, 4)
+    assert call_project_file_day("call-2026-12-04-1830-0a1b2c3d.md") == date(2026, 12, 4)
+    assert call_project_file_day("call-2026-13-04-1830-0a1b2c3d.md") is None
+    assert call_project_file_day("2026-12-04 18.30 Call.md") is None

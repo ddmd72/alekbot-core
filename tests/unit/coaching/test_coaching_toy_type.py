@@ -63,13 +63,13 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     assert d.dues.return_sign(facts)
     assert d.predicates["toy.shifted"](facts) is False
 
-    # The day plan under the toy's override (smaller from day 3): day 2 of silence is still a full practice row,
+    # The day plan under the toy's override (smaller after three full silent days): two are still a full practice row,
     # composed by the box.
     plan = plan_day(facts, entry.switches, registered_break_kinds(d.vocabulary), DAY - timedelta(days=20), None,
                     SittingDay(agreed_today=True, next_line="stand on the left foot", sat_today=True))
     assert plan.row is DayRow.PRACTICE and not plan.smaller and plan.lines == ()
     assert session.compose(facts, plan) == ("Practice: one balance drill",)
-    smaller = plan_day(replace(facts, contact_days=(DAY - timedelta(days=3),)), entry.switches,
+    smaller = plan_day(replace(facts, contact_days=(DAY - timedelta(days=4),)), entry.switches,
                        registered_break_kinds(d.vocabulary), DAY - timedelta(days=20), None, SittingDay())
     assert smaller.smaller and session.compose(facts, smaller) == ("Practice smaller: drill-a, drill-b",)
 
