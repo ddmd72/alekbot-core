@@ -4,7 +4,7 @@
 Layout::
 
     types/<type>/      template.yaml (required), SKILL.md, FOLD.md, skeleton/ (holding state.md, required),
-                       packs/<code>/ (Learning's language course packs: pack.yaml and course_map.md, both required)
+                       packs/ and coaching/ (data the type's own code reads: carried as plain text, never parsed here)
     modules/<module>/  module.yaml (required), AGENT.md, FOLD.md, skeleton/
     common/            SKILL.md: the procedure every type carries after its own SKILL.md
 
@@ -12,8 +12,10 @@ A package that cannot be used fails startup, naming the file and the reason (`Te
 not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
 `type` or `name` it declares, an unknown file at a package's top, a symlink, a file that is not UTF-8 text, a type
 without `skeleton/state.md` or whose skeleton `state.md` does not pass the structural check under its own template,
-a course pack that does not parse (`course_pack.parse_course_pack`) or claims a language name another pack claims, and
-any composition that does not compose. Every type is composed bare, with each module alone, with every module at
+and any composition that does not compose. A type's `packs/` and `coaching/` folders are read as plain text into
+`TypePackage.pack_files` and `coaching_files` (COACHING_PLATFORM_RFC §6.2 row 1): the type's own code parses them in
+composition, which refuses to start on one that does not parse (Learning's course packs: `course_pack.parse_packs`,
+with `load_yaml_text`, the same strict YAML reader). Every type is composed bare, with each module alone, with every module at
 once and with the modules it starts a new project with; a module is attached with its required parameters filled with
 their own names (a list parameter with one value, its name), and a module taking a `kind` also once per catalogue kind
 the type suggests or keeps the prefix of. The real parameters are
@@ -36,8 +38,6 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 import yaml
 
-from ..domain.coaching_types.learning.course_map import COURSE_MAP_FILE
-from ..domain.coaching_types.learning.course_pack import PACK_FILE, CoursePack, check_pack_names, parse_course_pack
 from ..domain.project_composition import ModuleSpec, ParamValue, module_refused, parse_module_spec, parse_type_pack
 from ..domain.project_fold import check_state
 from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage
@@ -59,6 +59,7 @@ FOLD_FILE = "FOLD.md"
 AGENT_FILE = "AGENT.md"
 SKELETON_FOLDER = "skeleton"
 PACKS_FOLDER = "packs"
+COACHING_FOLDER = "coaching"
 _KIND_PARAM = "kind"
 
 
@@ -85,7 +86,7 @@ def load_project_packages(root: Path) -> ProjectPackages:
     type_files: Dict[Any, Path] = {}
     for folder in _package_folders(root / TYPES_FOLDER):
         template_file = folder / TEMPLATE_FILE
-        _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER, PACKS_FOLDER))
+        _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER, PACKS_FOLDER, COACHING_FOLDER))
         pack = _parsed(template_file, lambda raw: parse_type_pack(with_ledger_rules(raw)))
         if pack.project_type.value != folder.name:
             raise TemplateError(f"{template_file}: type {pack.project_type.value!r} must equal its folder "
@@ -95,7 +96,8 @@ def load_project_packages(root: Path) -> ProjectPackages:
             raise TemplateError(f"{folder / SKELETON_FOLDER / STATE_FILE}: a type's skeleton needs its {STATE_FILE}")
         types[pack.project_type] = TypePackage(pack=pack, skill_text=_text(folder / SKILL_FILE),
                                                fold_text=_text(folder / FOLD_FILE), skeleton=skeleton,
-                                               course_packs=_course_packs(folder / PACKS_FOLDER))
+                                               pack_files=_skeleton(folder / PACKS_FOLDER),
+                                               coaching_files=_skeleton(folder / COACHING_FOLDER))
         type_files[pack.project_type] = template_file
     modules: Dict[str, ModulePackage] = {}
     module_files: Dict[str, Path] = {}
@@ -193,24 +195,6 @@ def _ledger_rules_of(code: Any, types_root: Path) -> Mapping[str, Any]:
     return table
 
 
-def _course_packs(folder: Path) -> Tuple[CoursePack, ...]:
-    """The language course packs under `folder` (`packs/<code>/`, each with its pack.yaml and course_map.md), by code;
-    none when the type ships no packs folder."""
-    if not folder.is_dir():
-        return ()
-    _only_known(folder, tuple(p.name for p in folder.iterdir() if p.is_dir()))
-    packs = []
-    for pack_folder in _package_folders(folder):
-        _only_known(pack_folder, (PACK_FILE, COURSE_MAP_FILE))
-        map_file = pack_folder / COURSE_MAP_FILE
-        if not map_file.is_file():
-            raise TemplateError(f"{map_file}: missing")
-        map_text, code = _read(map_file), pack_folder.name
-        packs.append(_parsed(pack_folder / PACK_FILE, lambda raw: parse_course_pack(code, raw, map_text)))
-    check_pack_names(packs)
-    return tuple(packs)
-
-
 def _samples(spec: ModuleSpec, catalogues: Mapping[str, str]) -> List[Mapping[str, ParamValue]]:
     """The parameter sets a module is validated with: its required parameters filled with their own names, and when
     it takes a `kind`, one set per catalogue kind the type expects."""
@@ -239,13 +223,19 @@ def _only_known(folder: Path, names: Sequence[str]) -> None:
             raise TemplateError(f"{entry}: unknown file in a project package; known: {list(names)}")
 
 
+def load_yaml_text(text: str, where: str) -> Any:
+    """`text` read as YAML by the package loader's strict safe reader (a key written twice is refused); TemplateError
+    naming `where` when it does not parse. Composition reads a type's own YAML files with it (module docstring)."""
+    try:
+        return yaml.load(text, Loader=_StrictLoader)  # a SafeLoader subclass: no arbitrary objects
+    except yaml.YAMLError as e:
+        raise TemplateError(f"{where}: not valid YAML: {e}") from e
+
+
 def _parsed(path: Path, parse: Callable[[Any], Any]) -> Any:
     if not path.is_file():
         raise TemplateError(f"{path}: missing")
-    try:
-        raw = yaml.load(_read(path), Loader=_StrictLoader)  # a SafeLoader subclass: no arbitrary objects
-    except yaml.YAMLError as e:
-        raise TemplateError(f"{path}: not valid YAML: {e}") from e
+    raw = load_yaml_text(_read(path), str(path))
     try:
         return parse(raw)
     except TemplateError as e:
@@ -265,7 +255,8 @@ def _read(path: Path) -> str:
 
 
 def _skeleton(folder: Path) -> Dict[str, str]:
-    """The starting files under `folder` by relative POSIX path (dot-named entries skipped); empty when absent."""
+    """The text files under `folder` by relative POSIX path (dot-named entries skipped; a symlink or a file that is not
+    UTF-8 text refused): a skeleton's starting files, a type's `packs/` and `coaching/` data; empty when absent."""
     files: Dict[str, str] = {}
     if not folder.is_dir():
         return files

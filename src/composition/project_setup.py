@@ -47,6 +47,7 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
+from .coaching_setup import learning_packs
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -89,6 +90,7 @@ class ProjectBasis:
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     packages = replace(load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES)
+    learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
     return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages))
 
 

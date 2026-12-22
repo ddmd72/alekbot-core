@@ -9,11 +9,13 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.coaching_types.learning.course_map import parse_course_map
+from src.adapters.filesystem_project_template_loader import load_yaml_text
 from src.domain.coaching_types.learning.course_pack import (
     CoursePack,
     PackStage,
     check_pack_names,
     parse_course_pack,
+    parse_packs,
 )
 from src.domain.project_template import ProjectType, TemplateError
 
@@ -93,3 +95,35 @@ def test_the_loader_refuses_a_pack_folder_with_a_stray_file(tmp_path):
     (root / "types" / "learning" / "packs" / "es" / "notes.txt").write_text("x", encoding="utf-8")
     with pytest.raises(TemplateError, match="unknown file in a project package"):
         load_project_packages(root)
+
+
+# --- a type's packs folder, parsed at startup (P8: the host's loader carries it as text) ----------------------------
+
+PACK_YAML = "language: Testish\nnames: [testish]\nstages:\n  - topic: Stage one\n    blocks: [first block]\n"
+
+
+def test_every_pack_of_the_folder_is_parsed_by_its_code():
+    packs = parse_packs({"tt/pack.yaml": PACK_YAML, "tt/course_map.md": MAP,
+                         "uu/pack.yaml": PACK_YAML.replace("testish", "uutish"), "uu/course_map.md": MAP},
+                        load_yaml_text)
+    assert [(p.code, p.names, p.map_text) for p in packs] == [("tt", ("testish",), MAP), ("uu", ("uutish",), MAP)]
+    assert parse_packs({}, load_yaml_text) == ()
+
+
+@pytest.mark.parametrize("files, message", [
+    ({"tt/pack.yaml": PACK_YAML}, "packs/tt/course_map.md: missing"),
+    ({"tt/course_map.md": MAP}, "packs/tt/pack.yaml: missing"),
+    ({"tt/pack.yaml": PACK_YAML, "tt/course_map.md": MAP, "tt/notes.txt": "x"},
+     "packs/tt/notes.txt: unknown file in a project package"),
+    ({"README.md": "x"}, "packs/README.md: unknown file in a project package"),
+    ({"tt/deeper/pack.yaml": PACK_YAML}, "packs/tt/deeper/pack.yaml: unknown file in a project package"),
+    ({"tt/pack.yaml": "language: [Testish", "tt/course_map.md": MAP}, "packs/tt/pack.yaml: not valid YAML"),
+    ({"tt/pack.yaml": "language: Testish\nlanguage: Again\n", "tt/course_map.md": MAP},
+     "packs/tt/pack.yaml: not valid YAML"),
+    ({"tt/pack.yaml": PACK_YAML + "extra: 1\n", "tt/course_map.md": MAP}, "packs/tt/pack.yaml: .*unknown keys"),
+    ({"tt/pack.yaml": PACK_YAML, "tt/course_map.md": MAP, "uu/pack.yaml": PACK_YAML, "uu/course_map.md": MAP},
+     "already a name of the tt pack"),
+])
+def test_a_packs_folder_that_cannot_serve_refuses_naming_the_file(files, message):
+    with pytest.raises(TemplateError, match=message):
+        parse_packs(files, load_yaml_text)

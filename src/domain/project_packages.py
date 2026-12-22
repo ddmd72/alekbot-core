@@ -13,9 +13,11 @@ the owner's rules), written once instead of in every type's `SKILL.md`. A module
 line naming the record's fields in order (the registry code reads a `#` line as no record), so the agent learns them
 from the file. A skeleton path or text may hold a module's placeholders (`{kind}.md`; `{prefix}` and `{fields}` in
 the catalogue's heading line), filled from the attach parameters by whoever copies it (`{fields}` joined with ` · `,
-dropped with its separator when no own field is given). A Learning type package also ships its language course
-packs (`packs/<code>/`, `course_pack`), parsed at load; nothing seeds a project from them (the seed went with the
-Learning PoC's profile, COACHING_PLATFORM_RFC §6.3 P5b2).
+dropped with its separator when no own field is given). A type package may also ship data its own code reads, carried
+here as plain text and never parsed by the host (COACHING_PLATFORM_RFC §5.5.1, §6.2 rows 1 and 10): its `packs/`
+folder (`pack_files`; Learning's language course packs) and its `coaching/` folder (`coaching_files`; a coaching
+type's vocabulary and steps), each by path relative to the folder. The type's pure code parses them in composition at
+startup.
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
 project's template is built from it (by the project's type and its attached modules with their parameters), and
@@ -36,7 +38,6 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .coaching_types.learning.course_pack import CoursePack
 from .project_composition import (
     DUE_HEADING,
     ModuleAttachment,
@@ -55,14 +56,16 @@ _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re
 
 @dataclass(frozen=True)
 class TypePackage:
-    """One project type as shipped: its pack, its skill and fold texts, its skeleton (relative path -> text) and its
-    language course packs (Learning's `packs/<code>/`, `course_pack`; none for any other type)."""
+    """One project type as shipped: its pack, its skill and fold texts, its skeleton (relative path -> text), and the
+    plain text of its `packs/` and `coaching/` folders (relative path -> text; empty when it ships none), which only
+    the type's own code parses (module docstring)."""
 
     pack: TypePack
     skill_text: str = ""
     fold_text: str = ""
     skeleton: Mapping[str, str] = dataclass_field(default_factory=dict)
-    course_packs: Tuple[CoursePack, ...] = ()
+    pack_files: Mapping[str, str] = dataclass_field(default_factory=dict)
+    coaching_files: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True)
