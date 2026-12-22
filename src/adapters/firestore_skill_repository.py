@@ -23,7 +23,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Mapping, Optional
 
 from google.api_core.exceptions import AlreadyExists
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 from pydantic import ValidationError
 
@@ -32,6 +31,7 @@ from ..domain.exceptions import SkillCapExceeded, SkillDraftNotFound, SkillFileM
 from ..domain.skill import Skill
 from ..ports.skill_repository import SkillRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 DRAFT_TTL = timedelta(days=30)
 _FILES = "files"
@@ -138,9 +138,7 @@ class FirestoreSkillRepository(SkillRepository):
         drafts_query = self._drafts_named_query(user_id, consume_drafts_named) if consume_drafts_named else None
         draft_ref = self._drafts.document(f"{user_id}:{draft_code}") if draft_code else None
         manifest_shas = {f.sha256 for f in skill.files}
-        transaction = self._db.transaction()
 
-        @firestore.async_transactional
         async def _txn(txn) -> int:
             # ---- Reads: all of them before any write (Firestore transaction rule). ----
             snapshot = await doc_ref.get(transaction=txn)
@@ -222,7 +220,7 @@ class FirestoreSkillRepository(SkillRepository):
                 txn.delete(d.reference)
             return version
 
-        return await _txn(transaction)
+        return await run_transaction(self._db, _txn, what="skill save version")
 
     async def create_draft(
         self, user_id: str, code: str, skill: Skill, staged: Optional[Mapping[str, str]] = None,

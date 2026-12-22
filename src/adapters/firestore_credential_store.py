@@ -28,7 +28,6 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
 from ..config.environment import EnvironmentConfig
@@ -39,6 +38,7 @@ from ..domain.provider_account import ProviderAccount
 from ..ports.cipher_port import CipherPort
 from ..ports.oauth_credentials_port import OAuthCredentialsPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _AAD_STORE = "credentials"
 
@@ -149,7 +149,6 @@ class FirestoreCredentialStore(OAuthCredentialsPort):
         realm, subject = credential.account.realm, credential.account.subject
         query = self._of_user(user_id, kind)
 
-        @firestore.async_transactional
         async def _save(transaction: Any) -> str:
             rows = [s for s in await query.get(transaction=transaction) if s.exists]
             same = [s for s in rows
@@ -173,7 +172,7 @@ class FirestoreCredentialStore(OAuthCredentialsPort):
             transaction.set(self._col.document(doc_id), doc)
             return credential_id
 
-        credential_id = await _save(self._db.transaction())
+        credential_id = await run_transaction(self._db, _save, what="credential save")
         logger.info(f"💾 Credential saved: user={user_id[:8]} kind={kind} credential={credential_id[:8]}")
         return credential_id
 
@@ -185,7 +184,6 @@ class FirestoreCredentialStore(OAuthCredentialsPort):
         doc_id = self._doc_id(user_id, credential_id)
         ref = self._col.document(doc_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             stored = snap.to_dict() if snap.exists else None
@@ -196,7 +194,7 @@ class FirestoreCredentialStore(OAuthCredentialsPort):
                                      **self._plain_fields(credential, stored["kind"], datetime.now(timezone.utc))})
             return True
 
-        if not await _update(self._db.transaction()):
+        if not await run_transaction(self._db, _update, what="credential update"):
             logger.info(f"Credential not updated, record gone: user={user_id[:8]} credential={credential_id[:8]}")
             return False
         logger.debug(f"💾 Credential updated: user={user_id[:8]} credential={credential_id[:8]}")

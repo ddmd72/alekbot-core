@@ -9,13 +9,13 @@ Collection: EnvironmentConfig.profile_answers_collection   doc id = {account_id}
 from datetime import datetime, timezone
 from typing import Any
 
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.profile_answers import (
     EMPTY_ANSWERS, OwnerAnswer, ProfileAnswers, parse_profile_answers, profile_answers_document,
 )
 from ..ports.profile_answer_repository import ProfileAnswerRepository
+from ..utils.firestore_transaction import run_transaction
 
 
 def _parsed(account_id: str, data: Any) -> ProfileAnswers:
@@ -42,7 +42,6 @@ class FirestoreProfileAnswerRepository(ProfileAnswerRepository):
     async def record(self, account_id: str, answer: OwnerAnswer) -> bool:
         ref = self._answers.document(account_id)
 
-        @firestore.async_transactional
         async def _record(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             current = _parsed(account_id, snap.to_dict()) if snap.exists else EMPTY_ANSWERS
@@ -53,13 +52,12 @@ class FirestoreProfileAnswerRepository(ProfileAnswerRepository):
             transaction.set(ref, document)
             return True
 
-        recorded: bool = await _record(self._db.transaction())
+        recorded: bool = await run_transaction(self._db, _record, what="profile answer record")
         return recorded
 
     async def create_absent(self, account_id: str, answers: ProfileAnswers) -> bool:
         ref = self._answers.document(account_id)
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if snap.exists and _parsed(account_id, snap.to_dict()) != EMPTY_ANSWERS:
@@ -68,5 +66,5 @@ class FirestoreProfileAnswerRepository(ProfileAnswerRepository):
                                   "updated_at": datetime.now(timezone.utc)})
             return True
 
-        created: bool = await _create(self._db.transaction())
+        created: bool = await run_transaction(self._db, _create, what="profile answers create")
         return created

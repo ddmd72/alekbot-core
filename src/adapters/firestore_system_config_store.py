@@ -16,6 +16,7 @@ from google.cloud.firestore_v1.field_path import FieldPath
 from ..domain.config_resolution import SystemEntry, SystemLevel
 from ..domain.field_update import UNSET, Unset
 from ..ports.system_config_store import SystemConfigStore
+from ..utils.firestore_transaction import run_transaction
 
 DOCUMENT_ID = "system"
 ENTRIES = "entries"
@@ -34,7 +35,6 @@ class FirestoreSystemConfigStore(SystemConfigStore):
     async def compare_and_set(self, updates: Mapping[str, Tuple[object, Union[SystemEntry, Unset]]]) -> bool:
         ref = self._ref
 
-        @firestore.async_transactional
         async def _cas(transaction: Any) -> bool:
             snapshot = await ref.get(transaction=transaction)
             stored = _level_of(snapshot.to_dict() if snapshot.exists else None)
@@ -50,7 +50,7 @@ class FirestoreSystemConfigStore(SystemConfigStore):
                                                 if new is not UNSET}})
             return True
 
-        written: bool = await _cas(self.db_client.transaction())
+        written: bool = await run_transaction(self.db_client, _cas, what="system config cas")
         return written
 
 

@@ -6,12 +6,12 @@ Collection: {env_prefix}channel_bindings  (doc ID = channel_id)
 
 from typing import Any, Dict, Optional
 
-from google.cloud import firestore
 
 from ..config.environment import EnvironmentConfig
 from ..domain.channel_binding import BINDING_KIND_AGENT, ChannelBinding
 from ..ports.channel_binding_port import ChannelBindingPort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreChannelBindingAdapter(ChannelBindingPort):
@@ -56,7 +56,6 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
     async def bind_if_absent(self, binding: ChannelBinding, *, replaceable_kind: Optional[str] = None) -> bool:
         ref = self._collection.document(binding.channel_id)
 
-        @firestore.async_transactional
         async def _bind(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if snap.exists and (replaceable_kind is None
@@ -65,14 +64,13 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
             transaction.set(ref, self._doc(binding))
             return True
 
-        written: bool = await _bind(self._db.transaction())
+        written: bool = await run_transaction(self._db, _bind, what="channel bind")
         return written
 
     async def unbind_if(self, channel_id: str, *, kind: str, owner: Optional[str] = None,
                         slug: Optional[str] = None) -> bool:
         ref = self._collection.document(channel_id)
 
-        @firestore.async_transactional
         async def _unbind(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -87,7 +85,7 @@ class FirestoreChannelBindingAdapter(ChannelBindingPort):
             transaction.delete(ref)
             return True
 
-        deleted: bool = await _unbind(self._db.transaction())
+        deleted: bool = await run_transaction(self._db, _unbind, what="channel unbind")
         return deleted
 
     def _doc(self, binding: ChannelBinding) -> Dict[str, Any]:

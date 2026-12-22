@@ -21,6 +21,7 @@ from ..config.environment import EnvironmentConfig
 from ..utils.timer import log_execution_time
 from ..ports.embedding_service import EmbeddingService
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 # Forward google.api_core retry events (DEBUG) to our INFO logger so they appear in Cloud Run.
 import logging as _logging
@@ -268,7 +269,6 @@ class FirestoreFactRepository(FactRepository):
         refs = {fact.id: self.facts_col.document(fact.id) for fact in facts}
         documents = {fact.id: self._to_document(fact) for fact in facts}
 
-        @firestore.async_transactional
         async def run(transaction: Any) -> List[str]:
             stored = {snap.id async for snap in self.db.get_all(list(refs.values()), field_paths=["account_id"],
                                                                 transaction=transaction) if snap.exists}
@@ -277,7 +277,7 @@ class FirestoreFactRepository(FactRepository):
                 transaction.create(refs[fact_id], documents[fact_id])
             return absent
 
-        result: List[str] = await run(self.db.transaction())
+        result: List[str] = await run_transaction(self.db, run, what="fact restore chunk")
         return result
 
     async def get_fact_by_id(self, fact_id: str) -> Optional[FactEntity]:
