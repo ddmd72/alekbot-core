@@ -1693,7 +1693,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
   file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
   the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
-  run's own day. Nothing on this path writes `words.md` but that run.
+  run's own day. A second key beside it, `RUN_FILE_KEY` (the call's text a coaching run quotes from), is read by the coaching
+  kernel alone and set by nothing yet. Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
