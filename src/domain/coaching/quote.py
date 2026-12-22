@@ -7,7 +7,9 @@ The match. Both texts are compared word by word under a key that folds case, com
 punctuation (a word that folds to nothing, a dash, is skipped). The quote matches where its keys appear as one run of
 consecutive words of the turn. It must match exactly once: a quote that matches nowhere, or in two places, is refused,
 since code would otherwise pick a span the model did not mean. The span stored is the turn's characters from the
-first matched word to the last, copied by the host's `project_quote_span` (the words as written, on one line).
+first matched word to the last, as written. (The RFC names the host's `project_quote_span` as the copier; its
+closest-window search counts a dash as a word and its fold keeps diacritics, so it can cut a span this match found:
+the span is copied here instead, the same characters the match covers.)
 
 Public interface:
     QuoteSpan(start, end, text)
@@ -20,8 +22,6 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from typing import List, Tuple, Union
-
-from ..project_quote_span import closest_span
 
 NO_MATCH = "the quote is not in the client's words of this turn"
 TWO_MATCHES = "the quote is in the client's words of this turn more than once; quote more of it"
@@ -62,4 +62,4 @@ def find_quote(text: str, quote: str) -> Union[QuoteSpan, str]:
         return TWO_MATCHES
     first = starts[0]
     start, end = words[first][1], words[first + size - 1][2]
-    return QuoteSpan(start, end, closest_span(text[start:end], text[start:end]) or text[start:end])
+    return QuoteSpan(start, end, text[start:end])
