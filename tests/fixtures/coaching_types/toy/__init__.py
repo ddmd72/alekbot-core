@@ -15,8 +15,8 @@ What it declares (the RFC's list):
 - two boxes with different `activity` and `presence` (`toy:session`, held; `toy:checkin`) and one origin override
   (`toy:phone`, presence no); one opener through the sitting interface (`toy:start_slip`);
 - a fact provider with one typed fact (`toy:due_count`) and a `return_sign`; one `after_write` (`toy:level`); one
-  client wait (`intake`, `toy:drill`); one policy override (`day_ladder`).
-Held, not declared: a kernel milestone turned off (the kernel's milestone names wait for the owner's word).
+  client wait (`intake`, `toy:drill`); one policy override (`day_ladder`); one kernel milestone turned off
+  (`setting_change`).
 """
 from __future__ import annotations
 
@@ -136,7 +136,9 @@ RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),),
 
 BOXES = (
     Box(SESSION, texts=("toy-session",), activity=True, presence=True, held=True, makes_sittings=True,
-        evidence_kinds=("toy:drill", "toy:remark"), origins=("chat", "toy:phone"), rule=RULE, compose=_compose),
+        evidence_kinds=("toy:drill", "toy:remark"), origins=("chat", "toy:phone"), rule=RULE,
+        record_fields=(FieldSpec("drills", FieldKind.NUMBER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky"))),
+        compose=_compose),
     Box(CHECKIN, texts=("toy-checkin",), activity=True, presence=False, compose=_compose),
 )
 

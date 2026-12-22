@@ -7,7 +7,9 @@ The kernel's tool opens no sitting: a type's opener reaches the sitting interfac
 - **Close.** The box's `outcome(line, written)` decides the outcome and `record(line, written)` what was done.
 - **A pause starting today** closes the day's open sittings with outcome `partial`.
 - **Settle** closes every sitting still open from a client day that ended, with the box's outcome rule (`day_end`).
-- **A late report** amends that day's latest record of the box, or opens and closes a new one when there is none.
+- **A late report** amends that day's latest record of the box, or opens and closes a new one when there is none. An
+  amendment (`Amendment(on, by, record)`) is checked against the box's record fields; the coach's re-runs the box's
+  outcome rule over what the sitting now holds (which ends a `sitting_outcome_unknown` due), code's keeps the outcome.
 - **The pointer** moves only by the box's `advance(pointer, outcome, record)`, and only to a line of the unit plan in
   force.
 
@@ -18,6 +20,7 @@ Public interface:
     settle(sittings, today, rules, at, written=None) -> tuple of closed records
     close_for_pause(sittings, day, at) -> tuple of closed records
     late_report(sittings, box, performed_on) -> Amend | NewSitting
+    amended(record, rule, record_fields, amendment, written) -> SittingRecord | tuple of problems
     advance(rule, pointer, outcome, record, lines_in_force) -> Optional[str]
 """
 from __future__ import annotations
@@ -27,9 +30,11 @@ from datetime import date, datetime
 from typing import Iterable, Mapping, Optional, Tuple, Union
 
 from .extension.boxes import SittingRule, Written
+from .extension.vocabulary import FieldSpec
 from .ids import sitting_key
-from .names import KernelCloser, Outcome, SittingStatus
-from .records import SittingRecord
+from .merge import merge_fields
+from .names import Actor, KernelCloser, Outcome, SittingStatus
+from .records import Amendment, SittingRecord, amendment_problems
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
 
@@ -95,6 +100,20 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
     if day_records:
         return Amend(max(day_records, key=lambda s: s.seq).envelope.id)
     return _new(sittings, box, performed_on)
+
+
+def amended(record: SittingRecord, rule: SittingRule, record_fields: Tuple[FieldSpec, ...], amendment: Amendment,
+            written: Written) -> Union[SittingRecord, Tuple[str, ...]]:
+    """`record` with `amendment` added, or why it is refused. `written` is everything the sitting holds now, the late
+    report's items included: a coach amendment's outcome is the box's rule over it."""
+    if record.status is SittingStatus.OPEN:
+        return ("an open sitting is fed, not amended",)
+    problems = amendment_problems(amendment, record_fields)
+    if problems:
+        return problems
+    outcome = rule.outcome(record.line, written) if amendment.by is Actor.COACH_TURN else record.outcome
+    return replace(record, record=merge_fields(record.record, amendment.record), outcome=outcome,
+                   amendments=record.amendments + (amendment,))
 
 
 def advance(rule: SittingRule, pointer: Optional[str], outcome: Outcome, record: Mapping[str, object],

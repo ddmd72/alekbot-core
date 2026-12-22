@@ -3,7 +3,7 @@
 A box is a sitting kind or a contact kind a type declares behind its demands: its texts, whether an open sitting of
 it is `held` (it then carries an anchor line naming its text, §5.3.7), its slice, the evidence kinds it may write,
 whether it makes sitting records, its `activity` and `presence` flags (an origin it registers may override them), and
-its sitting rule and day content:
+its record fields (the "what was done" a close and an amendment write), and its sitting rule and day content:
 - `opens_on`: the openers the type's services raise, each with its origin;
 - `outcome(line, records)` decides `done` · `partial` · `unknown` (also at the day-end close);
 - `record(line, records)` writes "what was done";
@@ -20,6 +20,7 @@ from typing import Any, Callable, Mapping, Optional, Tuple, Union
 
 from ..day_plan import DayPlan
 from ..facts import Facts
+from .vocabulary import FieldSpec
 from ..names import Outcome
 from ..records import SittingLine, SittingRecord
 
@@ -58,4 +59,5 @@ class Box:
     makes_sittings: bool = False
     origins: Tuple[str, ...] = ()
     rule: Optional[SittingRule] = None
+    record_fields: Tuple[FieldSpec, ...] = ()
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing

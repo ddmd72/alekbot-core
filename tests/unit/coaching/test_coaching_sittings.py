@@ -3,9 +3,11 @@ toy's session box."""
 from dataclasses import replace
 from datetime import timedelta
 
-from src.domain.coaching.names import KernelCloser, Outcome, SittingStatus
-from src.domain.coaching.sittings import (NOT_ACTIVE, Amend, Feed, NewSitting, advance, close_for_pause, closed,
-                                          late_report, open_decision, settle)
+from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
+from src.domain.coaching.names import Actor, KernelCloser, Outcome, SittingStatus
+from src.domain.coaching.records import Amendment
+from src.domain.coaching.sittings import (NOT_ACTIVE, Amend, Feed, NewSitting, advance, amended, close_for_pause,
+                                          closed, late_report, open_decision, settle)
 from tests.fixtures.coaching_types.toy import LINES, RULE, SESSION
 
 from .kit import DAY, NOON, sitting
@@ -58,3 +60,30 @@ def test_the_pointer_moves_only_to_a_line_of_the_unit_plan_in_force():
     assert advance(RULE, None, Outcome.DONE, {}, LINES) == "u1:l1"
     assert advance(RULE, "u1:l1", Outcome.PARTIAL, {}, LINES) == "u1:l2"   # the toy always moves
     assert advance(RULE, "u1:l3", Outcome.DONE, {}, LINES) == "u1:l3"      # past the plan: it stays
+
+
+FIELDS = (FieldSpec("drills", FieldKind.NUMBER), FieldSpec("felt", FieldKind.ENUM, ("steady", "shaky")))
+
+
+def _unknown():
+    return closed(sitting(SESSION, 1, on=DAY - timedelta(days=1)), RULE, "day_end", (), NOON)
+
+
+def test_a_coach_amendment_reruns_the_boxs_outcome_over_what_the_sitting_holds():
+    late = Amendment(DAY, Actor.COACH_TURN, {"drills": 2, "felt": "steady"})
+    record = amended(_unknown(), RULE, FIELDS, late, (DRILL, DRILL))
+    assert (record.outcome, record.record, record.amendments) == (Outcome.DONE, {"drills": 2, "felt": "steady"},
+                                                                  (late,))
+
+
+def test_a_code_amendment_keeps_the_outcome_and_none_clears_a_field():
+    first = amended(_unknown(), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"felt": "shaky"}), (DRILL,))
+    record = amended(first, RULE, FIELDS, Amendment(DAY, Actor.CODE, {"felt": None}), (DRILL, DRILL))
+    assert record.outcome is Outcome.PARTIAL and record.record == {"drills": 0} and len(record.amendments) == 2
+
+
+def test_an_amendment_outside_the_boxs_fields_or_of_an_open_sitting_is_refused():
+    assert amended(_unknown(), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"laps": 3}), ()) == (
+        "field 'laps' is not declared",)
+    assert amended(sitting(SESSION, 1), RULE, FIELDS, Amendment(DAY, Actor.COACH_TURN, {"drills": 1}), ()) == (
+        "an open sitting is fed, not amended",)
