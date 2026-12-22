@@ -298,7 +298,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
         text += texts.sittings_closed(tuple(s.envelope.id for s in closed))
         return CommitWrites(records=tuple(records), sittings=closed,
-                            answer=Applied(text, (rid,), label=Label(rid, entry if adding else "")))
+                            answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
     return Prepared(names, apply, exact)
 

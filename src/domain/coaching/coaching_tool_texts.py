@@ -87,7 +87,8 @@ def step_unknown(step: str, steps: Sequence[str], bound_for: str) -> str:
 RECORDS_NOT_LIST: Final[str] = "records is a list of the call's writes, one object per write"
 RECORDS_EMPTY: Final[str] = "records holds no write"
 RUN_UNREAD: Final[str] = ("the programme's record could not be read when this run started, so nothing is written in "
-                          "it; tell the client their words are not yet recorded, and write them in a later turn")
+                          "this run; tell the client their words are not yet recorded, and write them in a later turn")
+NO_PROGRAMME: Final[str] = "this project holds no coaching programme yet, so there is no record to write in"
 STORE_FAILED: Final[str] = "the record could not be written now"
 
 
