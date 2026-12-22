@@ -21,13 +21,15 @@ What it declares (the RFC's list):
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
-from src.domain.coaching.api import (COMMON_TEXT, Attribute, Box, BreakKind, CardKind, CheckProgress, ChecklistItem,
-    ChecklistKind, ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, EvidenceKind, ExitWrite, Facts,
-    FieldKind, FieldSpec, KeyKind, Layer, MergeRule, Milestone, Opener, Origin, Outcome, Page, PlanFields, Practice,
-    RankedCard, SittingRecord, SittingRule, StandingScheme, StepUse, StepsSpec, SummarySection, TypeDescriptor,
-    TypeFact, TypeFactKind, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Views, Vocabulary)
+import yaml
+
+from src.domain.coaching.api import (COMMON_TEXT, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
+    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Milestone,
+    Opener, Outcome, Page, RankedCard, SittingRecord, SittingRule, StepUse, StepsSpec, SummarySection,
+    TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Views, parse_vocabulary)
 
 PACKAGE = "toy"
 SESSION, CHECKIN = "toy:session", "toy:checkin"
@@ -36,32 +38,8 @@ POLICY_OVERRIDES: Mapping[str, Any] = {"day_ladder": (3, 9)}
 TEXTS = frozenset({"toy-session", "toy-checkin", "resources/retest.md", "resources/shift.md", "resources/regoal.md"})
 SKILLS = frozenset({"toy-intake", "toy-retest"})
 
-VOCABULARY = Vocabulary(
-    attributes=(
-        Attribute("toy:skill_label", Layer.BELIEF, KeyKind.KEYED_OPEN,
-                  fields=(FieldSpec("label", FieldKind.ENUM, ("new", "steady", "shaky")),), page="gear.md"),
-        Attribute("toy:check_result", Layer.PROCESS, fields=(FieldSpec("result", FieldKind.ENUM, ("better", "flat")),),
-                  anchor_values=(("result", "flat"),), page="programme.md"),
-        Attribute("toy:level", Layer.BELIEF, fields=(FieldSpec("grade", FieldKind.NUMBER),), merge=MergeRule.STANDING,
-                  standing=StandingScheme(levels=("stated", "tested"), epoch_steps=("intake",),
-                                          override_steps=("toy:shift",)),
-                  concluders=("toy:retest_check",), page="about.md"),
-        Attribute("toy:kit", Layer.GIVEN, KeyKind.LIST, fields=(FieldSpec("item"),), merge=MergeRule.ACCUMULATE,
-                  id_prefix="kit", page="gear.md"),
-    ),
-    evidence_kinds=(
-        EvidenceKind("toy:drill", fields=(FieldSpec("reps", FieldKind.NUMBER),
-                                          FieldSpec("side", FieldKind.ENUM, ("left", "right"))),
-                     sources=("turn", "code"), modalities=("typed",)),
-        EvidenceKind("toy:remark", fields=(FieldSpec("text"),), sources=("turn_quote",)),
-    ),
-    plan_fields=PlanFields(unit_kinds=("block",), size_unit="sittings", line_fields=(FieldSpec("drill"),)),
-    frame_values=("toy:first_stand", "toy:long_stand"),
-    setting_values=("toy:home", "toy:park"),
-    origins=(Origin("toy:phone", presence=False),),
-    break_kinds=(BreakKind("toy:travel", practice=Practice.NONE, practice_may_change=False, open_note=False),),
-    type_facts=(TypeFact("toy:due_count", TypeFactKind.NUMBER), TypeFact("toy:intake_done", TypeFactKind.FLAG)),
-)
+# Read as a shipped type's will be: its data file, loaded by the caller, parsed by the kernel's pure parser.
+VOCABULARY = parse_vocabulary(yaml.safe_load((Path(__file__).parent / "coaching" / "vocabulary.yaml").read_text()))
 
 STEPS = StepsSpec(
     type_steps=(

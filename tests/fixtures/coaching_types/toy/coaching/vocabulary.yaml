@@ -1,0 +1,59 @@
+# The toy type's vocabulary (COACHING_PLATFORM_RFC §7.4), read by `parse_vocabulary` as a shipped type's is.
+attributes:
+  - key: "toy:skill_label"
+    layer: belief
+    key_kind: keyed_open
+    fields:
+      - {name: label, kind: enum, values: [new, steady, shaky]}
+    page: gear.md
+  - key: "toy:check_result"
+    layer: process
+    fields:
+      - {name: result, kind: enum, values: [better, flat]}
+    anchor_values:
+      - [result, flat]
+    page: programme.md
+  - key: "toy:level"
+    layer: belief
+    fields:
+      - {name: grade, kind: number}
+    merge: standing
+    standing:
+      levels: [stated, tested]
+      epoch_steps: [intake]
+      override_steps: ["toy:shift"]
+    concluders: ["toy:retest_check"]
+    page: about.md
+  - key: "toy:kit"
+    layer: given
+    key_kind: list
+    fields:
+      - {name: item}
+    merge: accumulate
+    id_prefix: kit
+    page: gear.md
+evidence_kinds:
+  - id: "toy:drill"
+    fields:
+      - {name: reps, kind: number}
+      - {name: side, kind: enum, values: [left, right]}
+    sources: [turn, code]
+    modalities: [typed]
+  - id: "toy:remark"
+    fields:
+      - {name: text}
+    sources: [turn_quote]
+plan_fields:
+  unit_kinds: [block]
+  size_unit: sittings
+  line_fields:
+    - {name: drill}
+frame_values: ["toy:first_stand", "toy:long_stand"]
+setting_values: ["toy:home", "toy:park"]
+origins:
+  - {id: "toy:phone", presence: false}
+break_kinds:
+  - {id: "toy:travel", practice: none, practice_may_change: false, open_note: false}
+type_facts:
+  - {name: "toy:due_count", kind: number}
+  - {name: "toy:intake_done", kind: flag}
