@@ -603,10 +603,11 @@ later sessions. It comes first because it opens the room; a passage that reads d
 file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
 type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
 
-A third layer is written and not read yet: `src/skills/projects/coaching/SKILL.md`, what every step of a coached
-programme shares, to stand between the type's text and the common one for a type that says `coaching: true`
-(COACHING_PLATFORM_RFC §5.5.6). The loader reads `types/`, `modules/` and `common/` alone, so the folder changes no
-project.
+A third layer, `src/skills/projects/coaching/SKILL.md`, holds what every step of a coached programme shares
+(COACHING_PLATFORM_RFC §5.5.6). It stands between the type's text and the common one, and under the pilot after the
+type's text alone, only for a type that says `coaching: true` and is registered
+(`ProjectPackages.registered_coaching_types`). None is yet, so every project's procedure is what it was without the
+file.
 
 The type `SKILL.md` texts make the bot the project's lead (alek-ops design `project_lead_rails.md`): it holds the
 agenda, brings what this kind of work needs, explains why, and proposes concretely; the owner corrects. The gates are
@@ -1794,7 +1795,10 @@ sets any of them. Each flag is read on the path below.
 - **The coaching class.** A system skill's `project_types` may name `coaching` (`project_template.COACHING_CLASS`;
   `Skill` accepts it beside the type values): `SkillService.list_skills` lists it in a run of any type whose pack says
   `coaching: true` (`coaching_types`, from the packages through `ProjectRegistryGuard.coaching_types` in the service
-  container), and nowhere else.
+  container), and nowhere else. A text of a coaching type's programme says `programme: true` in its frontmatter (only
+  beside `project_types`): `SkillService` drops it at startup unless a type it is scoped to is registered
+  (`registered_coaching_types`, from the same guard), so an open Learning project is not offered the course's step texts
+  before the course exists.
 - **`status_owner: coaching`** (COACHING_PLATFORM_RFC §5.4.5, P13; `project_template.ProjectTemplate.status_owner`,
   composed from a pack's `status_owner` on a pack that says `coaching: true`, Learning's): the Passport's `status:`
   line is the coaching programme's mirror. The fold carries the line the Passport already says through

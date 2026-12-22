@@ -212,15 +212,16 @@ reads the history before hook 1 for both. Composition: `build_coaching_reads` bu
 adds `client/` only when the registry holds a type, so both stay dark.
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
-history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an
-open sitting of a held box first, then each step at work whose skill is not the common text: "step at work: `s`. Its
-text, `k`, is shown above: act by it." or "... is NOT in this conversation: call `use_skill k` before you answer."),
-the header, the re-run note, the position, the next line (while a unit is in progress), the open sittings, a progress
-section per step at work, with the client (open coaching wishes, direction, engagement), coming up (dated entries from
-today on), today, the ids in force, the policies in force (the `reader: text` switches; none exists yet, so the
-section is empty in production), the records this version cannot show, the type's sections. A reminder's run gets
-the header, the status and the next line's `what`; a call review the header, today and the type's sections. A failed read is the one
-"record not read" line, and every write of the run is refused.
+history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an open
+sitting of a held box first, then each step at work whose skill is not the common text: "step at work: `s`. Its text,
+`k`, is shown above: act by it." or "... is NOT in this conversation: call `use_skill k` before you answer."), the
+header, the re-run note, the position, the next line (while a unit is in progress; until a sitting opens, a line after
+it says where the text of the box that makes sittings is), the open sittings, a progress section per step at work, with
+the client (open coaching wishes, direction, engagement), coming up (dated entries from today on), today, the ids in
+force, the policies in force (the `reader: text` switches; none exists yet, so the section is empty in production), the
+records this version cannot show, the type's sections. A reminder's run gets the header, the status and the next line's
+`what`; a call review the header, today and the type's sections. A failed read is the one "record not read" line, and
+every write of the run is refused.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
