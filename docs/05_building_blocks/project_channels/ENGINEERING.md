@@ -1622,8 +1622,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
   `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
-  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` asks hook 6 (`feed(user_id, mode)`, Learning's
-  part `coaching_setup.learning_feed`, P8), whose `Feed` brings the block, the opening and the tool with its data,
+  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` asks hook 6 (`feed(project, mode)` for the open project
+  the voice binding names, read by the host's `VoiceBoundProject`; Learning's part `coaching_setup.learning_feed`, P8), whose `Feed` brings the block, the opening and the tool with its data,
   the learnt list (`TutorCallContext.learnt`: every word not dropped with at least one
   result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
   its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
@@ -1742,8 +1742,8 @@ host call site since P8:
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | Learning's part: `learner_record`'s declaration for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel adds `client/` with its pages |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
-| 5 | `lifecycle(event, user_id, slug, project_type)` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its session, in place of a close's release, after a reopen's status write | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding |
-| 6 | `feed(user_id, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=)`, `name` the call's mode | Learning's part (`coaching_setup.learning_feed`): a tutor call bound to an open Learning project |
+| 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
+| 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,

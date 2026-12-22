@@ -1,11 +1,12 @@
 """The voice tutor's binding to one Learning project (owner decision R3;
 `domain/coaching_types/learning/tutor_binding.py`).
 
-Three callers, one pointer on the user's record (`UserProfile.tutor_project`):
+Two writers, one pointer on the user's record (`UserProfile.tutor_project`):
 - `learner_record`'s `bind_tutor` in a Learning project's run binds it there (`bind`): the answer names the project
   that lost the binding, which the bot tells the learner;
-- the close of a project releases it when it names that project (`release`);
-- a tutor call reads it (`bound_project`): no binding, the call runs as before, with no project.
+- the close of a project releases it when it names that project (`release`).
+A tutor call no longer reads it here: the host's `services/voice_bound_project.py` reads the pointer for hook 6 (P8).
+`bound_project` has no production caller left; only tests read the pointer through it.
 
 Public interface:
     TutorBindingService(users)

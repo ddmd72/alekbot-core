@@ -76,7 +76,9 @@ so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds 
 
 **Composition.** `src/composition/coaching_setup.py` holds Learning's adapters to the hooks, each built where its host
 service is built (its docstring's table): the packs, hook 5 (a close releases the tutor binding), hooks 1 and 2, the
-words-ledger service and hook 6 (a tutor call's block, opening and `learnt_phrases`). The other composition files that
+words-ledger service and hook 6 (a tutor call's block, opening and `learnt_phrases`, for the open project the host's
+voice-binding read hands over). P16 makes them one Learning `services(deps)` (COACHING_PLATFORM_RFC §6.2 ratchet note).
+The other composition files that
 build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `owner_inbox_types`, `worker_setup`,
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
