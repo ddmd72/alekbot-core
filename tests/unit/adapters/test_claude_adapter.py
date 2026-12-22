@@ -44,16 +44,16 @@ def test_claude_model_for_tier():
     adapter = ClaudeAdapter(api_key="test-key")
 
     assert adapter.get_model_for_tier(PerformanceTier.ECO) == "claude-haiku-5-5"
-    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-6"
-    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-6"
+    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-5"
+    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-5"
     assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "claude-fable-5-2"
 
 
 def test_claude_performance_tier_env_override(monkeypatch):
     """CLAUDE_PERFORMANCE_MODEL env / constructor arg overrides the PERFORMANCE model (rollback lever)."""
-    # Default (no override): Opus 5.6.
+    # Default (no override): Opus 5.5.
     monkeypatch.delenv("CLAUDE_PERFORMANCE_MODEL", raising=False)
-    assert ClaudeAdapter(api_key="k").get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-6"
+    assert ClaudeAdapter(api_key="k").get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-5"
     # Constructor arg wins.
     arg_adapter = ClaudeAdapter(api_key="k", performance_model="claude-sonnet-4-6")
     assert arg_adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-sonnet-4-6"
@@ -2073,9 +2073,9 @@ async def test_opus_5_6_falls_back_to_sonnet_5_6_on_a_mid_stream_overload_with_i
     assert result.text == "recovered"
 
 
-# Clean 5.6 migration (owner, 2026-12-22): "no thinking" on a model whose thinking cannot be turned off is adaptive
-# at effort low (the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools`); Opus 5.6 falls back to
-# Sonnet 5.6 and Sonnet 5.6 has no same-provider fallback, so no automatic path reaches a 5.5 model.
+# 5.6 readiness (no tier selects a 5.6 model yet): "no thinking" on a model whose thinking cannot be turned off is
+# adaptive at effort low (the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools`); Opus 5.6 falls
+# back to Sonnet 5.6 and Sonnet 5.6 has no same-provider fallback, so a 5.6 request never retries on a 5.5 model.
 
 
 @pytest.mark.parametrize("model, expected_thinking, expected_output_config", [
@@ -2111,12 +2111,12 @@ async def test_explicit_effort_on_5_6_is_not_replaced_by_the_low_floor():
 
 @pytest.mark.asyncio
 async def test_consolidation_request_shape_on_sonnet_5_6():
-    """Consolidation's request (tools, no schema, CONSOLIDATION.thinking_effort, its max_tokens) on its pinned
-    model: adaptive at the configured effort, `auto` tool choice, no forced tool and no output format."""
+    """Consolidation's request (tools, no schema, CONSOLIDATION.thinking_effort, its max_tokens) sent to Sonnet 5.6,
+    should the pin ever name it: adaptive at the configured effort, `auto` tool choice, no forced tool and no output
+    format. The model is an input here; which model the pin names is test_consolidation_model_setup.py's."""
     from src.infrastructure.agent_config import CONSOLIDATION
-    assert CONSOLIDATION.claude_model == "claude-sonnet-5-6"
     captured = await _version_gate_kwargs(
-        CONSOLIDATION.claude_model, tools=_TOOLS, max_tokens=CONSOLIDATION.max_tokens,
+        "claude-sonnet-5-6", tools=_TOOLS, max_tokens=CONSOLIDATION.max_tokens,
         thinking=CONSOLIDATION.thinking_effort or None,
     )
     assert captured["model"] == "claude-sonnet-5-6"
@@ -2325,8 +2325,8 @@ def test_small_tiers_resolve_to_haiku_5_5():
     for tier in (PerformanceTier.ECO, PerformanceTier.TIER1,
                  PerformanceTier.TIER2, PerformanceTier.TIER3):
         assert adapter.get_model_for_tier(tier) == "claude-haiku-5-5"
-    # BALANCED left the small-model group on 2026-10-15: it is Sonnet 5.6 now.
-    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-6"
+    # BALANCED left the small-model group on 2026-10-15: it is Sonnet 5.5 now.
+    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-5"
 
 
 def test_claude_small_model_env_repoints_small_tiers_only(monkeypatch):
@@ -2334,14 +2334,14 @@ def test_claude_small_model_env_repoints_small_tiers_only(monkeypatch):
     adapter = ClaudeAdapter(api_key="test-key")
     assert adapter.get_model_for_tier(PerformanceTier.ECO) == "claude-haiku-4-5-20251001"
     assert adapter.get_model_for_tier(PerformanceTier.TIER3) == "claude-haiku-4-5-20251001"
-    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-6"
+    assert adapter.get_model_for_tier(PerformanceTier.PERFORMANCE) == "claude-opus-5-5"
 
 
 def test_claude_small_model_env_leaves_balanced_on_sonnet(monkeypatch):
-    """CLAUDE_SMALL_MODEL is a Haiku rollback lever; BALANCED (Sonnet 5.6) must not follow it."""
+    """CLAUDE_SMALL_MODEL is a Haiku rollback lever; BALANCED (Sonnet 5.5) must not follow it."""
     monkeypatch.setenv("CLAUDE_SMALL_MODEL", "claude-haiku-4-5-20251001")
     adapter = ClaudeAdapter(api_key="test-key")
-    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-6"
+    assert adapter.get_model_for_tier(PerformanceTier.BALANCED) == "claude-sonnet-5-5"
     assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "claude-fable-5-2"
 
 
