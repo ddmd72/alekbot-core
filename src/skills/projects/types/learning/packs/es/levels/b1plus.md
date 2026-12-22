@@ -182,9 +182,9 @@ Social:
 
 ## 9. Order inside the half-level
 1. Readiness check (the map's ladder: the subjunctive only once subordinate clauses are in place): in a call, G72, G76, G77 and G80 appear in unprepared speech (G08 and G19 long since). If they do not, B1 §9 steps 6–9 come back first. Builds toward every B1+ speaking CD.
-2. Wanting others to do things: G68, with F70 and F71 → CD237, CD250, CD255, CD263. Reason: the subjunctive's most frequent trigger, and the first language helps here (map); the job and the school are dated life situations.
-3. Feelings, judgements, possibility: G70, G131, F109, F74, S31 → CD239, CD253, CD254, CD261. Reason: FG3 is the cell with the fewest task types; opinions with nuance need these.
-4. Time and purpose clauses: G21, G22, G25 (para que), F69, F73, F106 → CD236, CD238, CD241, CD242, CD251, CD257. Reason: cuando + subjunctive is tier 2 and corrected from B1; the contract and the claim need "antes de que", "para que".
+2. Wanting others to do things: G68, with F26, F70 and F71 → CD237, CD250, CD255, CD259, CD263. Reason: the subjunctive's most frequent trigger, and the first language helps here (map); the job and the school are dated life situations.
+3. Feelings, judgements, possibility: G70, G131, F109, F74, S31 → CD239, CD245, CD253, CD254, CD261. Reason: FG3 is the cell with the fewest task types; opinions with nuance need these.
+4. Time and purpose clauses: G21, G22, G25 (para que), F69, F73, F106 → CD236, CD238, CD241, CD242, CD246, CD247, CD251, CD257. Reason: cuando + subjunctive is tier 2 and corrected from B1; the contract and the claim need "antes de que", "para que".
 5. Reporting: G26, G191, OR16, H05, H09 → CD234, CD240, CD252, CD260. Reason: retelling an office or a doctor is a daily need; H05 opens normal-pace listening.
-6. Arguing: G69 (introduced, recast only), F72, F107, F108, F110, F75 → CD235, CD244, CD249, CD254, CD258. Reason: the meeting of neighbours and the DELE composition both ask a counter-argument; no creo que is met here and corrected only from B2.
+6. Arguing: G69 (introduced, recast only), F72, F107, F108, F110, F75 → CD233, CD235, CD244, CD249, CD254, CD258. Reason: the meeting of neighbours and the DELE composition both ask a counter-argument; no creo que is met here and corrected only from B2.
 7. Light B1-B2 extensions: G75, G82, G87, G88 → CD243, CD248, CD256, CD262, CD264. Reason: they extend B1 forms; the tutor folds them into story and report tasks.
