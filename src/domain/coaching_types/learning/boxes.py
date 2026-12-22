@@ -1,0 +1,41 @@
+"""Learning's boxes (COACHING_PLATFORM_RFC §5.5.5, §5.6.1, §5.6.3): the kinds of contact a course has, with the text of
+each, what it may record and what counts as the learner's activity and presence. Pure.
+
+- **The lesson** is the one box that makes sitting records, so the days with a lesson are the days that hold one. It is
+  held: while a lesson is open, its text is named on every turn. Its record says what was taught: the pack items and
+  can-dos, the words added and the phrases as the learner saw them, the homework set, whether the line was run
+  to its end by the tutor's word (`ran`), and the line to take next when the tutor names one.
+- **A call sent here** leaves evidence, and **the daily practice** leaves word results in the words ledger; neither
+  is a lesson, so neither makes a record. The learner did something in both, but was in the chat in neither: activity
+  yes, presence no.
+
+The lesson's rule (what a close decides, the next line) comes with the lesson's own operations, and the practice's
+content with the word clock's facts.
+
+Public interface:
+    LESSON, SENT_CALL, PRACTICE, BOXES
+"""
+from __future__ import annotations
+
+from typing import Final, Tuple
+
+from ...coaching.api import Box, FieldKind, FieldSpec
+from .vocabulary import (CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE, SENT_CALL_ORIGIN,
+                         TASK_STEP, VERDICT)
+
+LESSON: Final[str] = "learning:lesson"
+SENT_CALL: Final[str] = SENT_CALL_ORIGIN
+PRACTICE: Final[str] = "learning:practice"
+
+_LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
+
+BOXES: Tuple[Box, ...] = (
+    Box(LESSON, texts=("lang-lesson",), activity=True, presence=True, held=True, makes_sittings=True,
+        evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
+        closers=("sheet", "tutor"),
+        record_fields=(FieldSpec("items", FieldKind.IDS), FieldSpec("can_dos", FieldKind.IDS),
+                       FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
+                       FieldSpec("ran", FieldKind.ENUM, ("yes", "cut_short")), FieldSpec("next_line"))),
+    Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
+    Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False),
+)

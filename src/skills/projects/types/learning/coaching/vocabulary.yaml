@@ -1,0 +1,175 @@
+# What a Learning programme stores (COACHING_PLATFORM_RFC §5.5.2, §5.6): its attributes, evidence kinds, plan fields,
+# frame and setting values, origin and type facts. Read by the kernel's `parse_vocabulary` through
+# `src/domain/coaching_types/learning/vocabulary.py`; the shapes are `src/domain/coaching/extension/vocabulary.py`'s.
+#
+# Every name and value here is stored: `tests/unit/coaching/stored_names.golden` lists each one, and from the switch
+# (P18) a line there may be added, never changed or removed. A name carries the package's prefix, but for the type
+# facts, which are computed on every read and never stored. `page` is a kernel page until Learning's own pages land.
+
+attributes:
+  # The level of each skill, held apart. A conclusion of the early check is confirmed, one of the skill check or the
+  # level change measured; any other step's is provisional (`concluders`). The intake opens an epoch, so what was
+  # placed before it no longer binds; the level change's conclusion stands whatever is in force.
+  - key: "learning:level"
+    layer: belief
+    key_kind: parts
+    parts: [listening, reading, speaking, writing]
+    fields:
+      - {name: value, kind: enum, values: [pre_A1, A1, A1+, A2, A2+, B1, B1+, B2, beyond]}
+    merge: standing
+    standing:
+      levels: [confirmed, measured]
+      epoch_steps: [intake]
+      override_steps: ["learning:level_change"]
+    concluders: ["learning:early_check", "learning:skill_check", "learning:level_change"]
+    page: programme.md
+  # The full level aimed at (`not_done`) or reached (`done`). It is not the frame: a frame may move on while speaking
+  # is held back, and the level is certified later.
+  - key: "learning:level_certified"
+    layer: belief
+    fields:
+      - {name: level, kind: enum, values: [A1, A2, B1, B2]}
+      - {name: status, kind: enum, values: [done, not_done]}
+    anchor_values:
+      - [status, done]
+    page: programme.md
+  # The host's mode of the project, by the same names; the mirror writes it there.
+  - key: "learning:stage"
+    layer: process
+    fields:
+      - {name: value, kind: enum, values: [learning-words, learning-sentences, learning-grammar, learning-independent]}
+    page: programme.md
+  # What the learner does with one pack item in one skill; the key is `<item>:<skill>`. A value is not required: a
+  # check can be set, or an item excused, before anything is known.
+  - key: "learning:item_label"
+    layer: belief
+    key_kind: keyed_open
+    fields:
+      - {name: value, kind: enum, values: [unknown, shaky, known_paper, known_use, too_early, assumed]}
+      - {name: next_check, kind: date}
+      - {name: check}
+      - {name: excused, kind: flag}
+    page: programme.md
+  # What the learner can do; the key is the can-do's id in the pack, which also holds its skill.
+  - key: "learning:can_do"
+    layer: belief
+    key_kind: keyed_open
+    fields:
+      - {name: value, kind: enum, values: [alone, with_help, not_done]}
+      - {name: excused, kind: flag}
+    page: programme.md
+  # `rules` are the rules for homework alone; the course's own rules are the kernel's `ground_rules`.
+  - key: "learning:homework"
+    layer: process
+    key_kind: parts
+    parts: [load, rules]
+    page: programme.md
+  # The slower pace after a break: on until it is lifted.
+  - key: "learning:return_pace"
+    layer: process
+    fields:
+      - {name: value, kind: enum, values: ["on", lifted]}
+    page: programme.md
+  # The language learnt: a pack's code, which code selects the pack by, or `other` with its `name`. Startup refuses
+  # values that differ from the packs shipped (`descriptor.py`).
+  - key: "learning:language"
+    layer: given
+    fields:
+      - {name: value, kind: enum, values: [es, other]}
+      - {name: name}
+    page: about.md
+  # The first language: one a pack's transfer-error layer covers, or `other` with its `name`.
+  - key: "learning:first_language"
+    layer: given
+    fields:
+      - {name: value, kind: enum, values: [uk, ru, other]}
+      - {name: name}
+    page: about.md
+  # The length agreed for a lesson. The study-time clock counts each lesson at the length in force on its day, so it is
+  # recorded from the first day.
+  - key: "learning:lesson_length"
+    layer: given
+    fields:
+      - {name: minutes, kind: integer, minimum: 10, maximum: 240}
+    page: about.md
+
+evidence_kinds:
+  # A piece of the learner's own production, whole, as its source holds it.
+  - id: "learning:sample"
+    fields:
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+      - {name: help, kind: enum, values: [alone, with_help]}
+    sources: [turn, file_quote]
+  # One use of a pack item, right or wrong. `pack_version` here and below is code's: the pack the id was read from.
+  - id: "learning:verdict"
+    fields:
+      - {name: item}
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+      - {name: verdict, kind: enum, values: [right, wrong]}
+      - {name: pack_version, kind: integer}
+    sources: [turn_quote, file_quote]
+  # One attempt at a can-do; `prompt` is which of its prompts was given.
+  - id: "learning:can_do_attempt"
+    fields:
+      - {name: can_do}
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+      - {name: help, kind: enum, values: [alone, with_help]}
+      - {name: prompt, kind: enum, values: [p1, p2, p3]}
+      - {name: pack_version, kind: integer}
+    sources: [turn, file_quote]
+  # A step of a unit's task: run, or repeated on new material.
+  - id: "learning:task_step"
+    fields:
+      - {name: step, kind: enum, values: [run, repeat]}
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+      - {name: help, kind: enum, values: [alone, with_help]}
+      - {name: can_do}
+      - {name: pack_version, kind: integer}
+    sources: [turn, file_quote]
+  # The result of one of the pack's check tasks.
+  - id: "learning:check_task"
+    fields:
+      - {name: task}
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+      - {name: score, kind: number}
+      - {name: max, kind: number}
+      - {name: pack_version, kind: integer}
+    sources: [turn, file_quote]
+  # An error, by the pack item or the transfer error it belongs to.
+  - id: "learning:error"
+    fields:
+      - {name: item}
+      - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
+    sources: [turn_quote, file_quote]
+  # Whether the homework of a sitting was done; `about` names the sitting.
+  - id: "learning:homework_done"
+    fields:
+      - {name: outcome, kind: enum, values: [done, partly, not]}
+    sources: [turn]
+  # What a call with the voice partner was for, once its account has come.
+  - id: "learning:call_result"
+    fields:
+      - {name: task}
+    sources: [file_quote]
+
+plan_fields:
+  unit_kinds: [book, task]
+  size_unit: lesson
+  line_fields:
+    - {name: items, kind: ids}
+    - {name: can_dos, kind: ids}
+    - {name: check_tasks, kind: ids}
+    - {name: call, maximum: 400}      # the line's part for a call with the voice partner
+
+frame_values: [A1, A2, B1, B2]
+setting_values: [book_led, mixed, task_led]
+
+origins:
+  # A lesson held as a call and sent afterwards: the learner was not in the chat, so it is no presence.
+  - {id: "learning:sent_call", presence: false}
+
+type_facts:
+  - {name: content_due, kind: flag}
+  - {name: words_due, kind: number}
+  - {name: word_ids_due, kind: ids}
+  - {name: words_stuck, kind: ids}
