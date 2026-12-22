@@ -118,7 +118,7 @@ async def test_the_older_transaction_commits_first_and_the_younger_re_runs_on_it
 
     await asyncio.gather(older(db.transaction()), younger(db.transaction()))
     assert col.docs["doc-a"]["n"] == 10                                  # (0 + 1) * 10: the older one landed first
-    assert len(older_runs) == 1 and len(younger_runs) == 3              # aborted while the older held, then wounded
+    assert len(older_runs) == 1 and len(younger_runs) == 2              # waited while the older held, wounded, re-ran once
 
 
 async def test_a_gathered_pair_on_two_documents_never_aborts_and_runs_each_body_once(db):
