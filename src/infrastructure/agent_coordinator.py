@@ -19,6 +19,7 @@ from ..domain.document_read import INTERACTIVE_OPEN_S
 from ..domain.native_format import NATIVE_FORMATS_KEY
 from ..domain.project_inbox import PROJECT_INBOX_KEY
 from ..domain.project_turn_keys import RUN_FILE_KEY
+from ..domain.turn_event import TURN_EVENT_KEY
 from ..domain.user_drive import DriveNotConnectedError
 from ..utils.logger import logger
 from ..utils.telemetry import start_span
@@ -42,8 +43,9 @@ def _specialist_context(intent: str, context: Dict[str, Any]) -> Dict[str, Any]:
     """The context a specialist message or a Cloud Task body carries. The caller's native-format declaration is its own
     provider's: only the opening intents keep it, every other specialist gets none (EXTERNAL_FILES_RFC §4.3). The items
     a project turn holds from its inbox are that turn's alone: no specialist and no Cloud Task body gets them
-    (PROJECT_INBOX_RFC §4.6), and neither do the text of the file a run quotes (`RUN_FILE_KEY`)."""
-    dropped = {PROJECT_INBOX_KEY, RUN_FILE_KEY}
+    (PROJECT_INBOX_RFC §4.6), and neither do the text of the file a run quotes (`RUN_FILE_KEY`) and the event a
+    code-started run reports (`TURN_EVENT_KEY`: a call's lines, which only the run itself reads)."""
+    dropped = {PROJECT_INBOX_KEY, RUN_FILE_KEY, TURN_EVENT_KEY}
     if intent not in NATIVE_OPENING_INTENTS:
         dropped.add(NATIVE_FORMATS_KEY)
     if not dropped & context.keys():
