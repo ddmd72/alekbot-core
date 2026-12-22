@@ -40,7 +40,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Union
 import pytest
 from google.api_core.exceptions import FailedPrecondition
 
-from tests.support.cloud_indexes import LIVE_PREFIX, render_indexes, rendered_group
+from tests.support.cloud_indexes import LIVE_PREFIX, render_indexes, render_subcollection_indexes, rendered_group
 from tests.support.firestore_eval import EvalDb
 
 INDEXES_FILE = Path(__file__).resolve().parents[2] / "config" / "firestore.indexes.json"
@@ -361,6 +361,8 @@ class RealKitDb(_NoSilentAttributes):
     def _mapped(self, path: tuple) -> str:
         segments = "/".join(path).split("/")
         segments[0] = self._backend.touch(segments[0], self._groups)
+        for collection_id in segments[2::2]:      # a subcollection: its group's indexes, purged with its parent
+            self._backend.touch_subcollection(collection_id)
         return "/".join(segments)
 
     def _wrapped(self) -> Any:
@@ -404,6 +406,7 @@ class RealKitBackend:
         self._ensure = ensure
         self._indexes = indexes
         self.touched: Set[str] = set()
+        self.subcollections: Set[str] = set()
         self.injections: List[Injected] = []
         self._db: Optional[RealKitDb] = None
         self._vector_dimension: Any = None
@@ -432,6 +435,16 @@ class RealKitBackend:
             self.purge(real)
             self.touched.add(real)
         return real
+
+    def touch_subcollection(self, collection_id: str) -> None:
+        """On a subcollection's first use in this test, the composites declared on its bare group (a coaching
+        subcollection of the project record, `SUBCOLLECTION_GROUPS`) are made READY under that name; nothing is purged
+        here: the subcollection goes with its purged top-level parent."""
+        if collection_id not in self.subcollections:
+            wanted = render_subcollection_indexes(collection_id, self._indexes, self._vector_dimension)
+            if wanted:
+                self._ensure(collection_id, wanted)
+            self.subcollections.add(collection_id)
 
     def purge(self, real: str) -> None:
         self.sync.recursive_delete(self.sync.collection(real))

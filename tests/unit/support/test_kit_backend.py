@@ -465,3 +465,38 @@ def test_several_vector_dimensions_render_one_vector_index_each_and_the_rest_onc
     assert len({wanted_key(i) for i in rendered}) == 3
     assert render_indexes("development_task_search_index", [VECTOR_INDEX], vector_dimension=2) == \
         render_indexes("development_task_search_index", [VECTOR_INDEX], vector_dimension={2})
+
+
+# --------------------------------------------------------------------------------------------------- coaching subcollections
+
+COACHING_VALUES_INDEX = {"collectionGroup": "coaching_values", "queryScope": "COLLECTION",
+                         "fields": [{"fieldPath": "attribute", "order": "ASCENDING"},
+                                    {"fieldPath": "on", "order": "DESCENDING"}, {"fieldPath": "at", "order": "DESCENDING"}]}
+
+
+def test_a_coaching_subcollection_group_renders_its_composites_under_its_own_name():
+    from tests.support.cloud_indexes import SUBCOLLECTION_GROUPS, render_subcollection_indexes
+
+    assert render_subcollection_indexes("coaching_values", INDEXES_FILE) == [COACHING_VALUES_INDEX]
+    raw = [COACHING_VALUES_INDEX, {"collectionGroup": "coaching_values", "fieldPath": "fields.text", "indexes": []},
+           SESSIONS_INDEX, {"collectionGroup": "versions", "fields": [{"fieldPath": "a"}, {"fieldPath": "b"}]}]
+    assert render_subcollection_indexes("coaching_values", raw) == [COACHING_VALUES_INDEX]   # overrides dropped
+    assert render_subcollection_indexes("coaching_evidence", raw) == []
+    assert render_subcollection_indexes("versions", raw) == []                                # not a coaching group
+    assert render_subcollection_indexes("development_sessions", raw) == []
+    assert render_indexes("coaching_values", raw) == []                                       # never renamed
+    assert "coaching_client_days" not in SUBCOLLECTION_GROUPS and "coaching_values" in SUBCOLLECTION_GROUPS
+
+
+def test_the_backend_makes_a_coaching_subcollections_composites_ready_once_and_purges_only_the_parent():
+    ensured, sync = [], Sync()
+    backend = RealKitBackend(Client(), sync, lambda group, wanted: ensured.append((group, wanted)),
+                             [SESSIONS_INDEX, COACHING_VALUES_INDEX])
+    db = backend(indexes=INDEXES_FILE, groups={"eval_projects": "development_projects"})
+    assert db.collection("eval_projects/u1:s/coaching_values").path == "test_projects/u1:s/coaching_values"
+    db.collection("eval_projects/u2:t/coaching_values")
+    assert db.document("eval_projects/u1:s/coaching_current/toy:skill_label/keys/k") == \
+        "doc:test_projects/u1:s/coaching_current/toy:skill_label/keys/k"
+    db.collection("eval_projects/u1:s/versions")
+    assert ensured == [("coaching_values", [COACHING_VALUES_INDEX])]
+    assert sync.purged == ["test_projects"]
