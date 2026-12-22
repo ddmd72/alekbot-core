@@ -6,7 +6,9 @@ from datetime import timedelta
 
 import pytest
 
-from src.domain.coaching.check_run import Stamps, due, failures_of, overdue, retry_target, status_of, superseded
+from src.domain.coaching.check_run import (Stamps, due, failures_of, overdue, retry_target, status_fields, status_of,
+                                             superseded, unchecked_end)
+from src.domain.coaching.names import PlanCheckStatus
 from src.domain.coaching.plan_check import CheckLog, CheckState, failed_gate, in_force_problem
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import DAY, at, plan, value
@@ -78,6 +80,30 @@ def test_a_retry_follows_the_newest_failed_check_and_a_lost_one_from_the_next_da
     done = log(OPEN, check("val-2", "plan-1", "findings_in", 2), plans=[P1])
     assert retry_target(done, DAY + timedelta(days=1)) is None
     assert not overdue(None, DAY)
+
+
+def test_of_two_failed_checks_the_retry_follows_the_newer_one():
+    other = saved("plan-2", 1, minute=4, for_="toy:long_stand")         # another frame's: neither replaces the other
+    newer = check("val-4", "plan-2", "failed", 6, failures=3)
+    two = log(OPEN, check("val-2", "plan-1", "failed", 2, failures=3), check("val-3", "plan-2", "pending", 5), newer,
+              plans=[P1, other])
+    assert retry_target(two, DAY) is newer
+
+
+def test_a_status_carries_the_check_it_is_of_with_every_milestone_that_held():
+    pending = check("val-1", "plan-1", "pending", 1, held=["toy:first_block"])
+    assert status_fields(PlanCheckStatus.FAILED, pending, 3) == {
+        "status": "failed", "plan": "plan-1", "version": 1, "milestone": "first_plan", "held": ["toy:first_block"],
+        "failures": 3}
+
+
+def test_a_checks_result_ends_the_mark_of_its_own_version_or_one_derived_from_it_alone():
+    plans = {p.envelope.id: p for p in (_unit("plan-3"), P1)}
+    marked = value("val-7", "unit_plan", {"plan": "plan-4", "version": 2, "unchecked": True}, minute=9, by="unit_plan")
+    assert unchecked_end(marked, plans, "plan-4") == unchecked_end(marked, plans, "plan-3") == {
+        "plan": "plan-4", "version": 2}
+    assert unchecked_end(marked, plans, "plan-1") is None          # another check's result says nothing of this plan
+    assert unchecked_end(None, plans, "plan-4") is None
 
 
 def test_a_retry_never_follows_a_failed_check_a_newer_one_took_the_place_of():

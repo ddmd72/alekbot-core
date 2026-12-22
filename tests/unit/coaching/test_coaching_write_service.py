@@ -1199,7 +1199,7 @@ async def test_each_miss_in_a_row_sends_the_unit_further_and_names_its_failing_p
 ])
 async def test_a_unit_opened_again_after_another_one_keeps_its_own_row_of_misses(world, earlier, said):
     """PP-28 counts the unit's misses since its last `met`, in the order they came: a unit left for another one and
-    opened again (its attempts start over at 1, `write_rules.unit_attempt`) still ends in the next step of its row."""
+    opened again still ends in the next step of its row."""
     for n, (unit, outcome) in enumerate((*earlier, ("u1", "not_met"))):
         if n:
             world.clock.day(1)

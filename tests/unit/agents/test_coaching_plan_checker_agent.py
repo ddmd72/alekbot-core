@@ -20,7 +20,7 @@ from src.agents.coaching_plan_checker_agent import (AGENT_TYPE, CHECK_INVALID_OU
 from src.domain.agent import AgentStatus
 from src.domain.coaching.check_run import CheckFinding
 from src.domain.coaching.checker_answer import RESPONSE_SCHEMA, read_checker_answer
-from src.domain.exceptions import LLMServerError
+from src.domain.exceptions import LLMRateLimitError, LLMServerError, LLMTimeoutError
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, FinishReason, UsageMetadata
 from src.domain.project import ProjectExecutionSetting
 from src.domain.user import PerformanceTier, UserBotConfig
@@ -141,9 +141,10 @@ async def test_a_setting_without_a_thinking_level_takes_the_users_own_for_smart(
     assert rig.llms["claude"].requests[0].thinking == rig.config.agent_thinking("smart") == "low"
 
 
-async def test_an_unavailable_model_fails_the_check_and_no_other_provider_is_asked():
+@pytest.mark.parametrize("error", [LLMServerError, LLMTimeoutError, LLMRateLimitError])
+async def test_an_unavailable_model_fails_the_check_and_no_other_provider_is_asked(error):
     rig = CheckerRig()
-    rig.llms["claude"].script = [LLMServerError("toy provider down")] * 5
+    rig.llms["claude"].script = [error("toy provider down")] * 5
     response = await rig.check(CLAUDE)
     assert response.status is not AgentStatus.SUCCESS
     assert rig.calls() == ["claude"]          # nor is the same one asked twice: the queue redelivers the task

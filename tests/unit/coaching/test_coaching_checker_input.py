@@ -71,9 +71,9 @@ def test_breaks_that_have_not_ended_are_shown_and_ended_ones_are_not():
     week = timedelta(days=7)
     facts = replace(Facts(DAY), spans=(
         _span("brk-1", DAY - 2 * week, ended_on=DAY - week), _span("brk-2", DAY - week, resumes_on=DAY + week),
-        _span("brk-3", DAY + 2 * week)))
+        _span("brk-3", DAY + 2 * week), _span("brk-4", DAY - week, ended_on=DAY)))
     text = render_checker_input(read(facts=facts), D)
-    assert "brk-1" not in text
+    assert "brk-1" not in text and "brk-4" not in text          # one that ended this very day binds nothing any more
     assert "brk-2: pause · break kind toy:travel · practice none · contact unsaid · from 2027-03-01 to 2027-03-15" in text
     assert "brk-3" in text and "from 2027-03-22, no end set" in text
     assert "## open breaks\nnone" in render_checker_input(read(), D)

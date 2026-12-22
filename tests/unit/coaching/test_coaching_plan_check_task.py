@@ -8,6 +8,7 @@ type. Scripted: the providers' answers and the task queue (`RecordingDispatch`),
 a redelivery included. Every value is invented; the toy's subject is balance drills."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import replace
@@ -24,11 +25,13 @@ from src.composition.coaching_checker_setup import build_plan_checker
 from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching.api import ChecklistItem, ChecklistKind, Milestone, PackSpec, StepUse
 from src.domain.coaching.summary import RunKind, render_summary
+from src.domain.coaching.names import COMMON_TEXT
 from src.domain.coaching.store_calls import CommitNames, CommitWrites
 from src.domain.exceptions import LLMServerError
 from src.domain.project import Project, ProjectArchive, ProjectExecutionSetting
 from src.domain.skill import Skill
 from src.domain.user import UserBotConfig, UserProfile
+from src.infrastructure.agent_config import COACHING_PLAN_CHECKER
 from src.services.coaching.engine_reader import EngineReader
 from src.services.coaching.plan_check_queue import CHECK_DEADLINE_S, PlanCheckQueue
 from src.services.coaching.plan_check_task import MAX_CHECK_DELIVERIES, PlanCheckTask
@@ -202,6 +205,23 @@ async def test_a_redelivery_after_the_result_calls_no_model_and_writes_nothing(w
     assert world.values() == before and len(world.requests()) == 1 and list(world.raw(FINDINGS)) == ["find-1"]
 
 
+async def test_of_two_deliveries_at_once_one_result_is_written(world, monkeypatch):
+    """Both found the check due and both asked the model; their commits meet, and the second one's result is dropped."""
+    await world.write("plan", programme_item())
+    generate, both = world.rig.llms["claude"].generate_content, asyncio.Barrier(2)
+
+    async def together(request):
+        await asyncio.wait_for(both.wait(), 5)
+        return await generate(request)
+
+    monkeypatch.setattr(world.rig.llms["claude"], "generate_content", together)
+    world.script(answer(FINDING), answer(FINDING))
+    answers = await asyncio.gather(world.deliver(), world.deliver())
+    assert len(world.requests()) == 2
+    assert sorted(answers, key=str) == [({"findings": 1}, 200), ({"skipped": "not_due"}, 200)]
+    assert list(world.raw(FINDINGS)) == ["find-1"] and world.statuses() == ["pending", "findings_in"]
+
+
 async def test_a_task_of_an_older_version_runs_nothing_once_a_newer_check_took_its_place(world):
     await _bound_first(world)
     await _new_setting_plan(world, "toy:park", "t-3")
@@ -332,6 +352,25 @@ async def test_the_setting_is_read_when_the_check_runs_so_a_change_reaches_the_q
     world.script(answer(), provider="grok")
     assert await world.deliver() == ({"findings": 0}, 200)
     assert world.requests() == [] and world.requests("grok")[0].model_name == "grok-balanced"
+
+
+async def test_a_check_is_billed_to_its_owners_account(world):
+    await world.write("plan", programme_item())
+    billed = []
+
+    async def run_checker(user_id, account_id, slug, setting, text):
+        billed.append((user_id, account_id, slug, setting))
+        return ()
+
+    task = world.task_over(REGISTRY)
+    task._checker = replace(task._checker, run_checker=run_checker)
+    assert await world.deliver(task=task) == ({"findings": 0}, 200)
+    assert billed == [(USER, ACCOUNT, SLUG, CLAUDE)]
+
+
+def test_the_queue_waits_longer_than_a_check_may_take_and_no_longer_than_it_can():
+    """A deadline under the agent's own timeout would redeliver, and pay for, a check that is still running."""
+    assert COACHING_PLAN_CHECKER.timeout_ms / 1000 < CHECK_DEADLINE_S <= 1800
 
 
 # ----------------------------------------------------------------------------- failures and the coach's retry
@@ -492,6 +531,14 @@ async def test_a_result_is_never_dated_before_the_check_it_answers(world):
     assert pending["at"] < found["at"] < done["at"] and world.statuses() == ["pending", "findings_in"]
 
 
+async def test_a_result_before_the_night_cutoff_belongs_to_the_client_day_that_is_ending(world):
+    await world.write("plan", programme_item())
+    world.task._clock = lambda: MORNING + timedelta(hours=17)       # 02:00 in Berlin, the day after DAY
+    world.script(answer())
+    await world.deliver()
+    assert world.checks()[-1]["on"] == DAY.isoformat()
+
+
 # ----------------------------------------------------------------------------- a unit plan at its own milestone
 
 
@@ -582,10 +629,20 @@ async def test_a_unit_plan_of_a_frame_without_a_plan_in_force_is_read_beside_tha
     run = world.run("t-3", days=1)
     await world.write("goals", item("set", attribute="frame", value=FRAME_B), run=run)
     await world.write("plan", programme_item(FRAME_B), run=run)
+    newest = await world.write("plan", programme_item(FRAME_B, why="correction: toy order", text="toy newest"), run=run)
+    assert not newest.failed, newest.text
     await world.write("unit_plan", item("plan", **UNIT_PLAN), run=world.run("t-4", days=1))
     world.script(answer())
     assert (await world.deliver())[1] == 200
-    assert "## the programme plan it stands in\nplan-2" in world.requests()[0].messages[0].parts[0].text
+    assert "## the programme plan it stands in\nplan-3" in world.requests()[0].messages[0].parts[0].text
+
+
+async def test_a_plan_made_on_the_kernels_common_text_is_checked_and_no_skill_is_looked_for(world, monkeypatch):
+    _toy_steps(monkeypatch, uses=toy.STEPS.uses + (StepUse("plan", COMMON_TEXT),))
+    await world.write("plan", programme_item())
+    world.script(answer())
+    assert await world.deliver() == ({"findings": 0}, 200)
+    assert "the step plan has no text of its own" in world.requests()[0].messages[0].parts[0].text
 
 
 async def test_a_programme_plan_is_read_with_its_own_frames_content_and_its_steps_skill(world, monkeypatch):

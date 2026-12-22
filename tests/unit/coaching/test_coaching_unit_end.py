@@ -43,6 +43,7 @@ def test_a_gate_not_met_or_not_scored_names_its_part(fields, refused):
     ([(1, "not_met"), (2, "not_met")], 3, 3),
     ([(1, "not_met"), (2, "unscored")], 3, 2),                      # an unscored attempt is no miss and ends no row
     ([(1, "not_met"), (2, "met")], 3, 1),                           # a gate met ends the row
+    ([(1, "not_met"), (2, "met"), (3, "not_met")], 4, 2),           # ... and the row after it is counted whole
     ([(1, "unscored"), (1, "not_met"), (2, "not_met")], 2, 2),      # one count per attempt, its latest result
 ])
 def test_the_misses_in_a_row_are_counted_per_attempt(earlier, attempt, count):
