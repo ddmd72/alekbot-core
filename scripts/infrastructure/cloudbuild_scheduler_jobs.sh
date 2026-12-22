@@ -298,6 +298,35 @@ gcloud scheduler jobs describe alek-bot-dev-reconnect-notice-sweep \
   --attempt-deadline=180s \
   --project=$PROJECT_ID
 
+# Coaching day tick (docs/07_deployment/SCHEDULERS.md, COACHING_PLATFORM_RFC §5.4.1): hourly at :22, the slot the deleted
+# learning clock left. Each programme's client day fires once its window opened; rhythm is the stored day claim, so a
+# tick that finds a day claimed does nothing. Dark until a coaching type is registered: the tick then answers at once.
+# 180s: one request walks the users' coaching projects and enqueues one coaching_day task per programme and day.
+gcloud scheduler jobs describe alek-bot-dev-coaching-day \
+  --location=us-central1 --project=$PROJECT_ID 2>/dev/null \
+&& gcloud scheduler jobs update http alek-bot-dev-coaching-day \
+  --schedule="22 * * * *" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"coaching_day_tick"}' \
+  --update-headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=180s \
+  --project=$PROJECT_ID \
+|| gcloud scheduler jobs create http alek-bot-dev-coaching-day \
+  --schedule="22 * * * *" \
+  --uri="$SERVICE_URL/worker" \
+  --oidc-service-account-email="$SA" \
+  --oidc-token-audience="$SERVICE_URL/worker" \
+  --http-method=POST \
+  --message-body='{"task_type":"coaching_day_tick"}' \
+  --headers="Content-Type=application/json" \
+  --location=us-central1 \
+  --attempt-deadline=180s \
+  --project=$PROJECT_ID
+
 # Owner inbox tick (docs/07_deployment/SCHEDULERS.md, VOICE_NOTES_RFC §9.5): every 5 minutes, on minutes 1, 6, ..., 56, which
 # collide with no other job. Rhythm is stored state (schedules, deadlines), so a tick with nothing due does nothing.
 # 180s: one request walks every schedule, expires and purges.
