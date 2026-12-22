@@ -531,6 +531,11 @@ NOTES = NotesAgentConfig()
 class TasksAgentConfig:
     max_tokens: int = 4096        # Reasoning models eat budget before output; tool args + final text need headroom
     timeout_ms: int = 30_000      # The run's budget: tool turns stop 8 s before it, then one answer turn (tasks_agent.py)
+    # thinking="low" on every request, the tool turns and the final answer alike. Claude Haiku 5.5 reasons adaptively
+    # at its default effort when no level is sent, which costs seconds on a CRUD turn that needs little reasoning.
+    # "low" maps to output_config.effort=low on Claude and ThinkingLevel.LOW on Gemini (the same lever as
+    # MapsSearchAgentConfig.thinking).
+    thinking: str = "low"
 
 
 TASKS = TasksAgentConfig()

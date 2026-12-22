@@ -42,6 +42,8 @@ What it is not:
   kept in the shared credential store, and a lost grant produces one reconnect notice.
 - The agent is one of the specialists in [specialist agents](../specialist_agents/README.md); the orchestrator delegates
   task requests to it in natural language.
+- The agent runs on Claude Haiku 5.5, a small and fast model, with its reasoning set to "low": task requests are short
+  and mostly mechanical, so speed matters more than deep thought. If Claude fails, the agent falls back to Gemini Flash.
 - The search index is built from [embeddings](../model_providers/README.md) and searched by meaning; see
   [search by meaning and agreement](../../08_concepts/multi_vector_rrf_search.md) and
   [the local-first thin index](../../08_concepts/local_first_index.md).

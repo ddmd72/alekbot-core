@@ -497,6 +497,7 @@ class TasksAgent(BaseAgent):
                 messages=messages,
                 tools=_TOOL_DECLARATIONS,
                 max_tokens=self.MAX_TOKENS,
+                thinking=TASKS_CFG.thinking,
                 disable_safety=True,
             )
             try:
@@ -603,6 +604,7 @@ class TasksAgent(BaseAgent):
                 messages=messages + [Message(role="user", parts=[MessagePart(text=_FORCE_ANSWER)])],
                 tools=[],
                 max_tokens=self.MAX_TOKENS,
+                thinking=TASKS_CFG.thinking,
                 disable_safety=True,
             )
             try:
