@@ -56,8 +56,8 @@ Read `client/evidence/` for the months since the last check.
   tried.
 - `learning:can_do`, for the current half-level and the next, goes by its last five `learning:can_do_attempt` records
   and nothing else, or a final task would count twice: `alone` when four of the five were, those four over at least
-  two prompts and the latest of them a week or more after it was last taught; else `with_help` when any of the five
-  was managed; else `not_done`.
+  two prompts, their own matter counting as one, and the latest of them a week or more after it was last taught; else
+  `with_help` when any of the five was managed; else `not_done`.
 After a break of four weeks or more judge only by what came since the return, and count that first check as no result.
 
 **The end**: `phase` learning:skill_check; `bound_for`: learning:level_change when a skill moved, else sitting when
