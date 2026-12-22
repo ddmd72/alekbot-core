@@ -1,0 +1,146 @@
+"""Hooks 1 and 2's kernel part for the write tool (COACHING_PLATFORM_RFC §5.3.1, §5.7): `coaching_run_hooks` as
+composition builds it, over the store kit and the toy type. Hook 2 declares `coaching` for a registered type's project
+alone, from the descriptor; hook 1 binds its handler to the run (the host's serial binding applied, the turn's attempt
+counted, the client's words taken on the owner's turn), runs `settle` first, and refuses every call in a project with
+no programme root. With no registered type (production until the switch) both hooks give nothing."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any, List
+
+import pytest
+
+from src.composition.coaching_setup import coaching_run_hooks
+from src.domain.coaching import coaching_tool_texts as texts
+from src.domain.coaching.registry import CoachingRegistry
+from src.domain.coaching_hooks import ProjectRun, ProjectView, joined_run_hooks
+from src.domain.llm import ToolCall
+from src.domain.project_turn_keys import RECORD_DAY_KEY, SPOKEN_TURN_KEY
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
+from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit
+from tests.unit.coaching.write_world import REGISTRY, ROOT, item
+
+VIEW = ProjectView(slug=SLUG, project_type=toy.PACKAGE)
+WORDS = "Toy answer one today."
+
+
+@pytest.fixture
+def kit(kit_db):
+    return CoachingStoreKit(kit_db)
+
+
+def _run(owner: bool = True, serial: Any = None, **context: Any) -> ProjectRun:
+    ctx = {TURN_ID_CONTEXT_KEY: "slack:ev-1", "current_message_parts": [SimpleNamespace(text=WORDS)], **context}
+    return ProjectRun(user_id=USER, owner_present=owner, context=ctx, zone="Europe/Berlin", run_origin="chat",
+                      generation=3, serial=serial)
+
+
+def _call(*records: Any, step: str = "intake") -> ToolCall:
+    return ToolCall(name=texts.COACHING_TOOL, args={"step": step, "records": list(records)})
+
+
+async def _handler(hooks: Any, run: ProjectRun) -> Any:
+    start = await hooks.run_start(VIEW, run)
+    return start.handlers[texts.COACHING_TOOL]
+
+
+def test_hook_2_declares_the_tool_for_a_registered_types_project_only():
+    hooks = coaching_run_hooks(REGISTRY, store=None, services={})
+    [declaration] = hooks.project_tools(VIEW)
+    assert declaration == build_coaching_declaration(toy.descriptor())
+    assert declaration["parameters"]["required"] == ["step", "records"]
+    item_schema = declaration["parameters"]["properties"]["records"]["items"]
+    assert item_schema["required"] == ["op", "why"] and item_schema["properties"]["op"]["enum"] == list(texts.OPS)
+    fields = item_schema["properties"]["fields"]["properties"]
+    assert fields["grade"] == {"type": "number"} and fields["reps"] == {"type": "number"}
+    assert fields["value"] == {"type": "string"}            # its owners disagree on the kind: code parses it
+    assert hooks.project_tools(ProjectView(slug=SLUG, project_type="goal")) == ()
+
+
+async def test_with_no_registered_type_both_hooks_give_nothing(kit):
+    hooks = coaching_run_hooks(CoachingRegistry.build([]), kit.store)
+    assert hooks.project_tools(VIEW) == ()
+    start = await hooks.run_start(VIEW, _run())
+    assert start.handlers == {} and start.summary == () and kit.raw("coaching_values") == {}
+
+
+async def test_a_project_with_no_programme_root_answers_every_call_with_a_tool_error(kit):
+    handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}), _run())
+    result = await handler(_call(item("note", topic="footing", text="toy note")))
+    assert result.failed and result.result_str == texts.call_refused(texts.NO_PROGRAMME)
+    assert kit.raw("coaching_notes") == {}
+
+
+async def test_the_handler_writes_with_the_runs_provenance_and_counts_the_turns_attempts(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    services = toy.ToyServices()
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: services})
+    first = await _handler(hooks, _run())
+    result = await first(_call(item("observe", kind="toy:drill", fields={"reps": 12}),
+                               item("set", attribute="toy:level", fields={"grade": 2})))
+    assert not result.failed, result.result_str
+    assert services.mirrored == [("val-1",)]                 # after_write awaited inside the call
+    retry = await _handler(hooks, _run())                    # the same turn, re-run on another provider
+    again = await retry(_call(item("observe", kind="toy:drill", fields={"reps": 11}),
+                              item("note", topic="footing", text="toy note")))
+    evidence = kit.raw("coaching_evidence")
+    assert evidence["ev-1"]["answer_text"] == WORDS and evidence["ev-1"]["source"]["modality"] == "typed"
+    assert evidence["ev-1"]["turn"] == {"id": "slack:ev-1", "generation": 3, "seq": 0, "attempt": 1}
+    assert texts.no_op("ev-1") in again.result_str and "ev-2" not in evidence     # HR M14: the first attempt's id
+    assert kit.raw("coaching_notes")["note-1"]["turn"]["attempt"] == 2
+    assert services.mirrored == [("val-1",), ("val-1",)]     # the retry's settle replayed the value in force
+
+
+async def test_a_spoken_turn_is_spoken_a_background_run_has_no_client_words_and_a_record_day_dates_it(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    spoken = await _handler(hooks, _run(**{SPOKEN_TURN_KEY: True}))
+    refused = await spoken(_call(item("observe", kind="toy:drill", fields={"reps": 12})))
+    assert "toy:drill is not taken from spoken words" in refused.result_str
+    background = await _handler(hooks, _run(owner=False, **{TURN_ID_CONTEXT_KEY: "bg-1"}))
+    nothing = await background(_call(item("observe", kind="toy:drill", fields={"reps": 12})))
+    assert texts.TURN_TEXT_MISSING in nothing.result_str
+    review = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "call-1", RECORD_DAY_KEY: "2027-03-05"}))
+    await review(_call(item("note", topic="call", text="a short call")))
+    assert kit.raw("coaching_notes")["note-1"]["on"] == "2027-03-05"
+
+
+async def test_the_hosts_serial_binding_wraps_the_handler(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    seen: List[str] = []
+
+    def serial(handler):
+        async def wrapped(call):
+            seen.append(call.name)
+            return await handler(call)
+        return wrapped
+
+    handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {}), _run(serial=serial))
+    await handler(_call(item("note", topic="footing", text="toy note")))
+    assert seen == [texts.COACHING_TOOL] and list(kit.raw("coaching_notes")) == ["note-1"]
+
+
+async def test_hook_1_settles_the_sittings_of_ended_days_before_the_run(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    from tests.support.coaching_store_kit import sitting
+    await kit.open(sitting(1, on=datetime.now(timezone.utc).date() - timedelta(days=2)))   # hook 1 reads the clock
+    await _handler(coaching_run_hooks(REGISTRY, kit.store, {}), _run())
+    [stored] = kit.raw("coaching_sittings").values()
+    assert (stored["status"], stored["closed_by"]) == ("closed", "day_end")
+
+
+async def test_joined_hooks_declare_and_bind_both_parts_the_kernels_first():
+    from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+    def part(name: str, gap: Any) -> ProjectRunHooks:
+        async def start(project, run):
+            return RunStart(summary=(name,), handlers={name: object(), "shared": name}, return_gap_days=gap)
+        return ProjectRunHooks(run_start=start, project_tools=lambda project: ({"name": name},))
+
+    joined = joined_run_hooks(part("kernel", None), part("type", 4))
+    start = await joined.run_start(VIEW, _run())
+    assert [d["name"] for d in joined.project_tools(VIEW)] == ["kernel", "type"]
+    assert start.summary == ("kernel", "type") and start.handlers["shared"] == "kernel"
+    assert set(start.handlers) == {"kernel", "type", "shared"} and start.return_gap_days == 4
+

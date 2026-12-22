@@ -1,0 +1,391 @@
+"""The `coaching` tool's writes (COACHING_PLATFORM_RFC §5.3.1, §5.3.7): `CoachingWriteService` over the store kit
+(`FirestoreCoachingStore` on `kit_db`) with the toy type. Per op: what is stored (the raw documents and the store's
+reads), what each refusal answers and that it writes nothing, I10, I2, the required `step`, intake's exit row, the
+re-run keys, and that the type's `after_write` is awaited inside the call."""
+from datetime import date
+
+import pytest
+
+from src.domain.coaching import coaching_tool_texts as texts
+from src.domain.coaching.names import Modality
+from src.domain.coaching.projection import DocName
+from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import SLUG, USER
+from tests.unit.coaching.write_world import DAY, TURN_TEXT, FailingServices, World, item, lines
+
+
+@pytest.fixture
+def world(kit_db):
+    return World(kit_db)
+
+
+async def _bound_for(world: World, value: str, step: str = "start", **run) -> None:
+    answer = await world.write(step, item("set", attribute="bound_for", value=value), run=world.run(**run))
+    assert not answer.failed, answer.text
+
+
+# ----------------------------------------------------------------------------- the call
+
+
+async def test_a_call_without_its_step_is_refused_whole_and_names_the_steps_and_bound_for(world):
+    await _bound_for(world, "intake")
+    before = world.values()
+    answer = await world.write(None, item("note", topic="footing", text="toy note text"))
+    assert answer.failed and answer.text.startswith("Tool error: nothing was written: the call names no step")
+    assert "toy:retest_check" in answer.text and "intake" in answer.text.split("bound for")[-1]
+    assert world.values() == before and world.raw("coaching_notes") == {}
+
+
+async def test_a_call_naming_a_step_the_programme_does_not_run_is_refused_whole(world):
+    answer = await world.write("lesson", item("note", topic="footing", text="toy note text"))
+    assert answer.failed and "this programme runs no step 'lesson'" in answer.text
+    assert "bound for no step yet" in answer.text and world.raw("coaching_notes") == {}
+
+
+async def test_every_record_of_a_call_is_written_by_its_step_with_the_runs_provenance(world):
+    answer = await world.write("intake", item("note", topic="Footing!", text="toy note text"),
+                               item("add", attribute="toy:kit", fields={"item": "foam pad"}))
+    assert not answer.failed and answer.written == ("note-1", "val-1")
+    note, value = world.raw("coaching_notes")["note-1"], world.values()["val-1"]
+    assert (note["by"], note["actor"], note["topic"], note["on"]) == ("intake", "coach_turn", "footing", "2027-03-08")
+    assert (value["by"], value["key"], value["status"]) == ("intake", "kit-1", "open")
+    assert note["turn"] == {"id": "t-1", "generation": 1, "seq": 0, "attempt": 1}
+    assert note["at"] < value["at"]           # same-day order is written order
+
+
+# ----------------------------------------------------------------------------- I10 and the refusals of one item
+
+
+async def test_a_write_without_why_is_refused_and_the_next_item_is_still_written(world):
+    answer = await world.write("intake", {"op": "note", "topic": "footing", "text": "x"},
+                               item("note", topic="footing", text="toy note text"))
+    first, second = lines(answer)
+    assert first == f"1. note: not written: {texts.WHY_MISSING}"
+    assert second.startswith("2. note: note on footing written as note-1")
+    assert answer.failed and list(world.raw("coaching_notes")) == ["note-1"]
+
+
+@pytest.mark.parametrize("record, reason", [
+    ({"op": "erase", "why": "w"}, "op is one of"),
+    (item("set", attribute="toy:mood", value="calm"), "no attribute 'toy:mood'"),
+    (item("set", attribute="unit", fields={"id": "u1"}), "unit is written by code"),
+    (item("set", attribute="unit_plan", fields={"plan": "plan-1", "version": 1}), "comes into force through a plan"),
+    (item("add", attribute="self_view", value="calm"), "add takes a list attribute"),
+    (item("set", attribute="availability", key="evening", value="x"), "availability has the parts"),
+    (item("set", attribute="toy:kit", key="kit-9", fields={"item": "x"}), "toy:kit has no open entry 'kit-9'"),
+    (item("set", attribute="toy:skill_label", fields={"label": "new"}), "toy:skill_label takes a key"),
+    (item("set", attribute="toy:skill_label", key="drill/1", fields={"label": "new"}), "holds a slash"),
+    (item("set", attribute="toy:check_result", fields={"score": 1}), "field 'score' is not declared"),
+    (item("set", attribute="toy:check_result", fields={"result": "worse"}), "field 'result' takes enum"),
+    (item("set", attribute="agreed_dates", key="date-1", fields={"moved_to": "2027-03-11"}), "no open entry"),
+    (item("add", attribute="agreed_dates", fields={"moved_to": "next tuesday"}), "field 'moved_to' takes date"),
+    (item("set", attribute="bound_for", value="lesson"), "field 'value' takes one of start, intake"),
+    (item("set", attribute="toy:level", fields={"grade": 2}, standing="sure"), "toy:level takes a standing of"),
+    (item("set", attribute="self_view", value="calm", standing="stated"), "self_view takes a standing of none"),
+    (item("set", attribute="pauses", key="brk-1", fields={"ended_on": "2027-03-20"}), "ended_on is written by code"),
+    (item("add", attribute="pauses", fields={"start": "2027-03-10", "break_kind": "toy:travel"}), "a span needs"),
+    (item("add", attribute="pauses", fields={"start": "2027-03-10", "break_kind": "nap", "practice": "none",
+                                              "contact": "unsaid"}), "field 'break_kind' takes one of"),
+    (item("observe", kind="toy:hop", fields={}), "no evidence kind 'toy:hop'"),
+    (item("observe", kind="toy:remark", fields={"text": "x"}), "toy:remark is not taken from a turn source"),
+    (item("observe", kind="toy:drill", fields={"reps": "a dozen"}), "field 'reps' takes number"),
+    (item("observe", kind="toy:remark", fields={"text": "x"}, quote="on the moon"), "is not in the client's words"),
+    (item("observe", kind="toy:remark", fields={"text": "x"}, quote="toy answer"), "more than once"),
+    (item("note", topic="!!", text="x"), "a note gives its topic"),
+    (item("note", topic="footing"), "a note gives its text"),
+    (item("plan", kind="day_plan", for_="u1"), "a plan's kind is one of"),
+    (item("plan", kind="unit_plan"), "a plan names what it is for"),
+    (item("plan", kind="programme_plan", for_="toy:sideways"), "a programme plan is for a frame value"),
+])
+async def test_an_item_the_rules_refuse_writes_nothing_and_says_why(world, record, reason):
+    answer = await world.write("intake", record)
+    [line] = lines(answer)
+    assert answer.failed and "not written" in line and reason in line, line
+    assert world.values() == {} and world.raw("coaching_evidence") == {} and world.raw("coaching_plans") == {}
+
+
+async def test_an_observation_from_spoken_words_is_refused_for_a_kind_that_takes_typed_ones(world):
+    answer = await world.write("intake", item("observe", kind="toy:drill", fields={"reps": 12}),
+                               run=world.run(modality=Modality.SPOKEN))
+    assert "toy:drill is not taken from spoken words" in answer.text and world.raw("coaching_evidence") == {}
+
+
+async def test_an_observation_in_a_run_without_the_clients_words_is_refused(world):
+    answer = await world.write("intake", item("observe", kind="toy:drill", fields={"reps": 12}),
+                               run=world.run(text=""))
+    assert texts.TURN_TEXT_MISSING in answer.text and world.raw("coaching_evidence") == {}
+
+
+# ----------------------------------------------------------------------------- set: merge, I2, M3, epochs
+
+
+async def test_set_merges_the_given_fields_onto_the_value_in_force_and_a_null_clears_one(world):
+    await world.write("goals", item("add", attribute="goals", as_="g", fields={"what": "stand a minute",
+                                                                              "date": "2027-05-01"}),
+                      item("set", attribute="goals", key="$g", fields={"priority": "first", "date": None},
+                           why="correction: no date was agreed"))
+    current = await world.current("goals", "goal-1")
+    assert current is not None and current.envelope.id == "val-2"
+    assert dict(current.fields) == {"what": "stand a minute", "priority": "first"}
+    assert world.values()["val-1"]["fields"]["date"] == "2027-05-01"        # the old value stays readable (I3)
+
+
+async def test_i2_refuses_a_second_same_day_value_of_a_code_read_attribute_by_the_same_step(world):
+    first = item("set", attribute="toy:check_result", value=None, fields={"result": "flat"})
+    await world.write("toy:retest_check", first)
+    again = await world.write("toy:retest_check", item("set", attribute="toy:check_result",
+                                                         fields={"result": "better"}))
+    assert again.failed and "already wrote toy:check_result on this client day (val-1)" in again.text
+    assert list(world.values()) == ["val-1"]
+
+
+async def test_i2_lets_a_correction_through_superseding_the_first(world):
+    await world.write("toy:retest_check", item("set", attribute="toy:check_result", fields={"result": "flat"}))
+    answer = await world.write("toy:retest_check", item("set", attribute="toy:check_result",
+                                                          fields={"result": "better"},
+                                                          why="Correction: I misread the count"))
+    assert not answer.failed
+    assert world.values()["val-2"]["supersedes"] == "val-1"
+    assert (await world.current("toy:check_result")).fields == {"result": "better"}
+
+
+async def test_i2_lets_another_step_another_day_and_a_text_attribute_write_again(world):
+    await world.write("toy:retest_check", item("set", attribute="toy:check_result", fields={"result": "flat"}))
+    other_step = await world.write("check", item("set", attribute="toy:check_result", fields={"result": "better"}))
+    world.clock.day(1)
+    next_day = await world.write("toy:retest_check", item("set", attribute="toy:check_result",
+                                                            fields={"result": "flat"}), run=world.run("t-2", days=1))
+    await world.write("intake", item("set", attribute="self_view", value="toy view one"))
+    text_again = await world.write("intake", item("set", attribute="self_view", value="toy view two"))
+    assert not (other_step.failed or next_day.failed or text_again.failed)
+    assert len(world.values()) == 5
+
+
+async def test_a_non_concluders_standing_is_kept_provisional_and_said_so(world):
+    await _bound_for(world, "intake")
+    answer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="tested"))
+    assert "kept as val-2 but not applied: " + texts.STANDING_NOT_PROVISIONAL in answer.text
+    stored = world.values()["val-2"]
+    assert (stored["standing"], stored["epoch"]) == ("provisional", "epoch-1")
+
+
+async def test_a_weaker_standing_in_the_same_epoch_is_kept_and_not_applied(world):
+    await _bound_for(world, "intake")
+    await world.write("toy:retest_check", item("set", attribute="toy:level", fields={"grade": 3}, standing="tested"))
+    world.clock.day(1)
+    answer = await world.write("toy:retest_check", item("set", attribute="toy:level", fields={"grade": 1},
+                                                          standing="stated"), run=world.run("t-2", days=1))
+    assert texts.STANDING_WEAKER in answer.text and "val-3" in world.values()
+    assert (await world.current("toy:level")).fields == {"grade": 3}
+
+
+async def test_binding_for_intake_opens_an_epoch_and_a_new_intake_another(world):
+    await _bound_for(world, "intake")
+    world.clock.day(1)
+    await _bound_for(world, "goals", step="plan", turn="t-2", days=1)        # intake left: a later one is a new one
+    await _bound_for(world, "intake", step="review", turn="t-2", days=1)
+    epochs = world.raw("coaching_code_epochs")
+    assert sorted(epochs) == ["epoch-1", "epoch-2"]
+    assert (epochs["epoch-2"]["opened_by"], epochs["epoch-2"]["actor"]) == ("intake", "code")
+
+
+async def test_a_unit_result_is_stamped_with_the_unit_in_force(world):
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}],
+                                        in_force=True))
+    answer = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}))
+    assert not answer.failed
+    result = await world.current("unit_result")
+    assert dict(result.fields) == {"result": "met", "unit": "u1", "attempt": 1}
+
+
+# ----------------------------------------------------------------------------- intake's exit row
+
+
+async def test_intake_does_not_conclude_while_a_placed_belief_has_no_value_in_this_intake(world):
+    await _bound_for(world, "intake")
+    refused = await world.write("intake", item("set", attribute="bound_for", value="goals"))
+    assert refused.failed and texts.intake_open(("toy:level",)) in refused.text
+    assert (await world.current("bound_for")).fields == {"value": "intake"}
+    interim = await world.write("intake", item("set", attribute="bound_for", value="intake",
+                                               why="Correction: still placing"))
+    assert not interim.failed                     # staying in intake is no exit
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"))
+    done = await world.write("intake", item("set", attribute="bound_for", value="goals",
+                                            why="Correction: intake is done"))
+    assert not done.failed and (await world.current("bound_for")).fields == {"value": "goals"}
+
+
+async def test_not_shown_places_a_belief_and_a_value_of_an_earlier_epoch_does_not(world):
+    await _bound_for(world, "intake")
+    await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="not_shown"))
+    world.clock.day(1)
+    await _bound_for(world, "goals", step="plan", turn="t-1b", days=1)
+    await _bound_for(world, "intake", step="review", turn="t-2", days=1)     # a re-intake: a new epoch
+    refused = await world.write("intake", item("set", attribute="bound_for", value="goals"),
+                                run=world.run("t-2", days=1))
+    assert refused.failed and "toy:level" in refused.text
+
+
+# ----------------------------------------------------------------------------- add, spans and sittings
+
+
+async def test_add_numbers_entries_per_attribute_and_a_label_names_the_entry(world):
+    answer = await world.write("intake", item("add", attribute="toy:kit", as_="pad", fields={"item": "foam pad"}),
+                               item("add", attribute="toy:kit", fields={"item": "board"}),
+                               item("set", attribute="toy:kit", key="$pad", fields={"item": "thick foam pad"}),
+                               item("add", attribute="goals", fields={"what": "stand a minute"}))
+    assert not answer.failed
+    values = world.values()
+    assert [values[i]["key"] for i in ("val-1", "val-2", "val-3", "val-4")] == ["kit-1", "kit-2", "kit-1", "goal-1"]
+    assert "toy:kit entry kit-1 written as val-1" in answer.text
+
+
+async def test_a_span_that_overlaps_another_is_refused(world):
+    span = {"start": "2027-03-10", "resumes_on": "2027-03-14", "break_kind": "toy:travel", "practice": "none",
+            "contact": "unsaid"}
+    await world.write("pause", item("add", attribute="pauses", fields=span))
+    answer = await world.write("pause", item("add", attribute="pauses", fields={**span, "start": "2027-03-12",
+                                                                              "resumes_on": "2027-03-20"}))
+    assert answer.failed and texts.span_overlaps("brk-1") in answer.text
+
+
+async def test_a_span_starting_today_closes_the_days_open_sittings_partial_in_its_transaction(world):
+    run = world.run()
+    opened = await world.sittings.open(run, toy.SESSION, "chat", "u1:l1", DAY)
+    answer = await world.write("pause", item("add", attribute="pauses", fields={
+        "start": "2027-03-08", "break_kind": "ordinary", "practice": "a_little", "contact": "may_write"}))
+    assert f"the day's open sittings closed partial: {opened.envelope.id}" in answer.text
+    stored = world.raw("coaching_sittings")[opened.envelope.id]
+    assert (stored["status"], stored["outcome"], stored["closed_by"]) == ("closed", "partial", "pause")
+
+
+# ----------------------------------------------------------------------------- observe, note, plan
+
+
+async def test_observe_copies_the_turn_and_the_runs_source_and_modality(world):
+    answer = await world.write("intake", item("observe", kind="toy:drill", fields={"reps": 12, "side": "left"},
+                                              note="toy detail at the end", about=["toy:level"]))
+    assert not answer.failed
+    ev = world.raw("coaching_evidence")["ev-1"]
+    assert (ev["answer_text"], ev["asked_text"]) == (TURN_TEXT, "How many on each side?")
+    assert ev["source"] == {"kind": "turn", "modality": "typed", "turn_ids": ["t-1"], "file": None, "span": None}
+    assert (ev["fields"], ev["about"], ev["note"]) == ({"reps": 12, "side": "left"}, ["toy:level"],
+                                                       "toy detail at the end")
+
+
+async def test_a_quote_is_found_folded_and_stored_as_the_client_wrote_it(world):
+    answer = await world.write("intake", item("observe", kind="toy:remark", fields={"text": "came quickly"},
+                                              quote="toy ANSWER two came, QUICKLY"))
+    assert not answer.failed
+    ev = world.raw("coaching_evidence")["ev-1"]
+    assert ev["answer_text"] == "Toy answer two came quickly."
+    assert ev["source"]["kind"] == "turn_quote" and ev["source"]["span"] == [TURN_TEXT.index("Toy answer two"), len(TURN_TEXT)]
+
+
+async def test_a_unit_plan_in_force_opens_its_unit_by_unit_plan_and_points_at_its_first_line(world):
+    outline = [{"drill": "stand"}, {"drill": "heel walk"}, {"drill": "hop", "size": 2}]
+    answer = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline,
+                                                 text="three sittings", in_force=True, as_="p"),
+                               item("note", topic="plan", text="short first unit", about=["$p"]))
+    assert not answer.failed and "unit u1 opened, attempt 1, next line u1:l1" in answer.text
+    plan = world.raw("coaching_plans")["plan-1"]
+    assert (plan["version"], plan["for"], plan["outline"][2]) == (1, "u1", {"drill": "hop", "size": 2})
+    unit = await world.current("unit")
+    assert (unit.envelope.by, unit.envelope.actor, dict(unit.fields)) == ("unit_plan", "code",
+                                                                          {"id": "u1", "lineage": "u1", "attempt": 1})
+    assert (await world.current("unit_plan")).fields == {"plan": "plan-1", "version": 1}
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1"}
+    assert world.raw("coaching_notes")["note-1"]["about"] == ["plan-1"]
+
+
+async def test_plan_versions_count_per_kind_and_for_and_a_closed_attempt_opens_the_next(world):
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}],
+                                        in_force=True))
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u2", outline=[{"drill": "hop"}]))
+    await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "not_met", "part": "hold"}))
+    world.clock.day(1)
+    again = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}],
+                                                in_force=True), run=world.run("t-2", days=1))
+    plans = world.raw("coaching_plans")
+    assert [(p["for"], p["version"]) for p in plans.values()] == [("u1", 1), ("u2", 1), ("u1", 2)]
+    assert "attempt 2" in again.text and (await world.current("unit")).fields["attempt"] == 2
+
+
+# ----------------------------------------------------------------------------- the re-run keys (HR M14)
+
+
+async def test_an_identical_item_in_the_same_turn_is_a_no_op_in_any_attempt(world):
+    call = item("add", attribute="toy:kit", fields={"item": "Foam  pad"})
+    await world.write("intake", call)
+    same = await world.write("intake", item("add", attribute="toy:kit", fields={"item": "foam pad"}))
+    retry = await world.write("intake", call, run=world.run(attempt=2))
+    assert texts.no_op("val-1") in same.text and texts.no_op("val-1") in retry.text
+    other_turn = await world.write("intake", call, run=world.run(turn="t-2"))
+    assert list(world.values()) == ["val-1", "val-2"] and not other_turn.failed
+
+
+async def test_a_later_attempt_answers_a_plan_and_an_observation_with_the_first_attempts_ids(world):
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}]),
+                      item("observe", kind="toy:remark", fields={"text": "quick"}, quote="came quickly",
+                           about=["u1"]))
+    retry = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", text="reworded",
+                                                outline=[{"drill": "stand still"}]),
+                              item("observe", kind="toy:remark", fields={"text": "quick!"}, quote="Toy answer two",
+                                   about=["u1"]), run=world.run(attempt=2))
+    assert [line.split(": ", 1)[1] for line in lines(retry)] == [texts.no_op("plan-1"), texts.no_op("ev-1")]
+    same_attempt = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", text="a second draft",
+                                                       outline=[{"drill": "stand"}]))
+    assert "version 2" in same_attempt.text and len(world.raw("coaching_plans")) == 2
+
+
+async def test_a_run_with_no_turn_keys_on_nothing(world):
+    call = item("note", topic="footing", text="toy note text")
+    await world.write("intake", call, run=world.run(turn=None))
+    await world.write("intake", call, run=world.run(turn=None))
+    assert list(world.raw("coaching_notes")) == ["note-1", "note-2"]
+
+
+# ----------------------------------------------------------------------------- after_write
+
+
+async def test_after_write_is_awaited_inside_the_call_for_the_subscribed_attributes_only(world):
+    await _bound_for(world, "intake")
+    assert world.services.mirrored == []
+    answer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}))
+    assert world.services.mirrored == [("val-2",)] and not answer.failed
+
+
+async def test_a_failing_after_write_is_logged_and_the_write_stands(kit_db, caplog):
+    world = World(kit_db, services=FailingServices())
+    answer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}))
+    assert not answer.failed and "val-1" in world.values()
+    assert "after_write failed for val-1" in caplog.text
+
+
+async def test_a_store_failure_ends_the_call_and_writes_nothing_after_it(world, monkeypatch):
+    calls = []
+    commit = world.store.commit
+
+    async def failing(user_id, slug, names, apply):
+        calls.append(names)
+        if len(calls) == 2:
+            raise RuntimeError("the database is away")
+        return await commit(user_id, slug, names, apply)
+
+    monkeypatch.setattr(world.store, "commit", failing)
+    answer = await world.write("intake", *(item("note", topic="footing", text=f"note {n}") for n in range(3)))
+    assert [line.split(": ", 1)[1] for line in lines(answer)][1:] == [texts.item_refused(texts.STORE_FAILED)] * 2
+    assert list(world.raw("coaching_notes")) == ["note-1"] and len(calls) == 2
+
+
+async def test_the_store_reads_typed_fields_back_typed(world):
+    await world.write("intake", item("add", attribute="agreed_dates", fields={"moved_to": "2027-03-11"}),
+                      item("set", attribute="availability", key="sittings", value=["monday", "thursday"]),
+                      item("set", attribute="availability", key="limit", value=2.0))
+    read = await world.store.read_projection(USER, SLUG, ("agreed_dates", "availability"))
+    moved = read.docs[DocName("agreed_dates")].value("date-1").fields["moved_to"]
+    availability = read.docs[DocName("availability")]
+    assert moved == date(2027, 3, 11)
+    assert availability.value("sittings").fields["value"] == ("monday", "thursday")
+    assert availability.value("limit").fields["value"] == 2 and isinstance(availability.value("limit").fields["value"],
+                                                                            int)

@@ -241,3 +241,39 @@ class TestShield:
         store.delete_gate.set()
         r = await view
         assert f"It was renamed to {Q}" in r.result_str
+
+
+# --- a type's tool bound to the run's session (`serialized`, COACHING_PLATFORM_RFC §5.3.1 "Order")
+
+
+async def test_a_serialized_handler_runs_under_the_sessions_lock_in_the_order_called():
+    from src.infrastructure.delegation_engine import ToolResult
+    from src.infrastructure.workspace_tools import serialized
+
+    session, seen = WorkspaceSession(), []
+
+    def handler(name, pause):
+        async def handle(call):
+            seen.append(f"{name} start")
+            await asyncio.sleep(pause)
+            seen.append(f"{name} end")
+            return ToolResult(name=call.name, result_str=f"Tool note: {name}.")
+        return handle
+
+    bind = serialized(session)
+    first, second = bind(handler("first", 0.01)), bind(handler("second", 0))
+    results = await asyncio.gather(first(ToolCall(name="coaching", args={})), second(ToolCall(name="coaching", args={})))
+    assert seen == ["first start", "first end", "second start", "second end"]
+    assert [r.result_str for r in results] == ["Tool note: first.", "Tool note: second."]
+    assert not session.lock.locked() and not session.pending
+
+
+async def test_a_serialized_handler_that_raises_answers_a_tool_error_and_frees_the_lock():
+    from src.infrastructure.workspace_tools import serialized
+
+    async def broken(call):
+        raise RuntimeError("down")
+
+    session = WorkspaceSession()
+    result = await serialized(session)(broken)(ToolCall(name="coaching", args={}))
+    assert result.failed and result.result_str == "Tool error: coaching failed." and not session.lock.locked()

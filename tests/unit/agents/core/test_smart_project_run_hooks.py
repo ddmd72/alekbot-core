@@ -152,3 +152,26 @@ async def test_a_type_tool_on_a_project_with_no_registries_is_declared_as_the_ty
     assert TOY in _names(owner) and _names(owner) == _names(background)
     assert [r.record for r in toy.runs] == [None, None] and toy.views[0].registries == ()
     assert dict(tool_results(owner))[TOY].startswith(f"Tool error: unknown tool '{TOY}'") and toy.writes == []
+
+
+class _Serial(_Toy):
+    """A type part whose handler is bound to the run through the host's serial binding (`ProjectRun.serial`), not its
+    record binding: what the kernel's `coaching` tool does."""
+
+    async def run_start(self, project: ProjectView, run: ProjectRun) -> RunStart:
+        self.runs.append(run)
+
+        async def handle(call: ToolCall) -> ToolResult:
+            return ToolResult(name=call.name, result_str=f"Tool note: toy line {call.args.get('line')} kept.")
+        return RunStart(handlers={TOY: run.serial(handle)} if run.serial is not None else {})
+
+
+async def test_run_start_is_told_the_zone_origin_and_generation_and_binds_a_handler_to_the_runs_session():
+    from tests.unit.agents.core.test_smart_project_cache_prefix import ZONE
+    world, toy = await _world(MATERIALS_MODULE), _Serial()
+    llm = await _run(world, toy, _owner_message(OWN[0]), tools((TOY, {"line": "one"})))
+    [run] = toy.runs
+    project = await world.prompts.load(USER, SLUG)          # what Smart reads the generation from
+    assert (run.zone, run.run_origin) == (ZONE, "chat") and run.serial is not None
+    assert project is not None and run.generation == project.generation
+    assert dict(tool_results(llm))[TOY] == "Tool note: toy line one kept."
