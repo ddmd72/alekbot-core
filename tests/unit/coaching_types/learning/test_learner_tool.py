@@ -373,3 +373,19 @@ def test_a_spoken_learning_turn_gets_the_note_and_its_word_results_are_refused_u
     if inbox:
         context[PROJECT_INBOX_KEY] = items_to_context([_tutor_summary()])
     assert spoken_learning_turn(project_type, owner_present, context) == expected
+
+
+def test_learnings_hook_2_declares_learner_record_only_with_its_registries_and_its_writer():
+    # P8: Smart declares every tool hook 2 returns (COACHING_PLATFORM_RFC §5.7 row 2), so Learning's part gives
+    # `learner_record` only for a project with Learning's registries and only when the words ledger's service exists
+    # (built with the workspace store, which also gives the run its record binding).
+    from src.composition.coaching_setup import learning_run_hooks
+    from src.domain.coaching_hooks import ProjectView
+    from src.services.coaching_types.learning.words_ledger_service import WordsLedgerService
+    registries = tuple(_learning_registries())
+    learning = ProjectView(slug="vokabeln", project_type="learning", registries=registries)
+    words = WordsLedgerService(None, None)   # never called here: the declaration reads the view alone
+    [declaration] = learning_run_hooks(words, None).project_tools(learning)
+    assert declaration == build_learner_record_declaration(registries)
+    assert learning_run_hooks(None, None).project_tools(learning) == ()
+    assert learning_run_hooks(words, None).project_tools(ProjectView(slug="shed", project_type="goal")) == ()

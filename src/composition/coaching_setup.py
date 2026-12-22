@@ -106,12 +106,15 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     """Hooks 1 and 2's Learning part (COACHING_PLATFORM_RFC §5.7, §6.2 row 4).
 
     Hook 2 declares `learner_record` for a project whose composed template has Learning's words or blocks registries
-    (from the template alone: one tool list per generation). Hook 1, for any project: a Learning project's owner turn
-    that came as a voice note gets its note as the summary; when the run writes records, `learner_record`'s handler
-    writes through `words` inside the run's workspace session, binds the voice tutor on the owner's turn (with the
-    binding service), and refuses a word's result on a spoken turn that shows no tutor call's account."""
+    (from the template alone: one tool list per generation), and nothing without the words ledger's writer (the host
+    declares every tool hook 2 returns). Hook 1, for any project: a Learning project's owner turn that came as a voice
+    note gets its note as the summary; when the run writes records, `learner_record`'s handler writes through `words`
+    inside the run's workspace session, binds the voice tutor on the owner's turn (with the binding service), and
+    refuses a word's result on a spoken turn that shows no tutor call's account."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
+        if words is None:       # no workspace store: no writer, so no tool (the host declares what this returns)
+            return ()
         declaration = build_learner_record_declaration(project.registries)
         return (declaration,) if declaration is not None else ()
 

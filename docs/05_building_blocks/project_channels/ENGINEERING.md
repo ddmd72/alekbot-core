@@ -1750,10 +1750,11 @@ host call site since P8:
   whether the owner is in it, its context (read, never written), the skill names (empty until a type reads them) and
   `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
   the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
-  run writes no record (no registries, no workspace). The declarations of hook 2 are added on every run of the project
-  inside the same gate as `catalogue` and `learning` (one tool list per generation), each answered by hook 1's handler
-  of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a workspace text
-  write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
+  run writes no record (no registries, no workspace). The declarations of hook 2 are added on every run of the project, right
+  after `catalogue` and `learning`, and the host filters none (RFC §5.7 row 2: from the type and template only; one
+  tool list per generation; Learning's part gives none without the words ledger's writer), each answered by hook 1's
+  handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a
+  workspace text write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
   `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
   `OWNER_RETURN_GAP_DAYS` knob).
 - **A type's own record tools are data.** A type's `template.yaml` names its tools and the registry roles each writes

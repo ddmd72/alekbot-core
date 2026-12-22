@@ -909,15 +909,19 @@ class SmartResponseAgent(BaseAgent):
                     lambda args: log.record(owner, slug, args, self._user_timezone))
 
             # The project's record tools (decision project_catalogue_tool.md): `catalogue` and `learning` write the
-            # registries code builds the lines of, and the type's own tools (hook 2) theirs, through the handlers its
-            # hook 1 bound to this run. Declared on every run of a project whose template has such a registry (one tool
-            # list per generation, §5.3), whoever runs it: provenance comes from the run's origin. A type's tool its
-            # hook 1 gave no handler is answered by the engine as an unknown tool.
+            # registries code builds the lines of, through the run's record binding. Declared on every run of a project
+            # whose template has such a registry (one tool list per generation, §5.3), whoever runs it: provenance
+            # comes from the run's origin.
             if record_binding is not None and self.workspace_service is not None:
                 for declaration in record_tool_declarations(project.registries):
                     tools.append(declaration)
                     local_tools = dict(local_tools or {})
                     local_tools[declaration["name"]] = record_binding(self.workspace_service.catalogue_record)
+            # The type's own tools (hook 2), right after: "from the type and template only" (COACHING_PLATFORM_RFC
+            # §5.7 row 2), so the host declares every one of them on every run of the project and filters none; each
+            # is answered by the handler hook 1 bound to this run, and one it gave no handler by the engine as an
+            # unknown tool.
+            if project is not None:
                 for declaration in type_tools:
                     tools.append(declaration)
                     handler = run_start.handlers.get(declaration["name"])

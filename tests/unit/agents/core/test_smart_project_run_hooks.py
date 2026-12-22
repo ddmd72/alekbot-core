@@ -117,3 +117,38 @@ async def test_a_text_write_to_a_registry_is_refused_once_the_types_tool_is_decl
     insert = {"command": "insert", "path": MATERIALS, "insert_line": -1, "insert_text": "MA2 · x"}
     llm = await _run(world, toy, _system_message(), tools(("workspace", insert)))
     assert "use catalogue to add or change a record" in dict(tool_results(llm))["workspace"]
+
+
+class _Always(_Toy):
+    """A type part that declares its tool on every project, registries or not, and gives a handler only when the run
+    writes records (as `_Toy`)."""
+
+    def project_tools(self, project: ProjectView) -> Tuple[Dict[str, Any], ...]:
+        self.views.append(project)
+        return (TOY_DECLARATION,)
+
+
+class _NoHandler(_Toy):
+    """A type part that declares its tool and binds no handler to the run."""
+
+    async def run_start(self, project: ProjectView, run: ProjectRun) -> RunStart:
+        self.runs.append(run)
+        return RunStart()
+
+
+async def test_a_declared_type_tool_hook_1_gives_no_handler_is_answered_as_an_unknown_tool():
+    world, toy = await _world(MATERIALS_MODULE), _NoHandler()
+    llm = await _run(world, toy, _owner_message(OWN[0]), tools((TOY, {"line": "one"})))
+    assert TOY in _names(llm) and toy.writes == []
+    assert dict(tool_results(llm))[TOY].startswith(f"Tool error: unknown tool '{TOY}'")
+
+
+async def test_a_type_tool_on_a_project_with_no_registries_is_declared_as_the_type_gives_it():
+    # COACHING_PLATFORM_RFC §5.7 row 2: the declarations come from the type and template only; the host filters none.
+    # The run writes no record (no registries), so the type binds no handler and the call is an unknown tool's.
+    world, toy = await _world(), _Always()
+    owner = await _run(world, toy, _owner_message(OWN[0]), tools((TOY, {"line": "one"})))
+    background = await _run(world, toy, _system_message())
+    assert TOY in _names(owner) and _names(owner) == _names(background)
+    assert [r.record for r in toy.runs] == [None, None] and toy.views[0].registries == ()
+    assert dict(tool_results(owner))[TOY].startswith(f"Tool error: unknown tool '{TOY}'") and toy.writes == []
