@@ -216,8 +216,8 @@ whose text is not in the generation (P16), the sentence that a grep of the proje
 | `src/domain/coaching/summary.py` | `RunKind.DAY_MESSAGE`: the header, the status, the next line's `what`, engagement and the type's sections |
 | `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
 | `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
-| `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed` only before a turn started), settle, the read, the mirror, the plan, the count, the run through `notify` |
-| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 45 documents for a small programme (`test_coaching_engine_reader.py` pins it) |
+| `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started), settle, the read, the mirror, the plan, the count, the run through `notify` |
+| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 45 documents for a small programme (`test_coaching_engine_reader.py` pins it), 284 on the three-year fixture and 563 with two contacts on every look-back day, over §5.2.5's 200 (a strict xfail, P13-R2: the 140-day sittings, contacts and return marks are not yet bounded) |
 | `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by both readers |
 | `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
 | `src/services/coaching/status_mirror.py` | `StatusMirror`: the computed status written through the host's Passport writer (`ProjectCommandService.passport_status_writer`), at every run start after the read and after a span write |
@@ -234,7 +234,8 @@ the engine, the task queue or the project store) and gives `ExecuteReminderTask`
 
 Rules the engine keeps:
 - **The claim makes a day run once**, not the tick's timing or a task name: forward-only, one transaction; a failed
-  enqueue releases it for the next tick; a day task that finds it not `claimed` posts nothing.
+  enqueue, or one the queue answers with no task (the name still held), releases it for a later tick; a day task that
+  finds it not `claimed` posts nothing.
 - **Dark with no registered type:** the tick, the day task and the gate return before any read.
 - **No window, no day run;** a window opens the client day it names, in the client's zone at `day.cutoff_hour`.
 - **The row is the day plan's;** `nothing`, or a row no box composes, posts nothing and ends the day `sent`.
@@ -245,7 +246,8 @@ Rules the engine keeps:
 - **Silence** counts days with no `contact_in` from the latest of the last active day and the last span's end; with
   neither there is no ladder (the PoC's rule; an open question below).
 - **The status line** of a coaching project is the mirror's (`status_owner: coaching`, `project_channels/ENGINEERING.md`):
-  the fold carries it through and refuses a different one; the writer writes nothing when the Passport already says it,
+  the fold carries it through and refuses a different one; the writer (about three reads a run: the project, `state.md`,
+  the snapshot's transaction) writes nothing when the Passport already says it,
   and leaves a Passport with no status line yet for the run after its first fold.
 
 ## The toy type and the kernel suite

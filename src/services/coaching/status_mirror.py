@@ -5,7 +5,8 @@ a span write (the write service) and at every run's start, after `settle` (hook 
 the line through (`status_owner: coaching`).
 
 The writer compares with the line the Passport already says and writes nothing when it says the same, so calling the
-mirror on every run costs a read and no write; a Passport with no status line yet (a project never folded) is left for
+mirror on every run costs about three reads (the project, the live `state.md`, the snapshot's transaction) and no
+write; a Passport with no status line yet (a project never folded) is left for
 the run after its first fold. The mirror never raises: a failure is logged and the next run writes it.
 
 Public interface:

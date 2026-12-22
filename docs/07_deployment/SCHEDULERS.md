@@ -232,14 +232,16 @@ and the day task posts nothing.
 - **The day task** (`src/services/coaching/day_task.py`) moves the claim `claimed → started` (a redelivery that finds
   it `started` or `sent` ends 200 and posts nothing), settles, reads the facts, mirrors the status, plans the row,
   counts the client day under the lowest contact limit and starts the project's own run through `notify`. It answers
-  500 (Cloud Tasks retries) only before a turn started: a failed facts read, or a turn that never started
-  (`is_retryable_failure`); the claim then goes back to `claimed`. Every other outcome is final and ends `sent`.
+  500 (Cloud Tasks retries) only before a turn started: any failed read or call before `notify` (the user, the
+  project, the root, the facts, the client's programmes for the limit, `ensure_agents`), or a turn that never started
+  (`is_retryable_failure`); the claim then goes back to `claimed`. A re-enqueue the queue answers with no task (the
+  name is still held) releases the claim again for a later tick. Every other outcome is final and ends `sent`.
   The payload names its user, so the `/worker` blueprint refuses a locked user before the task runs.
 
 The Learning PoC's clock this replaces is gone (COACHING_PLATFORM_RFC §6.3 P5a), with its job's lines (job
 `alek-bot-dev-learning-clock`, hourly at :22). The deploy updates or creates only the jobs the script names and never
-deletes one, so the old job is deleted by hand (`gcloud scheduler jobs delete alek-bot-dev-learning-clock
---location=us-central1`); until it is, each of its ticks is refused 400 `unknown task_type`.
+deletes one, so the old job was deleted by hand (`gcloud scheduler jobs delete alek-bot-dev-learning-clock
+--location=us-central1`); it is gone from the live project.
 
 ### Reconnect Notice Sweep
 

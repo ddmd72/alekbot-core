@@ -1526,7 +1526,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 - **The clock is deleted** (COACHING_PLATFORM_RFC §6.3 P5a): the `learning_clock` task and its runner, the round,
   the lesson offer and the comeback line it sent (`learning_clock_round`, `learning_clock_texts`,
   `learning_lesson_offer`), its run origin and its branch of `run_start_pieces`, the store's clock and call-day
-  writes and the job's lines (`docs/07_deployment/SCHEDULERS.md` § Coaching Day, which also says how the old job is deleted). The run input shape it
+  writes and the job's lines (`docs/07_deployment/SCHEDULERS.md` § Coaching Day). The run input shape it
   produced is the general `InputShape.DAY_TASK`, kept with its two readers (`moment_pointer`, `chain_ranking_texts`)
   and no producer until the coaching kernel's day task. Learning's template says `coaching: true`, so with no coaching
   programme registered a Learning project is refused at creation and at reopen (§ 17; the gap of

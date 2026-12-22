@@ -83,3 +83,41 @@ async def test_the_readers_document_count_for_a_small_programme(world):
     # sittings, the return marks and the contacts in the look-back
     assert world.kit.meter.take() == 45
 
+
+
+ENGINE_READ_BUDGET = 200     # RFC §5.2.5, HR M13: a run's facts read over the three-year fixture
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "P13-R2: over the three-year fixture EngineReader.read takes 284 documents (the projection's 42 and the next line,"
+    " plus the 240 sittings of the 140-day look-back), 563 with a chat and a call contact on every look-back day;"
+    " bounding the sittings, contacts and return marks is the critic's"))
+async def test_the_engine_read_over_three_years_stays_under_its_budget(kit_db):
+    """R2: `EngineReader.read` on the store kit's three-year fixture (§5.2.5: about 12,000 values, 9,000 evidence,
+    2,000 sittings), the day after its last, with no contact and then with a chat and a call contact on every day of
+    the look-back (the most a client's own contact writes)."""
+    from src.domain.coaching.records import ProgrammeRoot
+    from src.services.coaching.contact_service import ContactService
+    from tests.support.coaching_store_kit import CoachingStoreKit, at, three_years
+    from tests.support.redelivery_world import require
+    from tests.unit.coaching.write_world import REGISTRY
+    kit = CoachingStoreKit(kit_db)
+    fixture = await three_years(kit)
+    await kit.store.create_root(USER, SLUG, ProgrammeRoot(package=toy.PACKAGE, form_version=1,
+                                                         created_at=at(fixture.first), start_on=fixture.first))
+    reader = EngineReader(kit.store, REGISTRY, {toy.PACKAGE: toy.ToyServices()})
+    today = fixture.last + timedelta(days=1)
+    kit.meter.take()
+    read = await reader.read(USER, SLUG, toy.PACKAGE, today, fixture.first)
+    quiet = kit.meter.take()
+    contacts = ContactService(kit.store)
+    for back in range(LOOKBACK_DAYS):
+        for origin in ("chat", "call"):
+            await contacts.record(USER, SLUG, today - timedelta(days=back), origin)
+    kit.meter.take()
+    await reader.read(USER, SLUG, toy.PACKAGE, today, fixture.first)
+    busy = kit.meter.take()
+    # P13-R2's count, a precondition (a broken fixture must not pass as the expected failure)
+    require(len(read.facts.sittings) == 240 and quiet == 284 and busy == 563, f"counts {quiet}, {busy}")
+    assert busy <= ENGINE_READ_BUDGET, (quiet, busy)
