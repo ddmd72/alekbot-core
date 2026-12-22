@@ -45,7 +45,7 @@ from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
 from ..services.project_command_service import ProjectCommandService
 from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_kernel,
-                             learning_run_hooks)
+                             learning_lessons, learning_run_hooks)
 from .project_setup import ProjectBasis, Projects
 
 
@@ -90,8 +90,9 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
     kernel = coaching_kernel(registry, store, reads.services, reads.reader,
                              passport_writer=commands.passport_status_writer if commands is not None else None,
                              on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None)
-    hooks = joined_run_hooks(kernel.hooks, learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard),
-                                                              projects.tutor_binding))
+    learning = learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard), projects.tutor_binding,
+                                  learning_lessons(registry, kernel.sittings))
+    hooks = joined_run_hooks(kernel.hooks, learning)
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,

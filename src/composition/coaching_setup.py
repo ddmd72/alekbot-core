@@ -19,25 +19,30 @@ that calls it is built.
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
 | `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, from `build_coaching_services`; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
 | `build_coaching_services` | each registered type's I/O half (`TypeServices`) by package id, built once from the host ports a type may use (`ServicesDeps`); empty until the switch. The one mapping every consumer holds | `coaching_engine_setup.build_coaching_reads` |
-| `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13) | `coaching_engine_setup` |
+| `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13), and the sittings for a type's own tools (P16f) | `coaching_engine_setup` |
+| `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None until Learning is registered | `learning_run_hooks` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
 from datetime import datetime
-from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Mapping, NoReturn, Optional, Sequence,
-                    Tuple)
+from functools import partial
+from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Mapping, NamedTuple, NoReturn, Optional,
+                    Sequence, Tuple)
 
 from ..adapters.filesystem_project_template_loader import load_yaml_text
 from ..adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from ..adapters.firestore_coaching_store import FirestoreCoachingStore
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.descriptor import TypeDescriptor
+from ..domain.coaching.bound_programme import BoundProgramme
 from ..domain.coaching.extension.services import TypeServices
+from ..domain.coaching.extension.vocabulary import EvidenceKind
 from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
 from ..domain.coaching.store_calls import stored_data
 from ..domain.coaching.store_schema import StoreSchema
 from ..domain.coaching.registry import CoachingRegistry, TypeRegistration
 from ..domain.coaching.run import CoachingRun
+from ..domain.coaching.sitting_interface import SittingInterface
 from ..domain.coaching.type_data import TypeData
 from ..domain.coaching.validation import TypeAssets, page_ledgers, services_problems
 from ..domain.coaching_hooks import (
@@ -57,7 +62,9 @@ from ..domain.coaching_hooks import (
     no_feed,
     no_lifecycle,
 )
+from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, SPOKEN_TURN_NOTE
+from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
@@ -86,6 +93,7 @@ from ..services.coaching.status_mirror import PassportWriter, StatusMirror
 from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.fact_provider import LearningFacts
+from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
 from ..services.coaching_types.learning.type_services import LearningServices, MirrorMode
@@ -108,10 +116,11 @@ class ServicesDeps:
 
 @dataclass(frozen=True)
 class TypeEntry:
-    """One coaching type as composition registers it (RFC §4.1: `TypeEntry("learning", descriptor, services,
-    tools)`): its package id, its descriptor factory, called with the package's own data, and its services factory,
-    called once per process with the host ports (`ServicesDeps`; None: a type with no I/O of its own). The tools
-    factory joins with the PR that wires it (P16f)."""
+    """One coaching type as composition registers it (RFC §4.1: `TypeEntry("learning", descriptor,
+    services)`): its package id, its descriptor factory, called with the package's own data, and its services factory,
+    called once per process with the host ports (`ServicesDeps`; None: a type with no I/O of its own). A type's own
+    tools are not here: they are declared for its projects whether or not it is registered (`learning_run_hooks`), and
+    what of them needs the kernel is given to them there (`learning_lessons`)."""
 
     package: str
     descriptor: Callable[[TypeData], TypeDescriptor]
@@ -212,9 +221,11 @@ def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
 @dataclass(frozen=True)
 class CoachingKernel:
     """The kernel's run parts, built once and shared by hook 1 and the day task: the hooks, `settle` (the one sitting
-    service's) and the status mirror (None without the host's Passport writer)."""
+    service's), the sittings a type's own tools open and close through, and the status mirror (None without the host's
+    Passport writer)."""
 
     hooks: ProjectRunHooks
+    sittings: SittingInterface
     settle: Callable[[CoachingRun], Awaitable[Any]]
     mirror: Optional[StatusMirror]
 
@@ -251,7 +262,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
     hooks = KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
                            make_coaching_handler, read, writes.recorded, contact=contact.record,
                            mirror=mirror.mirror if mirror else None, **timed).hooks()
-    return CoachingKernel(hooks=hooks, settle=sittings.settle, mirror=mirror)
+    return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror)
 
 
 def _mirror_after_spans(mirror: StatusMirror,
@@ -375,7 +386,24 @@ def learning_services(deps: ServicesDeps) -> TypeServices:
     return LearningServices(LearningFacts(deps.workspace_store, deps.registry_guard.catalogues), deps.mirror_mode)
 
 
-def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService]) -> ProjectRunHooks:
+class LessonParts(NamedTuple):
+    """What `learner_record` keeps a course's lesson with: the kernel's sittings and the evidence a lesson takes."""
+
+    sittings: SittingInterface
+    evidence_kinds: Tuple[EvidenceKind, ...]
+
+
+def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> Optional[LessonParts]:
+    """The lesson's parts, once Learning is a registered coaching type; None before (the tool then has no lesson)."""
+    if not registry.is_coaching(ProjectType.LEARNING.value):
+        return None
+    d = registry.entry(ProjectType.LEARNING.value).descriptor
+    kinds = d.box(LESSON).evidence_kinds
+    return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in kinds))
+
+
+def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],
+                       lessons: Optional[LessonParts] = None) -> ProjectRunHooks:
     """Hooks 1 and 2's Learning part (COACHING_PLATFORM_RFC §5.7, §6.2 row 4).
 
     Hook 2 declares `learner_record` for a project whose composed template has Learning's words or blocks registries
@@ -383,23 +411,33 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     declares every tool hook 2 returns). Hook 1, for any project: a Learning project's owner turn that came as a voice
     note gets its note as the summary; when the run writes records, `learner_record`'s handler writes through `words`
     inside the run's workspace session, binds the voice tutor on the owner's turn (with the binding service), and
-    refuses a word's result on a spoken turn that shows no tutor call's account."""
+    refuses a word's result on a spoken turn that shows no tutor call's account.
+
+    With `lessons` (Learning registered as a coaching type) the tool also keeps the lesson: its declaration carries the op
+    `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it, and a
+    spoken turn's note says what a spoken answer of a lesson is worth. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         if words is None:       # no workspace store: no writer, so no tool (the host declares what this returns)
             return ()
-        declaration = build_learner_record_declaration(project.registries)
+        declaration = build_learner_record_declaration(
+            project.registries, lessons.evidence_kinds if lessons is not None else ())
         return (declaration,) if declaration is not None else ()
 
     async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
         spoken, results_refused = spoken_learning_turn(project.project_type, run.owner_present, run.context)
         handlers: Dict[str, ToolHandler] = {}
+        programme: Optional[BoundProgramme] = run.programme
+        desk = (LessonDesk(lessons.sittings, programme, run.owner_present)
+                if lessons is not None and programme is not None and project.project_type == ProjectType.LEARNING.value
+                else None)
+        note = SPOKEN_TURN_NOTE + (SPOKEN_LESSON_NOTE if desk is not None else "")
         if run.record is not None and words is not None:
             # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
             bind = (tutor_bind(binding.bind, run.user_id, project.slug)
                     if run.owner_present and binding is not None else None)
             handlers[LEARNER_RECORD_TOOL] = make_learner_record_handler(
-                run.record(words.learner_record), bind, spoken=results_refused)
-        return RunStart(summary=(SPOKEN_TURN_NOTE,) if spoken else (), handlers=handlers)
+                run.record(partial(words.learner_record, desk=desk)), bind, spoken=results_refused)
+        return RunStart(summary=(note,) if spoken else (), handlers=handlers)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)

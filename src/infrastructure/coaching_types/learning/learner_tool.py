@@ -17,8 +17,12 @@ Spoken turns give no word results (ruling 16): `spoken_learning_turn` says wheth
 turn that came as a voice note, and whether its word results are refused (no voice tutor call's account is shown with
 it); the handler refuses such a result, and Smart adds the turn's note (moved here from `SmartResponseAgent` in P7).
 
+In a project whose type is a registered coaching type the tool also keeps the lesson (the op `lesson`,
+`domain/coaching_types/learning/lesson_ops.py`): its parameters and texts join the declaration only when
+`evidence_kinds`, what a lesson may record, are given, so the declaration of every other project stays byte for byte.
+
 Public interface:
-    build_learner_record_declaration(registries) -> Optional[dict]
+    build_learner_record_declaration(registries, evidence_kinds=()) -> Optional[dict]
     make_learner_record_handler(records, bind, *, spoken=False) -> LocalToolHandler
     spoken_learning_turn(project_type, owner_present, context) -> Tuple[bool, bool]
     tutor_bind(bind, user_id, slug) -> TutorBind     `bind_tutor` for a run (moved from `SmartResponseAgent` in P8)
@@ -49,6 +53,25 @@ from ....domain.coaching_types.learning.learner_record_texts import (
     records_outcome,
     tutor_bound,
 )
+from ....domain.coaching.api import NEXT_LINE_FIELD, PACK_VERSION, EvidenceKind, FieldKind
+from ....domain.coaching_types.learning.lesson_ops import (
+    ACTION_PARAM,
+    ACTIONS,
+    DAY_PARAM,
+    EVIDENCE_PARAM,
+    HOMEWORK_PARAM,
+    LESSON_OP,
+    LINE_PARAM,
+    LINE_RAN_PARAM,
+    WHY_PARAM,
+)
+from ....domain.coaching_types.learning.lesson_rule import CUT_SHORT, YES
+from ....domain.coaching_types.learning.lesson_texts import (
+    KIND_WITH_LESSON,
+    LESSON_DESCRIPTION,
+    LESSON_PARAMS,
+    OP_WITH_LESSON,
+)
 from ....domain.coaching_types.learning.learner_record_write import learner_kind, learner_model_fields, learner_registries
 from ....domain.coaching_types.learning.phrase_sheet import SHEET_SCOPES
 from ....domain.coaching_types.learning.tutor_binding import TutorBinding
@@ -74,12 +97,46 @@ def _string(description: str, enum: Optional[Sequence[str]] = None) -> Dict[str,
     return prop
 
 
-def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
+def _evidence_schema(kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
+    """An item of a lesson's evidence: the kinds a lesson takes, and every field they declare but the ones code fills."""
+    fields: Dict[str, Dict[str, Any]] = {}
+    for spec in (s for kind in kinds for s in kind.fields if s.name != PACK_VERSION):
+        taken = fields.setdefault(spec.name, {"type": "number" if spec.kind is FieldKind.NUMBER else "string"})
+        if spec.values:         # one name takes what any of its kinds does; the write holds each kind to its own
+            taken["enum"] = list(dict.fromkeys([*taken.get("enum", ()), *spec.values]))
+    item = {
+        "kind": _string(LESSON_PARAMS["evidence.kind"], [k.id for k in kinds]),
+        "fields": {"type": "object", "description": LESSON_PARAMS["evidence.fields"], "properties": fields},
+        "quote": _string(LESSON_PARAMS["evidence.quote"]),
+        "note": _string(LESSON_PARAMS["evidence.note"]),
+    }
+    return {"type": "array", "description": LESSON_PARAMS[EVIDENCE_PARAM],
+            "items": {"type": "object", "properties": item, "required": ["kind"]}}
+
+
+def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
+    """The parameters `props` with the op `lesson` and its own."""
+    kind, op = props["kind"], props["op"]
+    return {
+        **props,
+        "kind": {**kind, "description": kind["description"] + KIND_WITH_LESSON},
+        "op": {**op, "description": op["description"] + OP_WITH_LESSON, "enum": [*op["enum"], LESSON_OP]},
+        ACTION_PARAM: _string(LESSON_PARAMS[ACTION_PARAM], ACTIONS),
+        EVIDENCE_PARAM: _evidence_schema(kinds),
+        LINE_RAN_PARAM: _string(LESSON_PARAMS[LINE_RAN_PARAM], (YES, CUT_SHORT)),
+        **{name: _string(LESSON_PARAMS[name])
+           for name in (LINE_PARAM, HOMEWORK_PARAM, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
+    }
+
+
+def build_learner_record_declaration(registries: Sequence[LedgerFile],
+                                     evidence_kinds: Sequence[EvidenceKind] = ()) -> Optional[Dict[str, Any]]:
     """The `learner_record` tool for a Learning project's words and topic blocks; None when it has none. Its
     parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result,
     until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's
     scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
-    so a call needs either `op` or `records`, and the schema requires neither."""
+    so a call needs either `op` or `records`, and the schema requires neither. `evidence_kinds`: what a lesson of the
+    course may record; none, and the tool has no lesson (module docstring)."""
     files = learner_registries(registries)
     if not files:
         return None
@@ -107,9 +164,12 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
         if any(f.role is RegistryRole.WORDS for f in files):
             props[SCOPE_PARAM] = _string(LEARNER_PARAMS[SCOPE_PARAM], SHEET_SCOPES)
             props[IDS_PARAM] = {"type": "array", "items": {"type": "string"}, "description": LEARNER_PARAMS[IDS_PARAM]}
+    if evidence_kinds:
+        props = _with_lesson(props, evidence_kinds)
     item = {"type": "object", "properties": dict(props), "required": ["op"]}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
-    return {"name": LEARNER_RECORD_TOOL, "description": LEARNER_RECORD_DESCRIPTION,
+    description = LEARNER_RECORD_DESCRIPTION + (LESSON_DESCRIPTION if evidence_kinds else "")
+    return {"name": LEARNER_RECORD_TOOL, "description": description,
             "parameters": {"type": "object", "properties": props, "required": []}}
 
 

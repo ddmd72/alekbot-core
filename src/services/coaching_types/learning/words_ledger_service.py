@@ -8,26 +8,32 @@ rebuilding once on a conflict. `due_today` answers with the round code computes 
 the project is in its last stage (`project_mode`); `topic_map` the topics with each block's status computed from the
 words; `send_sheet` the phrase sheet as a delivery item, on the owner's chat turn only. None of the three writes.
 
+In a project whose course the run is bound to, the lesson's desk (`lesson_desk.py`, one per run, handed in with the
+call) takes the op `lesson`, and is told of a phrase added for a lesson and of a lesson's sheet, once each is done: what
+it says joins the answer, and its failure costs neither. Without it both behave as before, and the op is refused.
+
 The write path, the retry, the file cap and the `[Workspace] op=learner_record` line are the workspace service's
 (`WorkspaceService.catalogue_record`), repeated here because a service never imports another (REQ-ARCH-22): one line
 per call, `path` the file written or read, `result` as there.
 
 Public interface:
     WordsLedgerService(store, registry_template, project_mode)
-        .learner_record(call, slug, tool, args, today) -> WorkspaceResult     never raises
+        .learner_record(call, slug, tool, args, today, desk=None) -> WorkspaceResult     never raises
 """
 import time
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Awaitable, Callable, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Mapping, Optional, Tuple
 
 from ....domain import project_catalogue_texts as record_texts
 from ....domain.coaching_types.learning.learner_record_texts import (
+    OP_ADD,
     OP_DUE_TODAY,
     OP_SEND_SHEET,
     OP_TOPIC_MAP,
     SHEET_EMPTY,
     SHEET_NOT_IN_CHAT,
+    sheet_sent,
 )
 from ....domain.coaching_types.learning.learner_record_write import (
     due_today_result,
@@ -37,8 +43,11 @@ from ....domain.coaching_types.learning.learner_record_write import (
     word_origin_for,
     write_learner_record,
 )
-from ....domain.coaching_types.learning.phrase_sheet import sheet_delivery_item
+from ....domain.coaching_types.learning.lesson_ops import LESSON_OP
+from ....domain.coaching_types.learning.lesson_texts import REASON_NO_COURSE
+from ....domain.coaching_types.learning.phrase_sheet import SheetPhrase, read_sheet_phrases, sheet_delivery_item
 from ....domain.coaching_types.learning.topic_map import BLOCK_FIELD
+from ....domain.coaching_types.learning.word_schedule import ORIGIN_LESSON
 from ....domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ....domain.project_catalogue_write import CHAT_ORIGIN, tool_registries
 from ....domain.project_fold_inputs import project_file_path
@@ -46,6 +55,9 @@ from ....domain.project_template import LOG_FILE, LedgerFile, RegistryRole, Temp
 from ....domain.workspace import WorkspaceCall, WorkspaceResult, WorkspaceWriteMeta, check_file_size
 from ....ports.workspace_store_port import WorkspaceStorePort
 from ....utils.logger import logger
+
+if TYPE_CHECKING:
+    from .lesson_desk import LessonDesk
 
 # A project's current mode, for the user (user_id, slug); None when it has none or there is no such project.
 ProjectMode = Callable[[str, str], Awaitable[Optional[str]]]
@@ -73,14 +85,14 @@ class WordsLedgerService:
         self._project_mode = project_mode
 
     async def learner_record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any],
-                             today: date) -> WorkspaceResult:
+                             today: date, desk: Optional["LessonDesk"] = None) -> WorkspaceResult:
         """One `learner_record` call (`tool`) on the project `slug`, `today` the owner's day (or the day the run's
-        records belong to). Never raises: a refusal, a conflict twice and a store failure are results with nothing
-        written. One `[Workspace]` line, `op=<tool>`."""
+        records belong to), `desk` the run's lesson desk (None: no course is bound to it). Never raises: a refusal, a
+        conflict twice and a store failure are results with nothing written. One `[Workspace]` line, `op=<tool>`."""
         started = time.monotonic()
         log = _LogFields(path=f"{_PROJECTS}/{slug}/")
         try:
-            result = await self._record(call, slug, tool, args, today, log)
+            result = await self._record(call, slug, tool, args, today, log, desk)
         except WorkspaceRefused as e:      # the file cap
             log.result = f"refused:{e.reason}"
             result = WorkspaceResult(text=record_texts.refused(str(e)), failed=True)
@@ -95,19 +107,21 @@ class WordsLedgerService:
         return result
 
     async def _record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any], today: date,
-                      log: _LogFields) -> WorkspaceResult:
+                      log: _LogFields, desk: Optional["LessonDesk"]) -> WorkspaceResult:
         template = await self._registry_template(call.user_id, slug)
         registries = tool_registries(template.registries(), tool) if template is not None else ()
         if template is None or not registries:
             log.result = "refused:no_registry"
             return WorkspaceResult(text=record_texts.refused(record_texts.REASON_NO_REGISTRY), failed=True)
         op = str(args.get("op") or "").strip().lower()
+        if op == LESSON_OP:
+            return await self._lesson(args, desk, log)
         if op == OP_DUE_TODAY:
             return await self._due_today(call, slug, registries, today, log)
         if op == OP_TOPIC_MAP:
             return await self._topic_map(call, slug, registries, today, log)
         if op == OP_SEND_SHEET:
-            return await self._send_sheet(call, slug, registries, args, today, log)
+            return await self._send_sheet(call, slug, registries, args, today, log, desk)
         kinds = [learner_kind(ledger) for ledger in registries]
         kind = str(args.get("kind") or "").strip().lower()
         ledger = next((r for r in registries if learner_kind(r) == kind), None)
@@ -136,8 +150,24 @@ class WordsLedgerService:
                     raise
                 continue
             log.gen, log.nbytes = str(entry.generation), len(data)
-            return WorkspaceResult(text=outcome.message, generations={path: entry.generation})
+            message = outcome.message
+            if (desk is not None and op == OP_ADD and blocks_text is not None
+                    and word_origin_for(call.origin) == ORIGIN_LESSON):
+                added = next(p for p in read_sheet_phrases(ledger, outcome.text) if p.record_id == outcome.record_id)
+                message = " ".join(filter(None, (message, await desk.phrase_added(added.record_id, _shown(added)))))
+            return WorkspaceResult(text=message, generations={path: entry.generation})
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
+
+    @staticmethod
+    async def _lesson(args: Mapping[str, Any], desk: Optional["LessonDesk"], log: _LogFields) -> WorkspaceResult:
+        """The op `lesson`, the desk's; refused in a run no course is bound to."""
+        if desk is None:
+            log.result = "refused:no_course"
+            return WorkspaceResult(text=record_texts.refused(REASON_NO_COURSE), failed=True)
+        answer = await desk.op(args)
+        if answer.failed:
+            log.result = "refused:lesson"
+        return WorkspaceResult(text=answer.text, failed=answer.failed)
 
     async def _due_today(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...], today: date,
                          log: _LogFields) -> WorkspaceResult:
@@ -178,7 +208,8 @@ class WordsLedgerService:
         return WorkspaceResult(text=topic_map_result(words, words_text, blocks, blocks_text, today))
 
     async def _send_sheet(self, call: WorkspaceCall, slug: str, registries: Tuple[LedgerFile, ...],
-                          args: Mapping[str, Any], today: date, log: _LogFields) -> WorkspaceResult:
+                          args: Mapping[str, Any], today: date, log: _LogFields,
+                          desk: Optional["LessonDesk"]) -> WorkspaceResult:
         """`send_sheet`: the phrase sheet code renders from words.md as stored now (so an earlier item of the same
         records call is on it), returned as a delivery item the reply carries out; nothing is written. Only the owner's
         chat turn (`CHAT_ORIGIN`) sends a sheet: the chat handler delivers the reply's items there and nowhere else, so
@@ -200,6 +231,10 @@ class WordsLedgerService:
             # again.
             log.result = "empty" if text == SHEET_EMPTY else "refused:sheet"
             return WorkspaceResult(text=text, failed=text != SHEET_EMPTY)
+        if desk is not None and sheet.lesson is not None:       # what the sheet did to the lesson is on its record
+            shown = tuple((p.record_id, _shown(p)) for p in sheet.phrases)
+            closing = await desk.sheet_sent(sheet.lesson.day, shown, today)
+            text = sheet_sent(sheet.title, len(sheet.phrases), closing)
         return WorkspaceResult(text=text, delivery_items=(sheet_delivery_item(sheet),))
 
     async def _registry_text(self, user_id: str, path: str) -> Tuple[str, int]:
@@ -209,6 +244,11 @@ class WordsLedgerService:
         except FileNotFoundError:
             return "", 0
         return blob.data.decode("utf-8", errors="replace"), blob.entry.generation
+
+
+def _shown(phrase: SheetPhrase) -> str:
+    """A phrase as the lesson's record holds it: its text and, when words.md has one, its meaning."""
+    return f"{phrase.word} ({phrase.meaning})" if phrase.meaning else phrase.word
 
 
 def _log(command: str, call: WorkspaceCall, f: _LogFields, started: float) -> None:

@@ -1,0 +1,229 @@
+"""Model texts of `learner_record`'s op `lesson` and of what a lesson does to the tool's other answers
+(COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib only. Each explains first, then says what to send; none carries an example.
+They are part of the tool only for a project whose type is a registered coaching type: the declaration of every other
+project stays as `learner_record_texts` has it.
+
+Two things hold in every answer. What was written is said to be written, before anything that was refused, so no answer
+the learner gave is asked for a second time. And a refusal names the call that does what was meant.
+
+Public interface:
+    LESSON_DESCRIPTION, LESSON_PARAMS, KIND_WITH_LESSON, OP_WITH_LESSON     the declaration's texts
+    SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_NOTE`
+    REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
+"""
+from typing import Dict, Final, Optional, Sequence
+
+LESSON_DESCRIPTION: Final[str] = (
+    " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the next "
+    "evening starts from: whether the line was taught to its end, on which answers that rests, what was set as "
+    "homework. Open the lesson when you start teaching a line, record what the learner did as it happens, and close it "
+    "when it ends; a lesson told of later is reported for its day. Code holds the record to what was observed: a line "
+    "counts as taught when you say it was run and every item of it has an answer of the learner's, in this lesson or an "
+    "earlier one of the same line, right or wrong. Until then the line stays the next one, and the answer names the "
+    "items still without one. An item answered wrongly is taught, not learnt, and comes back by its own check. The "
+    "phrase sheet of tonight's lesson closes the lesson too. An open lesson is closed by code when the day ends or a "
+    "pause begins, with what it holds kept."
+)
+
+LESSON_PARAMS: Final[Dict[str, str]] = {
+    "action": (
+        "lesson only: open starts today's lesson; record writes answers into it, and when today's lesson is closed "
+        "already, code judges it again with them; close ends it, with line_ran; report is for a lesson that was never "
+        "recorded, or not wholly, on the day given as day."
+    ),
+    "line": (
+        "lesson with open or report: the line of the unit's plan the lesson runs, by its id. Left out, it is the next "
+        "line of the plan, or during the intake the trial lesson, which is written trial."
+    ),
+    "evidence": (
+        "lesson, with any action: what the learner did in this turn, one item per answer, written as the coaching "
+        "tool's observe writes it, so an answer sent here is not sent there again. It goes in the call that opens or "
+        "closes the lesson as well, so an evening needs no call of its own for it. Each item is written on its own, "
+        "whatever becomes of the rest of the call. Record a wrong answer as you record a right one: the line's end "
+        "rests on what was tried."
+    ),
+    "evidence.kind": "The evidence kind, by its stored name.",
+    "evidence.fields": (
+        "The kind's typed fields. Name the item, can_do or task the answer belongs to, by its id in the course. help "
+        "says how an attempt went: alone, managed unaided beyond what the can-do itself allows; with_help, managed with "
+        "help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
+        "attempt with not_done, and counts for its line; one that never came up has no record."
+    ),
+    "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",
+    "evidence.note": "A short remark of yours, such as whether the learner used it unprompted.",
+    "line_ran": (
+        "lesson with close or report: yes when the line was gone through to its end, whatever the learner got right; "
+        "cut_short when the lesson ended before it. Only your yes moves the course to the next line."
+    ),
+    "homework": "lesson with close or report: the homework you set, in one line, taken from what the line names.",
+    "next_line": (
+        "lesson with close or report: the line to take next, by its id, only when it is another than the one that "
+        "follows in the plan."
+    ),
+    "day": "lesson with report only: the day the lesson was held, written YYYY-MM-DD; left out, today.",
+    "why": "lesson with report only: how you know of the lesson, in one sentence.",
+}
+
+KIND_WITH_LESSON: Final[str] = " lesson takes none either."
+OP_WITH_LESSON: Final[str] = " lesson opens, records, closes or reports the lesson, by its action."
+
+SPOKEN_LESSON_NOTE: Final[str] = (
+    " In this course the same holds for the lesson: an answer spoken here, to a listening or a reading task too, is not "
+    "stored as evidence, and learner_record says so for each one. What is stored from this message is what does not "
+    "rest on how it was said: a request or a wish, a fact about the learner, whether the homework was done, a phrase "
+    "added. Take the answer as heard, go on with the lesson, and do not ask for the same answer again: let a later "
+    "task be answered in writing, or in a call with the voice tutor, and record that one."
+)
+
+EVIDENCE_WHY: Final[str] = "answered in the lesson"
+REPORT_WHY: Final[str] = "the lesson was told of or completed after its close"
+WORDS_WHY: Final[str] = "a phrase of the lesson was added after its close"
+
+# ----------------------------------------------------------------------------- refusals
+
+REASON_ACTION: Final[str] = "lesson takes action: open, record, close or report"
+REASON_LINE_RAN: Final[str] = "line_ran is yes or cut_short"
+REASON_DAY: Final[str] = ("day is the day a lesson was held, today or before it, written YYYY-MM-DD, and goes with action "
+                          "report alone")
+REASON_NO_COURSE: Final[str] = ("this run holds no course whose lessons could be recorded, or its record could not be "
+                                "read when the run started")
+REASON_LEARNER_AWAY: Final[str] = ("a lesson is opened, closed and reported in a run that answers the learner's own "
+                                   "message")
+REASON_NO_EVIDENCE: Final[str] = "record carries evidence, one item per answer"
+REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one; write the unit's plan "
+                              "first, then open the lesson")
+REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught, so there is no next one: end the unit and plan "
+                              "the next, or name in line the one to go over again")
+REASON_NO_TRIAL: Final[str] = "the trial lesson belongs to the intake; leave line out for the next line of the plan"
+REASON_SAY_LINE_RAN: Final[str] = "say line_ran, whether the line was run to its end that day"
+REASON_STORE: Final[str] = "the lesson's record could not be written right now; send the same call once more, without its evidence"
+
+
+def reason_not_active(status: str) -> str:
+    return (f"the course is {status} today, and a lesson opens only while it is active. If the learner is back, end the "
+            "pause first: with coaching, set the pause's resumes_on")
+
+
+def reason_other_open(line: str, wanted: str) -> str:
+    return (f"today's lesson on {line} is still open, and one lesson runs at a time. Close it first, with line_ran, then "
+            f"open {wanted}")
+
+
+def reason_unknown_line(line: str, lines: Sequence[str]) -> str:
+    return f"{line} is not a line of the unit's plan in force; its lines are {', '.join(lines) or 'none'}"
+
+
+def reason_none_open(last: str) -> str:
+    """`last`: the latest lesson named, "" when none is in the last weeks."""
+    known = f"; if you mean {last}, send report with its day" if last else ""
+    return f"no lesson was opened today. If one was held today, send report with line_ran, and it is written whole{known}"
+
+
+# ----------------------------------------------------------------------------- answers
+
+_NOTE: Final[str] = "Tool note: "
+
+
+def not_done(reason: str, evidence_written: bool) -> str:
+    kept = (" What was written above stays written: do not send it again, and do not ask the learner again."
+            if evidence_written else "")
+    return f"The lesson's record was not changed: {reason}.{kept}"
+
+
+def answer(evidence: str, lesson: str) -> str:
+    """The op's answer: what became of its evidence, then what became of the lesson."""
+    return (_NOTE + evidence + lesson).rstrip()
+
+
+def evidence_written(text: str, spoken: bool) -> str:
+    """The write's own answer (`text`: its counts and a line per item) as this op says it; `spoken`: some of it was
+    refused in a turn that came as a voice note."""
+    said = f"Evidence: {text.partition(': ')[2]}\n"
+    if spoken:
+        said += ("What was refused as spoken words is not stored: chat speech-to-text shows no language. Do not ask for it "
+                 "again; go on, and let a later task be answered in writing or in a call.\n")
+    return said
+
+
+def lesson_named(line: str, day: str) -> str:
+    return f"{'the trial lesson' if line == 'trial' else 'the lesson on ' + line} of {day}"
+
+
+def _still(missing: Sequence[str]) -> str:
+    return f" Items of the line with no answer yet: {', '.join(missing)}." if missing else ""
+
+
+def opened(line: str, before: Sequence[str], missing: Sequence[str], again: bool) -> str:
+    """The lesson opened, or open already (`again`); `before`: the days of the earlier lessons this line was begun in."""
+    named = "The trial lesson" if line == "trial" else f"The lesson on {line}"
+    begun = f" The line was begun on {', '.join(before)}, and what was answered then counts." if before else ""
+    return f"{named} is {'open already' if again else 'open'}.{begun}{_still(missing)}"
+
+
+def recorded(line: str, missing: Sequence[str]) -> str:
+    named = "the trial lesson" if line == "trial" else f"the lesson on {line}"
+    return f"It counts for {named}, which is open.{_still(missing)}"
+
+
+RECORDED_ALONE: Final[str] = (
+    "No lesson was opened today, so it counts for none yet. If a lesson is being held, open it in this same reply; if one "
+    "was held, report it in this same reply: what this turn wrote is then the lesson's.")
+
+
+def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missing: Sequence[str], nothing_tonight: bool,
+           pointer: str) -> str:
+    """A lesson closed, or judged again (`amended`): its outcome, why it is no `done`, and the line that comes next."""
+    head = f"{named[0].upper()}{named[1:]} is {'judged again' if amended else 'closed'}: {outcome}."
+    if outcome == "done":
+        why = (f" No answer is on record for {', '.join(missing)}; if the learner gave one, record it." if missing else "")
+    elif ran == "yes" and (missing or nothing_tonight):
+        lacks = (f"no answer is on record for {', '.join(missing)}" if missing
+                 else "no answer of this lesson itself is on record")
+        why = (f" You said the line was run, but {lacks}. If the learner answered, record it with action record, and the "
+               "lesson is judged again with it; an answer written with coaching counts after a report of this lesson in "
+               "the same reply. If it was not reached, the line goes on from there next time.")
+    elif ran is None and outcome == "partial":
+        why = " Whether the line was run to its end was not said; if it was, send close with line_ran yes."
+    else:
+        why = _still(missing)
+    return f"{head}{why} {pointer}"
+
+
+def pointer_moved(line: Optional[str]) -> str:
+    return (f"The next line is {line}." if line else
+            "It was the last line of the unit's plan: the unit's end comes next.")
+
+
+def pointer_stays(line: Optional[str]) -> str:
+    return f"The next line is still {line}." if line else "The next line did not change."
+
+
+def line_by_hand(line: str) -> str:
+    return f" The lesson was closed before, so this moves nothing: to take {line} next, open that lesson with its line."
+
+
+NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new was given, so nothing changed."
+
+# ----------------------------------------------------------------------------- a phrase or a sheet beside the lesson
+
+
+def phrase_opened(line: str) -> str:
+    return (f"No lesson was open today, so code opened {'the trial lesson' if line == 'trial' else 'one on ' + line} with "
+            "this phrase; close it when it ends.")
+
+
+PHRASE_LATE: Final[str] = "Today's lesson was closed already; the phrase was added to its record."
+
+
+def phrase_alone(reason: str) -> str:
+    return f"The phrase is kept, on no lesson's record: {reason}."
+
+
+def sheet_alone(reason: str) -> str:
+    return f"The sheet closed no lesson: {reason}."
+
+
+SHEET_CLOSED_ALREADY: Final[str] = "Today's lesson was closed before, so the sheet changed nothing in its record."
+SHEET_OF_ANOTHER_DAY: Final[str] = ("It holds the phrases of an earlier lesson, so it closed none; close today's with "
+                                    "lesson, action close.")
+LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right now; close it with lesson, action close."
