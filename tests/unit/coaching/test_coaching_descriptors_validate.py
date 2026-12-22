@@ -110,7 +110,7 @@ def test_a_type_turns_a_kernel_milestone_off_and_feeds_another_by_its_name():
 
 
 def test_the_registry_resolves_a_types_switches_and_maps_by_package_id():
-    registry = CoachingRegistry.build([TypeRegistration(CLEAN, {"coaching/steps.yaml": "x"}, ASSETS)])
+    registry = CoachingRegistry.build([TypeRegistration(CLEAN, ASSETS)])
     assert registry.problems() == ()
     assert registry.is_coaching("toy") and not registry.is_coaching("learning")
     entry = registry.entry("toy")
