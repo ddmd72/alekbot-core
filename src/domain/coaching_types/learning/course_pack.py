@@ -4,7 +4,7 @@ host's template loader reads the files as plain text, composition parses them).
 A pack is a folder `src/skills/projects/types/learning/packs/<code>/`, in one of two layouts (COACHING_PLATFORM_RFC §5.6.4,
 §13 P16b: the parser reads both, so that it is deployed before the content changes):
 - **the first**, `pack.yaml` (the language it serves, the names it goes by and the phrase stages) and `course_map.md`
-  (the course map, `course_map`), parsed here to a `CoursePack`: the shipped pack until its landing;
+  (the course map, `course_map`), parsed here to a `CoursePack`: no shipped pack is in it any more;
 - **the records**, whose manifest carries `code`, `version` and `layers` and whose files `pack_parse` lists, parsed there
   to a `Pack`.
 A folder is one or the other, never read half: any file or manifest key of the record layout makes it a pack of records,
