@@ -113,8 +113,9 @@ _CONTENTION = "Aborted due to cross-transaction contention"
 # do not yield, no wound, no older-first abort), for a branch whose stores do not survive contention yet.
 ABORT_CONTENDING_TRANSACTIONS = True
 # The bound of a younger commit's wait for an older transaction's locks: past it the commit aborts, as a lock wait
-# that times out does on the server. Only a deadlock reaches it (a body awaiting a younger transaction's result).
-_LOCK_WAIT_S = 5.0
+# that times out does on the server. Only a deadlock reaches it (a body awaiting a younger transaction's result);
+# it is paid on every attempt of every round, so it stays short: a real hold lasts event-loop ticks, not seconds.
+_LOCK_WAIT_S = 1.0
 
 
 def stored_vector(value: Any) -> List[float]:
