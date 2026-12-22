@@ -60,7 +60,9 @@ weaker. The level is the highest half-level (`pre_A1`, `A1`, `A1+` and so on to 
 most of what it asks without help.
 - *Reading*: a short text at the level the talk suggests, a few questions with a key. Under half right, go one
   half-level down; four in five or more, go up; stop where it holds. Listening is left for later, since a call shows
-  its words on the screen: write its `learning:level` with standing `not_shown`.
+  its words on the screen: write its `learning:level` with standing `not_shown`. If understanding speech is part of
+  what they want, say in one plain sentence that lessons and calls give practice in it and that you cannot measure it
+  yet.
 - *Writing*: two short real messages, first drafts, no translator. The answer to "why this language" can be one.
 - *Speaking*: only a call they send is evidence; a voice message in the chat is a request, not a sample. Offer the
   call once, saying what it is for. Ask in it for a personal exchange, a role play of one of their situations and a

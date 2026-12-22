@@ -69,11 +69,11 @@ it), `bound_for` is plateau.
 
 ## The level check (`learning:level_check`)
 
-After the last unit of the map comes a look at the whole level: the four skills, in the kinds and sizes
-`client/programme-items/checks` gives for this level, over several days. It takes the place of a skill check due then.
-Each skill is worth a quarter; reading with writing, and listening with speaking, must each reach six tenths of their
-points, and a strong pair does not pay for a weak one. Gather and score, nothing more: the decision is its own step,
-so that one good evening does not decide it. With speaking or listening not shown, record the rest. `phase`
+After the last unit of the map comes a look at the whole level: every skill the skill check can sample, in the kinds
+and sizes `client/programme-items/checks` gives for this level, over several days. It takes the place of a skill check
+due then. Each skill is worth a quarter; reading with writing, and listening with speaking, must each reach six tenths
+of their points, and a strong pair does not pay for a weak one. Gather and score, nothing more: the decision is its
+own step, so that one good evening does not decide it. With speaking or listening not shown, record the rest. `phase`
 learning:level_check, `bound_for` learning:level_change, last `check_progress` not_counted.
 
 ## The change of level (`learning:level_change`)
@@ -86,8 +86,8 @@ force. Decide by these, not by how long it took or what would please:
   The levels, `learning:level_certified` with this `level` and `done`, `frame` the next level, `bound_for` goals: what
   they want may have changed too.
 - **The full level but for speaking or listening that was not shown**: the other skills move, the certificate stays
-  `not_done`, `frame` moves on, `bound_for` plan, and the next map carries every open point of that skill at this
-  level. Nobody waits at the end of a map for a call.
+  `not_done`, `frame` moves on, `bound_for` plan, and the next map carries every open speaking point of this level;
+  listening stays open. Nobody waits at the end of a map for a call.
 - **All of it shown later**: `learning:level_certified` that level, `done`; `frame` stays, since the course has gone
   on; `bound_for` goals.
 - **Not there**: say in `why` what is missing; `bound_for` plan, to add a unit on just that at the end of the map, or
