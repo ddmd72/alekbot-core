@@ -16,6 +16,7 @@ that calls it is built.
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
 | `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor joined with its package's `coaching/` data, validated (§5.5.10); any problem refuses startup (§7.5) | `build_project_basis` |
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
+| `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, none until P16); joined before Learning's part | Smart (`ProjectRunHooks`) |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from ..adapters.filesystem_project_template_loader import load_yaml_text
 from ..adapters.firestore_coaching_store import FirestoreCoachingStore
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.descriptor import TypeDescriptor
+from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
 from ..domain.coaching.store_calls import stored_data
 from ..domain.coaching.store_schema import StoreSchema
@@ -52,6 +54,7 @@ from ..domain.project import Project
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import ProjectType, TemplateError
 from ..domain.voice_mode import VoiceMode
+from ..infrastructure.coaching.coaching_tool import build_coaching_declaration, make_coaching_handler
 from ..infrastructure.coaching_types.learning.learner_tool import (
     build_learner_record_declaration,
     make_learner_record_handler,
@@ -60,6 +63,10 @@ from ..infrastructure.coaching_types.learning.learner_tool import (
 )
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
+from ..services.coaching.after_write import AfterWriteDispatch
+from ..services.coaching.kernel_hooks import KernelRunHooks
+from ..services.coaching.sitting_service import SittingService
+from ..services.coaching.write_service import CoachingWriteService
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
@@ -110,6 +117,23 @@ def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
     registered type's vocabularies (`StoreSchema`)."""
     return FirestoreCoachingStore(db_client, env_config.projects_collection,
                                   env_config.coaching_client_days_collection, StoreSchema.of(registry.descriptors()))
+
+
+def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
+                       services: Optional[Mapping[str, TypeServices]] = None) -> ProjectRunHooks:
+    """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.7): the write service and the sitting service over
+    the store, the types' after-write calls (`services` by package id; none until a type brings its own, P16), and the
+    kernel's hooks over them. Dark while no type is registered: no project is a registered type's, so hook 2 declares
+    nothing and hook 1 binds nothing."""
+    dispatch = AfterWriteDispatch(services or {})
+
+    async def replay(user_id: str, slug: str, package: str) -> None:
+        await dispatch.replay(store, user_id, slug, package)
+
+    writes = CoachingWriteService(store, registry, dispatch.dispatch)
+    sittings = SittingService(store, registry, replay)
+    return KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
+                          make_coaching_handler).hooks()
 
 
 CoachingExport = Callable[[str, str], AsyncIterator[Tuple[str, Dict[str, Any]]]]
