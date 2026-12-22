@@ -498,6 +498,7 @@ import logging  # noqa: E402
 from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files  # noqa: E402
 from src.domain.chain_selection import TURN_START_INPUT, ChainSelection  # noqa: E402
 from src.domain.code_signal import SignalCards  # noqa: E402
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS  # noqa: E402
 from src.domain.moment_cut import Contour, cut  # noqa: E402
 from src.domain.moment_index import MOMENT_EVENT_POINTERS, moment_tree  # noqa: E402
 from src.domain.moment_playbook import load_moment_playbook  # noqa: E402
@@ -536,6 +537,7 @@ class Ranker:
 def _ranked(ranker=None, **kw) -> PlaybookPilot:
     kw.setdefault("clock", lambda: NOW)
     kw.setdefault("event_pointers", MOMENT_EVENT_POINTERS)
+    kw.setdefault("signal_cards", SignalCards(SIGNAL_CARDS.items()))   # as composition registers Learning's cards
     return PlaybookPilot(MOMENT_TREE, ranker=ranker or Ranker(),
                          slicer=functools.partial(moment_tree, _FILES, _UPDATED), **kw)
 
