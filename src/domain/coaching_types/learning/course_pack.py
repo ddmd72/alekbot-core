@@ -1,13 +1,19 @@
 """A language's course pack (alek-ops `designs/learning_cycle_plan.md` unit Ю1). Pure: stdlib and domain, no I/O (the
 host's template loader reads the files as plain text, composition parses them).
 
-A pack is `src/skills/projects/types/learning/packs/<code>/`: `pack.yaml` (the language it serves, the names a learner's
-profile may give that language, and the phrase stages) and `course_map.md` (the course map, `course_map`). A Learning
-pack lists the names its language goes by (case folded); two packs claiming one name are refused at startup. Nothing
-seeds a project from a pack any more: the seed, run by a Learning profile's write, went with the profile
-(COACHING_PLATFORM_RFC §6.3 P5b2). The host's loader carries the type's `packs/` folder as plain text
-(`TypePackage.pack_files`, generic since P8, §6.2 rows 1 and 10); composition parses it at startup with `parse_packs`
-and refuses to start on a pack that does not parse. Learning's pack code (P16) reads them.
+A pack is a folder `src/skills/projects/types/learning/packs/<code>/`, in one of two layouts (COACHING_PLATFORM_RFC §5.6.4,
+§13 P16b: the parser reads both, so that it is deployed before the content changes):
+- **the first**, `pack.yaml` (the language it serves, the names it goes by and the phrase stages) and `course_map.md`
+  (the course map, `course_map`), parsed here to a `CoursePack`: the shipped pack until its landing;
+- **the records**, whose manifest carries `code`, `version` and `layers` and whose files `pack_parse` lists, parsed there
+  to a `Pack`.
+A folder is one or the other, never read half: any file or manifest key of the record layout makes it a pack of records,
+which then needs every file and key of it and takes none of the first layout's own (`language`, `stages`).
+
+A Learning pack lists the names its language goes by (case folded); two packs claiming one name are refused at startup.
+Nothing seeds a project from a pack (COACHING_PLATFORM_RFC §6.3 P5b2). The host's loader carries the type's `packs/`
+folder as plain text (`TypePackage.pack_files`); composition parses it at startup with `parse_packs` and refuses to start
+on a pack that does not parse.
 
 The module holds the pack and its stage on purpose (one concept), waiving the one-public-class rule.
 
@@ -15,20 +21,24 @@ Public interface:
     PACK_FILE, PackStage, CoursePack
     parse_course_pack(code, raw, map_text) -> CoursePack     TemplateError naming the field at fault
     check_pack_names(packs)                                  TemplateError when two packs claim one name
-    parse_packs(files, load) -> Tuple[CoursePack, ...]        every pack of a `packs/` folder's text files, by code
+    AnyPack                                                  a pack of either layout: `code` and `names`
+    parse_packs(files, load) -> Tuple[AnyPack, ...]          every pack of a `packs/` folder's text files, by code
 """
 import re
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Final, List, Mapping, Sequence, Tuple
+from typing import Any, Callable, Dict, Final, List, Mapping, Sequence, Tuple, Union
 
 from .course_map import COURSE_MAP_FILE, CourseMapError, parse_course_map
+from .pack import Pack
+from .pack_parse import PACK_FILE, RECORD_KEYS, is_record_file, parse_pack
+from .vocabulary import SKILLS
 from ...project_template import FIELD_SEPARATOR, TemplateError, breaks_fields
 
-PACK_FILE: Final[str] = "pack.yaml"
 _CODE = re.compile(r"[a-z]{2,3}(?:-[a-z]{2,4})?")
 _WORD = re.compile(r"\w+")
 _PACK_KEYS = frozenset({"language", "names", "stages"})
 _STAGE_KEYS = frozenset({"topic", "blocks"})
+_FIRST_LAYOUT: Final[Tuple[str, ...]] = (PACK_FILE, COURSE_MAP_FILE)
 
 
 @dataclass(frozen=True)
@@ -49,6 +59,9 @@ class CoursePack:
     names: Tuple[str, ...]
     map_text: str
     stages: Tuple[PackStage, ...]
+
+
+AnyPack = Union[CoursePack, Pack]
 
 
 def _text(value: Any, where: str) -> str:
@@ -105,7 +118,7 @@ def parse_course_pack(code: str, raw: Any, map_text: str) -> CoursePack:
     return CoursePack(code, language, tuple(names), map_text, tuple(stages))
 
 
-def check_pack_names(packs: Sequence[CoursePack]) -> None:
+def check_pack_names(packs: Sequence[AnyPack]) -> None:
     """TemplateError when two packs claim one name: a profile's language would then match both."""
     owner: Dict[str, str] = {}
     for pack in packs:
@@ -116,27 +129,36 @@ def check_pack_names(packs: Sequence[CoursePack]) -> None:
             owner[name] = pack.code
 
 
-def parse_packs(files: Mapping[str, str], load: Callable[[str, str], Any]) -> Tuple[CoursePack, ...]:
-    """Every pack of a type's `packs/` folder, by code: `files` is the folder's text files by path relative to it
-    (`es/pack.yaml`), `load(text, where)` the host's YAML reader (it raises TemplateError naming `where`). Each
-    `<code>/` holds exactly `pack.yaml` and `course_map.md`; a file elsewhere or of another name, a missing one, a pack
-    that does not parse and two packs claiming one name raise TemplateError naming the file."""
+def _parse_one(code: str, files: Mapping[str, str], load: Callable[[str, str], Any]) -> AnyPack:
+    records = any(is_record_file(name) for name in files)
+    for name in (PACK_FILE,) if records else (COURSE_MAP_FILE, PACK_FILE):
+        if name not in files:
+            raise TemplateError(f"packs/{code}/{name}: missing")
+    where = f"packs/{code}/{PACK_FILE}"
+    try:
+        manifest = load(files[PACK_FILE], where)
+        if records or (isinstance(manifest, Mapping) and set(manifest) & RECORD_KEYS):
+            if not _CODE.fullmatch(code) or not isinstance(manifest, Mapping):
+                raise TemplateError("a mapping, in a folder named by its language code (es, pt-br)")
+        else:
+            return parse_course_pack(code, manifest, files[COURSE_MAP_FILE])
+    except TemplateError as e:
+        raise TemplateError(f"{where}: {e}") from e
+    return parse_pack(code, manifest, files, SKILLS)
+
+
+def parse_packs(files: Mapping[str, str], load: Callable[[str, str], Any]) -> Tuple[AnyPack, ...]:
+    """Every pack of a type's `packs/` folder, by code, each in its layout (module docstring): `files` is the folder's
+    text files by path relative to it (`es/pack.yaml`), `load(text, where)` the host's YAML reader (it raises
+    TemplateError naming `where`). A file neither layout has, a missing one, a pack that does not parse and two packs
+    claiming one name raise TemplateError naming the file."""
     by_code: Dict[str, Dict[str, str]] = {}
     for path in sorted(files):
-        parts = path.split("/")
-        if len(parts) != 2 or parts[1] not in (PACK_FILE, COURSE_MAP_FILE):
-            raise TemplateError(f"packs/{path}: unknown file in a project package; known: "
-                                f"{[PACK_FILE, COURSE_MAP_FILE]}")
-        by_code.setdefault(parts[0], {})[parts[1]] = files[path]
-    packs: List[CoursePack] = []
-    for code, pack_files in by_code.items():
-        for name in (COURSE_MAP_FILE, PACK_FILE):
-            if name not in pack_files:
-                raise TemplateError(f"packs/{code}/{name}: missing")
-        where = f"packs/{code}/{PACK_FILE}"
-        try:
-            packs.append(parse_course_pack(code, load(pack_files[PACK_FILE], where), pack_files[COURSE_MAP_FILE]))
-        except TemplateError as e:
-            raise TemplateError(f"{where}: {e}") from e
+        code, _, name = path.partition("/")
+        if name not in _FIRST_LAYOUT and not is_record_file(name):
+            raise TemplateError(f"packs/{path}: unknown file in a project package; known: {list(_FIRST_LAYOUT)} and the "
+                                "record layout's files")
+        by_code.setdefault(code, {})[name] = files[path]
+    packs = [_parse_one(code, pack_files, load) for code, pack_files in by_code.items()]
     check_pack_names(packs)
     return tuple(packs)
