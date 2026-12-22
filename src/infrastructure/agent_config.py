@@ -219,10 +219,8 @@ class ConsolidationAgentConfig:
     # The model consolidation runs on whenever its provider is Claude (owner ruling 2026-11-20;
     # decisions/sonnet55_adaptive_thinking_stall.md). A pin, so neither the PERFORMANCE tier's model nor
     # CLAUDE_PERFORMANCE_MODEL decides it; a user's model_overrides["consolidation"] still wins.
-    # Stays on Sonnet 5.5 when the tiers moved to 5.6 (2026-12-22): consolidation asks for no thinking, which is
-    # `between_tools` on 5.5, and Sonnet 5.6 rejects `between_tools` (probed 2026-12-22), so on 5.6 its tool loop
-    # would run adaptive thinking, the setting the decision above saw stall. Moving the pin is the owner's call.
-    claude_model: str = "claude-sonnet-5-5"
+    # Sonnet 5.6 since 2026-12-22 (owner: the whole system on 5.6).
+    claude_model: str = "claude-sonnet-5-6"
 
 
 # ---------------------------------------------------------------------------

@@ -269,11 +269,8 @@ class ClaudeAdapter(LLMPort):
 
     # The version gates below read a model by family and version (`_model_version`), never by an exact id or a
     # longest-prefix match: `claude-sonnet-5` is a prefix of every later Sonnet, so a prefix entry silently handed
-    # each new version an older model's parameters. Each gate is written so a new version gets a value the API
-    # always accepts, or the newest probed generation's behaviour:
-    #   - open-ended thresholds (`since`) where every later model behaves like the newest probed one;
-    #   - exact versions where a value exists on that version only (the thinking off-settings): any other model
-    #     gets the field omitted, which every model accepts.
+    # each new version an older model's parameters. A gate is either an exact version (a value valid on that
+    # version only) or an open-ended threshold (`since`): every later version behaves like the newest probed one.
     # A model id of another shape (no family and version) takes no gate, as before. `_THINKING_MODELS` and
     # `_DYNAMIC_SEARCH_MODELS` above are family gates with no version above the 4.x line, so a new version of a
     # family inherits them by construction.
@@ -294,29 +291,31 @@ class ClaudeAdapter(LLMPort):
     # on the model named here before the request propagates to the cross-provider (AgentExecutionContext)
     # failover. One hop per request, never a chain walk. NOT applied to 4xx (a 400 is a real incompatibility we
     # must surface, not mask). Keyed by exact id on purpose: the target is a choice of a concrete model and price;
-    # a model not listed simply has no same-provider retry. The instant rollback kill-switch is the
-    # CLAUDE_PERFORMANCE_MODEL env var (see __init__).
+    # a model not listed has no same-provider retry (Sonnet 5.6: the cross-provider failover covers it). No
+    # automatic path leads to a 5.5 model: the 5.5 / 5.0 links below are reached only when a manual lever selected
+    # that model (CLAUDE_PERFORMANCE_MODEL, `make claude-rollback`, a user's model_overrides). The instant rollback
+    # kill-switch is the CLAUDE_PERFORMANCE_MODEL env var (see __init__).
     _MODEL_FALLBACK = {
-        "claude-opus-5-6": "claude-opus-5-5",
-        "claude-sonnet-5-6": "claude-sonnet-5-5",
+        "claude-opus-5-6": "claude-sonnet-5-6",
         "claude-opus-5-5": "claude-sonnet-5-5",
         "claude-sonnet-5-5": "claude-sonnet-5",
         "claude-sonnet-5": "claude-sonnet-4-6",
     }
 
-    # The thinking setting to send when the caller requests NO thinking effort, for the exact versions that think
-    # by default and accept an explicit off-setting. Keeps the caller's "no thinking" intent (e.g. a request with
-    # thinking=None) without a surprise token cost. Exact versions only: each off-setting is valid on its own
-    # version and a 400 on others — Sonnet 5.5 rejects `disabled` (its floor is `between_tools`, valid at effort
-    # high or below, i.e. the default), and Sonnet 5.6 rejects `between_tools` (probed 2026-12-22: 400 "thinking.
-    # type.between_tools is not supported for this model. Use thinking.type.adaptive and to minimize thinking,
-    # set output_config.effort to low"). Every other model gets `thinking` omitted: Opus 5.5 / 5.6, Sonnet 5.6,
-    # Fable and Haiku 5.5 run adaptive at their default effort (`medium` on Opus 5.5 / 5.6 and Sonnet 5.6), the
-    # older models run without thinking. Omission is accepted by every model.
+    # What to send when the caller requests NO thinking effort (thinking=None) on a model that thinks by default.
+    # Exact versions with an off-setting of their own: Sonnet 5.0 `disabled`; Sonnet 5.5 `between_tools` (it
+    # rejects `disabled`; `between_tools` is valid at effort high or below, i.e. the default).
     _THINKING_OFF = {
         ("sonnet", (5, 5)): {"type": "between_tools"},
         ("sonnet", (5, 0)): {"type": "disabled"},
     }
+    # From these versions on thinking cannot be turned off, and the lowest setting is adaptive thinking at effort
+    # `low`: the API's own instruction in the 400 Sonnet 5.6 answers to `between_tools` (probed 2026-12-22:
+    # "thinking.type.between_tools is not supported for this model. Use thinking.type.adaptive and to minimize
+    # thinking, set output_config.effort to low"), the closest to the caller's "no thinking". Open-ended: a later
+    # Sonnet or Opus gets the same. Any other model (Opus 5.5 and older, Fable, Haiku) gets `thinking` omitted, as
+    # before: Opus 5.5, Fable and Haiku 5.5 run adaptive at their default effort, the older models run without.
+    _THINKING_OFF_LOW_EFFORT_SINCE = {"sonnet": (5, 6), "opus": (5, 6)}
 
     # ========================================================================
     # NEW Provider Refactor Session 7: Provider capability declaration
@@ -342,7 +341,7 @@ class ClaudeAdapter(LLMPort):
             timeout=anthropic.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0),
         )
         # PERFORMANCE-tier model is env-overridable (CLAUDE_PERFORMANCE_MODEL) so an Opus 5.6
-        # rollout can be rolled back (e.g. to Opus 5.5) instantly, without a redeploy. Other tiers
+        # rollout can be rolled back (manually, e.g. to Opus 5.5) instantly, without a redeploy. Other tiers
         # keep the class-level defaults. Explicit constructor arg wins over the env var.
         override = performance_model or os.getenv("CLAUDE_PERFORMANCE_MODEL")
         if override:
@@ -601,7 +600,7 @@ class ClaudeAdapter(LLMPort):
                 response = await _attempt(create_kwargs)
             except (LLMServerError, LLMUnavailableError) as e:
                 # Same-provider model fallback: a transient/capacity error retries once on the
-                # model `_MODEL_FALLBACK` names (5.6 → its 5.5, Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
+                # model `_MODEL_FALLBACK` names (Opus 5.6 → Sonnet 5.6; the 5.5 / 5.0 links) before the request
                 # propagates to the cross-provider failover. 4xx client errors are NOT caught
                 # here — real incompatibilities surface instead of being masked.
                 fallback_model = self._MODEL_FALLBACK.get(model_name)
@@ -614,8 +613,7 @@ class ClaudeAdapter(LLMPort):
                 )
                 create_kwargs["model"] = fallback_model
                 # Thinking, sampling and tool_choice are model-dependent — recompute them for
-                # the fallback (Sonnet 5.6 omits `thinking`, its 5.5 fallback needs `between_tools`,
-                # Sonnet 5 rejects `between_tools`). output_config keeps
+                # the fallback (Sonnet 5.5 needs `between_tools`, Sonnet 5 rejects it). output_config keeps
                 # whatever the primary built: format on the native path, none on the deliver path.
                 for key in ("thinking", "tool_choice"):
                     create_kwargs.pop(key, None)
@@ -658,6 +656,11 @@ class ClaudeAdapter(LLMPort):
             logger.info(
                 f"[ClaudeAdapter] Adaptive thinking enabled, effort={effort}, model={model_name}"
             )
+        elif not effort and self._since(version, self._THINKING_OFF_LOW_EFFORT_SINCE) is True:
+            thinking_param = {"type": "adaptive"}
+            params["output_config"] = {"effort": "low"}
+            logger.info(f"[ClaudeAdapter] Thinking cannot be off: adaptive at effort low "
+                        f"(no effort requested), model={model_name}")
         elif not effort:
             off = self._THINKING_OFF.get(version) if version else None
             thinking_param = dict(off) if off else None

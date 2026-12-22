@@ -562,10 +562,10 @@ claude-rollback: ## KILL-SWITCH: flip PERFORMANCE tier live -> Opus 5.5 (no rede
 		--update-env-vars CLAUDE_PERFORMANCE_MODEL=claude-opus-5-5
 	@echo "✅ Live env flipped. (make deploy drops it: the code default claude-opus-5-6 governs again)"
 
-claude-forward: ## Flip PERFORMANCE tier live -> Sonnet 5.5 (no redeploy)
-	@echo "⏩ Rolling Claude PERFORMANCE tier forward to claude-sonnet-5-5 (live)..."
+claude-forward: ## Flip PERFORMANCE tier live -> Sonnet 5.6 (no redeploy)
+	@echo "⏩ Pinning Claude PERFORMANCE tier to claude-sonnet-5-6 (live)..."
 	gcloud run services update $(SERVICE_NAME) --region=$(REGION) \
-		--update-env-vars CLAUDE_PERFORMANCE_MODEL=claude-sonnet-5-5
+		--update-env-vars CLAUDE_PERFORMANCE_MODEL=claude-sonnet-5-6
 	@echo "✅ Live env flipped."
 
 # --- OpenAI tier kill-switch (GPT-6 rollout, 2026-10) -------------------------
