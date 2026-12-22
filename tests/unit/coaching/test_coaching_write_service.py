@@ -505,3 +505,35 @@ async def test_i2_holds_for_a_plans_in_force_value_by_the_same_step_on_the_same_
     assert list(world.raw("coaching_plans")) == ["plan-1", "plan-2"]
     in_force = await world.current("unit_plan")
     assert dict(in_force.fields) == {"plan": "plan-2", "version": 2} and in_force.supersedes == "val-1"
+
+
+async def test_intakes_interim_stay_opens_no_epoch_so_a_belief_placed_before_it_counts_at_the_exit(world):
+    await _bound_for(world, "intake")
+    placed = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"))
+    assert not placed.failed, placed.text
+    stay = await world.write("intake", item("set", attribute="bound_for", value="intake", why="still placing"),
+                             run=world.run("t-2"))
+    assert not stay.failed and "written as" in stay.text, stay.text
+    done = await world.write("intake", item("set", attribute="bound_for", value="goals",
+                                            why="Correction: intake is done"), run=world.run("t-3"))
+    assert not done.failed, done.text
+    assert list(world.raw("coaching_code_epochs")) == ["epoch-1"]
+
+
+async def test_intake_opens_an_epoch_for_a_type_whose_epoch_steps_leave_it_out(kit_db):
+    from dataclasses import replace
+
+    from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+    from src.domain.coaching.validation import TypeAssets
+    from src.services.coaching.write_service import CoachingWriteService
+
+    descriptor = toy.descriptor()
+    attributes = tuple(replace(a, standing=replace(a.standing, epoch_steps=("toy:retest_check",)))
+                       if a.standing is not None else a for a in descriptor.vocabulary.attributes)
+    retest = replace(descriptor, vocabulary=replace(descriptor.vocabulary, attributes=attributes))
+    registry = CoachingRegistry.build([TypeRegistration(retest, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    world = World(kit_db)
+    world.writes = CoachingWriteService(world.store, registry, world.dispatch.dispatch, clock=world.clock)
+    await _bound_for(world, "intake")
+    [epoch] = world.raw("coaching_code_epochs").values()
+    assert (epoch["opened_by"], epoch["by"]) == ("intake", "start")
