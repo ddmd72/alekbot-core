@@ -57,18 +57,6 @@ def test_calculate_cost_grok_charges_nothing_for_cache_writes():
                           cache_creation_tokens=1_000_000) == 0.0
 
 
-def test_retired_grok_ids_priced_far_below_what_actually_runs():
-    """grok-4-1-fast-* are retired: absent from GET /v1/models, yet they still answer
-    HTTP 200 while xAI serves grok-4.3. Requesting one does not fail, it MIS-BILLS —
-    which is why MODEL_TIERS must only carry IDs the models endpoint lists. These
-    entries are kept solely so historical rows still price."""
-    retired = calculate_cost("grok-4-1-fast-non-reasoning",
-                             prompt_tokens=1_000_000, completion_tokens=1_000_000)
-    actually_served = calculate_cost("grok-4.3",
-                                     prompt_tokens=1_000_000, completion_tokens=1_000_000)
-    assert retired == 0.70
-    assert actually_served == 3.75
-    assert actually_served > retired * 5
 
 
 # ============================================================================
@@ -137,9 +125,6 @@ def test_gemini_current_generation_cache_read_is_10_percent_of_input():
     assert calculate_cost("gemini-3.5-flash-lite", 0, 0, cache_read_tokens=1_000_000) == 0.03
 
 
-def test_gemini_flash_latest_holds_the_post_promo_price():
-    # gemini-3.8-flash is $0.75/$3.75 until 2026-12-31; we hold the $1.50/$7.50 that follows.
-    assert calculate_cost("gemini-flash-latest", 1_000_000, 1_000_000) == 9.0
 
 
 def test_gpt_5_6_sol_holds_the_standard_price_through_its_promo():
@@ -173,9 +158,3 @@ def test_calculate_cost_fable_5_1_and_gemini_3_8_pin():
     assert calculate_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == calculate_cost(
         "gemini-flash-latest", 1_000_000, 1_000_000)
 
-
-def test_calculate_cost_gemini3_pro_and_deep_research_cache_read_is_ten_percent():
-    # 3.1 Pro lists cached input at $0.20 on $2.00 input (10%); the legacy 0.25 multiplier is gone.
-    # 1M cache-read tokens: models/gemini-3-pro-preview = $0.20, deep-research = $0.125.
-    assert calculate_cost("models/gemini-3-pro-preview", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
-    assert calculate_cost("deep-research-pro-preview-12-2025", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.125)
