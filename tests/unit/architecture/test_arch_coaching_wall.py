@@ -358,6 +358,43 @@ def test_rule1_ignores_files_outside_the_kernel(tmp_path):
     assert rule1(root) == []
 
 
+# Rule 1's Learning-list branch, through a module still on the list (a P7 service), by every import form and kernel
+# place the moved domain modules exercised it through before P6. The reason is asserted, so each case hits that branch.
+LISTED = {"src/services/tutor_call_service.py": "class TutorCallService: ...\n"}
+ON_THE_LIST = "(a module on the Learning list)"
+
+
+@pytest.mark.parametrize("rel,text", [
+    ("src/domain/coaching/merge.py", "from src.services import tutor_call_service\n"),
+    ("src/domain/coaching/merge.py", "from src.services.tutor_call_service import TutorCallService\n"),
+    ("src/domain/coaching/merge.py", "def f():\n    from src.services import tutor_call_service\n"),
+    ("src/domain/coaching/merge.py",
+     "import importlib\nM = importlib.import_module('src.services.tutor_call_service')\n"),
+    ("src/infrastructure/coaching/coaching_tool.py", "from src.services.tutor_binding_service import TutorBinder\n"),
+    ("src/ports/coaching_store_port.py", "from src.services.lesson_call_item_type import LessonCallItem\n"),
+    ("src/domain/coaching_hooks.py", "from src.services import tutor_call_service\n"),
+])
+def test_rule1_fails_when_the_kernel_imports_a_module_on_the_learning_list(tmp_path, rel, text):
+    found = rule1(_with(tmp_path, {**LISTED, rel: text}))
+    assert len(found) == 1 and found[0].startswith(f"  {rel}:") and found[0].endswith(ON_THE_LIST)
+
+
+def test_rule1_skips_a_type_checking_import_of_the_learning_list_and_reads_its_else(tmp_path):
+    guarded = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.services import tutor_call_service\n"
+    assert rule1(_with(tmp_path, {**LISTED, "src/domain/coaching/merge.py": guarded})) == []
+    with_else = guarded + "else:\n    from src.services.tutor_binding_service import TutorBinder\n"
+    found = rule1(_with(tmp_path, {**LISTED, "src/domain/coaching/merge.py": with_else}))
+    assert len(found) == 1 and found[0].endswith(ON_THE_LIST)
+
+
+def test_rule1_ignores_learning_list_imports_outside_the_kernel(tmp_path):
+    root = _with(tmp_path, {**LISTED,
+                            "src/domain/coaching_extra.py": "from src.services import tutor_call_service\n",
+                            "src/services/coaching_types/toy/words.py":
+                                "from src.services import tutor_call_service\n"})
+    assert rule1(root) == []
+
+
 @pytest.mark.parametrize("rel,text,why", [
     ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching.records import Record\n", "kernel"),
     ("src/domain/coaching_types/toy/steps.py", "from src.domain.coaching import records\n", "kernel"),
