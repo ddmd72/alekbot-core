@@ -389,3 +389,33 @@ async def test_the_store_reads_typed_fields_back_typed(world):
     assert availability.value("sittings").fields["value"] == ("monday", "thursday")
     assert availability.value("limit").fields["value"] == 2 and isinstance(availability.value("limit").fields["value"],
                                                                             int)
+
+
+# ----------------------------------------------------------------------------- review additions
+
+
+async def test_i2_holds_for_a_list_entry_an_add_then_a_set_of_it_by_the_same_step_on_the_same_day(world):
+    answer = await world.write("goals", item("add", attribute="goals", as_="g", fields={"what": "stand a minute"}),
+                               item("set", attribute="goals", key="$g", fields={"priority": "first"}))
+    added, again = lines(answer)
+    assert "goals entry goal-1 written as val-1" in added
+    assert "not written" in again and "already wrote goals on this client day (val-1)" in again
+    assert list(world.values()) == ["val-1"]
+    assert dict((await world.current("goals", "goal-1")).fields) == {"what": "stand a minute"}
+
+
+async def test_same_day_order_is_written_order_when_the_clock_does_not_move(kit_db):
+    from datetime import datetime, timezone
+
+    from src.services.coaching.write_service import CoachingWriteService
+    from tests.unit.coaching.write_world import MORNING, REGISTRY
+
+    frozen = World(kit_db)
+    frozen.writes = CoachingWriteService(frozen.store, REGISTRY, frozen.dispatch.dispatch, clock=lambda: MORNING)
+    answer = await frozen.write("intake", item("note", topic="footing", text="first"),
+                                item("note", topic="footing", text="second"), item("note", topic="footing", text="third"))
+    assert not answer.failed
+    notes = frozen.raw("coaching_notes")
+    stamps = [notes[f"note-{n}"]["at"] for n in (1, 2, 3)]
+    assert stamps[0] < stamps[1] < stamps[2] and all(isinstance(s, datetime) and s.tzinfo is not None for s in stamps)
+    assert stamps[0] >= MORNING.astimezone(timezone.utc)
