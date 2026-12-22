@@ -11,13 +11,13 @@ from src.domain.coaching_types.learning.pack import Layer, Pack
 
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
 
-# The Spanish pack as its landing gave it. A change of its content changes the digest, and every change raises `version`
-# (RFC §5.6.4): the two are pinned together, so one is not edited without the other in sight.
+# The shipped Spanish pack. A change of its content changes the digest, and every change raises `version` (RFC §5.6.4):
+# the two are pinned together, so one is not edited without the other in sight.
 NAMES = ("spanish", "español", "espanol", "castellano", "castilian", "испанский", "іспанська")
-# What the parse reads of the pack grew by its order (P16e) with no change of its files: the two digests say so, the
-# first of the whole object, the second of the object without the order, which is the one the landing had.
-WHOLE = "96aa039c59ac709f09f34d80ad970ae01c3a796538ab46307d0f02632e2c11c5"
-WITHOUT_ORDER = "3542f863edb3d565654e8171c9011998715eb52c7ab1637922c2bf082127975e"
+# Version 2 changed the steps of the order and nothing else, and the two digests say so: the first is of the whole
+# object; the second, of the object without its order and with the version put back to 1, is the one the landing had.
+WHOLE = "1023d2a46a76f501e625c6295602e5c8bcf16f0916db9c96aec245e5e795406d"
+LANDED_WITHOUT_ORDER = "3542f863edb3d565654e8171c9011998715eb52c7ab1637922c2bf082127975e"
 
 
 def _digest(packs) -> str:
@@ -25,11 +25,11 @@ def _digest(packs) -> str:
     return hashlib.sha256(whole.encode()).hexdigest()
 
 
-def test_the_live_pack_parses_to_the_object_it_always_was():
+def test_the_live_pack_parses_to_the_object_its_version_names():
     packs = learning_packs(PACKAGES)
     assert [type(p) for p in packs] == [Pack]
     pack = packs[0]
-    assert (pack.code, pack.version, pack.names) == ("es", 1, NAMES)
+    assert (pack.code, pack.version, pack.names) == ("es", 2, NAMES)
     assert pack.layers == (Layer(name="uk_ru", languages=("uk", "ru"), file="l1/uk_ru.md"),)
     assert [len(records) for records in (pack.items, pack.can_dos, pack.errors, pack.checks, pack.lists)] == [
         298, 220, 188, 28, 766]
@@ -37,4 +37,5 @@ def test_the_live_pack_parses_to_the_object_it_always_was():
                                                          "B2": 6}
     whole = [asdict(p) for p in packs]
     assert _digest(whole) == WHOLE
-    assert _digest([{k: v for k, v in p.items() if k != "order"} for p in whole]) == WITHOUT_ORDER
+    landed = [{k: v for k, v in p.items() if k != "order"} | {"version": 1} for p in whole]
+    assert _digest(landed) == LANDED_WITHOUT_ORDER
