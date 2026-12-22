@@ -1,9 +1,12 @@
 """A Learning project's course map (`domain/coaching_types/learning/course_map.py`): code reads only the parts, the item
 ids in their order; the rest of the file is the model's text."""
+import re
 from pathlib import Path
 
 import pytest
 
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
+from src.composition.coaching_setup import learning_packs
 from src.domain.coaching_types.learning.course_map import (
     CourseMapError,
     correct_from_of,
@@ -86,11 +89,18 @@ def test_an_item_without_a_correct_from_level_is_still_an_item_with_none(text):
 
 
 def test_the_spanish_pack_parses_and_its_levels_are_the_ones_it_writes():
-    course = parse_course_map(SPANISH_MAP.read_text(encoding="utf-8"))
-    items = [item for part in course.parts for item in part.items]
-    assert {item.correct_from for item in items} == {"A1", "A2", "B1", "B1-B2", None}
-    for item in items:
+    lines = {item.item_id: item.text for part in parse_course_map(SPANISH_MAP.read_text(encoding="utf-8")).parts
+             for item in part.items}
+    pack = next(p for p in learning_packs(load_project_packages(PROJECT_PACKAGES_ROOT)) if p.code == "es")
+    assert [item.id for item in pack.items] == list(lines)
+    assert {item.correct_from for item in pack.items} == {"A1", "A2", "B1", "B2", None}
+    for item in pack.items:
+        written = re.findall(r"correct from:? ((?:A1|A2|B1|B2)\b\S*)", lines[item.id])
         if item.correct_from is not None:
-            assert f"correct from {item.correct_from}" in item.text, item.item_id
+            assert re.sub(r"[.,;:]+$", "", written[0]) == item.correct_from, item.id     # the first, and no range (B1-B2)
         else:
-            assert "correct from A" not in item.text and "correct from B" not in item.text, item.item_id
+            assert written == [], item.id
+    # a mistake here is only ever recast (G13 goes by its verb); a phrase has no level of its own
+    assert {i.id for i in pack.items if i.part == "grammar" and i.correct_from is None} == {
+        "G08", "G13", "G17", "G19", "G24", "G41", "G168"}
+    assert {i.correct_from for i in pack.items if i.part == "phrase"} == {None}

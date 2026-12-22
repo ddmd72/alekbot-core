@@ -43,13 +43,16 @@ except for their import paths, but for the first group (P16a):
 - **The course's pack** (a language's folder under `src/skills/projects/types/learning/packs/`; P16b). It is parsed at
   every start of the bot, before any course exists, so a pack that cannot be parsed whole stops the start:
   - `course_pack.py`: `parse_packs`, which reads each folder in the one of two layouts it is in. The first
-    (`pack.yaml` with `language` and `stages`, and `course_map.md`, read by `course_map.py`) is what is shipped today
-    and gives a `CoursePack`, which nothing uses. Any file or manifest key of the second makes the folder a pack of
+    (`pack.yaml` with `language` and `stages`, and `course_map.md`, read by `course_map.py`) gives a `CoursePack`; no
+    shipped pack is in it any more, and nothing uses it. Any file or manifest key of the second makes the folder a pack of
     records, which then needs all its files.
   - `pack_parse.py`: the second layout, one record a line. A line that starts with `- ` and a pack id is a record or a
     refusal naming the file and line, never skipped. Its docstring lists the refusals. `ids.lock` holds every id the
     pack ever had: a record is retired, never removed.
-  - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part.
+  - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part (the lists are
+    `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them). The files' prose is in no part.
+  - `packs/es/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
+    parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
     content a plan is checked against.
 - The course's words:

@@ -14,7 +14,8 @@ rule (RFC §4.1).
   pack and in a copy, since what was stored under its id must stay readable, and no plan is asked to cover it.
 
 **The stored form** (`parts_of`): a pack's records by part, the names of `PACK_PARTS`, each record as a map of its
-fields under the names below with the empty ones left out. These names are stored in every copy
+fields under the names below with the empty ones left out; a list's entry is in `registers` by its register's own line
+and in `lists-<half>` by what a half-level says of it. These names are stored in every copy
 (`coaching_code_pack_copies/{pc-N}/parts/{part}`): they are frozen as every stored name is.
 
 Public interface:
@@ -33,7 +34,7 @@ HALVES: Final[Tuple[str, ...]] = ("A1", "A1+", "A2", "A2+", "B1", "B1+", "B2")
 # A stored part's name, or its shape: a copy holds one document per half-level where the angle brackets say so, so that
 # none comes near a document's size limit.
 PACK_PARTS: Final[Tuple[str, ...]] = ("grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>",
-                                      "checks", "lists")
+                                      "checks", "lists-<half>", "registers")
 GRAMMAR, SOUND_PRODUCE, SOUND_RECOGNISE, PHRASE = "grammar", "sound_produce", "sound_recognise", "phrase"
 
 
@@ -176,5 +177,5 @@ def parts_of(pack: Pack) -> Dict[str, Tuple[Dict[str, Any], ...]]:
     for check in pack.checks:
         add("checks", check)
     for entry in pack.lists:
-        add("lists", entry)
+        add("registers" if entry.half is None else f"lists-{half_slug(entry.half)}", entry)
     return {part: tuple(records) for part, records in parts.items()}

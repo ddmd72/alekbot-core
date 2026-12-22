@@ -77,7 +77,7 @@ def test_a_copy_holds_the_packs_version_and_its_records_by_part():
         "sounds": ["S01", "H01"], "phrases": ["F01", "F02"], "cando-a1": ["CD001", "CD002"], "cando-a1plus": ["CD003"],
         "cando-a2": ["CD004"], "cando-b1": ["CD005"], "cando-b1plus": ["CD006"], "errors-uk_ru-a1": ["XL001"],
         "errors-uk_ru-a1plus": ["XL002", "XL004"], "errors-uk_ru-b1": ["XL003"], "checks": ["CHK01", "CHK02"],
-        "lists": ["FG1", "FN001", "FN002", "TG001", "OR01", "FN001", "FN002", "TG001"]}
+        "lists-a1": ["FN001", "FN002", "TG001"], "registers": ["FG1", "FN001", "FN002", "TG001", "OR01"]}
 
 
 # --- the parts as they are stored ------------------------------------------------------------------------------------
@@ -89,6 +89,7 @@ STORED = {
     ("errors",): "id layer languages half item text correct_from counts_from retired fields",
     ("checks",): "id kind text covers retired fields",
     ("lists",): "id text half",
+    ("registers",): "id text",
 }
 
 

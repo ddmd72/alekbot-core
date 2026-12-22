@@ -199,8 +199,9 @@ pack_part cando-<half>
 pack_part checks
 pack_part errors-<layer>-<half>
 pack_part grammar-<half>
-pack_part lists
+pack_part lists-<half>
 pack_part phrases
+pack_part registers
 pack_part sounds
 reserved:break_kind_field check_ons
 reserved:break_kind_field ends_on
