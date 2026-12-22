@@ -57,7 +57,9 @@ NEGATIVE = [
     ("client wait", _steps(client_waits=(ClientWait("intake", "toy:jump"),)), "unknown evidence kind 'toy:jump'"),
     ("milestone input", _steps(milestones=(replace(CLEAN.steps.milestones[0], checker_input=("toy:mood",)),)),
      "checker input names undeclared attribute 'toy:mood'"),
-    ("kernel milestone", _steps(milestones_off=("first_plan",)), "unknown kernel milestone 'first_plan'"),
+    ("kernel milestone", _steps(milestones_off=("first_unit",)), "unknown kernel milestone 'first_unit'"),
+    ("kernel milestone input", _steps(checker_inputs={"first_plan": ("toy:mood",)}),
+     "milestone first_plan: checker input names undeclared attribute 'toy:mood'"),
     ("predicate", _steps(milestones=(Milestone("toy:m2", "toy.never", "programme_plan"),)),
      "predicate 'toy.never' has no function"),
     ("intake fact", _steps(intake_complete="toy:ready"), "intake-complete fact 'toy:ready'"),
@@ -79,6 +81,12 @@ NEGATIVE = [
 def test_each_refusal_names_the_piece(name, descriptor, problem):
     problems = descriptor_problems(descriptor, ASSETS)
     assert any(problem in p for p in problems), problems
+
+
+def test_a_type_turns_a_kernel_milestone_off_and_feeds_another_by_its_name():
+    assert CLEAN.steps.milestones_off == ("setting_change",)
+    fed = _steps(checker_inputs={"plateau_option": ("toy:level",)})
+    assert descriptor_problems(fed, ASSETS) == ()
 
 
 def test_the_registry_resolves_a_types_switches_and_maps_by_package_id():

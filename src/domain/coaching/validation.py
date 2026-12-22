@@ -30,11 +30,9 @@ from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import Attribute, KeyKind, Vocabulary
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
-                    KERNEL_ORIGINS, KERNEL_STEPS, PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS,
-                    UNIT_PLAN_ATTR, Modality, RecordKind)
+                    KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS,
+                    SOURCE_KINDS, UNIT_PLAN_ATTR, Modality, RecordKind)
 
-# The kernel's milestones are not named by the RFC yet ("Held"): until they are, none can be turned off or fed.
-KERNEL_MILESTONES: Tuple[str, ...] = ()
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
 
@@ -173,6 +171,10 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     for kernel_milestone in tuple(s.milestones_off) + tuple(s.checker_inputs):
         if kernel_milestone not in KERNEL_MILESTONES:
             say(f"unknown kernel milestone {kernel_milestone!r}")
+    for kernel_milestone, inputs in s.checker_inputs.items():
+        for attribute in inputs:
+            if attribute not in attributes:
+                say(f"milestone {kernel_milestone}: checker input names undeclared attribute {attribute!r}")
     if s.intake_complete is not None and not any(f.name == s.intake_complete for f in v.type_facts):
         say(f"intake-complete fact {s.intake_complete!r} is not a declared type fact")
     duplicated: Set[Tuple[str, str]] = set()

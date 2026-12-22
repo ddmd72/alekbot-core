@@ -80,6 +80,7 @@ STEPS = StepsSpec(
     ),
     milestones=(Milestone("toy:after_shift", when="toy.shifted", checks="programme_plan",
                           checker_input=("toy:level",)),),
+    milestones_off=("setting_change",),          # one kernel milestone turned off (§7.4)
     client_waits=(ClientWait("intake", "toy:drill"),),
     intake_complete="toy:intake_done",
 )

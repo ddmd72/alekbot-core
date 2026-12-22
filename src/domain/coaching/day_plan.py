@@ -8,10 +8,9 @@ practice rows' content (`Box.compose`), the ladder's "smaller" included. On an a
 no sitting yet, the practice row carries the sitting offer. A `lighter` daily message sends only on a sitting day or
 when the provider says `content_due`.
 
-What the client set for the daily message and what their sitting day holds come in as values (`daily_message`,
-`SittingDay`): the stored fields of `availability` and `agreed_dates` they are read from are not named by the RFC yet,
-so the reader that builds them (`sitting_day.py`, P13) lands with those names. The scheduling question (PP-13) and the
-re-ask under a limit of one (PP-33) land with it.
+What the client set for the daily message (`availability`'s `daily_message` part) and what their sitting day holds
+come in as values (`daily_message`, `SittingDay`), built by the fixed reader and `sitting_day.py` (P13), which read
+the store. The scheduling question (PP-13) and the re-ask under a limit of one (PP-33) land with them.
 
 Public interface:
     DayRow, DayLine, SittingDay, DayPlan
@@ -28,11 +27,11 @@ from .breaks import PauseSpan
 from .extension.vocabulary import BreakKind
 from .facts import Facts
 from .ladder import LadderStep, ladder_step, silence
-from .names import Contact, Practice, SpanKind
+from .names import Contact, DailyMessage, Practice, SpanKind
 from .status import ProgrammeStatus, current_span, programme_status
 from .switches import Switches
 
-LIGHTER, OFF = "lighter", "off"
+LIGHTER, OFF = DailyMessage.LIGHTER.value, DailyMessage.OFF.value
 
 
 class DayRow(str, Enum):

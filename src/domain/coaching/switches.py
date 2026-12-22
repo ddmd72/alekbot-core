@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Tuple
 
+from .names import DailyMessage
+
 CODE, TEXT = "code", "text"
 
 
@@ -25,7 +27,7 @@ def _switch(default: Any, id: str, reader: str) -> Any:
 class Switches:
     day_cutoff_hour: int = _switch(4, "day.cutoff_hour", CODE)               # the client day's boundary (§5.4.1)
     day_ladder: Tuple[int, int] = _switch((2, 7), "day.ladder", CODE)        # smaller from day 2, the comeback on 7
-    day_daily_message: str = _switch("on", "day.daily_message", CODE)       # PP-40: on · lighter · off
+    day_daily_message: str = _switch(DailyMessage.ON.value, "day.daily_message", CODE)       # PP-40: on · lighter · off
     pause_open_message_days: int = _switch(30, "pause.open_message", CODE)  # PP-9's note, start + 30 days
 
 
