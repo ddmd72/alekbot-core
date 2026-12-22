@@ -24,13 +24,23 @@ this module imports nothing from it). Documents are nested dicts. Evaluated, not
 - transactions: `eval_transactions()` patches `google.cloud.firestore.async_transactional` with the fake's decorator.
   Reads before writes (a read after a write raises `ReadAfterWriteError`), writes buffered and applied at commit, a
   commit aborts and the body re-runs when a document it read was changed by another transaction's commit (5 attempts,
-  then the real client's `ValueError`). An outside non-transactional write during the body is NOT detected: real
+  then the real client's `ValueError`). Contention between the fake's own transactions is always on and deterministic,
+  shaped on the server's locks (a transaction holds the documents it read until it ends; the older one goes first):
+  every transactional read (a document `get`, `get_all`, a query) yields to the event loop once after its snapshot, as
+  a real read is a round trip, so gathered transactions interleave at their reads; a transaction is older than one
+  that started after it (the decorator's retries keep its age); a commit aborts while an older live transaction holds
+  a read of a document it writes, and a commit that lands wounds every younger live transaction that read one: the
+  wounded one's next transactional read raises `Aborted`, which the client's decorator does not retry, and its commit
+  aborts as above. So a few gathered read-modify-writes of one document use up the decorator's five attempts, as on
+  the test database. A test with no concurrent transaction sees no change. `ABORT_CONTENDING_TRANSACTIONS = False`
+  switches all of it off. An outside non-transactional write during the body is NOT detected: real
   Firestore blocks such a write until the transaction ends, here it simply applies and the transaction commits over it.
   `dispatching_transactions()` (installed for the whole session by the autouse fixture in `tests/conftest.py`) patches a
   decorator that runs the fake's loop for an `EvalTransaction` and the original decorator, captured at install time, for
   any other transaction; code that decorates inside its method therefore works on `EvalDb` in every test. Interference
   hooks for tests: `EvalDb.interfere_on_txn_read` (another transaction commits to a document at the moment a transaction
   reads it), `EvalDb.interfere_on_txn_query` (the same, right after a transactional query returned the document) and `EvalDb.raise_on_txn_read` (the read raises once, as a read-time `Aborted` does on real Firestore).
+  A hook's commit aborts the reader's commit but wounds nothing, so a hooked body's later reads still run.
   `EvalDb.get_all` yields in the reverse of the input order: real Firestore promises no order, so a caller must pair by
   `snap.id`;
 - opt-in index refusal: `EvalDb(indexes=..., groups=...)` raises `FailedPrecondition` for a query that needs a
@@ -40,7 +50,8 @@ this module imports nothing from it). Documents are nested dicts. Evaluated, not
 
 Not a Firestore emulator: only what the repositories in this codebase use. Known gaps, deliberately not built:
 a write that changes nothing bumps `update_time` here while real Firestore keeps it (harmless where every write sets a
-timestamp field of its own); a read-time `Aborted` is modelled only through `raise_on_txn_read`; an `update_time` token
+timestamp field of its own); a read-time `Aborted` comes only from a wound (above) or `raise_on_txn_read`; nothing
+here waits for a lock (a real read or commit may wait for the holder instead of aborting); an `update_time` token
 is an int here (one DB-wide stamp per commit, shared by every write of a batch or transaction commit) and a
 `DatetimeWithNanoseconds` on the real client, so compare it for equality only, never order it;
 `list_documents()` lists stored documents only (real Firestore also lists "missing" parents that have subcollections);
@@ -91,6 +102,12 @@ _ARRAY_OPS = ("array_contains", "array_contains_any")
 _EQUALITY_OPS = ("==", "IS_NULL", "in")
 _RANGE_OPS = ("<", "<=", ">", ">=", "!=", "not-in", "IS_NOT_NULL")   # the inequality filters
 _MAX_ATTEMPTS = 5               # google.cloud.firestore_v1.base_transaction.MAX_ATTEMPTS
+# The real server's answer to a read or commit of a transaction that lost a lock contest (409 ABORTED).
+_CONTENTION = "Aborted due to cross-transaction contention"
+# The one switch for contention between the fake's own transactions (module doc), read at call time. On by default:
+# the everyday suite then sees what the test database does. Off restores the earlier fake exactly (transactional reads
+# do not yield, no wound, no older-first abort), for a branch whose stores do not survive contention yet.
+ABORT_CONTENDING_TRANSACTIONS = True
 
 
 def stored_vector(value: Any) -> List[float]:
@@ -377,6 +394,7 @@ class EvalDocRef:
         interference = None
         if transaction is not None:
             transaction._check_read_allowed()
+            transaction._check_not_wounded()
             self.col.db._raise_if_queued(self)
             interference = self.col.db._next_interference(self)
             if interference is not None and not interference[1]:
@@ -386,7 +404,7 @@ class EvalDocRef:
         snap = EvalSnap(self, None if data is None else _project(data, field_paths))
         if interference is not None and interference[1]:
             self.col.db._interfere(self, interference[0])
-        if self.col.yield_on_get:
+        if self.col.yield_on_get or (transaction is not None and ABORT_CONTENDING_TRANSACTIONS):
             await asyncio.sleep(0)   # concurrent callers all hold the same (soon stale) snapshot
         return snap
 
@@ -505,6 +523,7 @@ class EvalQuery:
     async def get(self, transaction: Any = None) -> List[Any]:
         if transaction is not None:
             transaction._check_read_allowed()
+            transaction._check_not_wounded()
         if self.group is None:
             self.cols[0].executed.append(self.ops)
         _check_shape(self.ops)
@@ -521,6 +540,8 @@ class EvalQuery:
                     queued = self.db._query_interference.get((snap.reference.col.name, snap.reference.id))
                     if queued:
                         self.db._interfere(snap.reference, queued.pop(0))
+            if ABORT_CONTENDING_TRANSACTIONS:
+                await asyncio.sleep(0)   # the read is a round trip: a concurrent transaction runs meanwhile
         return result
 
     async def stream(self, transaction: Any = None):   # type: ignore[no-untyped-def]
@@ -674,23 +695,49 @@ class EvalBatch:
 
 
 class EvalTransaction:
-    """Reads are recorded, writes buffered; `eval_transactions()`' decorator commits and retries (see the module doc)."""
+    """Reads are recorded, writes buffered; `eval_transactions()`' decorator commits and retries (see the module doc).
+
+    Contention (the module doc): a transaction run by the decorator gets its age when the decorator starts (its retries
+    keep it, as the client's retry id keeps the transaction's place; a later transaction is younger). An attempt that
+    has read is live in `EvalDb._live` until it commits or is reset. A commit aborts while an OLDER live attempt holds
+    a read of a document it writes (the older one goes first); otherwise it checks its own reads, applies, and wounds
+    every live attempt that read a document it wrote (`_wounded` names that document): the wounded attempt's next read
+    raises `Aborted`, and its commit aborts on the changed read. An older attempt of the committer's own asyncio task
+    does not block it: that one is suspended on this commit (a transaction run inside another's body), which the real
+    server would hold until a lock timeout; here the inner one commits and wounds the outer one. A
+    transaction used outside the decorator has no age: it is never live, so it neither blocks nor is wounded."""
 
     def __init__(self, db: "EvalDb", max_attempts: int = _MAX_ATTEMPTS) -> None:
         self.db, self.max_attempts = db, max_attempts
+        self._age: Optional[int] = None
+        self._task: Optional["asyncio.Task[Any]"] = None
         self._reset()
 
     def _reset(self) -> None:
         self._reads: Dict[Tuple[str, str], int] = {}
         self._writes: List[tuple] = []
+        self._wounded: Optional[Tuple[str, str]] = None
+        self.db._live.discard(self)
+
+    def _begin(self) -> None:
+        if self._age is None:
+            self._age = self.db._next_age()
+            self._task = asyncio.current_task()
 
     def _check_read_allowed(self) -> None:
         if self._writes:
             raise ReadAfterWriteError(READ_AFTER_WRITE_ERROR)
 
+    def _check_not_wounded(self) -> None:
+        if self._wounded is not None:
+            name, doc_id = self._wounded
+            raise Aborted(f"{_CONTENTION}: {name}/{doc_id} was committed by another transaction after this one read it")
+
     def _note_read(self, ref: EvalDocRef) -> None:
         self._check_read_allowed()
         self._reads.setdefault((ref.col.name, ref.id), ref.col.txn_versions.get(ref.id, 0))
+        if self._age is not None and ABORT_CONTENDING_TRANSACTIONS:
+            self.db._live.add(self)
 
     def create(self, ref: EvalDocRef, data: Dict[str, Any]) -> None:
         self._writes.append(("create", ref, data, None))
@@ -705,11 +752,19 @@ class EvalTransaction:
         self._writes.append(("delete", ref, None, option))
 
     def _commit(self) -> None:
+        written = {(ref.col.name, ref.id) for _, ref, _, _ in self._writes}
+        if self._age is not None:
+            for other in self.db._live:
+                held = next((key for key in other._reads if key in written), None)
+                if (held is not None and other is not self and other._task is not self._task
+                        and other._age is not None and other._age < self._age):
+                    raise Aborted(f"{_CONTENTION}: an older transaction holds {held[0]}/{held[1]}")
         for (name, doc_id), seen in self._reads.items():
             if self.db.cols[name].txn_versions.get(doc_id, 0) != seen:
                 raise Aborted(f"Document changed by another transaction: {name}/{doc_id}")
         self.db._commit_writes(self._writes, by_transaction=True)
         self._reset()
+        self.db._wound(written)
 
 
 def _fake_async_transactional(fn: Any) -> Any:
@@ -719,6 +774,7 @@ def _fake_async_transactional(fn: Any) -> Any:
     async def run(transaction: EvalTransaction, *args: Any, **kwargs: Any) -> Any:
         last: Optional[Aborted] = None
         try:
+            transaction._begin()
             for _ in range(transaction.max_attempts):
                 transaction._reset()
                 result = await fn(transaction, *args, **kwargs)
@@ -846,6 +902,8 @@ class EvalDb:
         self._interference: Dict[Tuple[str, str], List[Tuple[Dict[str, Any], bool]]] = {}
         self._query_interference: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         self._raises: Dict[Tuple[str, str], List[BaseException]] = {}
+        self._live: set = set()          # transaction attempts holding reads (`EvalTransaction`), see `_wound`
+        self._ages = 0                   # the last transaction age handed out: smaller is older
         self.declared = _load_indexes(indexes)
         self.groups = dict(groups or {})
         self.vector_dimensions: Optional[frozenset] = None if vector_dimension is None else frozenset(
@@ -928,6 +986,18 @@ class EvalDb:
 
     def _interfere(self, ref: EvalDocRef, fields: Dict[str, Any]) -> None:
         self._commit_writes([("update", ref, fields, None)], by_transaction=True)
+
+    def _next_age(self) -> int:
+        self._ages += 1
+        return self._ages
+
+    def _wound(self, written: Collection[Tuple[str, str]]) -> None:
+        """A transaction committed `written`: every live attempt that read one of those documents lost the lock contest
+        (younger ones, or an outer transaction of the committer's own task: any other older one would have aborted the
+        commit). Real Firestore aborts it; its commit fails the read check, and here its next read raises."""
+        for other in self._live:
+            if other._wounded is None:
+                other._wounded = next((key for key in other._reads if key in written), None)
 
     async def get_all(self, refs: List[EvalDocRef], field_paths: Optional[List[str]] = None,   # type: ignore[no-untyped-def]
                       transaction: Any = None):
