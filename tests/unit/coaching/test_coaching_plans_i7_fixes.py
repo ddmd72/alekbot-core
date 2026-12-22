@@ -520,6 +520,33 @@ async def test_r19_a_version_saved_before_the_releasing_check_stays_held(world, 
     assert await in_force(world) == "plan-3"
 
 
+async def test_a_version_not_seen_by_a_check_that_passed_comes_into_force_on_the_coachs_write(world):
+    """Concept 4.5 and §5.3.6 item 2: one pass per milestone. plan-2, saved beside plan-1 while the first plan's check
+    was open, is no milestone version: the check holds it until plan-1 passes, and no longer."""
+    await world.write("plan", programme_item())
+    await world.write("plan", programme_item(text="toy second version", in_force=True), run=world.run("t-2"))
+    assert await in_force(world) is None
+    await findings_in(world)
+    await world.write("plan", bind("plan-1"), run=world.run("t-3"))
+    world.clock.day(1)
+    await world.write("plan", bind("plan-2"), run=world.run("t-4", days=1))
+    assert await in_force(world) == "plan-2"
+
+
+async def test_a_first_unit_of_a_frame_whose_open_check_was_released_carries_no_mark(world, monkeypatch):
+    """`frame_check` reads the release as of the unit plan's own instant: frame A's first check was given up for
+    plan-2, which passed a later one, so A's next unit runs under no check though B's plan is the one in force."""
+    _toy_steps(monkeypatch, milestones=(), milestones_off=())
+    await _abandoned_then_checked(world)
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-4", days=2))
+    await findings_in(world, plan="plan-3")
+    await world.write("plan", bind("plan-3"), run=world.run("t-5", days=2))
+    assert await in_force(world) == "plan-3"
+    await world.write("goals", item("set", attribute="frame", value=FRAME_A), run=world.run("t-6", days=2))
+    await world.write("unit_plan", item("plan", for_="u1", **UNIT), run=world.run("t-7", days=2))
+    assert "under_check" not in (await world.current("unit_plan")).fields
+
+
 async def test_another_frames_first_check_releases_no_setting_check_of_this_frame(world, monkeypatch):
     """The next frame's first plan covers only that frame: a new version here still waits for the setting's check."""
     _toy_steps(monkeypatch, milestones=(), milestones_off=())

@@ -53,3 +53,15 @@ def test_the_parent_rule_walks_to_the_nearest_checked_version_of_the_kind_and_a_
     assert gate_of(passed, chain["plan-3"]) is None                          # plan-2, derived from plan-1, passed it
     other_kind = {**chain, "plan-2": _derived("plan-2", "plan-1", 3, kind="unit_plan")}
     assert gate_of(replace(held, plans=other_kind), other_kind["plan-3"]) is None   # the walk stays in its kind
+
+
+def test_the_nearest_checked_ancestor_alone_gates_once_it_passed():
+    """One check per version (the table's derived-version row): plan-4 comes from plan-3, which passed its own check;
+    plan-1, open further up the line, asks nothing more of it."""
+    line = {"plan-1": plan("plan-1", minute=1), "plan-2": _derived("plan-2", "plan-1", 3),
+            "plan-3": _derived("plan-3", "plan-2", 4), "plan-4": _derived("plan-4", "plan-3", 7)}
+    checks = (_pending("val-1", "plan-1", 2), _pending("val-2", "plan-3", 5))
+    passed = CheckLog(D, checks, line, {"programme_plan": (value("val-3", "programme_plan", {"plan": "plan-3"},
+                                                                 minute=6, by="plan"),)})
+    assert passed.is_open(checks[0])
+    assert gate_of(passed, line["plan-4"]) is None
