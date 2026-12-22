@@ -49,7 +49,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
 | `switches.py` | the frozen `Switches` (id and reader per field); a type's overrides by `dataclasses.replace` |
 | `merge.py`, `anchors.py` | field merge and M3; the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
-| `breaks.py`, `status.py` | pause spans parsed and refused; the computed status |
+| `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
 | `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`) and its `SittingAnswer`, what a type's services call (exported by `api.py`) |
@@ -112,7 +112,7 @@ Rules the store keeps:
 |---|---|
 | `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the file the run quotes them from when it reads one (`RUN_FILE_KEY`), the record day; `day(cutoff)` |
 | `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
-| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
+| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time) and its form for an outline, which is never refused (`kept_fields`: what holds, and why each other field or id was left out, named in the plan's answer), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
 | `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records); its docstring has the table of where an observation's words come from |
 | `src/domain/coaching/pack_copies.py` | when a write copies the type's pack (P16b), the copy and its parts built inside that write's `apply`, and the version evidence names |
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
@@ -123,7 +123,7 @@ Rules the store keeps:
 | `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
-| `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
+| `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type; an outline's line names a unit's fields and the type's own, a text one with its length), and the handler |
 
 Composition: `coaching_setup.coaching_run_hooks(registry, store, services)` builds the three services and the hooks,
 joined before Learning's part at Smart's carrier (`coaching_hooks.joined_run_hooks`, `application_graph.py`).
@@ -174,7 +174,7 @@ sitting open.
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
-row and stays held, an owner question below; an open pause is ended by its `resumes_on`, which the tool's texts say); the types' own handlers (P16f; the startup half of the
+row and stays held, an owner question below; an open pause, or a stop, is ended by its `resumes_on`, which the tool's texts and the summary say); the types' own handlers (P16f; the startup half of the
 type-facts check is built, P16a); handing the sitting interface to a type's tool (P16f). The gate pages, the re-run
 note, the summary and `TurnRef.seq` are
 P12's (below).
@@ -183,9 +183,9 @@ P12's (below).
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
-| `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines, then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
-| `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line and capped (the summary, the progress section), whole on a page; `quoted_whole` for the chat row's next line |
+| `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
+| `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines (or the one line of a pause or a stop), then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
+| `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line (a list as its entries) and capped (the summary, the progress section), whole on a page; `quoted_whole` for the chat row's next line |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
 | `src/services/coaching/programme_reader.py` | one per graph (`CoachingReads.reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings, the sittings of the last two weeks, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
@@ -229,10 +229,14 @@ so `now.md` dates as the run's summary does.
 
 **Bounds.** The summary stays under 6,000 characters, a progress section at most 800. The anchor lines, the header,
 the position and next line, today, the ids, the policies and the skipped count are never cut; every other section
-(the re-run note, the open sittings, each progress section, with the client, coming up, the type's sections) is cut
+(the re-run note, the open sittings, each progress section, the open re-plan triggers, with the client, coming up, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
 the lines that fit, then one line saying so; `now.md` holds it whole. The chat row's next line is quoted whole (the reminder's `what` is capped); other free values
 are capped; a done progress item's value is quoted (`value_words`), so no value adds a line to the part.
+
+**While a pause or an end covers the day the steps wait:** no step is at work, so no text is called for, no progress
+section shows, and a unit with no line left does not announce its end. One line gives the state, the span's key and the
+`resumes_on` that ends it today (tomorrow, on the span's first day); from that day the step at work shows again.
 
 **The step at work** follows the latest coaching call, notes included: the store anchors the newest note per step in
 `coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
@@ -355,7 +359,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 |---|---|
 | `src/domain/coaching/check_run.py` | the rules of one check's run: `due` (the status record a task may act on), `superseded`, `overdue`, `retry_target`, the writes of a result and of a failure, their dates (`Stamps`), the end of an `unchecked` mark |
 | `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only (the content a plan must cover comes from the programme's own pack copy: `PackSpec.part_reads` names the parts, the task reads them, `part_for` words them); its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
-| `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses counted over a lineage's attempts |
+| `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses and the unscored attempts counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the one model call: no tools, no history; built per check |
@@ -395,7 +399,9 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   by the summary.
 - **The unit's end.** `unit_result` is of the unit attempt in force; `not_met` and `unscored` name their part or are
   refused. The answer states what follows, from the lineage's results in the order its attempts ran: one miss, a new unit plan carrying the part; two in a row,
-  `review`; three, a re-plan trigger the coach adds; unscored, once more. Nothing of the count is stored.
+  `review`; three, a re-plan trigger the coach adds; unscored, once more, on the lineage's first unscored
+  attempt alone (a part missing because a call was never sent goes into the next unit), then decided on the evidence
+  there is. Nothing of the count is stored.
 
 ## The toy type and the kernel suite
 
