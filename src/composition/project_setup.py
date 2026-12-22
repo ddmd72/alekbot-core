@@ -47,7 +47,7 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
-from .coaching_setup import learning_packs
+from .coaching_setup import learning_lifecycle, learning_packs
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -235,6 +235,7 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store,
-        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events, tutor_binding=projects.tutor_binding),
+        queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events,
+                                    lifecycle=learning_lifecycle(projects.tutor_binding)),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
         channel_info=channel_info, main_setting=main_setting)

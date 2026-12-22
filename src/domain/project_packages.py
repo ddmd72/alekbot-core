@@ -196,8 +196,9 @@ class ProjectPackages:
         tools = self.type_tool_roles()
         if not any(ledger.role in tools for ledger in template.ledgers):
             return template
-        return replace(template, ledgers=tuple(replace(ledger, tool=tools[ledger.role]) if ledger.role in tools
-                                               else ledger for ledger in template.ledgers))
+        return replace(template, ledgers=tuple(
+            replace(ledger, tool=tools[ledger.role]) if ledger.role is not None and ledger.role in tools else ledger
+            for ledger in template.ledgers))
 
     def compose_child(self, name: str, project_type: Union[ProjectType, str]) -> ProjectTemplate:
         """The template of a subproject's state file of that type (`compose_child_template`); TemplateError as

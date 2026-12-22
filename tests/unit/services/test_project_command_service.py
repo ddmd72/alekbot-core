@@ -1501,6 +1501,54 @@ async def test_a_failed_tutor_release_is_logged_and_the_close_stands(world, monk
     assert any(r.levelname == "ERROR" and "not released" in r.getMessage() for r in caplog.records)
 
 
+# ------------------------------------------------------------------------------------------------ hook 5, lifecycle
+
+def _recording_lifecycle(world):
+    """Hook 5 recording what it is told, and what the store held at that moment (COACHING_PLATFORM_RFC §5.7)."""
+    told = []
+
+    async def lifecycle(event, user_id, slug, project_type):
+        project = await world.store.get_project(user_id, slug)
+        told.append((event.value, user_id, slug, project_type, sorted(world.files()),
+                     None if project is None else project.archived is not None))
+    world.service._lifecycle = lifecycle
+    return told
+
+
+async def test_the_lifecycle_hook_is_told_of_a_create_after_its_files_and_before_its_record(world):
+    told = _recording_lifecycle(world)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
+    folder = f"projects/{SLUG}/"
+    assert told == [("created", "u1", SLUG, "goal",
+                     [folder + name for name in ("log.md", "materials.md", "state.md")], None)]
+
+
+async def test_a_create_refused_before_its_files_tells_the_lifecycle_hook_nothing(world):
+    told = _recording_lifecycle(world)
+    _coaching_area(world)
+    assert (await world.run(f"project {SLUG} area-standard")).messages() == (M.PROJECT_CREATE_REFUSED,)
+    assert told == []
+
+
+async def test_the_lifecycle_hook_is_told_of_a_close_after_it_is_recorded_and_of_a_reopen_after_it(world):
+    await world.existing(bound_channel=P2)
+    told = _recording_lifecycle(world)
+    assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
+    applied = await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)
+    assert applied.done and M.PROJECT_REOPENED in applied.reply.messages()
+    assert [(event, user, slug, kind, archived) for event, user, slug, kind, _, archived in told] == [
+        ("closed", "u1", SLUG, "goal", True), ("reopened", "u1", SLUG, "goal", False)]
+
+
+async def test_a_refused_reopen_tells_the_lifecycle_hook_nothing(world):
+    await world.sessions.create_project("u1", SLUG, "area", SETTING)
+    await world.store.archive_project("u1", SLUG, CLOSED.model_copy(update={"outcome": "closed"}))
+    told = _recording_lifecycle(world)
+    _coaching_area(world)
+    assert not (await world.service.bind_here("u1", "slack", P1, "channel", SLUG, reopen=True)).done
+    assert told == []
+
+
 # ------------------------------------------------------------------------------------------------ coaching types
 
 def _coaching_area(world, *, mode_owner=None, registered=frozenset()):

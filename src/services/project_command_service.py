@@ -45,6 +45,10 @@ of a project; `bind_here` with `reopen` clears the close (`reopen_project`), set
 type's first, and binds. A repeated save finishes what a crash left: the close stands and the steps after it run again.
 LIST names the closed projects apart, after the others.
 
+What a project's type does at a create, a close and a reopen is hook 5 (`lifecycle`, COACHING_PLATFORM_RFC §5.7,
+`domain/coaching_hooks.py`), told after a create's files and before its record, after a close's writes (where the voice
+tutor's binding went with its project) and after a reopen's writes; the no-op default does nothing.
+
 A project of a coaching type whose programme is not registered (`ProjectPackages.coaching_refusal`, COACHING_PLATFORM_RFC
 §5.7) is refused at creation (`PROJECT_CREATE_REFUSED`) and at reopen (`PROJECT_REOPEN_REFUSED`), before anything is
 written; `$project mode` refuses to change the mode of a project whose programme keeps it (`mode_refusal`).
@@ -65,6 +69,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple, Union
 
 from ..domain.channel_binding import BINDING_KIND_PROJECT, ChannelBinding
+from ..domain.coaching_hooks import LifecycleEvent, LifecycleHook, no_lifecycle
 from ..domain.chat_channel import ChannelInfo, ChannelVisibility
 from ..domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ..domain.messaging import session_id_for
@@ -130,7 +135,6 @@ if TYPE_CHECKING:
     from .channel_session_handoff import ChannelSessionHandoff
     from .project_fold_scheduler import ProjectFoldScheduler
     from .project_session_service import ProjectSessionService
-    from .coaching_types.learning.tutor_binding_service import TutorBindingService
     from .workspace_service import WorkspaceService
 
 _DM_TYPES = ("im", "mpim")
@@ -182,11 +186,11 @@ class ProjectCommandEvents(Protocol):
 class ProjectCommandQueues:
     """What a project change sets off outside the project's own record, built in composition: the fold scheduler (the
     folds an unbind, a close and a fresh model switch request; None: no fold is queued), the turn after a module the
-    command attached (`events`; None: no such turn) and the voice tutor's binding a close releases (`tutor_binding`;
-    None: no binding to release)."""
+    command attached (`events`; None: no such turn) and what the project's type does at a create, a close and a reopen
+    (`lifecycle`, hook 5; the no-op default does nothing)."""
     folds: Optional["ProjectFoldScheduler"] = None
     events: Optional[ProjectCommandEvents] = None
-    tutor_binding: Optional["TutorBindingService"] = None
+    lifecycle: LifecycleHook = no_lifecycle
 
 
 _LISTING_INDENT = "\n   "          # a continuation line under a part of `$project subprojects`
@@ -202,8 +206,8 @@ class ProjectCommandService:
                  channel_info: Optional[ChatChannelInfoPort],
                  main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                  new_id: Callable[[], str] = _new_id) -> None:
-        """`queues`: the folds a change requests, the turn after a module the command attached (module docstring) and
-        the voice tutor's binding a close releases."""
+        """`queues`: the folds a change requests, the turn after a module the command attached and the type's lifecycle
+        hook (module docstring)."""
         self._store = store
         self._sessions = sessions
         self._packages = packages
@@ -217,7 +221,7 @@ class ProjectCommandService:
         self._main_setting = main_setting
         self._new_id = new_id
         self._events = queues.events
-        self._tutor_binding = queues.tutor_binding
+        self._lifecycle = queues.lifecycle
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:
@@ -407,8 +411,7 @@ class ProjectCommandService:
             queued = await self._folds.request(user_id, slug, FoldTrigger.CLOSE) if self._folds is not None else False
             await self._release(user_id, slug, {c for c in (channel_id, project.bound_channel) if c is not None})
             await self._clear_inbox(user_id, slug)
-            if self._tutor_binding is not None:     # the voice tutor's binding goes with its project (owner, R3)
-                await self._tutor_binding.release(user_id, slug)
+            await self._lifecycle(LifecycleEvent.CLOSED, user_id, slug, project.template)
             logger.info("[ProjectCommand] project %s of %s closed as %s (%s, fold queued=%s)", slug, user_id[:8],
                         closed_as, outcome_of.value, queued)
             message = UIMessage.PROJECT_CLOSED if queued else UIMessage.PROJECT_CLOSED_FOLD_NOT_QUEUED
@@ -621,6 +624,7 @@ class ProjectCommandService:
                     first = self._first_status(project)
                     if first is not None:
                         await self._set_passport_status(user_id, project, first)
+                    await self._lifecycle(LifecycleEvent.REOPENED, user_id, slug, project.template)
                     extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug,
                                        project=display_name(slug, project.title))
                     logger.info("[ProjectCommand] project %s of %s reopened", slug, user_id[:8])
@@ -744,6 +748,7 @@ class ProjectCommandService:
                 return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
             if outcome is BackgroundWrite.TAKEN:
                 return ProjectReply.of(UIMessage.PROJECT_FOLDER_TAKEN, slug=slug)
+        await self._lifecycle(LifecycleEvent.CREATED, user_id, slug, project_type)
         project = await self._sessions.create_project(
             user_id, slug, project_type, setting, state_snapshot=files[folder + STATE_FILE], modules=attached,
             title=names.title if names is not None else None, aliases=names.aliases if names is not None else (),

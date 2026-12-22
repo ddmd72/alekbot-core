@@ -8,32 +8,109 @@ so a host service built without the kernel behaves as it always has.
 
 | # | Hook (alias) | Host call site | Answer |
 |---|---|---|---|
+| 1 | `run_start(project, run)` (`RunStartHook`) | Smart, before the prompt is built, before the pilot's turn | `RunStart` |
+| 2 | `project_tools(project)` (`ProjectToolsHook`) | Smart, where the project's record tools join the tool list | declarations |
 | 3 | `read_roots()` (`ReadRootsHook`) | `WorkspaceService._dispatch` | the read-only roots (`ReadRoot`) |
 | 4 | `reminder_fire(note, now)` (`ReminderFireHook`) | `ExecuteReminderTask`, before `notify` | `GateAnswer` |
+| 5 | `lifecycle(event, user_id, slug, project_type)` (`LifecycleHook`) | `ProjectCommandService`: a create after the files and before the record, a close after its writes, a reopen | nothing |
+| 6 | `feed(user_id, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built | `Feed` or None |
 
-The other hooks (1 `run_start` and 2 `project_tools` for Smart, 5 `lifecycle` for project commands, 6 `feed` for the
-voice call setup) land here with the PR that gives each its host call site (RFC §13.1, P8), and the day run's origin
-with the day task (P13). The kernel's implementations land when composition first injects a kernel answer.
+Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
+one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
+no-op defaults; the day run's origin lands with the day task (P13).
 
 This module holds the seam's shapes on purpose (one concept: the host seam), waiving the one-public-class rule (RFC
 §4.1).
 
 Public interface:
+    ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
+    ProjectRun(user_id, owner_present, context, skill_names, record)   the run hook 1 starts (hook 1)
+    RunStart(summary, cards, return_gap_days, handlers)                hook 1's answer
+    ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
     ReadRoot(folder, tree)                        one read-only root of the workspace (hook 3)
     GateAnswer                                    RUN | HOLD (hook 4)
-    ReadRootsHook, ReminderFireHook               the signatures
-    no_read_roots, run_every_reminder             the no-op defaults
+    LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
+    Feed(block, opening, tools)                   hook 6's answer
+    ToolHandler, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook, LifecycleHook, FeedHook
+                                                  the signatures
+    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed
+                                                  the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Awaitable, Callable, Tuple
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
 from .agent_note import AgentNote
+from .call_local_tool import CallLocalTool
+from .code_signal import CodeSignal
 from .playbook import Playbook
+from .project_template import LedgerFile
+
+# A local tool's handler, as the delegation engine runs it (`LocalToolHandler`): a `ToolCall` in, its `ToolResult`
+# out (both typed by the engine; `Any` here keeps the seam's imports to what it names).
+ToolHandler = Callable[[Any], Awaitable[Any]]
+
+
+@dataclass(frozen=True)
+class ProjectView:
+    """What hooks 1 and 2 are told of the run's project: its slug, its type and its composed template's registries."""
+
+    slug: str
+    project_type: str
+    registries: Tuple[LedgerFile, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProjectRun:
+    """The run hook 1 starts (RFC §5.7): its user, whether the owner is in it, its context (read, never written), the
+    skill names visible in this generation, and `record`, the host's handler of a record tool (it writes through the
+    run's workspace session, in the order the model wrote the calls); None when the run writes no record."""
+
+    user_id: str
+    owner_present: bool
+    context: Mapping[str, Any] = field(default_factory=dict)
+    skill_names: Tuple[str, ...] = ()
+    record: Optional[ToolHandler] = None
+
+
+@dataclass(frozen=True)
+class RunStart:
+    """Hook 1's answer (RFC §5.7): the summary part's lines (code's text, shown to the model after the owner's words on
+    a turn that ends with them, each in the system's voice, keyed and never stored), the cards the code-signal seam
+    ranks, the owner's return gap in days (None: the host's), and the type's handlers bound to this run, by tool
+    name (a name the run's tools do not declare is never called)."""
+
+    summary: Tuple[str, ...] = ()
+    cards: Tuple[CodeSignal, ...] = ()
+    return_gap_days: Optional[int] = None
+    handlers: Mapping[str, ToolHandler] = field(default_factory=dict)
+
+
+RunStartHook = Callable[[ProjectView, ProjectRun], Awaitable[RunStart]]
+# The type's own tool declarations for the project, from its type and template only (one tool list per generation).
+ProjectToolsHook = Callable[[ProjectView], Tuple[Dict[str, Any], ...]]
+
+
+async def no_run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+    """Hook 1 without the kernel and without a type's part: nothing added to the run."""
+    return RunStart()
+
+
+def no_project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
+    """Hook 2 without the kernel and without a type's part: no tool of the type's."""
+    return ()
+
+
+@dataclass(frozen=True)
+class ProjectRunHooks:
+    """Hooks 1 and 2, the pair Smart carries (RFC §5.7)."""
+
+    run_start: RunStartHook = no_run_start
+    project_tools: ProjectToolsHook = no_project_tools
 
 
 @dataclass(frozen=True)
@@ -54,8 +131,38 @@ class GateAnswer(str, Enum):
     HOLD = "hold"
 
 
+class LifecycleEvent(str, Enum):
+    """What hook 5 is told happened to a project (RFC §5.7)."""
+
+    CREATED = "created"
+    CLOSED = "closed"
+    REOPENED = "reopened"
+
+
+@dataclass(frozen=True)
+class Feed:
+    """Hook 6's answer, the type's render for a call (RFC §5.7): the block appended to the call's instructions as data,
+    the opening's fields kept on the call-kind record for the call's end, and the call-local tools the relay answers
+    from the call config (`call_local_tool`)."""
+
+    block: str
+    opening: Mapping[str, Any] = field(default_factory=dict)
+    tools: Tuple[CallLocalTool, ...] = ()
+
+
 ReadRootsHook = Callable[[], Tuple[ReadRoot, ...]]
 ReminderFireHook = Callable[[AgentNote, datetime], Awaitable[GateAnswer]]
+LifecycleHook = Callable[[LifecycleEvent, str, str, str], Awaitable[None]]   # (event, user_id, slug, project_type)
+FeedHook = Callable[[str, str], Awaitable[Optional[Feed]]]                    # (user_id, the call's name: its mode)
+
+
+async def no_lifecycle(event: LifecycleEvent, user_id: str, slug: str, project_type: str) -> None:
+    """Hook 5 without the kernel and without a type's part: nothing more happens."""
+
+
+async def no_feed(user_id: str, name: str) -> Optional[Feed]:
+    """Hook 6 without the kernel and without a type's part: the call gets nothing."""
+    return None
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:
