@@ -55,6 +55,14 @@ def test_the_span_that_gives_the_status_is_the_end_before_a_pause_and_none_while
     assert status_span((DATED,), date(2027, 3, 15)) is None
 
 
+def test_of_two_spans_over_one_day_an_end_gives_the_status_and_else_the_latest_started():
+    """A write refuses two that overlap; should two be stored, the status and its span are still one answer."""
+    later = _span(date(2027, 4, 10), id="brk-3")
+    for spans in ((OPEN, END, later), (later, END, OPEN)):
+        assert status_span(spans, date(2027, 4, 12)) == END
+        assert status_span([s for s in spans if s is not END], date(2027, 4, 12)) == later
+
+
 def test_the_kernel_kinds_come_by_default_beside_the_types_own():
     assert {"ordinary", "illness_or_loss", "toy:travel"} <= set(KINDS)
     assert KINDS["ordinary"].open_note and KINDS["ordinary"].practice is Practice.A_LITTLE

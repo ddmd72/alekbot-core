@@ -104,9 +104,9 @@ async def test_an_open_sitting_of_a_held_box_anchors_before_the_steps(world):
     assert second == texts.anchor_line("intake", "toy-intake", False)
 
 
-async def test_a_common_step_has_no_anchor_line_and_no_programme_binding_means_no_step_at_work(world):
+async def test_a_common_step_has_no_anchor_line_and_with_nothing_written_the_start_is_at_work(world):
     summary = render_summary(await _input(world), RunKind.CHAT)
-    assert summary.anchors == () and summary.steps == ()
+    assert summary.anchors == () and summary.steps == ("start",)
     assert summary.text.split("\n")[0] == texts.SUMMARY_HEADER
 
 
@@ -447,6 +447,14 @@ async def test_the_open_re_plan_triggers_are_shown_whole_until_taken_and_cut_at_
     assert texts.section_cut("open re-plan triggers", 600, "characters") in many.text
     assert "trig-8" in many.text and "toy reason 5" not in many.text        # every id stands, a cut text is told of
     assert "toy reason 5" in render_summary(await _input(world), RunKind.CHAT, uncut=True).text
+
+
+async def test_a_re_plan_trigger_called_off_is_no_longer_open(world):
+    assert not (await world.write("review", item("add", attribute="replan_trigger", value="toy reason"))).failed
+    off = await world.write("client_message", item("set", attribute="replan_trigger", key="trig-1",
+                                                   fields={"status": "ended"}))
+    assert not off.failed, off.text
+    assert "re-plan trigger" not in render_summary(await _input(world), RunKind.CHAT).text
 
 
 async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(world):

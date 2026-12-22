@@ -1295,6 +1295,14 @@ async def test_what_of_an_outline_is_left_out_is_named_by_line_and_the_plan_stan
     assert world.raw("coaching_plans")["plan-1"]["outline"] == [{"drill": "toy block one"}, {"note": "kept"}]
 
 
+async def test_a_plan_sent_in_force_that_waits_for_its_check_is_put_right_by_no_correction(world):
+    """Nothing came into force, so the revision is the first to: its why corrects nothing."""
+    sent = item("plan", kind="programme_plan", for_=FRAME_A, outline=["toy words"], in_force=True)
+    saved = await world.write("plan", sent)
+    assert "derived from plan-1 with the whole outline" in saved.text and await world.current("programme_plan") is None
+    assert "the word correction" not in saved.text
+
+
 async def test_a_revision_that_puts_a_dropped_line_back_the_same_day_is_a_correction(world):
     sent = {"kind": "unit_plan", "for_": "u1", "in_force": True}
     first = await world.write("unit_plan", item("plan", outline=["toy words"], **sent))
@@ -1396,6 +1404,14 @@ async def test_a_unit_that_goes_on_under_another_id_keeps_its_lineages_misses(wo
                               {"drill": "toy block one again", "lineage": "toy hold work"}, derived_from="plan-1")
     assert "3 times in a row" in await _ran(world, "u2", "not_met", 3)
     assert dict((await world.current("unit")).fields) == {"id": "u2", "lineage": "toy hold work", "attempt": 1}
+
+
+async def test_a_unit_that_goes_on_under_another_id_has_had_its_one_run_again(world):
+    await _programme_in_force(world, "plan-1", FRAME_A, 0, {"drill": "toy block one", "lineage": "toy hold work"})
+    assert "run it once more" in await _ran(world, "u1", "unscored", 1)
+    await _programme_in_force(world, "plan-3", FRAME_A, 1, {"drill": "toy warm up"},
+                              {"drill": "toy block one again", "lineage": "toy hold work"}, derived_from="plan-1")
+    assert "again not scored" in await _ran(world, "u2", "unscored", 2)
 
 
 async def test_a_new_unit_under_an_earlier_units_number_starts_afresh_once_it_names_a_lineage_of_its_own(world):
@@ -1550,7 +1566,7 @@ async def test_an_open_pause_is_ended_by_its_resumes_on_from_the_day_after_it_be
     assert not back.failed, back.text
     for text in (texts.PAUSE_ENDS_BY_DAY, texts.PARAMS["fields"]):
         assert "resumes_on" in text and "tomorrow's on the day the pause itself began" in text
-        assert "a stopped programme is not opened again this way" in text
+        assert "a stopped programme is opened again this way too" in text
 
 
 async def test_a_stopped_programme_is_opened_again_by_the_resumes_on_of_its_end(world):
