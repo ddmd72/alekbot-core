@@ -2,9 +2,10 @@
 superseded record is never an anchor; same-day order is `at`."""
 from datetime import timedelta
 
-from src.domain.coaching.anchors import Anchor, Anchors, not_before, with_record
+from src.domain.coaching.anchors import Anchor, Anchors, exit_anchor, not_before, with_record
+from src.domain.coaching.records import PlanRecord
 
-from .kit import DAY, value
+from .kit import DAY, env, value
 
 FLAT = (("result", "flat"),)
 
@@ -43,3 +44,30 @@ def test_every_anchor_is_read_no_earlier_than_the_last_intake():
     intake = Anchor("val-9", DAY, value("val-9", "x", {}).envelope.at)
     assert not_before(old, intake) == intake and not_before(intake, old) == intake
     assert not_before(None, intake) == intake and not_before(old, None) == old
+
+
+def _plan(id, by="plan", minute=0):
+    return PlanRecord(envelope=env(id, "plan", by=by, minute=minute), plan_kind="programme", for_="toy:a",
+                      version=1, outline=())
+
+
+def test_an_interim_bound_for_does_not_end_the_plan_due_only_the_plan_record_does():
+    interim = value("val-5", "bound_for", {"value": "plan_check"}, by="plan")
+    anchors = {"bound_for": with_record(Anchors(), interim)}
+    assert anchors["bound_for"].by_step["plan"].id == "val-5"     # the plan step wrote it on the way
+    assert exit_anchor(anchors, "plan") is None                   # its due is still on the agenda
+    anchors["plan"] = with_record(Anchors(), _plan("plan-7", minute=3))
+    assert exit_anchor(anchors, "plan").id == "plan-7"
+
+
+def test_a_due_reads_only_the_exiting_steps_anchor_on_its_exit_write():
+    by_review = value("val-6", "unit", {"id": "u2"}, by="review")
+    anchors = {"unit": with_record(Anchors(), by_review), "bound_for": with_record(
+        Anchors(), value("val-7", "bound_for", {"value": "sitting"}, by="unit_plan"))}
+    assert exit_anchor(anchors, "unit_plan") is None              # another step's unit, the step's own bound_for
+    anchors["unit"] = with_record(anchors["unit"], value("val-8", "unit", {"id": "u2"}, by="unit_plan", minute=2))
+    assert exit_anchor(anchors, "unit_plan").id == "val-8"
+    assert exit_anchor(anchors, "sitting") is None and exit_anchor(anchors, "review") is None
+    toy = {"toy:check_result": with_record(Anchors(), value("val-9", "toy:check_result", {"result": "flat"},
+                                                             by="toy:retest_check"))}
+    assert exit_anchor(toy, "toy:retest_check", target="toy:check_result").id == "val-9"

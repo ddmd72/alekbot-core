@@ -35,7 +35,7 @@ class TypeFacts:
 class Facts:
     day: date
     values: Mapping[str, Tuple[ValueRecord, ...]] = field(default_factory=dict)   # attribute -> values in force
-    anchors: Mapping[str, Anchors] = field(default_factory=dict)                  # attribute (or attribute/key)
+    anchors: Mapping[str, Anchors] = field(default_factory=dict)                  # attribute (/key), or `plan`
     latest_evidence: Mapping[str, EvidenceRecord] = field(default_factory=dict)
     sittings: Tuple[SittingRecord, ...] = ()
     spans: Tuple[PauseSpan, ...] = ()

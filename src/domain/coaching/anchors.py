@@ -6,21 +6,27 @@ latest record holding that value. They are updated in the write's transaction by
 `supersedes` another takes its place: a superseded record is never an anchor (when the newer record no longer holds
 an anchor value, that value's anchor is dropped, as the fold of the log drops it), and same-day order is `at`.
 
-Exit writes read the anchor of the exiting step (§5.3.7 item 2), and every due kind's anchor is `max(anchor, the last
-intake's conclusion)`, so a re-intake restarts every due (`not_before`).
+A plan record is anchored the same way, under its record kind (`plan`), since the plan step's exit is the plan itself.
+
+Exit writes read only the exiting step's anchor on its exit-write target (§5.3.7 item 2, `EXIT_WRITES`; R4): a write
+by another step, or the step's interim write elsewhere (its `bound_for` on the way), never takes its due off the agenda
+(`exit_anchor`). Every due kind's anchor is `max(anchor, the last intake's conclusion)`, so a re-intake restarts every
+due (`not_before`).
 
 Public interface:
     Anchor(id, on, at), Anchors(by_step, by_value)
     with_record(anchors, record, anchor_values) -> Anchors
+    exit_anchor(anchors, step, target=None) -> Optional[Anchor]
     not_before(anchor, intake) -> Optional[Anchor]
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Dict, Mapping, Optional, Tuple, Union
 
-from .records import ValueRecord
+from .names import EXIT_WRITES
+from .records import PlanRecord, ValueRecord
 
 
 @dataclass(frozen=True)
@@ -40,19 +46,33 @@ def _later(new: Anchor, old: Optional[Anchor]) -> bool:
     return old is None or (new.on, new.at) >= (old.on, old.at)
 
 
-def with_record(anchors: Anchors, record: ValueRecord, anchor_values: Tuple[Tuple[str, str], ...]) -> Anchors:
+def with_record(anchors: Anchors, record: Union[ValueRecord, PlanRecord],
+                anchor_values: Tuple[Tuple[str, str], ...] = ()) -> Anchors:
     """`anchors` after `record` is written."""
     env = record.envelope
     new = Anchor(env.id, env.on, env.at)
-    replaced = record.supersedes
+    values = record.fields if isinstance(record, ValueRecord) else {}
+    replaced = record.supersedes if isinstance(record, ValueRecord) else None
     by_step: Dict[str, Anchor] = {step: a for step, a in anchors.by_step.items() if a.id != replaced}
     if _later(new, by_step.get(env.by)):
         by_step[env.by] = new
     by_value: Dict[Tuple[str, str], Anchor] = {k: a for k, a in anchors.by_value.items() if a.id != replaced}
     for field_name, value in anchor_values:
-        if record.fields.get(field_name) == value and _later(new, by_value.get((field_name, value))):
+        if values.get(field_name) == value and _later(new, by_value.get((field_name, value))):
             by_value[(field_name, value)] = new
     return Anchors(by_step=by_step, by_value=by_value)
+
+
+def exit_anchor(anchors: Mapping[str, Anchors], step: str, target: Optional[str] = None) -> Optional[Anchor]:
+    """The anchor that ends `step`'s due: that step's own latest write on its exit-write target (a kernel step's from
+    `EXIT_WRITES`; a type step's `target` is its `StepUse.exit_write`). None while the step has not exited."""
+    if target is None:
+        exit_write = EXIT_WRITES.get(step)
+        if exit_write is None:
+            return None
+        target = exit_write.target
+    projection = anchors.get(target)
+    return projection.by_step.get(step) if projection is not None else None
 
 
 def not_before(anchor: Optional[Anchor], intake: Optional[Anchor]) -> Optional[Anchor]:
