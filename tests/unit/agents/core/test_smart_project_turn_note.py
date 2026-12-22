@@ -242,3 +242,23 @@ async def test_the_tool_loop_runs_in_the_owners_zone(world):
                       project_run_hooks=hooks)
     await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, **_history()))
     assert seen == [ZONE] and current_run_zone() is None and llm.pending() == 0 and llm.unanswered == 0
+
+
+async def test_a_hook_1_finish_that_raises_is_logged_and_the_run_answers_as_usual(world, caplog):
+    from src.domain.agent import AgentStatus
+    caplog.set_level(logging.INFO)
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        async def finish(end) -> None:
+            raise RuntimeError("toy finish down")
+        return RunStart(summary=(CODE_SUMMARY,), finish=finish)
+
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=ProjectRunHooks(run_start=run_start, project_tools=lambda project: ()))
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status == AgentStatus.SUCCESS and "Roof first." in str(response.result)
+    [line] = [r for r in caplog.records if "run finish failed" in r.getMessage()]
+    assert line.levelno == logging.ERROR and "toy finish down" in line.getMessage()
