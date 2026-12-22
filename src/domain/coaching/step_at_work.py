@@ -1,8 +1,9 @@
 """The step at work and its progress (COACHING_PLATFORM_RFC §5.3.7 items 3 and 5). Pure: stdlib and domain.
 
 **The step at work** is computed from records, never written: the step of the coach's latest `coaching` call unless
-that step's exit write came after it, and the step `bound_for` names; at most two, the latest call's first. Code reads
-what the coach wrote and decides no next step.
+that step's exit write came after it, and the step `bound_for` names; at most two, the latest call's first. Before the
+first coach write, with nothing bound, it is `start`: a programme begins there, and nothing written could say so. Code
+reads what the coach wrote and decides no next step.
 - The latest call is the newest anchor (`on`, then `at`) a coach write left: a value's per-step anchors, a plan
   record's exit anchor, the newest evidence per kind. Writes `by: engine` and a sitting's close (code's, at the day's
   end or a pause) are no call.
@@ -37,7 +38,7 @@ from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import EvidenceKind, MergeRule
 from .facts import Facts
 from .kernel_vocabulary import KERNEL_VOCABULARY
-from .names import ENGINE, INTAKE, NOT_SHOWN, Actor, RecordKind
+from .names import ENGINE, INTAKE, NOT_SHOWN, START, Actor, RecordKind
 from .records import EvidenceRecord, ValueRecord
 from .write_rules import placed_beliefs
 
@@ -77,6 +78,8 @@ def step_exit(anchors: Mapping[str, Anchors], step: str, descriptor: TypeDescrip
 def steps_at_work(anchors: Mapping[str, Anchors], latest_evidence: Iterable[EvidenceRecord],
                   bound_for: Optional[str], descriptor: TypeDescriptor) -> Tuple[str, ...]:
     latest = _latest_writes(anchors, latest_evidence)
+    if not latest and not bound_for:
+        return (START,)
     steps = []
     if latest:
         step, anchor = max(latest.items(), key=lambda item: (item[1].on, item[1].at))

@@ -138,6 +138,12 @@ through the kernel's page service in `test_learning_pages.py`.
   quote of a call's text, writing only from the learner's typed turns, reading and listening from either. Every kind with
   a `skill` also takes typed turns alone (`modalities`): a spoken chat turn is a request, never evidence. Whether the
   homework was done may be said aloud.
+- **A plan's line keeps what holds and says what it lost** (P16h). `items`, `can_dos` and `check_tasks` hold bare ids:
+  an object, or words beside an id, is left out and named in the answer, with the ids beside it kept; so is a `call`
+  over 400 characters, a length the tool's declaration states from `vocabulary.yaml`. What is said about an id goes in
+  a field of the line's own; a course with no pack writes its short names without spaces.
+- **A new course's first turn names `coach-intake`** and shows the checklist of `start`: before any write the kernel
+  takes `start` as the step at work.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of

@@ -9,8 +9,33 @@ from src.domain.coaching.api import ChecklistItem, ChecklistKind
 from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.projection import DocName, ProjectionDoc, fold_value
-from src.domain.coaching.write_rules import coerce_fields, same_day_record, unplaced
+from src.domain.coaching.write_rules import coerce_fields, kept_fields, same_day_record, unplaced
 from tests.support.coaching_store_kit import DAY, at, value
+
+
+@pytest.mark.parametrize("spec, raw, kept, said", [
+    (FieldSpec("f", maximum=5), "toy", {"f": "toy"}, ()),
+    (FieldSpec("f", maximum=5), "toy one", {}, ("field 'f' takes text to 5 characters, got 7 characters",)),
+    (FieldSpec("f"), None, {"f": None}, ()),
+    (FieldSpec("f", FieldKind.NUMBER), "x" * 200, {}, (f"field 'f' takes number, got \"{'x' * 80}\"",)),
+    (FieldSpec("f", FieldKind.IDS), "a, b", {"f": ("a", "b")}, ()),
+    (FieldSpec("f", FieldKind.IDS), 7, {}, ("field 'f' takes ids, got \"7\"",)),
+    (FieldSpec("f", FieldKind.IDS, ("a", "b")), ["a", "c"], {}, ("field 'f' takes ids of a, b, got \"['a', 'c']\"",)),
+])
+def test_a_field_that_is_never_refused_is_kept_or_named_with_its_reason(spec, raw, kept, said):
+    assert kept_fields((spec,), {"f": raw, "other": "left to the caller"}, {}) == (kept, said)
+
+
+@pytest.mark.parametrize("raw, kept", [
+    (["a", {"id": "b"}, "c new", "", 4, "d"], {"f": ("a", "d")}),
+    ("a, c new", {"f": ("a",)}),
+    ([{"id": "b"}], {}),
+])
+def test_a_list_of_ids_keeps_its_ids_and_names_every_other_entry(raw, kept):
+    values, [said] = kept_fields((FieldSpec("f", FieldKind.IDS),), {"f": raw}, {})
+    assert values == kept and "one bare id" in said
+    for entry in (e for e in (raw if isinstance(raw, list) else ["c new"]) if e not in ("a", "d")):
+        assert str(entry) in said
 
 
 def _one(kind: FieldKind, raw, values=()):

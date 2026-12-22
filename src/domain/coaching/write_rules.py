@@ -34,6 +34,7 @@ Public interface:
     CODE_WRITTEN, IN_FORCE_BY_PLAN, CODE_FIELDS
     steps_run(descriptor), epoch_steps(descriptor), registered_sets(descriptor)
     coerce_fields(specs, raw, registered) -> (values, problems)
+    kept_fields(specs, raw, registered) -> (values, what was left out)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
     normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
@@ -46,6 +47,8 @@ import re
 from datetime import date, time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from . import coaching_tool_texts as texts
+from ..code_signal import signal_value
 from .anchors import Anchor
 from .breaks import registered_break_kinds
 from .descriptor import TypeDescriptor
@@ -181,6 +184,35 @@ def coerce_fields(specs: Tuple[FieldSpec, ...], raw: Mapping[str, Any],
             problems.append(f"field '{name}' takes one of {', '.join(allowed) or 'nothing yet'}, got "
                             f"{', '.join(map(str, outside))}")
     return values, tuple(problems)
+
+
+def _is_id(entry: Any) -> bool:
+    return isinstance(entry, str) and len(entry.split()) == 1
+
+
+def kept_fields(specs: Tuple[FieldSpec, ...], raw: Mapping[str, Any],
+                registered: Mapping[str, Tuple[str, ...]]) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
+    """`coerce_fields` for a write that is never refused for a field (a plan's outline): the fields that hold, and why
+    each other one was left out. A list of ids keeps its entries that are ids and names the others, an object or words
+    beside an id among them; a refused value is named by its length or its opening, never whole."""
+    by_name = {spec.name: spec for spec in specs}
+    kept: Dict[str, Any] = {}
+    dropped: List[str] = []
+    for spec in (by_name[name] for name in raw if name in by_name):
+        values, problems = coerce_fields((spec,), {spec.name: raw[spec.name]}, registered)
+        entries = values.get(spec.name)
+        if spec.kind is FieldKind.IDS and isinstance(entries, tuple) and not all(map(_is_id, entries)):
+            dropped.append(texts.ids_dropped(spec.name, [signal_value(str(e)) for e in entries if not _is_id(e)]))
+            entries = tuple(filter(_is_id, entries))
+            values, problems = coerce_fields((spec,), {spec.name: entries} if entries else {}, registered)
+        if problems:
+            given = raw[spec.name]
+            got = f"{len(given)} characters" if spec.kind is FieldKind.TEXT and isinstance(given, str) \
+                else signal_value(str(given))
+            dropped.append(f"{problems[0].partition(', got ')[0]}, got {got}")
+        else:
+            kept.update(values)
+    return kept, tuple(dropped)
 
 
 def is_code_read(attribute: Attribute) -> bool:

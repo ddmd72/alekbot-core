@@ -111,6 +111,13 @@ def test_a_step_is_at_work_until_its_own_exit_write(step, attribute, fields, key
     assert step_exit(ended, step, LEARNING).id == "val-2"
 
 
+def test_with_no_coach_write_the_start_is_at_work_and_a_binding_comes_before_it():
+    by_code = facts(put("plan_check", {"status": "failed"}, "engine")).anchors
+    for anchors in ({}, by_code):
+        assert steps_at_work(anchors, (), None, LEARNING) == ("start",)
+        assert steps_at_work(anchors, (), "goals", LEARNING) == ("goals",)
+
+
 MILESTONES = KERNEL_MILESTONES + (NEXT_LEVEL, RE_AIM)
 RECORD = {
     "goals": (value("val-1", "goals", {"what": "toy goal one", "date": date(2027, 6, 1)}, key="goal-1"),),
