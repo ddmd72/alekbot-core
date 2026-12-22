@@ -15,7 +15,8 @@ The rule:
   (a fail at 60 days continues from 10); a word not yet passed stays at 0. The recheck passed, the word continues from
   that step (due after its interval); the recheck failed, it is checked again the next day, the step unchanged;
 - `lapses` counts the fails; `history` holds every result, one per day: "one first answer per contact" is code's (the
-  record tool refuses a second result of the same word on the same day, `answered_on`).
+  record tool refuses a second result of the same word on the same day, `answered_on`; a call's pass then moves nothing
+  here and is kept as the day the word was said in a call, `item_clock.said_after_the_round`).
 
 - the measures of a problem word (method P5) are code's too, asked for through the record tool: `park` takes the word
   out of rounds until a day the model names (`parked_until`; the word's `due` is that day, so it comes back on it),

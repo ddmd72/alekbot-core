@@ -8,10 +8,17 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.coaching_types.learning.item_clock import HOLD_STEP, answered, corrected, on_hold
+from src.domain.coaching_types.learning.item_clock import (
+    HOLD_STEP,
+    answered,
+    corrected,
+    on_hold,
+    said_after_the_round,
+)
 from src.domain.coaching_types.learning.learner_record_write import write_learner_record
 from src.domain.coaching_types.learning.ledger_rules import clock_problem
 from src.domain.coaching_types.learning.word_schedule import (
+    HistoryEntry,
     ORIGIN_CALL,
     WordClock,
     WordResult,
@@ -118,6 +125,7 @@ _EVENTS = {
     "pass": lambda c, day: answered(c, PASS, day), "fail": lambda c, day: answered(c, FAIL, day),
     "corrected": corrected, "missed and corrected": _missed_and_corrected, "reset": reset,
     "said in a call": lambda c, day: answered(c, PASS, day, in_call=True),
+    "parked": lambda c, day: park(c, day + timedelta(days=90), day),
 }
 
 
@@ -126,7 +134,7 @@ _EVENTS = {
 def test_whatever_happens_a_phrase_on_hold_comes_back_within_25_days_and_the_hold_is_the_two_days_alone(
         step, due, pause):
     """Every run of three events, the hold followed by a count of its own: a correction puts it on, a call's pass of a
-    later day takes it off, nothing else touches it."""
+    later day takes it off, nothing else touches it. A parked phrase alone may wait longer, until it is asked again."""
     for events in product(_EVENTS, repeat=3):
         clock, day, held = _at(step, _on(due)), DAY, False
         for event in events:
@@ -134,7 +142,35 @@ def test_whatever_happens_a_phrase_on_hold_comes_back_within_25_days_and_the_hol
             clock = _EVENTS[event](clock, day)
             held = event in ("corrected", "missed and corrected") or (held and event != "said in a call")
             assert on_hold(clock) is held, events
-            assert not held or (clock.step <= HOLD_STEP and (clock.due - day).days <= 25), events
+            assert not held or clock.step <= HOLD_STEP, events
+            parked = clock.parked_until is not None and clock.parked_until > day
+            assert not held or parked or (clock.due - day).days <= 25, events
+            assert not parked or event in ("parked", "corrected"), events               # an answer ends the parking
+
+
+@pytest.mark.parametrize("step", [1, 4, 5])
+def test_a_phrase_on_hold_answered_before_its_parking_ends_is_due_within_25_days(step):
+    parked = park(corrected(_at(step), _on(-1)), _on(90), DAY)
+    back = answered(parked, PASS, _on(1))
+    assert (back.step, back.due, back.parked_until) == (min(step, HOLD_STEP), _on(26), None) and on_hold(back)
+    assert answered(park(_at(step), _on(90), DAY), PASS, _on(1)).due == _on(90)         # never corrected: the ladder's
+
+
+def test_a_call_after_the_days_round_ends_the_hold_and_moves_nothing_else():
+    asked = answered(corrected(_at(4), _on(-1)), PASS, DAY)
+    called = said_after_the_round(asked, DAY)
+    assert called == replace(asked, said_in_call=DAY) and not on_hold(called)
+    assert (answered(called, PASS, _on(25)).step, answered(asked, PASS, _on(25)).step) == (5, 4)
+
+
+@pytest.mark.parametrize("clock", [
+    _at(1, history=(HistoryEntry(DAY, FAIL),)),                              # missed that day
+    _at(1, history=(HistoryEntry(_on(-1), PASS), HistoryEntry(_on(1), PASS))),        # no answer of that day
+    _at(1, history=(HistoryEntry(DAY, PASS),), said_in_call=DAY),            # kept already
+    _at(1, history=(HistoryEntry(DAY, PASS), HistoryEntry(_on(1), PASS)), said_in_call=_on(1)),      # never backwards
+])
+def test_a_call_that_has_nothing_to_keep_changes_nothing(clock):
+    assert said_after_the_round(clock, DAY) is None
 
 
 # --- on a line of words.md, through learner_record ---------------------------------------------------------------------
@@ -169,6 +205,28 @@ def test_a_word_corrected_later_needs_no_other_field_and_a_call_lifts_the_hold()
     assert on_hold(_clock(asked.text))
     called = _write(asked.text, _on(3), origin=ORIGIN_CALL, op="update", id="W1", result="pass")
     assert called.written and _clock(called.text).said_in_call == _on(3) and not on_hold(_clock(called.text))
+
+
+def _answered_then_called(first: str, second: str = "pass", origin: str = ORIGIN_CALL):
+    """A corrected phrase answered in the day's round, then given a result of the same day by a run of `origin`."""
+    held = _write(_write("", op="add", word="das Haus").text, _on(1), op="update", id="W1", is_correction=True).text
+    asked = _write(held, _on(2), op="update", id="W1", result=first).text
+    return asked, _write(asked, _on(2), origin=origin, op="update", id="W1", result=second)
+
+
+def test_a_call_in_the_evening_of_a_day_already_answered_ends_the_hold():
+    asked, called = _answered_then_called("pass")
+    assert called.written and _clock(called.text) == replace(_clock(asked), said_in_call=_on(2))
+    assert not on_hold(_clock(called.text))
+    again = _write(called.text, _on(2), origin=ORIGIN_CALL, op="update", id="W1", result="pass")
+    assert not again.written and "already has today's result, pass" in again.message and again.text == called.text
+
+
+@pytest.mark.parametrize("first, second, origin", [
+    ("fail", "pass", ORIGIN_CALL), ("pass", "fail", ORIGIN_CALL), ("pass", "pass", "lesson")])
+def test_any_other_second_result_of_a_day_is_refused_as_before(first, second, origin):
+    asked, out = _answered_then_called(first, second, origin)
+    assert not out.written and f"already has today's result, {first}" in out.message and out.text == asked
 
 
 def test_an_answer_and_a_correction_in_one_update_count_the_answer_first():

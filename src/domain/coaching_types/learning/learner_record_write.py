@@ -51,7 +51,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from . import learner_record_texts as texts
 from ... import project_catalogue_texts as record_texts
 from ...project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
-from .item_clock import answered, corrected
+from .item_clock import answered, corrected, said_after_the_round
 from .phrase_sheet import (
     SHEET_SCOPES,
     PhraseSheet,
@@ -437,11 +437,16 @@ def _clock_of(ledger: LedgerFile, text: str, record_id: str) -> Tuple[WordClock,
 
 def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordResult, today: date, *,
                    in_call: bool) -> str:
-    """The word's clock after today's first answer, written into its code fields."""
+    """The word's clock after today's first answer, written into its code fields; a later one is refused, but a call's
+    pass is kept as the day the word was said there (`item_clock.said_after_the_round`)."""
     clock, word = _clock_of(ledger, text, record_id)
     if clock.history and clock.history[-1].day >= today:
-        raise _Refused(texts.reason_answered_today(record_id, word, clock.history[-1].result.value))
-    return set_code_fields(text, ledger, record_id, answered(clock, result, today, in_call=in_call).fields())
+        after = said_after_the_round(clock, today) if in_call and result is WordResult.PASS else None
+        if after is None:
+            raise _Refused(texts.reason_answered_today(record_id, word, clock.history[-1].result.value))
+    else:
+        after = answered(clock, result, today, in_call=in_call)
+    return set_code_fields(text, ledger, record_id, after.fields())
 
 
 def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False,
