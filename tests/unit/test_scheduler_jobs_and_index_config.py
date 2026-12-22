@@ -121,3 +121,19 @@ def test_the_coaching_store_has_its_one_composite_and_its_text_exemptions():
         ("coaching_values", "fields.text"), ("coaching_evidence", "answer_text"), ("coaching_evidence", "asked_text"),
         ("coaching_evidence", "note"), ("coaching_evidence", "fields.text"), ("coaching_notes", "text"),
         ("coaching_plans", "outline"), ("coaching_plans", "text"), ("coaching_code_findings", "text")}
+
+
+def test_the_coaching_day_job_posts_the_tick_hourly_at_22_on_a_minute_of_its_own():
+    """COACHING_PLATFORM_RFC §5.4.1 (P13): the engine's one job, in the slot the deleted learning clock left."""
+    from tests.support.worker_triggers import scheduler_jobs
+    jobs = scheduler_jobs(_SCRIPT)
+    job = jobs["alek-bot-dev-coaching-day"]
+    for branch in (job.update, job.create):
+        assert branch["schedule"] == "22 * * * *" and branch["attempt-deadline"] == "180s"
+        assert json.loads(branch["message-body"]) == {"task_type": "coaching_day_tick"}
+        assert branch["uri"] == "$SERVICE_URL/worker" and branch["http-method"] == "POST"
+        assert branch["oidc-service-account-email"] == "$SA"
+        assert branch["oidc-token-audience"] == "$SERVICE_URL/worker"
+    assert job.update["update-headers"] == job.create["headers"] == "Content-Type=application/json"
+    hourly = [name for name, other in jobs.items() if other.update["schedule"].split()[0] == "22"]
+    assert hourly == ["alek-bot-dev-coaching-day"]

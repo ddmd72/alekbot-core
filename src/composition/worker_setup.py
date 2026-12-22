@@ -12,10 +12,15 @@ queue): the three owner inbox task types answer 501. `project_fold` None (no wor
 `project_store` or `draft_event_marks` None: the turn after a project draft's save answers 501. `project_keepalive` None
 (no task queue): the cache ping answers 501. `project_store` or `workspace_store` None: the tutor call review answers
 501. `geoip_download` (the
-MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501.
+MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answers 501. `coaching` None: the coaching day tick
+and the day task answer 501 and every reminder fire runs (the default gate); with it (`coaching_engine_setup`, dark while
+no coaching type is registered), the reminders gate, and with `task_dispatch` and `project_store` too, the day tick
+(enqueuing each day under the REMINDER kind's dispatch deadline: the day message is a reminder-kind run) and the day
+task.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
+from ..domain.coaching_hooks import run_every_reminder
 from ..domain.worker_task import WorkerTask
 from ..domain.notification_kind import NotificationKind
 from ..infrastructure.notification_sla import dispatch_deadline_s
@@ -53,12 +58,15 @@ from ..services.owner_inbox_worker_tasks import OwnerInboxPrepareTask, OwnerInbo
 from ..services.provider_registry import ProviderRegistry
 from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
+from ..services.coaching.day_task import DayTask
+from ..services.coaching.day_tick_task import DayTickTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
 from ..services.video_generation_polling_task import VideoGenerationPollingTask
 from ..services.workspace_service import WorkspaceService
 from ..domain.config_resolution import EffectiveFor
+from .coaching_engine_setup import CoachingEngine
 from .memory_inbox_setup import MemoryInbox
 from .owner_inbox_setup import OwnerInbox
 from .project_fold_setup import ProjectFold
@@ -82,7 +90,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
                        owner_inbox: Optional[OwnerInbox] = None,
-                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None) -> Mapping[str, WorkerTask]:
+                       geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
@@ -92,7 +100,16 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents,
-            notification_service=notification_service, effective_config=effective_config)
+            notification_service=notification_service, effective_config=effective_config,
+            reminder_fire=coaching.gate if coaching is not None else run_every_reminder)
+    if coaching is None or task_dispatch is None or project_store is None:
+        tasks["coaching_day_tick"] = DisabledTask("coaching_day_tick: not configured", 501, {"error": "not configured"})
+        tasks["coaching_day"] = DisabledTask("coaching_day: not configured", 501, {"error": "not configured"})
+    else:
+        tasks["coaching_day_tick"] = DayTickTask(user_repo, project_store, coaching.store, coaching.registry,
+                                                 task_dispatch, coaching.deadline_seconds)
+        tasks["coaching_day"] = DayTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader,
+                                        coaching.settle, coaching.mirror, notification_service.notify, ensure_agents)
     if video_registry is None or task_dispatch is None:
         tasks["video_generation_polling"] = DisabledTask(
             "video_generation_polling: video_registry or task_dispatch not configured", 500,

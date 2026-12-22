@@ -13,6 +13,7 @@ from google.api_core.exceptions import AlreadyExists
 
 from src.domain.coaching.anchors import Anchor, exit_anchor
 from src.domain.coaching.envelope import TurnRef
+from src.domain.coaching.facts import LOOKBACK_DAYS
 from src.domain.coaching.names import (AVAILABILITY, CHECK_PROGRESS, PAUSES, ClaimState, EntryStatus, PlanKind,
                                        RecordKind, SittingStatus)
 from src.domain.coaching.projection import CLOSED_KEPT, DocName, rebuild_projection
@@ -397,10 +398,12 @@ async def test_the_projection_equals_the_rebuild_of_the_log(kit):
 
 
 # A run's facts read on the three-year fixture (HR M13): one document per attribute the schema knows (36), the five
-# small documents a projection read takes, the open sittings' query (one when it finds none) and the 12 + 1 weeks of
-# sittings the look-back reads (two a day on six days of seven). It never reads the growing log.
-FACTS_READ_BUDGET = 200
-LOOKBACK = timedelta(weeks=12 + 1)
+# small documents a projection read takes, the open sittings' query (one when it finds none) and the look-back's
+# sittings (two a day on six days of seven). It never reads the growing log.
+# Look-back: 12 weeks + one review period (`review.due`, 8 weeks), RFC §5.2.5 / HR M13; P10 read the period as 1 week.
+# Budget raised from 200 for the same reason (P13 review R2): ~240 sittings in 140 days + the schema's documents.
+FACTS_READ_BUDGET = 300
+LOOKBACK = timedelta(days=LOOKBACK_DAYS)
 
 
 def _unkeyed() -> tuple:

@@ -17,12 +17,14 @@ so a host service built without the kernel behaves as it always has.
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
-no-op defaults; the day run's origin lands with the day task (P13).
+no-op defaults. A run the kernel's day task starts (the client's daily message, §5.4.1) carries the run origin
+`COACHING_DAY_RUN_ORIGIN`: the host stamps it from the notification's origin, and the kernel reads it to know the run.
 
 This module holds the seam's shapes on purpose (one concept: the host seam), waiving the one-public-class rule (RFC
 §4.1).
 
 Public interface:
+    COACHING_DAY_RUN_ORIGIN                       the run origin of the kernel's day run (`background:coaching_day`)
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq)
                                                   the run hook 1 starts (hook 1)
@@ -55,6 +57,9 @@ from .code_signal import CodeSignal
 from .playbook import Playbook
 from .project import Project
 from .project_template import LedgerFile
+
+# The day run's origin: `notify` stamps `background:<origin_detail>`, and the day task passes `coaching_day`.
+COACHING_DAY_RUN_ORIGIN = "background:coaching_day"
 
 # A local tool's handler, as the delegation engine runs it (`LocalToolHandler`): a `ToolCall` in, its `ToolResult`
 # out (both typed by the engine; `Any` here keeps the seam's imports to what it names).

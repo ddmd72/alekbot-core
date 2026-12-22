@@ -17,6 +17,8 @@ Shape of the mapping (unknown keys are refused, so a typo never passes silently)
     type: goal | work | area | case | learning   # optional; a composed template carries it (project_composition)
     status_values: [<word>, ...]        # optional; required with `type`: the values the fold may propose
     close_statuses: [<word>, ...]       # optional: statuses of `status_values` only the owner's close sets
+    status_owner: coaching              # optional, with a type: a coaching programme keeps the Passport's status line,
+                                        # so the fold carries it through and proposes none (project_fold)
     notes_folder: <slug>                # optional: the type's append-only notes folder (Goal: notes, Area: topics)
     settings: {<key>: <int>, ...}       # optional; keys in TEMPLATE_SETTINGS (a module's numbers, e.g. Learning's)
     state:
@@ -448,6 +450,7 @@ class ProjectTemplate:
     project_type: Optional[ProjectType] = None
     status_values: Tuple[str, ...] = ()
     close_statuses: Tuple[str, ...] = ()   # the statuses only the owner's close sets (a subset of `status_values`)
+    status_owner: Optional[str] = None     # `COACHING_CLASS`: the programme keeps the Passport's status line
     notes_folder: Optional[str] = None
     settings: Mapping[str, int] = dataclass_field(default_factory=dict)
 
@@ -492,7 +495,8 @@ def parse_project_template(raw: Any) -> ProjectTemplate:
     """`raw` (the loaded YAML mapping) as a template; raises TemplateError naming the first bad field."""
     top = _mapping(raw, "template")
     _known_keys(top, "template", required=("name", "state", "log"),
-                optional=("ledgers", "type", "status_values", "close_statuses", "notes_folder", "settings"))
+                optional=("ledgers", "type", "status_values", "close_statuses", "status_owner", "notes_folder",
+                          "settings"))
     name = _slug(top["name"], "name")
     state = _mapping(top["state"], "state")
     _known_keys(state, "state", required=("max_chars", "sections"))
@@ -512,12 +516,15 @@ def parse_project_template(raw: Any) -> ProjectTemplate:
     for word in close_statuses:
         if word not in status_values:
             raise TemplateError(f"close_statuses: {word!r} is not one of the status_values")
+    status_owner = top.get("status_owner")
+    if status_owner is not None and (status_owner != COACHING_CLASS or project_type is None):
+        raise TemplateError(f"status_owner: only {COACHING_CLASS!r}, with a type")
     notes_folder = _slug(top["notes_folder"], "notes_folder") if "notes_folder" in top else None
     settings = _settings(top.get("settings"), "settings")
     template = ProjectTemplate(name=name, sections=sections, state_max_chars=max_chars, log_tags=tags,
                                log_line_format=line_format, ledgers=ledgers, project_type=project_type,
-                               status_values=status_values, close_statuses=close_statuses, notes_folder=notes_folder,
-                               settings=settings)
+                               status_values=status_values, close_statuses=close_statuses, status_owner=status_owner,
+                               notes_folder=notes_folder, settings=settings)
     _check_views(template)
     return _check_type(template)
 

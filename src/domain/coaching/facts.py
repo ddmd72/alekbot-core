@@ -23,6 +23,12 @@ from .breaks import PauseSpan
 from .extension.vocabulary import TypeFactKind, Vocabulary
 from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
 
+# The fixed reader's look-back (§5.2.5 `facts.sittings_lookback`): the longest clock, 12 weeks, plus one review period
+# (`review.due`'s 8 weeks). The sittings, the inbound contact days and the return marks are read from that many client
+# days back; a count a due needs beyond it lives in the unit's own values. The descriptors declare no clock yet (P19):
+# when they do, the look-back becomes the longest they declare plus the review period.
+LOOKBACK_DAYS = (12 + 8) * 7
+
 
 @dataclass(frozen=True)
 class TypeFacts:

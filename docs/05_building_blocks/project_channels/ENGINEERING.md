@@ -1526,7 +1526,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 - **The clock is deleted** (COACHING_PLATFORM_RFC §6.3 P5a): the `learning_clock` task and its runner, the round,
   the lesson offer and the comeback line it sent (`learning_clock_round`, `learning_clock_texts`,
   `learning_lesson_offer`), its run origin and its branch of `run_start_pieces`, the store's clock and call-day
-  writes and the job's lines (`docs/07_deployment/SCHEDULERS.md` § Learning Clock (deleted)). The run input shape it
+  writes and the job's lines (`docs/07_deployment/SCHEDULERS.md` § Coaching Day). The run input shape it
   produced is the general `InputShape.DAY_TASK`, kept with its two readers (`moment_pointer`, `chain_ranking_texts`)
   and no producer until the coaching kernel's day task. Learning's template says `coaching: true`, so with no coaching
   programme registered a Learning project is refused at creation and at reopen (§ 17; the gap of
@@ -1775,9 +1775,17 @@ sets any of them. Each flag is read on the path below.
   `Skill` accepts it beside the type values): `SkillService.list_skills` lists it in a run of any type whose pack says
   `coaching: true` (`coaching_types`, from the packages through `ProjectRegistryGuard.coaching_types` in the service
   container), and nowhere else.
-- **Not built here.** `status_owner: coaching` (the Passport's `status:` line kept by the programme, the fold carrying
-  it through) and the coaching class in the moment filters wait for an owner ruling on their shape
-  (COACHING_PLATFORM_RFC §13.1, P4 row): a template that sets `status_owner` today fails startup as an unknown key.
+- **`status_owner: coaching`** (COACHING_PLATFORM_RFC §5.4.5, P13; `project_template.ProjectTemplate.status_owner`,
+  composed from a pack's `status_owner` on a pack that says `coaching: true`, Learning's): the Passport's `status:`
+  line is the coaching programme's mirror. The fold carries the line the Passport already says through
+  (`project_fold._shown_status`) and refuses a fold whose `status` differs (`STATUS_UNKNOWN`, "kept by its coaching
+  programme ... leave status out"); only the closing fold sets the outcome, as for any project. The one writer is
+  `ProjectCommandService.passport_status_writer(user_id, slug, status)`, the public face of `_set_passport_status`
+  (origin `STATUS_ORIGIN`, `background:project_status`): it reads the project (none, or a failed read: logged, nothing
+  written), writes the line in the live `state.md` and the snapshot only when it differs, and leaves a Passport with no
+  status line yet (never folded) alone; a failure is logged, never raised. The kernel's status mirror is its caller.
+- **Not built here.** The coaching class in the moment filters waits for the PR that ships the first card written for
+  a coaching type (COACHING_PLATFORM_RFC §13.1, P4 row).
 
 ## Invariants and traps
 

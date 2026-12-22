@@ -13,6 +13,7 @@ Public interface:
     PauseSpan(...)                              a parsed span
     registered_break_kinds(vocabulary)          id -> BreakKind: the kernel's two and the type's own
     parse_span(entry_id, fields, kinds)         PauseSpan, or the reason it is refused
+    spans_of(values, kinds)                     the spans of `pauses` values that parse (a refused one is skipped)
     overlap(span, others)                       the id of a span it overlaps, or None
     span_end(span)                              the first day it no longer covers (None: open)
 """
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Iterable, Mapping, Optional, Union
+from typing import Any, Iterable, Mapping, Optional, Tuple, Union
 
 from .extension.vocabulary import BreakKind, Vocabulary
 from .kernel_vocabulary import KERNEL_BREAK_KIND_SPECS
@@ -79,6 +80,17 @@ def parse_span(entry_id: str, fields: Mapping[str, Any], kinds: Mapping[str, Bre
             return "a span ends after its start (its end is the first active day)"
     return PauseSpan(id=entry_id, start=start, break_kind=kind_id, practice=practice, contact=contact,
                      span_kind=span_kind, resumes_on=resumes_on, ended_on=ended_on)
+
+
+def spans_of(values: Iterable[Any], kinds: Mapping[str, BreakKind]) -> Tuple[PauseSpan, ...]:
+    """The spans of the `pauses` values in force (`ValueRecord`s: key and fields); one that no longer parses (a kind
+    since unregistered) is skipped, as the write would refuse it."""
+    spans = []
+    for value in values:
+        span = parse_span(value.key or "", value.fields, kinds)
+        if isinstance(span, PauseSpan):
+            spans.append(span)
+    return tuple(spans)
 
 
 def span_end(span: PauseSpan) -> Optional[date]:

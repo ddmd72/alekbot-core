@@ -17,7 +17,7 @@ message. The store the records will live in is built, and so is the one tool the
 names the step it belongs to and its reason, a value the code reads is not written twice by one step on one day unless
 it corrects the first, intake cannot end while a belief it places is left open, and a turn run again on another
 provider does not write twice. A sitting left open is closed once its day has ended, when the programme's next run
-starts; opening and closing sittings comes with the first type, which is what opens them. Only the tests run all this,
+starts; opening and closing sittings comes with the first type, which is what opens them. Once a day, at the time the client chose, the kernel picks the day's one message (a welcome back after a pause, the one note of a long pause, a small practice the pause allows, a smaller practice after a quiet spell, one comeback line after a week of silence, or the day's practice) and starts it in the project's channel, never more messages a day than the client agreed across all their programmes; a project's reminder made before a pause waits until the pause is over, and the project's status line follows the programme's. Only the tests run all this,
 on a toy type made for the tests; no project uses it until the switch that turns the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
 read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;

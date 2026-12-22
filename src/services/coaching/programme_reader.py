@@ -19,23 +19,22 @@ from dataclasses import replace
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from ...domain.coaching.breaks import PauseSpan, parse_span, registered_break_kinds
+from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_of
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.services import TypeServices
 from ...domain.coaching.extension.steps import ChecklistKind
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import (BOUND_FOR, INTAKE, PAUSES, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind,
-                                      RecordKind)
+from ...domain.coaching.names import BOUND_FOR, INTAKE, PAUSES, RecordKind
 from ...domain.coaching.records import EpochRecord, EvidenceRecord, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
 from ...domain.coaching.summary import SummaryInput
 from ...domain.coaching.switches import Switches
-from ...domain.coaching.write_rules import line_ids
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .next_line import next_line
 
 TYPE_FACTS = "type_facts"
 
@@ -90,13 +89,7 @@ class ProgrammeReader:
 
     @staticmethod
     def _spans(pauses: Any, d: TypeDescriptor) -> Tuple[PauseSpan, ...]:
-        kinds = registered_break_kinds(d.vocabulary)
-        spans = []
-        for value in pauses:
-            span = parse_span(value.key or "", value.fields, kinds)
-            if isinstance(span, PauseSpan):
-                spans.append(span)
-        return tuple(spans)
+        return spans_of(pauses, registered_break_kinds(d.vocabulary))
 
     async def _with_type_facts(self, facts: Facts, package: str, day: date, user_id: str, slug: str) -> Facts:
         services = self._services.get(package)
@@ -115,25 +108,8 @@ class ProgrammeReader:
 
     async def _next_line(self, user_id: str, slug: str, facts: Facts,
                          pointer: Optional[str]) -> Tuple[Optional[Tuple[str, Mapping[str, Any]]], bool]:
-        """The next line (id and fields) while a unit is in progress: a unit plan in force and a unit with no result
-        for its attempt."""
-        plan, unit = facts.value(UNIT_PLAN_ATTR), facts.value(UNIT)
-        if plan is None or unit is None:
-            return None, False
-        result = facts.value(UNIT_RESULT)
-        unit_id, attempt = str(unit.fields.get("id")), unit.fields.get("attempt")
-        if result is not None and result.fields.get("unit") == unit_id and result.fields.get("attempt") == attempt:
-            return None, False
-        if not pointer:
-            return None, True
-        versions = (await self._store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit_id)).records
-        record = next((p for p in versions if p.envelope.id == plan.fields.get("plan")), None)
-        if record is None:
-            return None, True
-        ids = line_ids(record.for_, record.outline)
-        if pointer not in ids:
-            return None, True
-        return (pointer, dict(record.outline[ids.index(pointer)])), True
+        """The next line (id and fields) while a unit is in progress (`next_line.next_line`)."""
+        return await next_line(self._store, user_id, slug, facts, pointer)
 
     async def _epoch(self, user_id: str, slug: str, floor: date) -> Optional[str]:
         epochs = [r for r in (await self._store.records_on(user_id, slug, RecordKind.EPOCH, floor)).records

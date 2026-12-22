@@ -52,6 +52,9 @@ Pack shape (unknown keys refused)::
                                        # (`ProjectPackages.registered_coaching_types`)
     mode_owner: coaching               # optional, a coaching type only: the programme keeps the project's mode, so
                                        # `$project mode` and the specialist's mode proposal refuse to change it
+    status_owner: coaching             # optional, a coaching type only: the programme keeps the Passport's status
+                                       # line (its mirror, COACHING_PLATFORM_RFC §5.4.5), so the fold carries it
+                                       # through and refuses a status of its own; the owner's close still sets it
 
 A pack's registry may carry its type's rules for the line (`rules`, `project_template.LedgerRules`): the template loader
 resolves the name the pack's `template.yaml` gives (with the pack's `code`) before the pack reaches `parse_type_pack`,
@@ -148,6 +151,7 @@ class TypePack:
     close_statuses: Tuple[str, ...] = ()
     coaching: bool = False                 # a coaching type (module docstring, pack shape)
     mode_owner: Optional[str] = None       # `COACHING_CLASS` when the programme keeps the project's mode
+    status_owner: Optional[str] = None     # `COACHING_CLASS` when the programme keeps the Passport's status line
 
     def fixed_prefix(self, kind: str) -> Optional[str]:
         """The fixed prefix of a catalogue kind, suggested or retired; None for any other kind."""
@@ -209,7 +213,8 @@ def parse_type_pack(raw: Any) -> TypePack:
     top = _mapping(raw, "pack")
     _known(top, "pack", required=("type", "max_chars", "status_values"),
            optional=("brief_heading", "has_due", "sections", "log_tags", "ledgers", "catalogues", "notes_folder",
-                     "retired_catalogues", "start_modules", "close_statuses", "coaching", "mode_owner"))
+                     "retired_catalogues", "start_modules", "close_statuses", "coaching", "mode_owner",
+                     "status_owner"))
     try:
         project_type = ProjectType(top["type"])
     except ValueError:
@@ -236,6 +241,9 @@ def parse_type_pack(raw: Any) -> TypePack:
     mode_owner = top.get("mode_owner")
     if mode_owner is not None and (mode_owner != COACHING_CLASS or not coaching):
         raise TemplateError(f"pack.mode_owner: only {COACHING_CLASS!r}, on a pack that says coaching: true")
+    status_owner = top.get("status_owner")
+    if status_owner is not None and (status_owner != COACHING_CLASS or not coaching):
+        raise TemplateError(f"pack.status_owner: only {COACHING_CLASS!r}, on a pack that says coaching: true")
     return TypePack(
         project_type=project_type, max_chars=_positive(top["max_chars"], "pack.max_chars"),
         status_values=status_values, close_statuses=close_statuses,
@@ -247,7 +255,7 @@ def parse_type_pack(raw: Any) -> TypePack:
                       for i, entry in enumerate(_list(top.get("ledgers", []), "pack.ledgers"))),
         catalogues=catalogues, notes_folder=notes, retired_catalogues=retired,
         start_modules=_start_modules(top.get("start_modules", []), "pack.start_modules"),
-        coaching=coaching, mode_owner=mode_owner)
+        coaching=coaching, mode_owner=mode_owner, status_owner=status_owner)
 
 
 def _catalogue_prefixes(raw: Any, where: str) -> Dict[str, str]:
@@ -355,6 +363,8 @@ def compose_template(name: str, pack: TypePack, modules: Sequence[ModuleAttachme
     }
     if pack.close_statuses:
         mapping["close_statuses"] = list(pack.close_statuses)
+    if pack.status_owner is not None:
+        mapping["status_owner"] = pack.status_owner
     if pack.notes_folder is not None:
         mapping["notes_folder"] = pack.notes_folder
     if settings:

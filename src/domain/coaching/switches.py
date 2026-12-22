@@ -6,8 +6,10 @@ a text never holds a number that can drift). A type's overrides are a Python map
 (`POLICY_OVERRIDES`), applied once at startup by `resolve`, which refuses an unknown name (`dataclasses.replace`).
 
 A switch lands with its reader. The ones here are read by the kernel's pure rules today; the concept's others
-(PP-1 to PP-7 for the return, PP-13's count, `review.due`, PP-27, PP-31, ...) land with the PRs that read them, with
-the concept's defaults (P13, P19, P21, P22).
+(PP-1 to PP-7 for the return, `review.due`, PP-27, PP-31, ...) land with the PRs that read them, with the concept's
+defaults (P19, P21, P22); PP-13's count landed with the day plan's scheduling question (P13). `contacts.limit_one`
+(PP-33) is a text switch: it lands with the kernel text that names it; the day plan's re-ask under a limit of one is
+code's own and reads the client's limit, not a switch.
 """
 from __future__ import annotations
 
@@ -29,6 +31,8 @@ class Switches:
     day_ladder: Tuple[int, int] = _switch((2, 7), "day.ladder", CODE)        # smaller from day 2, the comeback on 7
     day_daily_message: str = _switch(DailyMessage.ON.value, "day.daily_message", CODE)       # PP-40: on · lighter · off
     pause_open_message_days: int = _switch(30, "pause.open_message", CODE)  # PP-9's note, start + 30 days
+    # PP-13: the scheduling question after this many agreed sitting days missed in a row, once per gap (§5.4.6).
+    sittings_missed_question: int = _switch(2, "sittings.missed_question", CODE)
 
 
 def resolve(overrides: Mapping[str, Any]) -> Switches:

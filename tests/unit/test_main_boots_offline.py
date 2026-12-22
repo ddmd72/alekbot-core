@@ -137,6 +137,8 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     # no slice registers, so a type's registration does not move these rows.
     "owner_inbox_prepare": {"user_id": "u1", "item_id": "i1"},
     "owner_inbox_process": {"user_id": "u1", "type_id": "no_such_type"},
+    # One programme's day as `DayTickTask` enqueues it (COACHING_PLATFORM_RFC §5.4.1).
+    "coaching_day": {"user_id": "u1", "account_id": "a1", "slug": "demo-project", "day": "2026-10-23"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -175,6 +177,9 @@ MATRIX: Dict[str, Expect] = {
                                      log="[Reconnect] sweep {'candidates': 0, 'notices': 0, 'errors': 0}"),
     "start_daily_email_review": Expect(200, {"failed": 0, "started": 0}),
     "start_drive_sync": Expect(200, {"alerts": 0, "candidates": 0, "continuing": 0, "enqueued": 0, "errors": 0, "notices": 0, "skipped": 0}),
+    # The coaching day tick (COACHING_PLATFORM_RFC §5.4.1, P13): no coaching type is registered, so it answers at once
+    # and reads nothing.
+    "coaching_day_tick": Expect(200, {"skipped": "no_coaching_type"}),
     "start_email_indexing": Expect(200, {"skipped": 1, "started": 0},
                                    log="[EmailIndexing] start_indexing_for_eligible_users: started=0, skipped=1"),
     # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): the live hourly job still posts it (RETIRED_SCHEDULER_BODIES);
@@ -241,6 +246,8 @@ MATRIX: Dict[str, Expect] = {
                                 log="[TutorCallReview] u1/demo-project: the project is gone or closed; nothing run"),
     # The owner inbox's steps on an empty inbox (VOICE_NOTES_RFC §9.5): no item to prepare; a run of a type that is not
     # registered is refused by the service (the run names the type in its errors), never a 501.
+    # The coaching day task (P13): no coaching type is registered, so it posts nothing and touches no claim.
+    "coaching_day": Expect(200, {"skipped": "no_coaching_type"}),
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
     "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),

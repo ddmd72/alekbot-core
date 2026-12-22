@@ -51,6 +51,10 @@ record about to be stored), after a close's writes (where the voice tutor's bind
 reopen's writes; a refusal it answers stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason) and is logged and
 ignored at a create and a close; the no-op default does nothing and refuses nothing.
 
+The Passport's `status:` line has one writer, `passport_status_writer(user_id, slug, status)` (public: the coaching
+kernel's status mirror writes a coaching project's computed status through it, COACHING_PLATFORM_RFC §5.4.5, §5.7); a
+close and a reopen write through the same code, stamped as the close's.
+
 A project of a coaching type whose programme is not registered (`ProjectPackages.coaching_refusal`, COACHING_PLATFORM_RFC
 §5.7) is refused at creation (`PROJECT_CREATE_REFUSED`) and at reopen (`PROJECT_REOPEN_REFUSED`), before anything is
 written; `$project mode` refuses to change the mode of a project whose programme keeps it (`mode_refusal`).
@@ -105,6 +109,7 @@ from ..domain.project_files import (
     ATTACH_ORIGIN,
     CLOSE_ORIGIN,
     CREATE_ORIGIN,
+    STATUS_ORIGIN,
     creation_files,
     creation_modules,
     insert_module_sections,
@@ -449,9 +454,32 @@ class ProjectCommandService:
             logger.error("[ProjectCommand] inbox of %s for %s not cleared at the close", slug, user_id[:8],
                          exc_info=True)
 
-    async def _set_passport_status(self, user_id: str, project: Project, status: str) -> None:
+    async def passport_status_writer(self, user_id: str, slug: str, status: str) -> None:
+        """The public Passport writer (module docstring; COACHING_PLATFORM_RFC §5.7): the `status:` line of the Passport
+        of `slug` set to `status`, in the live `state.md` and in the generation's snapshot, stamped `STATUS_ORIGIN`.
+        Nothing for no such project; a Passport that already says `status`, or has no status line yet, is left as it
+        is. Never refuses: a failed read or write is logged."""
+        try:
+            project = await self._store.get_project(user_id, slug)
+        except Exception as e:
+            logger.error("[ProjectCommand] %s of %s: status %s not written, the project was not read: %s", slug,
+                         user_id[:8], status, e, exc_info=True)
+            return
+        if project is None:
+            logger.warning("[ProjectCommand] %s of %s: status %s not written, no such project", slug, user_id[:8],
+                           status)
+            return
+        try:
+            await self._set_passport_status(user_id, project, status, origin=STATUS_ORIGIN, fold_prefix="status")
+        except Exception as e:
+            logger.error("[ProjectCommand] %s of %s: status %s not written: %s", slug, user_id[:8], status, e,
+                         exc_info=True)
+
+    async def _set_passport_status(self, user_id: str, project: Project, status: str, *, origin: str = CLOSE_ORIGIN,
+                                   fold_prefix: str = "close") -> None:
         """The `status:` line of the Passport in the live `state.md` and in the generation's snapshot set to `status`
-        (one retry on a conflict). Never refuses: a failure is logged, and the record holds the close either way."""
+        (one retry on a conflict), stamped `origin` (a close's or a reopen's by default). Never refuses: a failure is
+        logged, and the record holds the close either way."""
         try:
             template = self._packages.compose(project.slug, project.template,
                                               [(m.name, m.composition_params()) for m in project.modules])
@@ -460,7 +488,7 @@ class ProjectCommandService:
                            e)
             return
         path = project_folder(project.slug) + STATE_FILE
-        fold_id = f"close:{self._new_id()}"
+        fold_id = f"{fold_prefix}:{self._new_id()}"
         for attempt in range(2):
             try:
                 blob = await self._workspace_store.read(user_id, path)
@@ -470,7 +498,7 @@ class ProjectCommandService:
             if new is None:
                 break
             try:
-                await self._workspace.replace_background(user_id, path, new, origin=CLOSE_ORIGIN, fold_id=fold_id,
+                await self._workspace.replace_background(user_id, path, new, origin=origin, fold_id=fold_id,
                                                          expected_generation=blob.entry.generation)
                 break
             except WorkspaceConflict:
