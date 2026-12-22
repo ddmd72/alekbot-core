@@ -2,9 +2,11 @@
 which kind a milestone gates, and plan_check's exit once a version closed the cycle. The write path's cases (the
 pending check at each milestone, I7, `under_check`) run through the write tool in `test_coaching_write_service.py`;
 these are the rules no write reaches on its own. Records are invented."""
-from src.domain.coaching.plan_check import CheckState, answered_exit, milestone_kind
+from dataclasses import replace
+
+from src.domain.coaching.plan_check import CheckLog, CheckState, answered_exit, gate_of, milestone_kind
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import value
+from tests.support.coaching_store_kit import plan, value
 
 D = toy.descriptor()
 
@@ -26,3 +28,28 @@ def test_plan_checks_exit_is_the_version_that_came_into_force_after_the_pending_
     assert answered_exit(CheckState(), D, None) is None
     unknown = CheckState(value=value("val-3", "plan_check", {"status": "pending", "milestone": "toy:gone"}))
     assert answered_exit(unknown, D, later) is None
+
+
+def _derived(id: str, source: str, minute: int, kind: str = "programme_plan"):
+    """A version of another frame than `plan`'s: the source's first check is not its scope, only its parent's."""
+    return replace(plan(id, minute=minute), derived_from=source, plan_kind=kind, for_="toy:other_frame")
+
+
+def _pending(id: str, checked: str, minute: int):
+    return value(id, "plan_check", {"status": "pending", "plan": checked, "version": 1, "milestone": "first_plan"},
+                 minute=minute, by="plan")
+
+
+def test_the_parent_rule_walks_to_the_nearest_checked_version_of_the_kind_and_a_loop_ends_the_walk():
+    """No stored version derives from a later one, but a walk over what was read must still end."""
+    looped = {"plan-1": _derived("plan-1", "plan-2", 1), "plan-2": _derived("plan-2", "plan-1", 2)}
+    assert gate_of(CheckLog(D, (), looped, {}), looped["plan-1"]) is None
+    chain = {"plan-1": plan("plan-1", minute=1), "plan-2": _derived("plan-2", "plan-1", 3),
+             "plan-3": _derived("plan-3", "plan-2", 5)}
+    held = CheckLog(D, (_pending("val-1", "plan-1", 2),), chain, {})
+    assert gate_of(held, chain["plan-3"]) == "plan-1"                       # two steps up, not passed
+    passed = replace(held, forced={"programme_plan": (value("val-2", "programme_plan", {"plan": "plan-2"},
+                                                            minute=4, by="plan"),)})
+    assert gate_of(passed, chain["plan-3"]) is None                          # plan-2, derived from plan-1, passed it
+    other_kind = {**chain, "plan-2": _derived("plan-2", "plan-1", 3, kind="unit_plan")}
+    assert gate_of(replace(held, plans=other_kind), other_kind["plan-3"]) is None   # the walk stays in its kind

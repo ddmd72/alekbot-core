@@ -538,7 +538,7 @@ def _into_force(ctx: WriteContext, reads: CommitReads, plan: PlanRecord, why: st
         if problem:
             return problem
     elif kind == PlanKind.UNIT_PLAN.value:
-        first = log.frame_check(_frame(reads, log))
+        first = log.frame_check(_frame(reads, log), (plan.envelope.on, plan.envelope.at))
         if first is not None:
             problem = second_unit_problem(in_force_of(UNIT_PLAN_ATTR), in_force_of(UNIT), plan.for_)
             if problem:
@@ -644,7 +644,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                           outline=outline, text=text, derived_from=derived_from, cites=cites)
         records: List[Any] = [plan]
         tail = ""
-        held = milestones_at_save(log, kind, for_, version, lambda a: reads.doc(DocName(a)), ctx.pre.holding,
+        held = milestones_at_save(log, plan, lambda a: reads.doc(DocName(a)), ctx.pre.holding,
                                   ctx.pre.triggers, _frame(reads, log))
         pending: Optional[ValueRecord] = None
         if held:                # code's record, written beside the plan by the call's step
