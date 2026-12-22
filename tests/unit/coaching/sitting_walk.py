@@ -54,6 +54,7 @@ class Walk:
         self.evidence: List[EvidenceRecord] = []
         self.plans: List[PlanRecord] = []
         self.spans: List[PauseSpan] = []
+        self.unclaimed: Dict[int, Set[str]] = {}        # by day: the sides shown while no sitting of the day was open
         self.unit, self.attempt = 0, 0
         self.pointer: Optional[PointerMark] = None
         self.plan("unit", 3)
@@ -196,18 +197,20 @@ class Walk:
     def _new(self, at: NewSitting, line: SittingLine, on: int, stored: bool = True) -> SittingRecord:
         env = self._env(at.key, "sitting", on)
         record = SittingRecord(env, SESSION, at.seq, line, "chat", self._date(on), self._date(), env.at)
-        self.books[at.key] = _Book(line, on, order=self.minute)
+        # The day's evidence nobody had yet is its own (§5.3.2): the coach may have written it before opening.
+        self.books[at.key] = _Book(line, on, sides=self.unclaimed.pop(on, set()), order=self.minute)
         if stored:
             self.sittings[at.key] = record
         return record
 
     def _show(self, side: str) -> None:
-        """Evidence of `side`, and in the books of the sitting open now."""
+        """Evidence of `side`, and in the books of the sitting open now, or kept for the day's next one."""
         env = self._env(f"ev-{len(self.evidence) + 1}", "evidence")
         self.evidence.append(EvidenceRecord(env, "toy:drill", {"side": side}, EvidenceSource("turn")))
-        for key, s in self.sittings.items():
-            if s.status is SittingStatus.OPEN and s.performed_on == self._date():
-                self.books[key].sides.add(side)
+        open_today = [k for k, s in self.sittings.items()
+                      if s.status is SittingStatus.OPEN and s.performed_on == self._date()]
+        for sides in [self.books[k].sides for k in open_today] or [self.unclaimed.setdefault(self.day, set())]:
+            sides.add(side)
 
     def _report(self, yes: bool, name: int) -> Dict[str, Any]:
         """What the coach reports: the client's yes, the line to take next."""

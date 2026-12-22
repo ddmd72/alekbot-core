@@ -1,0 +1,141 @@
+"""The world of the lesson's tests (COACHING_PLATFORM_RFC §5.6.2): a Learning course as it runs once the type is
+registered. The kernel's hooks and Learning's own are the ones composition joins, over the store kit, the project store,
+the words ledger and an in-memory workspace, so a test sends what the tutor's model sends and reads what is stored. The
+descriptor is the shipped one with the owed step texts taken as written; `COACHING_TYPES` stays empty, so none of this
+runs live. Every value is a marker."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from src.composition.coaching_setup import (ServicesDeps, build_words_ledger, coaching_kernel, learning_lessons,
+                                            learning_run_hooks, learning_services)
+from src.domain.coaching.records import ProgrammeRoot
+from src.domain.coaching_hooks import ProjectRun, ProjectView, RunStart, joined_run_hooks
+from src.domain.llm import ToolCall
+from src.domain.local_time import local_date
+from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.infrastructure.delegation_engine import ToolResult
+from src.infrastructure.project_catalogue_tools import make_record_handler
+from src.infrastructure.workspace_tools import WorkspaceSession
+from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, CoachingStoreKit
+from tests.unit.coaching.write_world import DAY, ZONE, Clock, item
+from tests.unit.coaching_types.learning.test_learning_records import LEARNING, REGISTRY
+from tests.unit.services.test_workspace_service_catalogue_record import SETTING
+from tests.unit.services.test_workspace_service_catalogue_record import World as HostWorld
+
+from src.adapters.firestore_coaching_store import FirestoreCoachingStore
+from src.domain.coaching.store_schema import StoreSchema
+
+EVENING = datetime(2027, 3, 8, 17, 0, tzinfo=timezone.utc)      # 18:00 in Berlin, on DAY
+TYPED = "Línea uno de prueba. Línea dos de prueba. Línea tres de prueba."
+LINES = ({"items": ["G01", "G02", "G03"], "can_dos": ["CD001"]}, {"items": ["G04", "G05"]}, {"what": "Toy line three"})
+
+
+class Turn:
+    """One run of the learner's turn: the two tools' calls, answered as the model reads them."""
+
+    def __init__(self, world: "LessonWorld", start: RunStart) -> None:
+        self.world, self.start = world, start
+
+    @property
+    def note(self) -> str:
+        return "\n".join(self.start.summary)
+
+    async def tool(self, **args: Any) -> ToolResult:
+        return await self.start.handlers["learner_record"](ToolCall(name="learner_record", args=args))
+
+    async def lesson(self, action: str = "", **args: Any) -> ToolResult:
+        return await self.tool(op="lesson", action=action, **args)
+
+    async def coaching(self, step: str, *records: Mapping[str, Any]) -> ToolResult:
+        return await self.start.handlers["coaching"](ToolCall(name="coaching", args={"step": step,
+                                                                                    "records": list(records)}))
+
+
+class LessonWorld:
+    def __init__(self, kit_db: Any) -> None:
+        self.kit = CoachingStoreKit(kit_db)
+        self.store = FirestoreCoachingStore(self.kit.db, PROJECTS, CLIENT_DAYS, StoreSchema.of([LEARNING]),
+                                            meter=self.kit.meter)
+        self.clock, self.host = Clock(EVENING), HostWorld()
+        self.words = build_words_ledger(self.host.store, self.host.guard)
+        services = learning_services(ServicesDeps(self.host.projects, self.host.store, self.host.guard))
+        self.kernel = coaching_kernel(REGISTRY, self.store, {"learning": services}, clock=self.clock)
+        self.hooks = joined_run_hooks(self.kernel.hooks, learning_run_hooks(
+            self.words, None, learning_lessons(REGISTRY, self.kernel.sittings)))
+        self.session = WorkspaceSession()
+        self.view: Optional[ProjectView] = None
+        self.turns = 0
+
+    async def begin(self, lines: Sequence[Mapping[str, Any]] = LINES, *, bound_for: str = "unit_plan") -> "LessonWorld":
+        """The course begun, with a unit plan of `lines` in force (none: no unit plan yet)."""
+        await self.host.sessions.create_project(USER, SLUG, "learning", SETTING)
+        template = await self.host.guard.catalogues(USER, SLUG)
+        self.view = ProjectView(slug=SLUG, project_type="learning", registries=template.registries())
+        await self.store.create_root(USER, SLUG, ProgrammeRoot(package="learning", form_version=1, created_at=EVENING,
+                                                               start_on=DAY))
+        turn = await self.turn()
+        await self.wrote(turn.coaching("start", item("set", attribute="bound_for", value=bound_for)))
+        if lines:
+            await self.plan(lines)
+        await self.wrote(turn.tool(kind="block", op="add", topic="Topic one", name="Block one"))
+        return self
+
+    async def plan(self, lines: Sequence[Mapping[str, Any]], unit: str = "u1") -> None:
+        turn = await self.turn()
+        await self.wrote(turn.coaching("unit_plan", item("plan", kind="unit_plan", for_=unit, outline=list(lines),
+                                                         in_force=True, why="correction: the plan of the unit")))
+
+    @staticmethod
+    async def wrote(call: Any) -> ToolResult:
+        result = await call
+        assert not result.failed, result.result_str
+        return result
+
+    async def turn(self, text: str = TYPED, *, spoken: bool = False, again: bool = False, learner: bool = True,
+                   origin: str = "chat", context: Optional[Mapping[str, Any]] = None) -> Turn:
+        """The learner's next turn (`again`: the same turn run again on another provider)."""
+        self.turns += not again
+        given: Dict[str, Any] = {TURN_ID_CONTEXT_KEY: f"t-{self.turns}", **(context or {}),
+                                 "current_message_parts": [SimpleNamespace(text=text)]}
+        if spoken:
+            given[SPOKEN_TURN_KEY] = True
+        call = self.host.call(origin=origin, tools={"learner_record"})
+
+        def record(write: Any) -> Any:
+            async def bound(name: str, args: Any) -> Any:
+                return await write(call.__class__(**{**call.__dict__, "user_id": USER}), SLUG, name, args, self.today())
+            return make_record_handler(bound, self.session)
+
+        run = ProjectRun(user_id=USER, owner_present=learner, context=given, record=record, zone=ZONE,
+                         run_origin=origin, generation=1)
+        return Turn(self, await self.hooks.run_start(self.view, run))
+
+    def today(self) -> date:
+        """The host's day: the learner's local date."""
+        return local_date(self.clock.now.timestamp(), ZONE)
+
+    def night(self, days: int = 1) -> None:
+        """The same hour, `days` later."""
+        self.clock.now = EVENING + timedelta(days=(self.clock.now - EVENING).days + days)
+
+    async def phrase(self, turn: Turn, text: str, **args: Any) -> ToolResult:
+        return await turn.tool(kind="word", op="add", word=text, block="B1", **args)
+
+    def lessons(self) -> List[dict]:
+        """The lessons as stored, oldest first."""
+        return [doc for _, doc in sorted(self.kit.raw("coaching_sittings").items())]
+
+    def next_line(self) -> Optional[str]:
+        return self.kit.raw("coaching_current")["_pointer"]["line"]
+
+    def evidence(self) -> List[dict]:
+        return [doc for _, doc in sorted(self.kit.raw("coaching_evidence").items())]
+
+
+def verdict(item_id: str, mark: str = "right", quote: str = "Línea uno", **extra: Any) -> Dict[str, Any]:
+    return {"kind": "learning:verdict", "quote": quote,
+            "fields": {"item": item_id, "skill": "writing", "verdict": mark}, **extra}

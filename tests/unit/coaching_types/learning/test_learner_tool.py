@@ -389,3 +389,72 @@ def test_learnings_hook_2_declares_learner_record_only_with_its_registries_and_i
     assert declaration == build_learner_record_declaration(registries)
     assert learning_run_hooks(None, None).project_tools(learning) == ()
     assert learning_run_hooks(words, None).project_tools(ProjectView(slug="shed", project_type="goal")) == ()
+
+
+# --- the lesson: part of the tool only once Learning is a registered coaching type ----------------------------------
+
+def _with_a_lesson():
+    from src.domain.coaching_types.learning.boxes import LESSON
+    from tests.unit.coaching_types.learning.test_learning_records import LEARNING
+    taken = LEARNING.box(LESSON).evidence_kinds
+    kinds = tuple(k for k in LEARNING.vocabulary.evidence_kinds if k.id in taken)
+    return build_learner_record_declaration(_learning_registries(), kinds), kinds
+
+
+def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it_was():
+    from src.domain.coaching_types.learning.lesson_texts import LESSON_DESCRIPTION, LESSON_PARAMS
+    plain = build_learner_record_declaration(_learning_registries())
+    course, _ = _with_a_lesson()
+    before, props = plain["parameters"]["properties"], course["parameters"]["properties"]
+    assert course["description"] == plain["description"] + LESSON_DESCRIPTION
+    assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
+    added = {"action", "evidence", "line_ran", "line", "homework", "next_line", "day", "why"}
+    assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
+    assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records"})
+    assert before["records"]["items"]["properties"] == {n: p for n, p in before.items() if n != "records"}
+    assert set(props["records"]["items"]["properties"]) == set(props) - {"records"}     # described once: see below
+    assert props["action"]["enum"] == ["open", "record", "close", "report"]
+    assert props["line_ran"]["enum"] == ["yes", "cut_short"]
+
+
+def test_a_lessons_answer_takes_the_boxs_kinds_and_their_fields_but_the_one_code_fills():
+    course, kinds = _with_a_lesson()
+    answer = course["parameters"]["properties"]["evidence"]["items"]
+    assert answer["properties"]["kind"]["enum"] == [k.id for k in kinds] and answer["required"] == ["kind"]
+    fields = answer["properties"]["fields"]["properties"]
+    assert set(fields) == {f.name for k in kinds for f in k.fields} - {"pack_version"}
+    assert fields["help"]["enum"] == ["alone", "with_help", "not_done"]
+
+
+def _described(schema):
+    """The paths of a schema that carry a description of their own."""
+    found = [()] if "description" in schema else []
+    for name, prop in schema.get("properties", {}).items():
+        found += [(name, *path) for path in _described(prop)]
+    return found + ([("[]", *path) for path in _described(schema["items"])] if "items" in schema else [])
+
+
+def test_a_course_describes_each_parameter_once_and_the_items_of_records_say_where():
+    from src.domain.coaching_types.learning.lesson_texts import RECORDS_ITEM_WITH_LESSON
+    course, _ = _with_a_lesson()
+    props = course["parameters"]["properties"]
+    item = props["records"]["items"]
+    assert _described(item) == [()] and item["description"] == RECORDS_ITEM_WITH_LESSON
+    assert "top-level parameters" in item["description"] and item["required"] == ["op"]
+    assert set(item["properties"]) == set(props) - {"records"}
+    assert all(p.get("description") for p in props.values())                # each is described at the top level
+
+    def bare(schema):
+        kept = {k: v for k, v in schema.items() if k != "description"}
+        return {**kept, **({"properties": {n: bare(p) for n, p in kept["properties"].items()}} if "properties" in kept else {}),
+                **({"items": bare(kept["items"])} if "items" in kept else {})}
+
+    assert item["properties"] == {n: bare(p) for n, p in props.items() if n != "records"}      # the types and enums hold
+
+
+def test_the_spoken_note_of_a_project_without_a_course_is_byte_for_byte_what_it_was():
+    from hashlib import sha256
+    from src.domain.coaching_types.learning.learner_record_texts import SPOKEN_TURN_ASK, SPOKEN_TURN_NOTE
+    assert SPOKEN_TURN_NOTE.endswith(SPOKEN_TURN_ASK) and "ask the learner to type a short answer" in SPOKEN_TURN_ASK
+    assert sha256(SPOKEN_TURN_NOTE.encode()).hexdigest() == (
+        "a7eff9feabbe8f80b9c94941397ead8660fa629f8fdbcaf394cab4f5b33eab06")

@@ -2,6 +2,7 @@
 the toy type registered, over the store kit: a span written through the coaching tool moves the status mirror through
 the host's Passport writer (the write service's `on_spans`), and the workspace serves `client/` pages for a registered
 type's programme and none while no type is registered. Every value is invented."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -80,3 +81,75 @@ def test_without_a_workspace_store_or_the_projects_there_is_no_words_ledger():
     from src.composition.coaching_setup import build_words_ledger
     assert build_words_ledger(None, object()) is None
     assert build_words_ledger(InMemoryWorkspaceStore(), None) is None
+
+
+def test_the_lesson_is_no_part_of_learnings_tool_until_the_type_is_registered():
+    from src.composition.coaching_setup import learning_lessons, learning_run_hooks
+    from tests.unit.coaching_types.learning.test_learner_tool import _learning_registries
+    from tests.unit.coaching_types.learning.test_learning_records import REGISTRY as WITH_LEARNING
+    learning = ProjectView(slug=SLUG, project_type="learning", registries=_learning_registries())
+    assert learning_lessons(CoachingRegistry.build([]), object()) is None
+    assert learning_lessons(REGISTRY, object()) is None                     # another type's registration
+    [before] = learning_run_hooks(object(), None).project_tools(learning)
+    [dark] = learning_run_hooks(object(), None, None).project_tools(learning)
+    assert before == dark and "lesson" not in dark["parameters"]["properties"]["op"]["enum"]
+    sittings = object()
+    parts = learning_lessons(WITH_LEARNING, sittings)
+    assert parts.sittings is sittings
+    [course] = learning_run_hooks(object(), None, parts).project_tools(learning)
+    assert "lesson" in course["parameters"]["properties"]["op"]["enum"]
+    assert learning_run_hooks(object(), None, parts).project_tools(ProjectView(slug=SLUG, project_type="goal")) == ()
+
+
+async def test_a_learning_project_with_no_course_keeps_its_spoken_note_and_is_refused_a_lesson():
+    from src.composition.coaching_setup import learning_lessons, learning_run_hooks
+    from src.domain.coaching_types.learning.learner_record_texts import SPOKEN_TURN_NOTE
+    from src.domain.coaching_types.learning.lesson_texts import REASON_NO_COURSE
+    from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+    from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+    from tests.unit.coaching_types.learning.test_learning_records import REGISTRY as WITH_LEARNING
+    from tests.support.firestore_eval import EvalDb
+    world = LessonWorld(EvalDb)
+    await world.begin()
+    hooks = learning_run_hooks(world.words, None, learning_lessons(WITH_LEARNING, object()))
+    seen = []
+
+    def record(write):
+        seen.append(write)
+        return "bound"
+
+    start = await hooks.run_start(world.view, ProjectRun(user_id=USER, owner_present=True, record=record,
+                                                         context={SPOKEN_TURN_KEY: True}))
+    assert start.summary == (SPOKEN_TURN_NOTE,)
+    answer = await seen[0](world.host.call(tools={"learner_record"}), SLUG, "learner_record",
+                           {"op": "lesson", "action": "open"}, world.today())
+    assert answer.failed and REASON_NO_COURSE in answer.text and world.lessons() == []
+
+
+async def test_a_course_of_another_type_gets_no_lesson_desk_though_its_run_is_bound_to_a_programme():
+    from src.composition.coaching_setup import learning_lessons, learning_run_hooks
+    from src.domain.coaching_types.learning.lesson_texts import REASON_NO_COURSE
+    from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+    from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+    from tests.unit.coaching_types.learning.test_learning_records import REGISTRY as WITH_LEARNING
+    from tests.support.firestore_eval import EvalDb
+
+    class Reached(Exception):
+        """The desk asked the kernel something."""
+
+    class Sittings:
+        async def standing(self, run, box):
+            raise Reached
+
+    world = LessonWorld(EvalDb)
+    await world.begin()
+    seen = []
+    hooks = learning_run_hooks(world.words, None, learning_lessons(WITH_LEARNING, Sittings()))
+    for project_type in ("goal", "learning"):
+        await hooks.run_start(
+            replace(world.view, project_type=project_type),
+            ProjectRun(user_id=USER, owner_present=True, record=seen.append, context={SPOKEN_TURN_KEY: True},
+                       programme=SimpleNamespace(run=None, write=None)))
+    other, course = [await write(world.host.call(tools={"learner_record"}), SLUG, "learner_record",
+                                 {"op": "lesson", "action": "open"}, world.today()) for write in seen]
+    assert REASON_NO_COURSE in other.text and REASON_NO_COURSE not in course.text

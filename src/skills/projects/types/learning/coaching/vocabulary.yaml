@@ -116,23 +116,25 @@ evidence_kinds:
     sources: [turn_quote, file_quote]
     sources_by: {field: skill, speaking: [file_quote], writing: [turn_quote]}
     modalities: [typed]
-  # One attempt at a can-do; `prompt` is which of its prompts was given.
+  # One attempt at a can-do; `prompt` is which of its prompts was given. `help` says how it went: `alone`, managed unaided
+  # beyond what the can-do itself allows; `with_help`, managed with help; `not_done`, tried and not managed, even with
+  # help. A can-do that never came up, or a call never sent, has no attempt.
   - id: "learning:can_do_attempt"
     fields:
       - {name: can_do}
       - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
-      - {name: help, kind: enum, values: [alone, with_help]}
+      - {name: help, kind: enum, values: [alone, with_help, not_done]}
       - {name: prompt, kind: enum, values: [p1, p2, p3]}
       - {name: pack_version, kind: integer}
     sources: [turn, file_quote]
     sources_by: {field: skill, speaking: [file_quote], writing: [turn]}
     modalities: [typed]
-  # A step of a unit's task: run, or repeated on new material.
+  # A step of a unit's task: run, or repeated on new material; `help` as in an attempt.
   - id: "learning:task_step"
     fields:
       - {name: step, kind: enum, values: [run, repeat]}
       - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
-      - {name: help, kind: enum, values: [alone, with_help]}
+      - {name: help, kind: enum, values: [alone, with_help, not_done]}
       - {name: can_do}
       - {name: pack_version, kind: integer}
     sources: [turn, file_quote]

@@ -27,9 +27,9 @@ Public interface:
     COACHING_DAY_RUN_ORIGIN                       the run origin of the kernel's day run (`background:coaching_day`)
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
-               skills_loaded)
+               skills_loaded, programme)
                                                   the run hook 1 starts (hook 1)
-    RunStart(summary, cards, return_gap_days, handlers, finish)        hook 1's answer
+    RunStart(summary, cards, return_gap_days, handlers, finish, programme)        hook 1's answer
     RunEnd(skills_loaded)                         what the host tells `RunStart.finish` when the run ends
     ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
     joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
@@ -47,7 +47,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Iterable, Mapping, Optional, Tuple
@@ -101,7 +101,8 @@ class ProjectRun:
     reads them, COACHING_PLATFORM_RFC §5.3.7), and `seq` the turn's place in the project's session: the seq the store
     gives the next turn, read with the run's history (0: unknown). `skills_loaded` answers, at any moment of the run,
     the skills whose body the run itself has loaded so far (`use_skill`): the kernel's note on a write whose step's text
-    nobody read (§5.3.7) must not name one the coach loaded a call earlier."""
+    nobody read (§5.3.7) must not name one the coach loaded a call earlier. `programme` is what the kernel's part of hook 1
+    answered under the same name, for the type's part that runs after it (`joined_run_hooks`); the host gives none."""
 
     user_id: str
     owner_present: bool
@@ -114,6 +115,7 @@ class ProjectRun:
     serial: Optional[SerialBinding] = None
     seq: int = 0
     skills_loaded: Callable[[], Iterable[str]] = tuple
+    programme: Optional[Any] = None
 
 
 @dataclass(frozen=True)
@@ -137,13 +139,16 @@ class RunStart:
     a turn that ends with them, each in the system's voice, keyed and never stored), the cards the code-signal seam
     ranks, the owner's return gap in days (None: the host's), the type's handlers bound to this run, by tool
     name (a name the run's tools do not declare is never called), and `finish`, which the host awaits once when the
-    run ends, with what it ran (`RunEnd`); a failure there is logged by the host and changes nothing."""
+    run ends, with what it ran (`RunEnd`); a failure there is logged by the host and changes nothing. `programme` is the
+    coaching programme the kernel bound to the run (`domain/coaching/bound_programme.py`), None when the project has none
+    or its record could not be read; the host reads nothing in it."""
 
     summary: Tuple[str, ...] = ()
     cards: Tuple[CodeSignal, ...] = ()
     return_gap_days: Optional[int] = None
     handlers: Mapping[str, ToolHandler] = field(default_factory=dict)
     finish: RunFinish = _no_finish
+    programme: Optional[Any] = None
 
 
 RunStartHook = Callable[[ProjectView, ProjectRun], Awaitable[RunStart]]
@@ -173,15 +178,16 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
     """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
     declarations of `first`, then of `second`; hook 1 asks both, in that order, and joins their answers: the summary
     lines and the cards in order, the first return gap given, the handlers of both (`first`'s for a tool both
-    bind), and a `finish` that awaits both, in that order: a raising first one does not skip the second, and its error
-    reaches the host (which logs it) after the second ran."""
+    bind), the programme `first` bound (`second` is told of it as `ProjectRun.programme`), and a `finish` that awaits
+    both, in that order: a raising first one does not skip the second, and its error reaches the host (which logs it)
+    after the second ran."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         return tuple(first.project_tools(project)) + tuple(second.project_tools(project))
 
     async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
         a = await first.run_start(project, run)
-        b = await second.run_start(project, run)
+        b = await second.run_start(project, run if a.programme is None else replace(run, programme=a.programme))
         async def finish(end: RunEnd) -> None:
             # Both run, whatever the first does; its error is raised after the second ran, for the host to log.
             try:
@@ -191,7 +197,7 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
 
         return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
-                        handlers={**b.handlers, **a.handlers}, finish=finish)
+                        handlers={**b.handlers, **a.handlers}, finish=finish, programme=a.programme)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)
 

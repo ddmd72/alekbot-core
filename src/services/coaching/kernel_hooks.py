@@ -29,6 +29,8 @@ return (P19, P21).
 - **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
   history the run opened with nor what the run has loaded so far (`ProjectRun.skills_loaded`) is answered with a
   `Tool note:` naming the skill, once per step in a run; the write stands.
+- **The bound programme** (`RunStart.programme`): the run and that same write, for the type's own tools
+  (`bound_programme.py`), so what they record is counted and noted as the tool's; none in a run whose handler refuses.
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
   package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
   it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
@@ -56,6 +58,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set,
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
+from ...domain.coaching.bound_programme import BoundProgramme
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
 from ...domain.coaching.names import COMMON_TEXT, Modality
@@ -205,7 +208,7 @@ class KernelRunHooks:
             self._run_line(run, package, kind, summary, inp.skipped, tally, end)
 
         return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
-                        finish=finish)
+                        finish=finish, programme=BoundProgramme(coaching, write))
 
     def _unread_step(self, package: str, run: ProjectRun, step: str) -> str:
         """The note on a write by a step whose skill's text is not in this generation (§5.3.7 item 4): neither in the

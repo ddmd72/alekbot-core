@@ -275,6 +275,7 @@ value:learning:can_do.value alone
 value:learning:can_do.value not_done
 value:learning:can_do.value with_help
 value:learning:can_do_attempt.help alone
+value:learning:can_do_attempt.help not_done
 value:learning:can_do_attempt.help with_help
 value:learning:can_do_attempt.prompt p1
 value:learning:can_do_attempt.prompt p2
@@ -365,6 +366,7 @@ value:learning:stage.value learning-independent
 value:learning:stage.value learning-sentences
 value:learning:stage.value learning-words
 value:learning:task_step.help alone
+value:learning:task_step.help not_done
 value:learning:task_step.help with_help
 value:learning:task_step.skill listening
 value:learning:task_step.skill reading

@@ -150,3 +150,10 @@ async def test_what_the_learner_did_is_stored_with_its_skill_and_its_source(cour
     assert latest["learning:verdict"].source.kind == "turn_quote"
     label = await course.value("learning:item_label", "G06:writing", keyed=True)
     assert label.fields == {"next_check": DAY + timedelta(days=7)}                # a check is set before anything is known
+
+
+@pytest.mark.parametrize("kind, taken", [("learning:can_do_attempt", True), ("learning:task_step", True),
+                                         ("learning:sample", False)])
+def test_an_attempt_may_be_marked_as_not_managed_and_a_sample_may_not(kind, taken):
+    spec = next(k for k in LEARNING.vocabulary.evidence_kinds if k.id == kind)
+    assert ("not_done" in next(f for f in spec.fields if f.name == "help").values) is taken

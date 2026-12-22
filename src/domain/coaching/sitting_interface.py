@@ -8,22 +8,31 @@ bound to one run. An answer is a `SittingAnswer`, or a sentence saying why nothi
 passes on to the coach. What each call does to the open sitting, the pointer and the line is the table of
 `sittings.py`.
 
-This module holds one protocol and its answer's shape, waiving the one-public-class rule (RFC §4.1).
+Beside the four that change something, `standing` tells a type's opener where the course stands (the line that comes
+next, stamped with the plan it is of, which the type cannot do itself), `look` what an open sitting holds so far, and
+`feed` adds record fields to it while it is open: what a type's own ledger did in it is then on the record whoever
+closes it, a pause and the day's end too.
+
+This module holds one protocol and its answers' shapes, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     SittingAnswer(record, opened, view, pointer)
-    SittingInterface.open, .close, .report, .settle
+    SittingStanding(today, status, bound_for, sittings, pointer, lines) with .active, .open_now, .last, .next, .at(line)
+    SittingInterface.open, .close, .report, .settle, .standing, .look, .feed
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Mapping, Optional, Protocol, Tuple, Union
+from typing import Any, Callable, Mapping, Optional, Protocol, Tuple, Union
 
 from .extension.boxes import SittingView
+from .names import SittingStatus
 from .records import SittingLine, SittingRecord
 from .run import CoachingRun
+from .status import ProgrammeStatus
 from .store_calls import PointerMark
+from .write_rules import line_unit
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,49 @@ class SittingAnswer:
     pointer: Optional[PointerMark] = None
 
 
+@dataclass(frozen=True)
+class SittingStanding:
+    """Where a box stands on the run's client day `today`: the programme's `status` that day, the step it is
+    `bound_for` ("" before any), the box's `sittings` of the last weeks, oldest first, the `pointer`, and the `lines` of
+    the unit plan it stands in, in order (none before a unit plan was ever in force), with its `outline`, a line's
+    fields each, and `plan_day`, the client day that version was saved on (None with no plan)."""
+
+    today: date
+    status: str
+    bound_for: str = ""
+    sittings: Tuple[SittingRecord, ...] = ()
+    pointer: Optional[PointerMark] = None
+    lines: Tuple[str, ...] = ()
+    outline: Tuple[Mapping[str, Any], ...] = ()
+    plan_day: Optional[date] = None
+
+    @property
+    def active(self) -> bool:
+        return self.status == ProgrammeStatus.ACTIVE.value
+
+    @property
+    def open_now(self) -> Optional[SittingRecord]:
+        """Today's open sitting."""
+        return next((s for s in self.sittings
+                     if s.status is SittingStatus.OPEN and s.performed_on == self.today), None)
+
+    @property
+    def last(self) -> Optional[SittingRecord]:
+        """The latest sitting, whatever its day and status."""
+        return self.sittings[-1] if self.sittings else None
+
+    @property
+    def next(self) -> Optional[SittingLine]:
+        """The line that comes next, stamped; None when none is left, or no unit plan is in force."""
+        return self.at(self.pointer.line) if self.pointer is not None and self.pointer.line is not None else None
+
+    def at(self, line: str) -> Optional[SittingLine]:
+        """The line `line` of the plan the pointer stands in, stamped; None when that plan holds no such line."""
+        if self.pointer is None or line not in self.lines:
+            return None
+        return SittingLine(self.pointer.plan, self.pointer.version, line_unit(line), self.pointer.attempt, line)
+
+
 class SittingInterface(Protocol):
     async def open(self, run: CoachingRun, box: str, origin: str, line: Union[SittingLine, str],
                    performed_on: date) -> Union[SittingAnswer, str]:
@@ -50,9 +102,21 @@ class SittingInterface(Protocol):
 
     async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
                      record_fields: Mapping[str, Any], why: str, origin: str,
-                     line: Union[SittingLine, str]) -> Union[SittingAnswer, str]:
+                     line: Union[SittingLine, str], of_line: bool = False) -> Union[SittingAnswer, str]:
         """A client day's latest record of the box, amended, or closed while it is open; a new record of that day when
-        there is none; or why it is refused."""
+        there is none; or why it is refused. `of_line`: the report names its line, so only a record of `line` is
+        its own, and a day that has none of it gets a new one."""
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:
         """The sittings closed because their client day ended."""
+
+    async def standing(self, run: CoachingRun, box: str) -> SittingStanding:
+        """Where the box stands on the run's client day."""
+
+    async def look(self, run: CoachingRun, record: SittingRecord) -> SittingView:
+        """What the open sitting `record` holds now, as its rule would see it."""
+
+    async def feed(self, run: CoachingRun, box: str,
+                   add: Callable[[Mapping[str, Any]], Mapping[str, Any]]) -> Union[SittingAnswer, str]:
+        """The box's open record with the fields `add` gives for what it holds (merged onto it, in one transaction);
+        it stays open and nothing is judged. Or why there is none to feed."""

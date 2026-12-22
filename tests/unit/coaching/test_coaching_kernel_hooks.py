@@ -13,7 +13,7 @@ import pytest
 from src.composition.coaching_setup import coaching_run_hooks
 from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching.registry import CoachingRegistry
-from src.domain.coaching_hooks import ProjectRun, ProjectView, joined_run_hooks
+from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart, joined_run_hooks
 from src.domain.llm import ToolCall
 from src.domain.project_turn_keys import RECORD_DAY_KEY, SPOKEN_TURN_KEY
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
@@ -368,3 +368,21 @@ async def test_no_note_when_the_history_shows_the_skill_or_the_step_has_none(kit
     plain = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "slack:ev-2"}))
     said = await plain(_call(item("note", topic="footing", text="toy note two"), step="start"))
     assert not said.failed and "is worked by the skill" not in said.result_str
+
+
+async def test_a_run_of_a_programme_hands_the_types_own_hook_what_it_is_bound_to(kit):
+    seen = []
+
+    async def types_own(project, run):
+        seen.append(run.programme)
+        return RunStart()
+
+    hooks = joined_run_hooks(coaching_run_hooks(REGISTRY, kit.store, {}), ProjectRunHooks(run_start=types_own))
+    start = await hooks.run_start(VIEW, _run())
+    assert seen == [None] and start.programme is None               # no programme root: nothing is bound
+    await kit.store.create_root(USER, SLUG, ROOT)
+    start = await hooks.run_start(VIEW, _run())
+    assert seen[1] is start.programme and start.programme.run.turn.id == "slack:ev-1"
+    answer = await start.programme.write({"step": "sitting", "records": [
+        {"op": "observe", "kind": "toy:drill", "fields": {"reps": 3}, "why": "shown in this turn"}]})
+    assert not answer.failed and len(kit.raw("coaching_evidence")) == 1

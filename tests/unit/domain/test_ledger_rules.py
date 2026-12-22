@@ -99,3 +99,9 @@ def test_rules_the_parser_cannot_trust_are_refused_naming_the_ledger(rules, mess
 def test_rules_on_a_ledger_with_no_fields_are_refused():
     with pytest.raises(TemplateError, match="only a registry with fields has lines its rules read"):
         parse_ledger({"path": "items.md", "id_prefix": "IT", "rules": ToyRules()}, "ledgers[0]")
+
+
+def test_the_shipped_blocks_ledger_is_written_by_its_tool_only():
+    template = load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, [])
+    [blocks] = [ledger for ledger in template.ledgers if ledger.path == "topics.md"]
+    assert blocks.tool_written and blocks.rules is None

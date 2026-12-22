@@ -178,12 +178,13 @@ def test_the_rule_sees_the_line_its_evidence_the_report_and_the_closer():
     assert view.report == YES and view.record == YES and view.earlier == ()
 
 
-def test_the_evidence_of_a_sitting_is_its_days_from_its_opening_to_its_close_and_what_their_turns_wrote():
+def test_the_evidence_of_a_sitting_is_its_days_up_to_its_close_and_what_their_turns_wrote():
     opened = replace(_at(), envelope=replace(_at().envelope, turn=TurnRef("t-open", 1, 0, 1)))
     seen = _shut(opened, _side("left", minute=-9, turn="t-open"), _side("left", minute=-8, turn="t-before"),
                  _side("left", minute=5), _side("left", minute=90, turn="t-close"), _side("left", minute=91, turn="t-x"),
                  _side("left", days=1), _side("right", days=1, turn="t-close"))
-    assert [e.id for e in seen.view.evidence] == ["ev-left-0--9", "ev-left-0-5", "ev-left-0-90", "ev-right-1-1"]
+    assert [e.id for e in seen.view.evidence] == ["ev-left-0--9", "ev-left-0--8", "ev-left-0-5", "ev-left-0-90",
+                                                     "ev-right-1-1"]        # -8: before it was opened, on its day
     again = amended(seen.record, COVER, Amendment(DAY, LATER, Actor.COACH_TURN, {"felt": "steady"}, "late", "t-late"),
                     Act(None, LATER, "t-late", {"felt": "steady"}),
                     SittingRead((_side("right", days=1, turn="t-late"), _side("left", minute=90, turn="t-close")), PLAN))
@@ -367,3 +368,35 @@ def test_a_line_that_is_none_of_the_plan_or_that_code_closes_with_is_not_taken()
     assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u9:l1"})) is None
     assert _pointer(_shut(_at(), *BOTH, report={**YES, "next_line": "u9:l1"})) is None
     assert _pointer(_shut(_at(), _side("left"), report={"next_line": "u1:l2"}, closer="day_end")) is None
+
+
+def test_a_closed_sitting_keeps_from_the_next_one_of_the_day_only_what_its_line_takes():
+    """The toy's line takes the left side alone; a trial, and a line whose plan was not read, take everything."""
+    asked = []
+
+    def takes(line_fields, evidence):
+        asked.append(line_fields)
+        return evidence.fields["side"] == "left"
+
+    box = replace(COVER, rule=replace(COVER.rule, takes=takes))
+    first = replace(_shut(_at(), report=YES).record, closed_at=NOON + timedelta(minutes=30))
+    second = replace(_at("u1:l2"), seq=2, opened_at=NOON + timedelta(minutes=60),
+                     envelope=replace(_at().envelope, id="second", turn=TurnRef("t-open", 1, 0, 1)))
+    said = (_side("left", minute=5), _side("right", minute=10), _side("left", minute=20, turn="t-open"),
+            _side("left", minute=40))
+
+    def sees(rule_box, before, *versions):
+        shut = closed(second, rule_box, Act("toy:close", NOON + timedelta(minutes=90), "t-close"),
+                      SittingRead(said, PLAN, (before,), versions=versions))
+        return [e.id for e in shut.view.evidence]
+
+    assert sees(box, first) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
+    assert asked and all(fields == PLAN.outline[0] for fields in asked)
+    assert sees(COVER, first) == ["ev-left-0-20", "ev-left-0-40"]                # by default a line takes everything
+    asked.clear()
+    replaced = replace(first, line=replace(first.line, plan="plan-0"))
+    for other in (replace(first, line="trial"), replaced):
+        assert sees(box, other) == ["ev-left-0-20", "ev-left-0-40"] and not asked
+    before = replace(PLAN, envelope=replace(PLAN.envelope, id="plan-0"), outline=({"drill": "sit"},))
+    assert sees(box, replaced, before) == ["ev-right-0-10", "ev-left-0-20", "ev-left-0-40"]
+    assert asked and all(fields == {"drill": "sit"} for fields in asked)        # by the version it ran
