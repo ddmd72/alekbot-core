@@ -278,7 +278,8 @@ def test_what_each_box_may_record():
 
 def test_the_parts_a_pack_is_copied_in():
     assert LEARNING.pack.parts == PACK_PARTS == (
-        "grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>", "checks", "lists")
+        "grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>", "checks", "lists-<half>",
+        "registers")
 
 
 # A repeat in two namespaces is one meaning, never a chance: a call sent to the course is both the box that takes it and
