@@ -142,7 +142,6 @@ PROGRAMME_COLLECTION, CURRENT_COLLECTION, CLIENT_DAYS_COLLECTION = ("coaching_pr
                                                                     "coaching_client_days")
 KEYS_COLLECTION: Final[str] = "keys"                                     # coaching_current/{attribute}/keys/{key}
 PARTS_COLLECTION: Final[str] = "parts"                                   # coaching_code_pack_copies/{pc-N}/parts/{part}
-PACK_PART_FIELDS: Tuple[str, ...] = ("part", "records")                  # a part of a copy: its name, its records as maps
 COUNTERS_COLLECTION: Final[str] = "counters"                             # coaching_current/_ids/counters/{counter}
 # The record kinds' anchor documents, per step: the record-kind exits (the plan record, a sitting's close) and the
 # newest note, a coaching call of its own the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3).

@@ -49,6 +49,7 @@ collection coaching_sittings
 collection coaching_values
 collection counters
 collection keys
+collection parts
 document _claims
 document _exit_plan
 document _exit_sitting
@@ -563,6 +564,8 @@ field:pack_copy pack
 field:pack_copy pack_version
 field:pack_copy parts
 field:pack_copy serves
+field:pack_part part
+field:pack_part records
 field:patterns text
 field:pauses break_kind
 field:pauses contact

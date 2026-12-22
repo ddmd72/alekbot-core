@@ -3,6 +3,7 @@
 `kit_db`, with the index refusal ON. Assertions are on the raw stored documents and on what the store returns; the
 read counts come from the store's own meter (§5.2.5, HR M13)."""
 import ast
+import asyncio
 import json
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
@@ -17,8 +18,8 @@ from src.domain.coaching.facts import LOOKBACK_DAYS
 from src.domain.coaching.names import (AVAILABILITY, CHECK_PROGRESS, PAUSES, ClaimState, EntryStatus, PlanKind,
                                        RecordKind, SittingStatus)
 from src.domain.coaching.projection import CLOSED_KEPT, DocName, rebuild_projection
-from src.domain.coaching.records import (Amendment, ContactIn, EpochRecord, PackCopy, PlanFinding, ProgrammeRoot,
-                                         ReturnMark, ValueRecord)
+from src.domain.coaching.records import (Amendment, ContactIn, EpochRecord, PackCopy, PackPart, PlanFinding,
+                                         ProgrammeRoot, ReturnMark, ValueRecord)
 from src.domain.coaching.store_calls import CommitNames, CommitWrites, MirrorMark, PointerMark, SittingChange
 from src.domain.coaching.store_schema import StoreSchema
 from tests.fixtures.coaching_types import toy
@@ -491,3 +492,74 @@ def test_a_schema_names_the_kernel_and_every_registered_type():
     assert schema.record_fields(toy.SESSION) and schema.line_fields("toy")[0].name == "drill"
     assert StoreSchema.of().attribute("toy:kit") is None and schema.line_fields("absent") == ()
     assert REC == f"{USER}:{SLUG}"
+
+
+# ----------------------------------------------------------------------------- a pack copy and its parts
+
+
+def _copy(id: str = "pc-1", parts=("drills-left", "drills-right")) -> PackCopy:
+    return PackCopy(envelope=env(id, RecordKind.PACK_COPY, by="engine", actor="code"), pack="toy-pack", pack_version=3,
+                    serves="start", parts=parts)
+
+
+LEFT = PackPart("drills-left", ({"id": "D1", "text": "toy drill one", "tags": ("one", "two")},))
+RIGHT = PackPart("drills-right", ({"id": "D2", "held": [{"kind": "k1", "text": "toy text"}]},))
+
+
+async def _write_copy(kit, *records, parts) -> None:
+    await kit.store.commit(USER, SLUG, CommitNames(),
+                           lambda reads: CommitWrites(records=tuple(records), pack_parts=tuple(parts)))
+
+
+async def test_a_pack_copy_and_its_parts_are_one_commit_and_a_part_is_one_read(kit):
+    await _write_copy(kit, _copy(), parts=(RIGHT, LEFT))
+    assert set(kit.raw("coaching_code_pack_copies")) == {"pc-1"}
+    assert kit.raw("coaching_code_pack_copies/pc-1/parts") == {
+        "drills-left": {"part": "drills-left", "records": [{"id": "D1", "text": "toy drill one", "tags": ["one", "two"]}]},
+        "drills-right": {"part": "drills-right", "records": [{"id": "D2", "held": [{"kind": "k1", "text": "toy text"}]}]}}
+    kit.meter.take()
+    assert await kit.store.read_pack_part(USER, SLUG, "pc-1", "drills-right") == RIGHT
+    assert await kit.store.read_pack_part(USER, SLUG, "pc-1", "drills-up") is None
+    assert await kit.store.read_pack_part(USER, SLUG, "pc-2", "drills-left") is None
+    assert kit.meter.take() == 3
+    # The copy's record is read without its parts, which no list of records carries.
+    assert (await kit.store.records_on(USER, SLUG, RecordKind.PACK_COPY, DAY)).records == (_copy(),)
+    assert [r async for r in kit.store.programme_records(USER, SLUG)] == [_copy()]
+
+
+@pytest.mark.parametrize("records, parts", [
+    ((_copy(),), (LEFT,)),                                                        # a part it names is not given
+    ((_copy(parts=("drills-left",)),), (LEFT, RIGHT)),                            # a part it does not name
+    ((_copy(parts=("drills-left",)),), (LEFT, LEFT)),                             # one part twice
+    ((), (LEFT,)),                                                                # parts of no copy
+    ((_copy(parts=("drills-left",)), _copy("pc-2", ("drills-left",))), (LEFT,)),  # which of the two copies
+])
+async def test_parts_that_are_not_the_ones_the_copy_names_write_nothing(kit, records, parts):
+    with pytest.raises(ValueError, match="the ones its one pack copy names"):
+        await _write_copy(kit, *records, parts=parts)
+    assert kit.raw("coaching_code_pack_copies") == {} and kit.raw("coaching_code_pack_copies/pc-1/parts") == {}
+
+
+async def test_a_part_that_cannot_name_a_document_is_refused(kit):
+    for name in ("", "drills/left"):
+        with pytest.raises(ValueError, match="cannot name a pack part"):
+            await _write_copy(kit, _copy(parts=(name,)), parts=(PackPart(name, ()),))
+        with pytest.raises(ValueError, match="cannot name a pack part"):
+            await kit.store.read_pack_part(USER, SLUG, "pc-1", name)
+    assert kit.raw("coaching_code_pack_copies") == {}
+
+
+async def test_two_copies_at_once_are_two_whole_copies(kit):
+    """The body that lost the race runs again from fresh reads and allocates the next id: each copy has its own parts."""
+    attempts = []
+
+    def apply(reads):
+        number = reads.allocate("pack_copy")
+        attempts.append(number)
+        return CommitWrites(records=(_copy(f"pc-{number}"),), pack_parts=(LEFT, RIGHT))
+
+    names = CommitNames(counters=("pack_copy",))
+    await asyncio.gather(*(kit.store.commit(USER, SLUG, names, apply) for _ in range(2)))
+    assert sorted(attempts) == [1, 1, 2] and set(kit.raw("coaching_code_pack_copies")) == {"pc-1", "pc-2"}
+    for id_ in ("pc-1", "pc-2"):
+        assert set(kit.raw(f"coaching_code_pack_copies/{id_}/parts")) == {"drills-left", "drills-right"}

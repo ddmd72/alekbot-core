@@ -21,7 +21,7 @@ Public interface:
     PointerMark(line)                                 a write of `_pointer`: the next line, or None for none
     CommitNames(docs, counters, open_sittings, pointer, mirror)
     CommitReads(docs, open_sittings, pointer, mirror, counters) with .doc(name) and .allocate(counter)
-    CommitWrites(records, sittings, pointer, mirror, answer)
+    CommitWrites(records, sittings, pointer, mirror, answer, pack_parts)
     Committed(written, answer)
     ProjectionRead(docs, exits, latest_evidence, pointer, mirror, skipped)
     Page(records, skipped)                            a page read: what this version can show, and the rest counted
@@ -41,7 +41,7 @@ from typing import Any, Dict, Generic, Mapping, Optional, Tuple, TypeVar, Union
 from .anchors import Anchors
 from .names import ClaimState, SittingStatus
 from .projection import DocName, ProjectionDoc
-from .records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord, PackCopy, PlanFinding, PlanRecord,
+from .records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord,
                       ProgrammeRoot, ReturnMark, SittingRecord, ValueRecord)
 
 CoachingRecord = Union[ValueRecord, EvidenceRecord, NoteRecord, PlanRecord, SittingRecord, PlanFinding, PackCopy,
@@ -126,6 +126,7 @@ class CommitWrites:
     pointer: Optional[PointerMark] = None
     mirror: Optional[MirrorMark] = None
     answer: Any = None
+    pack_parts: Tuple[PackPart, ...] = ()       # of the one pack copy among `records`, exactly the parts it names
 
 
 @dataclass(frozen=True)

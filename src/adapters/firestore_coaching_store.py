@@ -10,6 +10,7 @@ Layout (§5.2.2), under the project record `{prefix}projects/{user_id}:{slug}` (
 | `coaching_values/{val-N}`, `coaching_evidence/{ev-N}`, `coaching_notes/{note-N}`, `coaching_plans/{plan-N}` | the log, create-only |
 | `coaching_sittings/{yyyy-mm-dd}:{box}:{seq}` | sittings: open → closed, then only amendments added |
 | `coaching_code_findings`, `…_pack_copies`, `…_epochs` (`{find-N}`, `{pc-N}`, `{epoch-N}`), `…_return_marks/{entry}`, `…_contacts_in/{day}:{origin}` | the code kinds, create-only |
+| `coaching_code_pack_copies/{pc-N}/parts/{part}` | a copy's parts (`part`, `records`: maps as the type gave them), written with the copy, create-only |
 | `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim, its forward-only states |
 | `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force and the anchors (one document per attribute, per key for `keyed: open`) |
 | `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror` | the small documents |
@@ -62,15 +63,15 @@ from ..domain.coaching.extension.vocabulary import FieldKind, FieldSpec, KeyKind
 from ..domain.coaching.ids import day_key, record_id
 from ..domain.coaching.names import (CODE_KINDS, COUNTERS_COLLECTION, CURRENT_COLLECTION,
                                      ENGINE, EXIT_DOCUMENTS, ID_COUNTERS, KEYS_COLLECTION, PROGRAMME_COLLECTION,
-                                     RECORD_COLLECTIONS, ROOT_DOCUMENT, Actor, ClaimState, PlanKind, RecordKind,
+                                     PARTS_COLLECTION, RECORD_COLLECTIONS, ROOT_DOCUMENT, Actor, ClaimState, PlanKind, RecordKind,
                                      SittingStatus)
 from ..domain.coaching.projection import (DocName, ProjectionDoc, doc_name, exit_of, fold_value, with_evidence,
                                           with_exit)
 from ..domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord,
-                                       PackCopy, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark, SittingRecord,
+                                       PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark, SittingRecord,
                                        ValueRecord)
 from ..domain.coaching.store_calls import (COMMIT_KINDS, Appended, CoachingRecord, CommitNames, CommitReads,
-                                           Committed, MirrorMark, Page, ProjectionRead,
+                                           CommitWrites, Committed, MirrorMark, Page, ProjectionRead,
                                            allowed_claim_move, sitting_change_problem)
 from ..domain.coaching.store_schema import StoreSchema
 from ..domain.project import project_record_id
@@ -555,6 +556,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                                 open_now, (small.get(POINTER) or {}).get("line"), _mirror(small.get(MIRROR)))
             writes = apply(reads)
             values = self._checked(writes.records, writes.sittings, open_now)
+            copy_id = self._copy_of(writes)
             # Read what the writes touch that `apply` did not ask for: reads end before the first write.
             wanted = {doc_name(self._schema.attributes[v.attribute], v) for v in values} - set(docs)
             more, _ = await self._docs(base, wanted, transaction)
@@ -574,6 +576,8 @@ class FirestoreCoachingStore(CoachingStorePort):
                 kind = KIND_OF[type(record)]
                 transaction.create(self._log(base, kind).document(record.envelope.id),
                                    _record_doc(record, self._schema, package))
+            for part in writes.pack_parts:
+                transaction.create(self._part_ref(base, copy_id, part.part), _to_store(part))
             touched = set()
             for value in values:
                 attribute = self._schema.attributes[value.attribute]
@@ -625,6 +629,29 @@ class FirestoreCoachingStore(CoachingStorePort):
             if problem:
                 raise ValueError(f"{sitting.envelope.id}: {problem}")
         return [r for r in records if isinstance(r, ValueRecord)]
+
+    @staticmethod
+    def _copy_of(writes: CommitWrites) -> str:
+        """The id of the pack copy the commit's parts belong to, checked before anything is written: the parts are
+        exactly the ones it names, so no copy lacks a part."""
+        if not writes.pack_parts:
+            return ""
+        copies = [r for r in writes.records if isinstance(r, PackCopy)]
+        if len(copies) != 1 or sorted(copies[0].parts) != sorted(p.part for p in writes.pack_parts):
+            raise ValueError("a commit's pack parts are the ones its one pack copy names")
+        return copies[0].envelope.id
+
+    def _part_ref(self, base: Any, copy_id: str, part: str) -> Any:
+        if not part or "/" in part:
+            raise ValueError(f"{part!r} cannot name a pack part")
+        return self._log(base, RecordKind.PACK_COPY).document(copy_id).collection(PARTS_COLLECTION).document(part)
+
+    async def read_pack_part(self, user_id: str, slug: str, copy_id: str, part: str) -> Optional[PackPart]:
+        raw = await self._get(self._part_ref(self._base(user_id, slug), copy_id, part))
+        if raw is None:
+            return None
+        found: PackPart = _dataclass(PackPart, raw)
+        return found
 
     def _write_latest(self, transaction: Any, current: Any, raw: Optional[Mapping[str, Any]],
                       evidence: List[EvidenceRecord]) -> None:
