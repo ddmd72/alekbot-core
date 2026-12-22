@@ -1,18 +1,21 @@
 <!-- human-doc
 about:
   src/domain/coaching_hooks.py
+  src/domain/coaching/
   src/services/coaching_types/
 -->
 # Coaching platform
 
-**Status: designed, not built yet.** The design is accepted and the work is planned as a sequence of pull requests;
-this page says what the platform is for and why its boundary is where it is. Until the kernel lands, nothing here runs.
-The first piece in the code is the seam the bot reaches the kernel through, and all of its hooks are now called by the
-bot: what a project's type adds when a run of the project starts, and the tools it brings; the read-only pages the bot
-may look at; whether a project's reminder may fire; a project being opened, closed or reopened; and what a voice call
-is given when it starts. Learning answers four of them with what the bot used to do in its own code (its record tool,
-the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a tutor call is given);
-the others answer exactly as the bot did before. The bot also knows a type that its
+**Status: being built, not used yet.** The design is accepted and the work is planned as a sequence of pull requests;
+this page says what the platform is for and why its boundary is where it is. The first part of the kernel is in place:
+the names everything will be stored under and the shape of every record, with a list of those names that a test keeps
+from changing by accident. Nothing stores anything under them yet; no project uses them until the switch that turns the
+new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks are
+now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
+read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;
+and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own
+code (its record tool, the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a
+tutor call is given); the others answer exactly as the bot did before. The bot also knows a type that its
 template marks as coaching: such a type is never a part of another project, a project of it is neither started nor
 reopened until its programme is registered, a record file its template keeps for its tool is never edited as text,
 and its mode, when the template says so, is changed only by the programme. No type is marked yet, so nothing a person
@@ -92,4 +95,5 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,
   `tests/unit/architecture/test_arch_coaching_no_type_literal.py`, `tests/unit/architecture/test_arch_no_import_cycles.py`;
   where the kernel and the types live, and the Learning list: `tests/support/coaching_wall.py`.
-- The stored-names file (a scaffold until the kernel lands): `tests/unit/coaching/stored_names.golden`.
+- The kernel's code, what lives where: [its engineering map](ENGINEERING.md).
+- The stored-names file: `tests/unit/coaching/stored_names.golden`.
