@@ -13,7 +13,7 @@ from src.domain.coaching.switches import TEXT, Switches
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, sitting
-from tests.unit.coaching.write_world import DAY, REGISTRY, World, item
+from tests.unit.coaching.write_world import DAY, REGISTRY, World, findings_in, item, programme_item
 
 
 @dataclass(frozen=True)
@@ -372,3 +372,27 @@ async def test_a_day_messages_rows_are_the_status_the_next_line_and_the_types_se
     assert lines[:2] == [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status="active")]
     assert summary.anchors == () and texts.progress_header("intake", True) not in summary.text
     assert not any(line.startswith(texts.NEXT_LINE) for line in lines)      # no unit in progress
+
+
+# ----------------------------------------------------------------------------- plan_check's exit row (P14)
+
+
+async def test_plan_check_is_at_work_until_every_finding_is_answered_and_its_exit_row_counts_them(world):
+    await world.write("plan", programme_item())
+    await findings_in(world, "find-1", "find-2")
+    await world.write("plan_check", item("set", attribute="finding", key="find-1", value="accepted"))
+    inp = await _input(world)
+    summary = render_summary(inp, RunKind.CHAT)
+    assert "plan_check" in summary.steps and texts.progress_exit_findings(1, 2) in summary.text
+    await world.write("plan_check", item("set", attribute="finding", key="find-2", value="rejected",
+                                         why="the toy block covers it"))
+    done = await _input(world)
+    assert done.check is not None and done.check.every_answered
+    assert "plan_check" not in render_summary(done, RunKind.CHAT).steps     # every finding answered: its exit
+
+
+async def test_plan_checks_exit_row_says_the_findings_are_not_in_while_the_check_is_pending(world):
+    await world.write("plan", programme_item())
+    await world.write("plan_check", item("note", topic="check", text="toy note while pending"))
+    summary = render_summary(await _input(world), RunKind.CHAT)
+    assert "plan_check" in summary.steps and texts.progress_exit_findings_not_in() in summary.text
