@@ -16,6 +16,7 @@ from ..domain.session import SessionState
 from ..ports.session_store import SessionStore
 from ..ports.llm_port import Message, MessagePart, ToolCall
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 
 # Safety valve for an overflow hand-off that fails every time (a deterministic error): the batches then stay in the
@@ -234,10 +235,11 @@ class FirestoreSessionStore(SessionStore):
             ceiling = OVERFLOW_CEILING_WINDOWS * effective_max_history_length
             dropped: List[int] = []     # sizes of the batches the valve cut, logged after the commit
 
-            @firestore.async_transactional
             async def _batch_append(transaction: firestore.AsyncTransaction) -> Optional[Tuple[str, List[List[Message]]]]:
                 doc = await doc_ref.get(transaction=transaction)
                 nonlocal resolved_owner_id
+                # A retried round runs this body again: its outer state starts from the caller's values each time.
+                resolved_owner_id = owner_id
                 extracted_batches: List[List[Message]] = []
                 plan: Optional[List[PlannedBatch]] = None
                 dropped.clear()
@@ -303,8 +305,7 @@ class FirestoreSessionStore(SessionStore):
                     return (resolved_owner_id, extracted_batches)
                 return None
 
-            transaction = self.db.transaction()
-            result = await _batch_append(transaction)
+            result = await run_transaction(self.db, _batch_append, what="session batch append")
             for size in dropped:
                 logger.error(
                     f"🚨 [SessionStore] {session_id}: the history passed {ceiling} messages "
@@ -362,7 +363,6 @@ class FirestoreSessionStore(SessionStore):
         doc_ref = self.db.collection(self.collection_name).document(session_id)
         expected = self._serialize_history(messages)
 
-        @firestore.async_transactional
         async def _cut(transaction: firestore.AsyncTransaction) -> bool:
             doc = await doc_ref.get(transaction=transaction)
             if not doc.exists:
@@ -381,7 +381,7 @@ class FirestoreSessionStore(SessionStore):
             return True
 
         try:
-            return bool(await _cut(self.db.transaction()))
+            return bool(await run_transaction(self.db, _cut, what="session remove head"))
         except Exception as e:
             logger.error(f"❌ Error cutting the head of {session_id[:16]}...: {e}")
             raise

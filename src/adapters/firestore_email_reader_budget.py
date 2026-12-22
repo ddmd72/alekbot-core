@@ -9,10 +9,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from google.cloud import firestore
-
 from ..config.environment import EnvironmentConfig
 from ..ports.reader_page_budget import ReaderPageBudget
+from ..utils.firestore_transaction import run_transaction
 from ..utils.logger import logger
 
 
@@ -33,7 +32,6 @@ class FirestoreEmailReaderBudget(ReaderPageBudget):
             today = datetime.fromtimestamp(self._clock(), tz=timezone.utc).strftime("%Y-%m-%d")
             ref = self._col.document(user_id)
 
-            @firestore.async_transactional
             async def _book(transaction: Any) -> bool:
                 snap = await ref.get(transaction=transaction)
                 stored = (snap.to_dict() or {}) if snap.exists else {}
@@ -43,7 +41,7 @@ class FirestoreEmailReaderBudget(ReaderPageBudget):
                 transaction.set(ref, {"user_id": user_id, "day": today, "pages": used + pages})
                 return True
 
-            return await _book(self._db.transaction())
+            return await run_transaction(self._db, _book, what="email budget book")
         except Exception as exc:
             logger.error(f"[EmailReaderBudget] booking failed, the scan is not read: {type(exc).__name__}")
             return False

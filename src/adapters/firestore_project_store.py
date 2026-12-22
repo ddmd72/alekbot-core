@@ -77,6 +77,7 @@ from ..domain.system_fingerprint import WORDS
 from ..ports.project_spend_recorder import ProjectSpendRecorder
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 CHUNK_BYTES = 800_000                 # a document holds at most 1 MiB; the rest of a document stays small
 MAX_CONTENT_BYTES = MAX_CUT_BYTES     # one commit holds at most 10 MiB; the record, marker and metadata fit in the rest
@@ -282,7 +283,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(project.user_id, project.slug)
         generation = project.session.generation
 
-        @firestore.async_transactional
         async def _create(transaction: Any) -> bool:
             if (await self._read_record(ref, transaction)).exists:
                 return False
@@ -291,7 +291,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                            state_snapshot, str(generation), old=None)
             return True
 
-        created: bool = await _create(self._db.transaction())
+        created: bool = await run_transaction(self._db, _create, what="project create project")
         if not created:
             logger.info("[ProjectStore] %s exists; create refused", project.record_id)
         return created
@@ -309,7 +309,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                             expected_count: int) -> ModuleAttach:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _attach(transaction: Any) -> ModuleAttach:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -323,7 +322,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"modules": modules + [module.model_dump()]})
             return ModuleAttach.ATTACHED
 
-        outcome: ModuleAttach = await _attach(self._db.transaction())
+        outcome: ModuleAttach = await run_transaction(self._db, _attach, what="project attach module")
         logger.info("[ProjectStore] %s attach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
         return outcome
 
@@ -343,7 +342,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         wanted = [m.model_dump() for m in expected]
         target = module.model_dump()
 
-        @firestore.async_transactional
         async def _detach(transaction: Any) -> ModuleDetach:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -358,14 +356,13 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"modules": modules})
             return ModuleDetach.DETACHED
 
-        outcome: ModuleDetach = await _detach(self._db.transaction())
+        outcome: ModuleDetach = await run_transaction(self._db, _detach, what="project detach module")
         logger.info("[ProjectStore] %s detach %s: %s", project_record_id(user_id, slug), module.name, outcome.value)
         return outcome
 
     async def archive_project(self, user_id: str, slug: str, archive: ProjectArchive) -> ProjectArchiving:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _archive(transaction: Any) -> ProjectArchiving:
             snap = await self._read_record(ref, transaction)
             prefix_ref = self._prefix_ref(ref)
@@ -384,7 +381,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             self._delete_frame(transaction, prefix_ref, prefix)
             return ProjectArchiving.ARCHIVED
 
-        outcome: ProjectArchiving = await _archive(self._db.transaction())
+        outcome: ProjectArchiving = await run_transaction(self._db, _archive, what="project archive project")
         logger.info("[ProjectStore] %s close as %s: %s", project_record_id(user_id, slug), archive.outcome,
                     outcome.value)
         return outcome
@@ -392,7 +389,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     async def reopen_project(self, user_id: str, slug: str) -> Optional[ProjectArchive]:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _reopen(transaction: Any) -> Optional[ProjectArchive]:
             snap = await self._read_record(ref, transaction)
             stored = snap.to_dict().get("archived") if snap.exists else None
@@ -401,7 +397,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"archived": None})
             return ProjectArchive(**stored)
 
-        cleared: Optional[ProjectArchive] = await _reopen(self._db.transaction())
+        cleared: Optional[ProjectArchive] = await run_transaction(self._db, _reopen, what="project reopen project")
         logger.info("[ProjectStore] %s reopen: %s", project_record_id(user_id, slug),
                     "reopened" if cleared is not None else "not closed")
         return cleared
@@ -411,7 +407,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                         description: Optional[str] = None, expected_description: Optional[str] = None) -> NamesChange:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _set(transaction: Any) -> NamesChange:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -425,7 +420,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"title": title, "aliases": list(aliases), "description": description})
             return NamesChange.SET
 
-        outcome: NamesChange = await _set(self._db.transaction())
+        outcome: NamesChange = await run_transaction(self._db, _set, what="project set names")
         logger.info("[ProjectStore] %s names: %s", project_record_id(user_id, slug), outcome.value)
         return outcome
 
@@ -433,7 +428,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                           expected_current: Optional[str]) -> ModeChange:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _append(transaction: Any) -> ModeChange:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -449,7 +443,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"modes": [*stored, entry.model_dump(mode="python")]})
             return ModeChange.SET
 
-        outcome: ModeChange = await _append(self._db.transaction())
+        outcome: ModeChange = await run_transaction(self._db, _append, what="project append mode")
         logger.info("[ProjectStore] %s mode %s: %s", project_record_id(user_id, slug), entry.mode, outcome.value)
         return outcome
 
@@ -458,7 +452,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         record_id = project_record_id(user_id, slug)
         who = change.proposal or "command"
 
-        @firestore.async_transactional
         async def _change(transaction: Any) -> StructureOutcome:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -497,7 +490,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                                                    for e in rebuilt.structure]})
             return StructureOutcome.APPLIED
 
-        outcome: StructureOutcome = await _change(self._db.transaction())
+        outcome: StructureOutcome = await run_transaction(self._db, _change, what="project change structure")
         logger.info("[ProjectStore] %s structure %s: %s", record_id, who, outcome.value)
         return outcome
 
@@ -517,7 +510,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                                       apply: bool) -> Optional[ProjectExecutionSetting]:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _take(transaction: Any) -> Optional[ProjectExecutionSetting]:
             snap = await self._read_record(ref, transaction)
             pending = snap.to_dict().get("pending_execution") if snap.exists else None
@@ -530,13 +522,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, changes)
             return setting
 
-        taken: Optional[ProjectExecutionSetting] = await _take(self._db.transaction())
+        taken: Optional[ProjectExecutionSetting] = await run_transaction(self._db, _take, what="project take pending execution")
         return taken
 
     async def clear_turn_note(self, user_id: str, slug: str, cleared_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _clear(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -544,13 +535,12 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(ref, {"turn_note": None, "session.note_cleared_at": cleared_at})
             return True
 
-        cleared: bool = await _clear(self._db.transaction())
+        cleared: bool = await run_transaction(self._db, _clear, what="project clear turn note")
         return cleared
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
 
-        @firestore.async_transactional
         async def _mark(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -560,7 +550,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 transaction.update(ref, {"session.last_owner_turn_started_at": started_at})
             return True
 
-        marked: bool = await _mark(self._db.transaction())
+        marked: bool = await run_transaction(self._db, _mark, what="project mark owner turn started")
         return marked
 
     # ------------------------------------------------------------------------------------------------ turns
@@ -589,7 +579,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         marker = ref.collection(_TURN_IDS).document(_digest(turn_id))
 
-        @firestore.async_transactional
         async def _append(transaction: Any) -> Tuple[Optional[ProjectTurn], Optional[int]]:
             snap = await self._read_record(ref, transaction)
             seen = await marker.get(transaction=transaction)
@@ -618,7 +607,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                            old=None, create=True)
             return turn, None
 
-        turn, stored_seq = await _append(self._db.transaction())
+        turn, stored_seq = await run_transaction(self._db, _append, what="project append turn")
         if stored_seq is not None:
             logger.info("[ProjectStore] %s: turn %s already stored as %d", ref.id, _digest(turn_id)[:8], stored_seq)
             found = await self.load_turns(user_id, slug, [stored_seq])
@@ -693,7 +682,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         snapshot_ref = self._snapshot_ref(ref)
 
-        @firestore.async_transactional
         async def _replace(transaction: Any) -> SnapshotReplace:
             snap = await self._read_record(ref, transaction)
             if not snap.exists:
@@ -717,7 +705,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                            new, f"{state.generation}r{revision}", old=old)
             return SnapshotReplace.REPLACED
 
-        outcome: SnapshotReplace = await _replace(self._db.transaction())
+        outcome: SnapshotReplace = await run_transaction(self._db, _replace, what="project replace state snapshot")
         logger.info("[ProjectStore] %s snapshot replace: %s", project_record_id(user_id, slug), outcome.value)
         return outcome
 
@@ -763,7 +751,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 "run_inputs": [{"path": p, "generation": g} for p, g in sorted(fold.run_inputs.items())],
                 "note_paths": sorted(set(fold.note_paths)), "path_docs": []}
 
-        @firestore.async_transactional
         async def _save(transaction: Any) -> str:
             snap = await self._read_record(ref, transaction)
             old = await fold_ref.get(transaction=transaction)
@@ -785,7 +772,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 transaction.delete(self._path_ref(ref, path))
             return "stored"
 
-        outcome: str = await _save(self._db.transaction())
+        outcome: str = await run_transaction(self._db, _save, what="project save pending fold")
         if outcome == "stored":
             return fold.model_copy(update={"paths": {}})
         if outcome == "lost":
@@ -837,7 +824,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         if warning is not None:
             changes["warning"] = warning
 
-        @firestore.async_transactional
         async def _record(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             fold = await fold_ref.get(transaction=transaction)
@@ -852,7 +838,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                 transaction.update(fold_ref, {"path_docs": sorted({*listed, path})})
             return True
 
-        recorded: bool = await _record(self._db.transaction())
+        recorded: bool = await run_transaction(self._db, _record, what="project record fold path")
         if not recorded:
             logger.info("[ProjectStore] %s: path record of fold %s refused (not the pending fold)", ref.id, fold_id)
         return recorded
@@ -861,7 +847,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
 
-        @firestore.async_transactional
         async def _claim(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             fold = await fold_ref.get(transaction=transaction)
@@ -874,14 +859,13 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.update(fold_ref, {"notices": sorted({*claimed, kind})})
             return True
 
-        claimed_now: bool = await _claim(self._db.transaction())
+        claimed_now: bool = await run_transaction(self._db, _claim, what="project claim fold notice")
         return claimed_now
 
     async def claim_blocked_notice(self, user_id: str, slug: str, generation: int, kind: str) -> bool:
         ref = self._ref(user_id, slug)
         notices_ref = self._blocked_ref(ref)
 
-        @firestore.async_transactional
         async def _claim(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             notices = await notices_ref.get(transaction=transaction)
@@ -894,14 +878,13 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.set(notices_ref, {"generation": generation, "kinds": sorted({*claimed, kind})})
             return True
 
-        claimed_now: bool = await _claim(self._db.transaction())
+        claimed_now: bool = await run_transaction(self._db, _claim, what="project claim blocked notice")
         return claimed_now
 
     async def abandon_pending_fold(self, user_id: str, slug: str, fold_id: str) -> bool:
         ref = self._ref(user_id, slug)
         fold_ref = self._fold_ref(ref)
 
-        @firestore.async_transactional
         async def _abandon(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             fold = await fold_ref.get(transaction=transaction)
@@ -915,7 +898,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             self._delete_fold(transaction, ref, fold_ref, fold.to_dict())
             return True
 
-        abandoned: bool = await _abandon(self._db.transaction())
+        abandoned: bool = await run_transaction(self._db, _abandon, what="project abandon pending fold")
         logger.info("[ProjectStore] %s: abandon of fold %s %s", ref.id, fold_id, "done" if abandoned else "refused")
         return abandoned
 
@@ -971,7 +954,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         fold_ref, snapshot_ref = self._fold_ref(ref), self._snapshot_ref(ref)
 
-        @firestore.async_transactional
         async def _commit(transaction: Any) -> bool:
             snap = await self._read_record(ref, transaction)
             child_ids = [c["id"] for c in (snap.to_dict() or {}).get("subprojects") or []] if snap.exists else []
@@ -1060,7 +1042,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                         transaction.delete(child_ref)
             return True
 
-        committed: bool = await _commit(self._db.transaction())
+        committed: bool = await run_transaction(self._db, _commit, what="project commit cut")
         return committed
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
@@ -1071,7 +1053,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         frame_ref = self._frame_ref(ref)
 
-        @firestore.async_transactional
         async def _save(transaction: Any) -> bool:
             record = await self._read_record(ref, transaction)
             stored = await frame_ref.get(transaction=transaction)
@@ -1084,7 +1065,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                            str(frame.owner_seq), old=old)
             return True
 
-        saved: bool = await _save(self._db.transaction())
+        saved: bool = await run_transaction(self._db, _save, what="project save request frame")
         return saved
 
     async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
@@ -1109,7 +1090,6 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         prefix_ref = self._prefix_ref(ref)
 
-        @firestore.async_transactional
         async def _claim(transaction: Any) -> Optional[bool]:
             record = await self._read_record(ref, transaction)
             stored = await prefix_ref.get(transaction=transaction)
@@ -1123,7 +1103,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
                            content, "p" + _digest(key)[:16], old=old)
             return True
 
-        written: Optional[bool] = await _claim(self._db.transaction())
+        written: Optional[bool] = await run_transaction(self._db, _claim, what="project claim prefix frame")
         if written is None:
             return None
         if written:

@@ -36,6 +36,7 @@ from ..domain.external_task import (
 from ..domain.external_task_refusal import TaskRefusal
 from ..domain.external_task_rules import TaskTransition
 from ..ports.external_task_store import ExternalTaskStore
+from ..utils.firestore_transaction import run_transaction
 
 Rule = Callable[[ExternalTask], TaskTransition]
 
@@ -158,7 +159,6 @@ class FirestoreExternalTaskStore(ExternalTaskStore):
         ref = self._tasks.document(task_id)
         result_ref = self._results.document(task_id)
 
-        @firestore.async_transactional
         async def _run(transaction: Any) -> TaskTransition:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -173,7 +173,7 @@ class FirestoreExternalTaskStore(ExternalTaskStore):
                     transaction.create(result_ref, {"text": result_text, "purge_after": outcome.task.purge_after})
             return outcome
 
-        return await _run(self._db.transaction())
+        return await run_transaction(self._db, _run, what="task transition")
 
     async def claim(self, user_id: str, task_id: str, *, worker_id: str, expected_status: ExternalTaskStatus,
                     expected_generation: int, lease_id: str, now: datetime) -> TaskTransition:

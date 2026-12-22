@@ -119,6 +119,7 @@ from ..domain.drive_usage import (
 )
 from ..ports.drive_index_repository import DriveIndexRepository
 from ..utils.logger import exc_brief, logger
+from ..utils.firestore_transaction import run_transaction
 
 CARD_VECTOR = "card_vector"
 HAS_CARD_VECTOR = "has_card_vector"
@@ -764,12 +765,11 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
         data = {name: doc[name] for name in STATE_FIELDS}
         ref = self._state_ref(_connection_of("sync state", state.connection_id))
 
-        @firestore.async_transactional
         async def _save(transaction: Any) -> None:
             await _fence(ref, transaction, owner, state.connection_id)
             transaction.set(ref, data, merge=list(STATE_FIELDS))
 
-        await _save(self._db.transaction())
+        await run_transaction(self._db, _save, what="drive index save sync state")
 
     async def create_sync_state_if_absent(self, state: DriveSyncState) -> bool:
         try:
@@ -798,7 +798,6 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
             return
         ref = self._state_ref(sync_state_doc_id(scope))
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> None:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -808,23 +807,21 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
             if _owned_doc(scope, snap.to_dict(), "sync state"):
                 transaction.update(ref, changes)
 
-        await _update(self._db.transaction())
+        await run_transaction(self._db, _update, what="drive index update sync flags")
 
     async def delete_sync_state(self, scope: ConnectionScope, owner: Optional[str] = None) -> None:
         ref = self._state_ref(sync_state_doc_id(scope))
 
-        @firestore.async_transactional
         async def _delete(transaction: Any) -> None:
             if await _fence(ref, transaction, owner, scope.connection_id, missing_ok=True, scope=scope):
                 transaction.delete(ref)
 
-        await _delete(self._db.transaction())
+        await run_transaction(self._db, _delete, what="drive index delete sync state")
 
     async def acquire_lease(self, scope: ConnectionScope, owner: str, now: datetime, until: datetime, *,
                             create: bool) -> Optional[DriveSyncState]:
         ref = self._state_ref(sync_state_doc_id(scope))
 
-        @firestore.async_transactional
         async def _take(transaction: Any) -> Optional[DriveSyncState]:
             snap = await ref.get(transaction=transaction)
             if not snap.exists and not create:
@@ -842,19 +839,18 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                 transaction.set(ref, {**state_to_doc(taken), "lease_owner": owner, "lease_until": until})
             return taken
 
-        return await _take(self._db.transaction())
+        return await run_transaction(self._db, _take, what="drive index acquire lease")
 
     async def release_lease(self, scope: ConnectionScope, owner: str) -> None:
         ref = self._state_ref(sync_state_doc_id(scope))
 
-        @firestore.async_transactional
         async def _release(transaction: Any) -> None:
             snap = await ref.get(transaction=transaction)
             data = snap.to_dict() or {} if snap.exists else {}
             if snap.exists and data.get("user_id") == scope.user_id and data.get("lease_owner") == owner:
                 transaction.update(ref, {"lease_owner": None, "lease_until": None})
 
-        await _release(self._db.transaction())
+        await run_transaction(self._db, _release, what="drive index release lease")
 
     async def list_sync_scopes(self) -> List[ConnectionScope]:
         """Every state document's (`user_id`, id); a document that names no valid connection (no `user_id`, or an id
@@ -1716,7 +1712,6 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                                   now: datetime) -> Tuple[InitialBuild, float]:
         ref = self._usage_col.document(initial_build_doc_id(user_id, realm, subject))
 
-        @firestore.async_transactional
         async def _spend(transaction: Any) -> Tuple[InitialBuild, float]:
             snap = await ref.get(transaction=transaction)
             before = initial_from_doc(snap.to_dict()) if snap.exists else new_initial_build()
@@ -1726,12 +1721,11 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
             return after, covered
 
         async with self._initial_lock:
-            return await _spend(self._db.transaction())
+            return await run_transaction(self._db, _spend, what="drive index spend initial build")
 
     async def close_initial_build(self, user_id: str, realm: str, subject: str, now: datetime) -> None:
         ref = self._usage_col.document(initial_build_doc_id(user_id, realm, subject))
 
-        @firestore.async_transactional
         async def _close(transaction: Any) -> None:
             snap = await ref.get(transaction=transaction)
             before = initial_from_doc(snap.to_dict()) if snap.exists else new_initial_build()
@@ -1740,7 +1734,7 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                 transaction.set(ref, initial_to_doc(user_id, after))
 
         async with self._initial_lock:
-            await _close(self._db.transaction())
+            await run_transaction(self._db, _close, what="drive index close initial build")
 
 
     # -- transcripts: jobs, window results, batches, the store (§27.3-§27.5, §27.8 b) ---------------------------------
@@ -1894,7 +1888,6 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
         """A transaction on the head only (an earlier mark keeps its time); never creates a head."""
         ref = self._transcript_ref(user_id, content_key)
 
-        @firestore.async_transactional
         async def _retain(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists:
@@ -1903,7 +1896,7 @@ class FirestoreDriveIndexRepository(DriveIndexRepository):
                 transaction.update(ref, {"retained_at": at, "retained_reason": reason})
             return True
 
-        return bool(await _retain(self._db.transaction()))
+        return bool(await run_transaction(self._db, _retain, what="drive index retain transcript"))
 
     async def transcript_retained(self, user_id: str, content_key: str) -> bool:
         snap = await self._transcript_ref(user_id, content_key).get(field_paths=["retained_at"])

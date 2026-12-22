@@ -13,6 +13,7 @@ from ..domain.billing import (
 from ..domain.field_update import UNSET, FieldUpdates, expectations_hold
 from ..domain.setting_registry import DAILY_COST_LIMIT
 from ..ports.account_repository import AccountRepository
+from ..utils.firestore_transaction import run_transaction
 from ..utils.logger import logger
 
 
@@ -63,7 +64,6 @@ class FirestoreAccountRepository(AccountRepository):
         changes: Dict[str, Any] = {FieldPath(*path.split(".")).to_api_repr(): (
             firestore.DELETE_FIELD if new is UNSET else new) for path, (_expected, new) in updates.items()}
 
-        @firestore.async_transactional
         async def _cas(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if not snap.exists or not expectations_hold(snap.to_dict() or {}, updates):
@@ -71,7 +71,7 @@ class FirestoreAccountRepository(AccountRepository):
             transaction.update(ref, changes)
             return True
 
-        written: bool = await _cas(self.db_client.transaction())
+        written: bool = await run_transaction(self.db_client, _cas, what="account cas")
         return written
 
     async def set_member_role(self, account_id: str, user_id: str, role: str) -> None:
@@ -169,7 +169,6 @@ class FirestoreAccountRepository(AccountRepository):
     async def _increment_with_rotation(
         self, doc_ref, account_id: str, tokens: int, cost: float, now: datetime, inherited_daily_cost_limit: float
     ) -> UsageIncrement:
-        @firestore.async_transactional
         async def _transaction(transaction) -> UsageIncrement:
             snapshot = await doc_ref.get(transaction=transaction)
             if not snapshot.exists:
@@ -235,8 +234,7 @@ class FirestoreAccountRepository(AccountRepository):
                 daily_cost_limit=self._daily_cost_limit(data, inherited_daily_cost_limit),
             )
 
-        transaction = self.db_client.transaction()
-        return await _transaction(transaction)
+        return await run_transaction(self.db_client, _transaction, what="account usage rotation")
 
     async def list_all_accounts(self) -> List[BillingAccount]:
         docs = self.accounts_collection.where(
