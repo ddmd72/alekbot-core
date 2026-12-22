@@ -5,8 +5,11 @@ has no project to send the call to. The call review run's dispatch deadline come
 
 The tutor call's handoff (`TutorCallHandoff`) is built by `main()` over its one voice tickets store, as
 `voice_resume_setup` builds the resume service: it keeps each bound tutor call in the owner inbox (a `lesson_call` item)
-and serves the call page's button and Lelik's `send_call_to_project` alike, through the inbox's single send."""
-from typing import Any, Optional
+and serves the call page's button and Lelik's `send_call_to_project` alike, through the inbox's single send.
+
+The review of a call the project got (`TutorCallReviewTask`, the worker's `tutor_call_review`) asks the course for the hour
+its day ends at once a coaching type is registered (`tutor_review_cutoff`); without one it asks nothing."""
+from typing import Any, Awaitable, Callable, Optional
 
 from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..ports.alert_sink import AlertSinkPort
@@ -18,6 +21,8 @@ from ..services.coaching_types.learning.tutor_call_handoff_service import TutorC
 from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND
 from ..services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from ..services.user_notification_service import UserNotificationService
+from .coaching_engine_setup import CoachingEngine
+from .coaching_setup import learning_call_course, learning_course_cutoff
 from .project_setup import ProjectBasis, Projects
 
 
@@ -30,7 +35,12 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
         projects=projects.store,
         template_of=basis.registry_guard.catalogues, workspace=container.workspace_store, users=user_repo,
         delivery=CallDelivery(notifications=notifications, files=container.workspace_service, queue=task_queue,
-                              review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts))
+                              review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts),
+        course=learning_call_course(basis.coaching_registry, basis.coaching_store))
+
+
+def tutor_review_cutoff(coaching: Optional[CoachingEngine]) -> Optional[Callable[[str, str], Awaitable[Optional[int]]]]:
+    return learning_course_cutoff(coaching.registry, coaching.store) if coaching is not None else None
 
 
 def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes,

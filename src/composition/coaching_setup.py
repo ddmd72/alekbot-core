@@ -12,6 +12,8 @@ that calls it is built.
 | `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry`, at the switch (P18) |
+| `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None until Learning is registered | `build_tutor_calls` |
+| `learning_course_cutoff` | the hour the day of a sent call's course ends at (P16g), None for a project that is no course; None itself until Learning is registered | `TutorCallReviewTask` |
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
@@ -63,14 +65,18 @@ from ..domain.coaching_hooks import (
     no_lifecycle,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
+from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
+from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE)
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
+from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
 from ..domain.project import Project
 from ..domain.project_packages import ProjectPackages
+from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
 from ..domain.project_template import COACHING_CLASS, ProjectType, TemplateError
 from ..domain.skill import Skill
 from ..domain.voice_mode import VoiceMode
@@ -85,6 +91,7 @@ from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.after_write import AfterWriteDispatch
+from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.kernel_hooks import KernelRunHooks
@@ -93,10 +100,11 @@ from ..services.coaching.sitting_service import SittingService
 from ..services.coaching.status_mirror import PassportWriter, StatusMirror
 from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
+from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.fact_provider import LearningFacts
 from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
-from ..services.coaching_types.learning.tutor_call_service import TutorCallService
+from ..services.coaching_types.learning.tutor_call_service import CourseOf, TutorCallService
 from ..services.coaching_types.learning.type_services import LearningServices, MirrorMode
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_registry_guard import ProjectRegistryGuard
@@ -353,7 +361,8 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
     """Hook 6's Learning part: a tutor call (`name`: the call's mode) bound to an open Learning project is a lesson, fed
     the project's block (appended to the instructions as data), its opening (the slug and the must-say list, kept on
     the call-kind record under `OPENING_FIELD` for the call's end) and, when it carries the learnt list, the
-    `learnt_phrases` call-local tool with it (the relay declares and answers it from the config). The host asks it
+    `learnt_phrases` call-local tool with it (the relay declares and answers it from the config); a course's call
+    carries its own three lists instead. The host asks it
     with the open project the voice binding names (`VoiceBoundProject`); any other call, a project of another type,
     and a project the block cannot be built for (`call_context` None, its failures included) get nothing. The no-op
     default without the tutor call service (no workspace)."""
@@ -367,9 +376,44 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
         if tutor is None:
             return None
         return Feed(block=tutor.block, opening={OPENING_FIELD: tutor.opening.to_record()},
-                    tools=(learnt_phrases_tool(tutor.learnt),) if tutor.learnt is not None else ())
+                    tools=tutor.course_tools or ((learnt_phrases_tool(tutor.learnt),) if tutor.learnt is not None else ()))
 
     return feed
+
+
+def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort) -> Optional[CourseOf]:
+    """What a tutor call takes from its course, once Learning is a registered coaching type; None before (a call then
+    reads nothing of the kernel's). A project with no programme record answers None after one read."""
+    package = ProjectType.LEARNING.value
+    if not registry.is_coaching(package):
+        return None
+    reader = CallReader(store, registry)
+
+    async def course(user_id: str, slug: str, zone: str) -> Optional[CallCourse]:
+        now = await reader.read(user_id, slug, package, zone, LESSON, CALL_ATTRIBUTES)
+        if now is None:
+            return None
+        named = now.coming is not None and now.coming.fields.get("items")
+        phrases = await reader.part(user_id, slug, now.facts, PHRASES_PART) if named else ()
+        running, coming = ((line.at, line.fields) if line is not None else None for line in (now.running, now.coming))
+        return call_course(now.facts, now.active, running, coming, now.open_now, phrases)
+
+    return course
+
+
+def learning_course_cutoff(registry: CoachingRegistry,
+                           store: CoachingStorePort) -> Optional[Callable[[str, str], Awaitable[Optional[int]]]]:
+    """The hour a Learning course's day ends at, for the review of a sent call; None for a project that is no coaching
+    programme (one read of its root). None itself before Learning is a registered coaching type: nothing is asked then."""
+    package = ProjectType.LEARNING.value
+    if not registry.is_coaching(package):
+        return None
+    hour = registry.entry(package).switches.day_cutoff_hour
+
+    async def cutoff(user_id: str, slug: str) -> Optional[int]:
+        return hour if await store.read_root(user_id, slug) is not None else None
+
+    return cutoff
 
 
 def build_words_ledger(store: Optional[WorkspaceStorePort],
@@ -403,6 +447,16 @@ def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> 
     return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in kinds))
 
 
+def _lesson_desk(lessons: LessonParts, programme: BoundProgramme, run: ProjectRun) -> LessonDesk:
+    """The run's lesson desk: a sent call's review keeps the call's own lesson (`CallDesk`), with the lines and the task
+    the review task gave the run; any other run keeps the chat's."""
+    if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
+        return LessonDesk(lessons.sittings, programme, run.owner_present)
+    file = run_file_of(run.context.get(RUN_FILE_KEY))
+    return CallDesk(lessons.sittings, programme, file.text if file is not None else "",
+                    CallTask.from_record(file.about.get(TASK_FIELD)) if file is not None else None)
+
+
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],
                        lessons: Optional[LessonParts] = None) -> ProjectRunHooks:
     """Hooks 1 and 2's Learning part (COACHING_PLATFORM_RFC §5.7, §6.2 row 4).
@@ -415,7 +469,8 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     refuses a word's result on a spoken turn that shows no tutor call's account.
 
     With `lessons` (Learning registered as a coaching type) the tool also keeps the lesson: its declaration carries the op
-    `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it, and a
+    `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it (a sent
+    call's review by the call's own rules, `CallDesk`), and a
     spoken turn's note says what a spoken answer of a lesson is worth. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
@@ -429,7 +484,7 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
         spoken, results_refused = spoken_learning_turn(project.project_type, run.owner_present, run.context)
         handlers: Dict[str, ToolHandler] = {}
         programme: Optional[BoundProgramme] = run.programme
-        desk = (LessonDesk(lessons.sittings, programme, run.owner_present)
+        desk = (_lesson_desk(lessons, programme, run)
                 if lessons is not None and programme is not None and project.project_type == ProjectType.LEARNING.value
                 else None)
         note = SPOKEN_TURN_FACTS + SPOKEN_LESSON_NOTE if desk is not None else SPOKEN_TURN_NOTE
