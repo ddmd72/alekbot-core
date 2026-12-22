@@ -14,7 +14,9 @@ from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PlanKind
+from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
+from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
 from src.domain.coaching_types.learning.pack import PACK_PARTS
 from src.ports.security_port import SecurityPort
 from src.ports.skill_repository import SkillRepository
@@ -36,9 +38,9 @@ SIZE = {
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 
-# Fields of an outline line that code reads and no vocabulary declares: `what` (the next line in the summary and the
-# reminders) and `lineage` (`unit_end.lineage_of`).
-OUTLINE_FIELDS = {"what", "lineage"}
+# Fields of an outline line that no vocabulary declares: `what` (the next line in the summary and the reminders),
+# `lineage` (`unit_end.lineage_of`), and a unit's `size` and `success`, kept as given and read by the coach.
+OUTLINE_FIELDS = {"what", "lineage", "size", "success"}
 # Learning's own pages and the pack part with the order inside a half-level: they arrive with P16e's `pages.py`; once
 # the descriptor registers the pages, each named here must be one of them.
 ARRIVING_PAGES = {"levels.md", "words.md", "can-dos.md", "programme-items/"}
@@ -117,6 +119,31 @@ def test_a_stored_name_outside_code_font_is_one_too(name):
     assert not {token for token in re.findall(r"\b[a-z]+(?:[_:][a-z]+)+\b", plain)} - NAMES
 
 
-def test_the_limit_the_unit_plan_states_for_a_calls_text_is_the_vocabularys():
-    [call] = [spec for spec in LEARNING.vocabulary.plan_fields.line_fields if spec.name == "call"]
-    assert f"under {call.maximum} characters" in TEXTS["coach-unit-plan"].body
+# A number that stands both in a text and in code, with the code's value the words come from: a change on either side
+# fails here. A PR that gives code a number a text already states adds its row.
+SWITCHES = resolve(POLICY_OVERRIDES)
+NUMBERS = [
+    # The switch is the first day on the far side of four whole weeks.
+    ("coach-pause-return", "about four weeks or more", (SWITCHES.return_line_only_below - 1) / 7, 4),
+    ("coach-review", "a break of four weeks or more", (SWITCHES.return_line_only_below - 1) / 7, 4),
+    ("coach-block-check", "a break of four weeks or more", (SWITCHES.return_line_only_below - 1) / 7, 4),
+]
+
+
+@pytest.mark.parametrize("name, words, in_code, in_words", NUMBERS)
+def test_a_number_in_a_text_is_the_one_in_code(name, words, in_code, in_words):
+    assert words in " ".join(TEXTS[name].body.split())
+    assert in_code == in_words
+
+
+# `coach-block-check` gives `help` three meanings. The third is awaited from P16f on these two kinds; the lookup by name
+# does not miss it, since `learning:can_do` has a value of the same name. When P16f declares it, `declared` fails here:
+# delete AWAITED_HELP and compare with the three.
+AWAITED_HELP = {"not_done"}
+
+
+@pytest.mark.parametrize("kind", ["learning:can_do_attempt", "learning:task_step"])
+def test_the_help_the_checks_text_explains_is_what_the_kind_declares(kind):
+    [fields] = [k.fields for k in LEARNING.vocabulary.evidence_kinds if k.id == kind]
+    [declared] = [set(spec.values) for spec in fields if spec.name == "help"]
+    assert declared == {"alone", "with_help", "not_done"} - AWAITED_HELP

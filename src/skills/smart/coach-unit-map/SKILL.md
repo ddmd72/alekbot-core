@@ -30,7 +30,7 @@ missing, name it in the plan's prose and plan the part that does not depend on i
 
 ## What goes in
 
-Take every open point of the level and give it a place, with a role in the line's words:
+Take every open point of the level and give it a place, with a role:
 - not known: new, in one unit, and met again in later ones; one meeting teaches nothing;
 - `known_paper`: a task that cannot be done without it, so it moves from paper into talk; it is not taught again;
 - `shaky` below the level: an early reminder, before something is built on it;
@@ -44,7 +44,8 @@ them. A skill that lags gets more of the units' work, not units of its own.
 ## The order
 
 1. A dated situation decides first. Its unit ends early enough for one more go before the day; count the lesson days
-   that are left, not the weeks. What does not fit before the date goes after it.
+   that are left, not the weeks. What does not fit before the date goes after it. For an exam, look up its date,
+   format and pass rule afresh, and place a trial in that format early enough to act on.
 2. Then what supplies the language later units need, in the pack's order: what is built on comes first.
 3. Then what the learner needs sooner, and last what is simpler.
 Judge the load by the work and not by the number of points. A point that needs many forms or a new way of thinking
@@ -63,17 +64,17 @@ in the week: a unit that needs more of them than the rhythm gives will not finis
 - `setting` says how units are led: a task unit is built backwards from one of the learner's own situations, a book
   unit follows the pack and still ends in a real task. No situation of theirs, no task unit: a made-up need is a
   theme.
-- Themes are a few words each, taken from their life and what they like to talk about. If facts of the world matter
-  (how an office works, what a clinic asks), look them up when the unit comes near; do not write them from memory.
+- Themes are a few words each, taken from their life and what they like to talk about. If facts of the world matter,
+  look them up when the unit comes near; do not write them from memory.
 - The last unit or two bring no heavy new point; they gather, and lead to the level check.
 
 ## Writing it
 
 One `plan` of kind `programme_plan`, `for` the frame. The prose says in a few lines what the course is for, what
 decided the order, what was left out and why, which facts were missing. Each unit of the outline carries `what` (its
-final task in plain words), its kind (`book` or `task`) and size in lessons, its `items` and `can_dos` by id with the
-roles in words, and `success`, how you will know. Pack ids are the thread the unit plan and the checks pull on, so
-copy them exactly; with no pack, use the short names already in the labels.
+final task in plain words), its `kind` (`book` or `task`), its `size` in lessons, `items` and `can_dos` as bare ids,
+the role of each in words in a field of its own, and `success`, how you will know. Pack ids are the thread the unit
+plan and the checks pull on, so copy them exactly; with no pack, use the short names already in the labels.
 
 - **A level's first map** is checked before it binds, and the lessons do not wait for that. In one call: `phase` plan,
   `bound_for` plan_check, then the plan, last. Then plan the first unit right away: it runs under the check, and only
@@ -85,7 +86,4 @@ copy them exactly; with no pack, use the short names already in the labels.
   when the running unit is untouched. At a milestone it waits for the check as the first one does, under `bound_for`
   plan_check.
 - **The next level's map** starts from what the last one left: points still shaky, and for a skill held back, usually
-  speaking, all its open points of the level below. They get early places, not a footnote.
-
-Before you save, go through the open points of the pack pages once more and find each in the outline. That is the
-fault the check finds most, and the cheapest to prevent.
+  speaking, all its open points of the level below. They get early places.

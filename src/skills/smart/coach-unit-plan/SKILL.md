@@ -56,14 +56,14 @@ one unit whole; leave the next as the map has it.
   work on form, and growing quick with what is known, each has its share. A unit of explanations and exercises is the
   usual failure.
 - **Calls** are where speaking and listening are real. A call line has `call`, what Lelik gets for it: the scene, who
-  is who, the facts, the surprise and what to draw out, never the learner's answer. Keep it under 400 characters: a
-  longer one is dropped without a word. What can only be shown in talk is planned for a call, and nothing that comes
-  after depends on it if calls are rare.
+  is who, the facts, the surprise and what to draw out, never the learner's answer. What can only be shown in talk is
+  planned for a call, and nothing that comes after depends on it if calls are rare.
 - **Checks** that fall within the unit, one that is due and the evidence it needs, have lines of their own: the tasks
-  by id in `check_tasks`, on prompts the lessons never used; speaking and listening need a call. Can-dos still open
-  get another try, days apart, on another prompt. The first unit after an intake leaves room for two pieces of writing
-  and two of talk done without help: the early check (`learning:early_check`, in `coach-intake`) reads them two weeks
-  in.
+  by id in `check_tasks`, on prompts the lessons never used; speaking and listening need a call. A skill check due
+  before the unit begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level
+  check's tasks. Can-dos still open get another try, days apart, on another prompt. The first unit after an intake
+  leaves room for two pieces of writing and two of talk done without help: the early check (`learning:early_check`, in
+  `coach-intake`) reads them two weeks in.
 - Material is a real text or recording you have confirmed exists and opens; else a text of yours, said to be yours.
   What they brought (`material`, `interests`) goes first.
 - Homework for the days between: small, something that is understood or used, ready for the next lesson's opening. The
@@ -80,8 +80,11 @@ by half a level, aim that skill's work at its new level and leave the others.
 A `plan` of kind `unit_plan`, `for` the unit's id in the map, `derived_from` the version it replaces when there is
 one. The prose holds the final task, the success, who the partner plays, and which checks of forms fall in a later
 unit. Each line has `what`, in one plain sentence the learner may see in a message about the next lesson, `items`,
-`can_dos`, `check_tasks` and `call` where they apply, and in your own words what to recall, how to run it and the
-homework. Do not put a date on a line: a missed day only moves it, and nothing is squeezed to catch up.
+`can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words what to recall, how to run
+it and the homework. Do not put a date on a line: a missed day only moves it, and nothing is squeezed to catch up.
+
+If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
+waits for the next.
 
 In one call: `phase` unit_plan, `bound_for` sitting, then the plan with `in_force`, last, which opens the unit. While
 the first map is still under its check, leave `bound_for` at plan_check, so that the findings are not missed; the
@@ -90,7 +93,7 @@ binds: then `bound_for` is plan_check, and until the findings are answered a les
 starts something new.
 
 **A unit planned again** after its task was not met carries the part that failed, by a different road: what was met is
-not taught twice. The same plan again gives the same result.
+not taught twice.
 
 ## Changing the unit under way
 
@@ -101,6 +104,8 @@ not taught twice. The same plan again gives the same result.
   If they were stuck, change the approach: other material, a smaller step, a gap underneath filled first. If the
   evening was short or the talk was worth more, keep it as it is.
 - A form that failed its check gets another round on a later line, not the next one, and its date in the same turn.
+- When the situation has already happened, ask how it went, write its `outcome`, and keep only the lines still worth
+  holding.
 - One lesson moved to another day is `agreed_dates`, not a new plan. New wishes about the course wait for the end of
   the lesson.
 
