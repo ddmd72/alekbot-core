@@ -171,7 +171,8 @@ jobs:
                   node = case.find("failure")
                   if node is None:
                       node = case.find("error")
-                  head = (node.get("message") or "").split(":", 1)[0].strip()
+                  text = re.sub(r'^failed on (setup|teardown) with "', "", node.get("message") or "")
+                  head = text.split(":", 1)[0].strip()
                   return head if re.fullmatch(r"[A-Za-z_][\w.]{0,120}", head) else "unknown"
 
               names = [
