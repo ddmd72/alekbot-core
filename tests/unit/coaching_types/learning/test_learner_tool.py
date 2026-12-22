@@ -450,3 +450,11 @@ def test_a_course_describes_each_parameter_once_and_the_items_of_records_say_whe
                 **({"items": bare(kept["items"])} if "items" in kept else {})}
 
     assert item["properties"] == {n: bare(p) for n, p in props.items() if n != "records"}      # the types and enums hold
+
+
+def test_the_spoken_note_of_a_project_without_a_course_is_byte_for_byte_what_it_was():
+    from hashlib import sha256
+    from src.domain.coaching_types.learning.learner_record_texts import SPOKEN_TURN_ASK, SPOKEN_TURN_NOTE
+    assert SPOKEN_TURN_NOTE.endswith(SPOKEN_TURN_ASK) and "ask the learner to type a short answer" in SPOKEN_TURN_ASK
+    assert sha256(SPOKEN_TURN_NOTE.encode()).hexdigest() == (
+        "a7eff9feabbe8f80b9c94941397ead8660fa629f8fdbcaf394cab4f5b33eab06")

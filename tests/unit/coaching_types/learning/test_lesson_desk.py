@@ -772,3 +772,33 @@ async def test_a_record_says_it_counts_only_when_something_of_it_is_on_the_line(
     assert "It counts for the lesson on u1:l1, which is open." in both.result_str
     homework = {"kind": "homework_done", "fields": {"outcome": "done"}}
     assert "It counts for" not in (await world.wrote(turn.lesson("record", evidence=[homework]))).result_str
+
+
+async def test_a_courses_spoken_note_never_asks_for_the_answer_again_and_says_the_words_come_back(world):
+    from src.domain.coaching_types.learning import learner_record_texts as record_texts
+    note = (await world.turn(spoken=True)).note
+    assert record_texts.SPOKEN_TURN_FACTS + texts.SPOKEN_LESSON_NOTE in note
+    assert "ask the learner to type" not in note and "Words answered aloud stay due and come back by themselves." in note
+
+
+async def test_homework_said_after_the_sheet_closed_the_lesson_joins_its_record(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+    sent = await world.wrote(turn.tool(**SHEET))
+    assert sent.result_str.endswith("The next line is u1:l2. If homework was set, send close with homework.")
+    added = await world.wrote(turn.lesson("close", homework="Toy homework"))
+    [lesson] = world.lessons()
+    assert "judged again: done" in added.result_str and texts.SHEET_HOMEWORK not in added.result_str
+    assert (lesson["closed_by"], outcome(lesson), lesson["record"]["homework"]) == ("sheet", "done", "Toy homework")
+    assert (lesson["record"]["ran"], world.next_line()) == ("yes", "u1:l2")
+
+
+async def test_a_plan_revised_in_the_evening_keeps_the_answers_for_the_line_that_names_them_now(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
+    await _answered(world, "G04", "G05")
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    await world.plan(({"items": ["G04", "G05"]},))
+    await world.wrote((await world.turn()).lesson("report", line="u1:l1", line_ran="cut_short"))     # the first plan's
+    opened = await world.wrote((await world.turn()).lesson("open"))
+    assert opened.result_str.endswith("The lesson on u1:l1 is open.") and world.lessons()[-1]["line"]["version"] == 2

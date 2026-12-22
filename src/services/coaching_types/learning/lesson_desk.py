@@ -312,7 +312,8 @@ class LessonDesk:
             # A day may hold two lessons, and its sheet the phrases of both: each stays on the record it is on.
             known = {word for s in standing.sittings for word in s.record.get("words") or ()}
             await self._feed(tuple(p for p in held if p[0] not in known))
-            return self._closed(self._took(await self._sittings.close(self._run, LESSON, SHEET, {})), standing)
+            done = self._took(await self._sittings.close(self._run, LESSON, SHEET, {}))
+            return self._closed(done, standing) + texts.SHEET_HOMEWORK
 
         return await self._beside(close, phrases, texts.sheet_alone)
 

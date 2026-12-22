@@ -103,7 +103,8 @@ desk per run; its docstring is the table of every action in every state of the e
   Until then the tool, its note on a spoken turn and its answers are what they were.
 - **Each parameter is described once**, at the declaration's top level; inside `records` a course's parameters keep types
   and enums, and the item's own description says where the words are. A project with no course keeps the longer form.
-- A spoken turn's note says what of it is stored; a spoken answer is refused once and never asked for again.
+- A spoken turn's note says what of it is stored; a spoken answer is refused once and never asked for again, so a course's
+  note leaves out the older one's advice to have it typed (`SPOKEN_TURN_ASK`).
 
 The tests run whole evenings over the real hooks, kernel and ledger: `test_lesson_desk.py` on `lesson_world.py`.
 

@@ -12,7 +12,8 @@ Public interface:
     due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...),
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT,
     records_outcome(outcomes), the REASON_* texts and the reason builders
-    SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note
+    SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note, and its two halves
+        (SPOKEN_TURN_FACTS, SPOKEN_TURN_ASK)
 """
 from typing import Dict, Final, Optional, Sequence, Tuple
 
@@ -290,17 +291,21 @@ REASON_TUTOR_UNAVAILABLE: Final[str] = "the binding could not be written right n
 
 # The turn note of a Learning project's run whose owner message holds a voice note's transcript (`SPOKEN_TURN_KEY`):
 # wrapped as the system's by Smart, turn-local, never stored.
-SPOKEN_TURN_NOTE: Final[str] = (
+# `SPOKEN_TURN_ASK` is said only without a lesson: a course's own note (`SPOKEN_LESSON_NOTE`) says what to do instead.
+SPOKEN_TURN_FACTS: Final[str] = (
     "The learner's message in this turn reached you as the transcript of a voice note recorded in this chat. Chat "
     "speech-to-text writes what it expects to hear rather than what was said: it smooths grammar into correct forms "
     "and can turn a half-recalled word of the language being learnt into a similar word of another language. The "
     "transcript is reliable for what the learner asks, tells or requests, and it is no evidence of their language: no "
     "mistake in it is theirs to correct or to record, and no answer in it counts as a word recalled or missed, so "
     "learner_record takes no word result in this turn. A voice tutor call's summary shown in this turn is the tutor's "
-    "account of live speech, and its results are recorded as usual. When the message answers words or an exercise, "
-    "say so in a sentence and ask the learner to type a short answer, or to practise it aloud in a call with the voice "
-    "tutor, which hears them speak."
+    "account of live speech, and its results are recorded as usual."
 )
+SPOKEN_TURN_ASK: Final[str] = (
+    " When the message answers words or an exercise, say so in a sentence and ask the learner to type a short answer, or "
+    "to practise it aloud in a call with the voice tutor, which hears them speak."
+)
+SPOKEN_TURN_NOTE: Final[str] = SPOKEN_TURN_FACTS + SPOKEN_TURN_ASK
 
 
 def reason_answered_today(record_id: str, word: str, result: str) -> str:

@@ -63,7 +63,8 @@ from ..domain.coaching_hooks import (
     no_lifecycle,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
-from ..domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL, SPOKEN_TURN_NOTE
+from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
+                                                                     SPOKEN_TURN_NOTE)
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
@@ -431,7 +432,7 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
         desk = (LessonDesk(lessons.sittings, programme, run.owner_present)
                 if lessons is not None and programme is not None and project.project_type == ProjectType.LEARNING.value
                 else None)
-        note = SPOKEN_TURN_NOTE + (SPOKEN_LESSON_NOTE if desk is not None else "")
+        note = SPOKEN_TURN_FACTS + SPOKEN_LESSON_NOTE if desk is not None else SPOKEN_TURN_NOTE
         if run.record is not None and words is not None:
             # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
             bind = (tutor_bind(binding.bind, run.user_id, project.slug)

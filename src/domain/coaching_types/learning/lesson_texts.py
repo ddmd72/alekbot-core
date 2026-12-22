@@ -8,7 +8,7 @@ the learner gave is asked for a second time. And a refusal names the call that d
 
 Public interface:
     LESSON_DESCRIPTION, LESSON_PARAMS, KIND_WITH_LESSON, OP_WITH_LESSON, RECORDS_ITEM_WITH_LESSON     the declaration's texts
-    SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_NOTE`
+    SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_FACTS`
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
 """
 from typing import Dict, Final, Mapping, Optional, Sequence
@@ -78,7 +78,7 @@ SPOKEN_LESSON_NOTE: Final[str] = (
     " In this course the same holds for the lesson: an answer spoken here, to a listening or a reading task too, is not "
     "stored as evidence, and learner_record says so for each one. What is stored from this message is what does not "
     "rest on how it was said: a request or a wish, a fact about the learner, whether the homework was done, a phrase "
-    "added. Take the answer as heard, go on with the lesson, and do not ask for the same answer again: let a later "
+    "added. Words answered aloud stay due and come back by themselves. Take the answer as heard, go on with the lesson, and do not ask for the same answer again: let a later "
     "task be answered in writing, or in a call with the voice tutor, and record that one."
 )
 
@@ -279,6 +279,7 @@ def sheet_alone(reason: str) -> str:
     return f"The sheet closed no lesson: {reason}."
 
 
+SHEET_HOMEWORK: Final[str] = " If homework was set, send close with homework."
 SHEET_CLOSED_ALREADY: Final[str] = "Today's lesson was closed before, so the sheet changed nothing in its record."
 SHEET_OF_ANOTHER_DAY: Final[str] = ("It holds the phrases of an earlier lesson, so it closed none; close today's with "
                                     "lesson, action close.")
