@@ -10,8 +10,9 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
 
 - **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
   provisional and a weaker standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
-  supersedes the same-day value it corrects (I2). `bound_for` set to a step that opens an epoch
-  (`write_rules.epoch_steps`) opens a new one (`EpochRecord`, `opened_by` that step, written by the binding step). A
+  supersedes the same-day value it corrects (I2). `bound_for` changed to a step that opens an epoch
+  (`write_rules.epoch_steps`) opens a new one (`EpochRecord`, `opened_by` that step, written by the binding step);
+  writing the binding in force again (intake's interim "stay in intake") opens none. A
   `unit_result` is stamped with the unit in force and its attempt. A span (`pauses`) is parsed with the type's break
   kinds, refused when it overlaps another, and closes the day's open sittings `partial` when it starts today, in the
   same transaction.
@@ -295,7 +296,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                              standing=kept, status=status, epoch=epoch, supersedes=supersedes, cites=cites)
         records: List[Any] = [record]
         bound = fields.get("value") if name == BOUND_FOR else None
-        if isinstance(bound, str) and bound in opens_epoch:
+        was = current.fields.get("value") if current is not None else None
+        if isinstance(bound, str) and bound in opens_epoch and bound != was:     # one epoch per binding, not per write
             eid = record_id(RecordKind.EPOCH, reads.allocate(_EPOCH))
             records.append(EpochRecord(envelope=_code_env(ctx, eid, _EPOCH, ctx.step,
                                                           EPOCH_OPENED_WHY.format(step=bound)), opened_by=bound))

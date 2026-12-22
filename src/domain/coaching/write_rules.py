@@ -11,8 +11,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   declared kind before `field_problems` checks it: a string as a number (`2`, `2.5`; finite only), a whole number
   (`2`, `2.0`), a flag (`true` or `false`, any case), a list of ids (a JSON array, or ids separated by commas), a date,
   a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
-- **Epochs** (§5.2.3, M3): `bound_for` set to a step of `epoch_steps` (the steps the standing schemes name as opening
-  an epoch; the kernel's `intake` when none names one) opens a new epoch, opened by that step.
+- **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
+  scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
 - **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's; a plan comes
   into force through `plan … in_force`; a span's end day and a unit result's stamped unit and attempt are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
@@ -69,14 +69,15 @@ def steps_run(descriptor: TypeDescriptor) -> Tuple[str, ...]:
 
 
 def epoch_steps(descriptor: TypeDescriptor) -> Tuple[str, ...]:
-    """The steps whose binding opens an epoch: every standing scheme's `epoch_steps`, the kernel's and the type's, in
-    declaration order; the kernel's `intake` when none declares any."""
-    steps: List[str] = []
+    """The steps whose binding opens an epoch: the kernel's `intake` always (an intake opens one), then every other step
+    a standing scheme names in `epoch_steps`, the kernel's and the type's, in declaration order. A type's list adds to
+    intake, never replaces it."""
+    steps: List[str] = [INTAKE]
     for attribute in KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes:
         for step in attribute.standing.epoch_steps if attribute.standing is not None else ():
             if step not in steps:
                 steps.append(step)
-    return tuple(steps) or (INTAKE,)
+    return tuple(steps)
 
 
 def registered_sets(descriptor: TypeDescriptor) -> Mapping[str, Tuple[str, ...]]:
