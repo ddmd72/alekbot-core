@@ -22,7 +22,7 @@ from .course_pack import AnyPack, parse_packs
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
-from .views import VIEWS
+from .views import views
 from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
 POLICY_OVERRIDES: Mapping[str, Any] = {}
@@ -43,5 +43,5 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     packs = parse_packs(data.packs, data.load)
     _check_first_languages(vocabulary, packs)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=BOXES,
-                          views=VIEWS, policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+                          views=views(dict.fromkeys(layer.name for pack in packs if isinstance(pack, Pack) for layer in pack.layers)), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES)

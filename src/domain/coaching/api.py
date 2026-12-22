@@ -20,6 +20,7 @@ from .day_plan import DayPlan, DayRow
 from .facts import RECENT_DAYS, Facts, TypeFacts
 from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, EntryStatus, Flag,
                     Outcome, Practice)
+from .pages import page_lines, type_page
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .sitting_interface import SittingAnswer, SittingInterface
@@ -36,5 +37,6 @@ __all__ = [
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
-    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "parse_vocabulary",
+    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "page_lines",
+    "parse_vocabulary", "type_page",
 ]

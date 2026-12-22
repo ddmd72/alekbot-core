@@ -27,6 +27,7 @@ from typing import Any, Dict, Final, List, Mapping, Optional, Tuple
 
 from ....domain.coaching.api import Facts, ProgrammeRef, TypeFacts
 from ....domain.coaching_types.learning.steps import INTAKE_COMPLETE, intake_complete
+from ....domain.coaching_types.learning.pages import WORDS_LEDGER
 from ....domain.coaching_types.learning.word_lists import words_today
 from ....domain.project_fold_inputs import project_file_path
 from ....domain.project_registry import RegistryRecord, read_registry
@@ -34,7 +35,6 @@ from ....domain.project_template import RegistryRole, TemplateOf
 from ....ports.workspace_store_port import WorkspaceStorePort
 
 FACT_NAMES: Final[Tuple[str, ...]] = ("content_due", "words_due", "word_ids_due", "words_stuck", INTAKE_COMPLETE)
-WORDS_LEDGER: Final[str] = "words"
 
 
 class LearningFacts:
@@ -57,8 +57,8 @@ class LearningFacts:
         return TypeFacts(content_due=words.due > 0, smaller=words.smaller_ids, typed=typed)
 
     async def rows(self, programme: ProgrammeRef, limit: int) -> Tuple[Mapping[str, Any], ...]:
-        return tuple({"id": r.record_id, **r.fields} for r in await self._records(programme)
-                     if r.fields is not None)[:limit]
+        """The words file's lines in file order; one that does not parse has its id alone, so that a page names it."""
+        return tuple({"id": r.record_id, **(r.fields or {})} for r in await self._records(programme))[:limit]
 
     async def _records(self, programme: ProgrammeRef) -> List[RegistryRecord]:
         """The words ledger's lines, read once; none for a project without the ledger or whose file is not there,

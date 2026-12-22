@@ -102,7 +102,8 @@ class ClientPagesService:
         root, day = await self._root(user_id, slug)
         d = self._reader.descriptor(root.package)
         if folder == "":
-            return (*_TOP, *(p.name for p in d.views.pages), "plans/", "sittings/", "evidence/")
+            named = dict.fromkeys(p.name[:p.name.find("/") + 1] or p.name for p in d.views.pages)
+            return (*_TOP, *named, "plans/", "sittings/", "evidence/")
         if folder == "plans/":
             return tuple(f"plans/{plan_page_name(p)}" for p in (await self._store.plan_versions(user_id, slug)).records)
         if folder == "sittings/":
@@ -115,6 +116,9 @@ class ClientPagesService:
             pages = await self._windows(user_id, slug, root, folder.split("/")[1])
             if pages is not None:
                 return tuple(f"evidence/{p}" for p in sorted(pages))
+        held = tuple(p.name for p in d.views.pages if p.name.startswith(folder))
+        if held and folder.endswith("/"):
+            return held
         raise WorkspaceRefused(texts.not_a_page(f"client/{folder}"), reason="not_found")
 
     async def history(self, user_id: str, slug: str, path: str, pattern: str) -> str:

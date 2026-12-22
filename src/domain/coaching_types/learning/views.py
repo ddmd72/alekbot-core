@@ -1,5 +1,5 @@
-"""What a Learning course shows of itself (COACHING_PLATFORM_RFC §5.3.4, §5.5.5, §5.6.1): its sections of the turn
-summary. Pure.
+"""What a Learning course shows of itself (COACHING_PLATFORM_RFC §5.3.4, §5.5.5, §5.6.1): its pages (`pages.py`) and
+its sections of the turn summary. Pure.
 
 **The summary's sections**, after the kernel's own (which show the next line whole, the dates, the ids in force):
 
@@ -15,14 +15,15 @@ The budgets are bytes, room for the fullest ordinary case; the kernel cuts what 
 learner or the tutor wrote is quoted as data.
 
 Public interface:
-    VIEWS, SECTIONS
+    SECTIONS, views(layers) -> Views                 layers: the names of the packs' first-language layers
 """
 from __future__ import annotations
 
-from typing import Final, List, Tuple
+from typing import Final, Iterable, List, Tuple
 
 from ...code_signal import signal_value
 from ...coaching.api import TRIAL_LINE, EntryStatus, Facts, SittingRecord, SummarySection, Views
+from .pages import pages
 from .practice import last_lessons
 from .vocabulary import RETURN_PACE, STAGE
 
@@ -78,4 +79,6 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:wishes", WISHES_BUDGET, _wishes),
 )
 
-VIEWS: Final[Views] = Views(sections=SECTIONS, page_by="skill")
+
+def views(layers: Iterable[str]) -> Views:
+    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill")
