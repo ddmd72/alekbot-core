@@ -26,7 +26,8 @@ This module holds the seam's shapes on purpose (one concept: the host seam), wai
 Public interface:
     COACHING_DAY_RUN_ORIGIN                       the run origin of the kernel's day run (`background:coaching_day`)
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
-    ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq)
+    ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
+               skills_loaded)
                                                   the run hook 1 starts (hook 1)
     RunStart(summary, cards, return_gap_days, handlers, finish)        hook 1's answer
     RunEnd(skills_loaded)                         what the host tells `RunStart.finish` when the run ends
@@ -49,7 +50,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from .agent_note import AgentNote
 from .call_local_tool import CallLocalTool
@@ -98,7 +99,9 @@ class ProjectRun:
     binding of a handler to the run's workspace session (None: the run has none, and a handler runs as it comes).
     `skill_names` are the skills whose body the run's history shows in this generation (a coaching step's anchor line
     reads them, COACHING_PLATFORM_RFC §5.3.7), and `seq` the turn's place in the project's session: the seq the store
-    gives the next turn, read with the run's history (0: unknown)."""
+    gives the next turn, read with the run's history (0: unknown). `skills_loaded` answers, at any moment of the run,
+    the skills whose body the run itself has loaded so far (`use_skill`): the kernel's note on a write whose step's text
+    nobody read (§5.3.7) must not name one the coach loaded a call earlier."""
 
     user_id: str
     owner_present: bool
@@ -110,6 +113,7 @@ class ProjectRun:
     generation: int = 0
     serial: Optional[SerialBinding] = None
     seq: int = 0
+    skills_loaded: Callable[[], Iterable[str]] = tuple
 
 
 @dataclass(frozen=True)

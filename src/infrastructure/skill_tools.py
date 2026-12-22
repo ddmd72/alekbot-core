@@ -1,7 +1,7 @@
 """Smart's use_skill / draft_skill tools — served locally by the DelegationEngine, never via the coordinator."""
 
 from dataclasses import asdict
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Sequence, Set
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set
 
 from pydantic import ValidationError
 
@@ -49,12 +49,13 @@ def build_use_skill_tool_declaration() -> Dict[str, Any]:
     }
 
 
-def make_use_skill_handler(skills: Sequence[Skill], visible: Mapping[str, int]) -> LocalToolHandler:
+def make_use_skill_handler(skills: Sequence[Skill], visible: Mapping[str, int],
+                           loaded_now: Optional[Set[str]] = None) -> LocalToolHandler:
     """Build per execution: `loaded_now` must never outlive one transcript (provider rotation restarts it).
     `visible` maps a skill whose body history shows to that body's version; only the current version short-circuits
-    (AGENT_WORKSPACE_RFC §11.2)."""
+    (AGENT_WORKSPACE_RFC §11.2). A caller that reads what the execution has loaded passes its own `loaded_now`."""
     by_name = {s.name: s for s in skills}
-    loaded_now: Set[str] = set()
+    loaded_now = loaded_now if loaded_now is not None else set()
 
     async def handle(tool_call: ToolCall) -> ToolResult:
         name = str((tool_call.args or {}).get("name", "")).strip()
