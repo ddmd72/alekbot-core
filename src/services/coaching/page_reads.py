@@ -15,10 +15,10 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.views import PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import FRAME, RecordKind
-from ...domain.coaching.pack_copies import copy_in_force
-from ...domain.coaching.records import EvidenceRecord, PackCopy, ValueRecord
+from ...domain.coaching.names import FRAME
+from ...domain.coaching.records import EvidenceRecord, ValueRecord
 from ...ports.coaching_store_port import CoachingStorePort
+from .pack_reads import read_copy_parts
 
 
 async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServices], programme: ProgrammeRef,
@@ -57,13 +57,6 @@ async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: 
 async def _parts(store: CoachingStorePort, programme: ProgrammeRef, names: Tuple[str, ...],
                  facts: Facts) -> Dict[str, Tuple[Mapping[str, Any], ...]]:
     """The parts the copy in force holds; one it does not hold is left out."""
-    copies = (await store.records_on(programme.user_id, programme.slug, RecordKind.PACK_COPY, date.min)).records
     frame = facts.value(FRAME)
-    copy = copy_in_force(tuple(c for c in copies if isinstance(c, PackCopy)),
-                         str(frame.fields.get("value")) if frame is not None else None)
-    parts: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
-    for name in names if copy is not None else ():
-        part = await store.read_pack_part(programme.user_id, programme.slug, copy.envelope.id, name)
-        if part is not None:
-            parts[name] = part.records
-    return parts
+    return await read_copy_parts(store, programme, str(frame.fields.get("value")) if frame is not None else None,
+                                 lambda held: names)

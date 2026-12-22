@@ -6,7 +6,8 @@ said to the model by the checker's prompt tokens, so a section here is a header 
 - **the plan** checked, at its version: what it is for, the milestones it was saved at, what it derives from and
   cites, its prose, its outline line by line, whole;
 - beside a **unit plan**, the programme plan it stands in: the one in force for the frame, else the frame's newest;
-- the **pack part** the plan covers (`PackSpec.part_for(frame, facts)`), left out when the type names none;
+- the **pack part** the plan covers (`PackSpec.part_for`, over the programme's own copy), left out when the type
+  names none;
 - the **frame** and the **setting** in force, and the **text the plan was made by** (the step's skill body), or a line
   saying the step has none of its own (a step run on the kernel's common text, `COMMON_TEXT`, until P17 writes it);
 - the client's **open constraints**: every pause span that has not ended, with its break kind; and the values in force
@@ -33,6 +34,7 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 from .breaks import span_end
 from .descriptor import TypeDescriptor
+from .extension.pack import PackRecords
 from .facts import Facts
 from .names import CHECK_PROGRESS, FRAME, KERNEL_MILESTONES, LAST_REPLAN, PLAN, SETTING, UNIT_PLAN, PlanKind
 from .plan_check import PLATEAU_OPTION, held_milestones
@@ -51,7 +53,8 @@ SECTION_TITLES = (_THE_PLAN, _PROGRAMME, _CONTENT, _FRAME, _MADE_BY, _BREAKS, _R
 class CheckerFacts:
     """What the task read for one check: the pending record, the checked plan, the facts of the client day, the frame in
     force, the programme plan beside a unit plan, the values of the milestones' inputs by attribute, the text the plan
-    was made by (None: its step has none of its own) and, for the plateau's option, the log of `check_progress`."""
+    was made by (None: its step has none of its own), for the plateau's option the log of `check_progress`, and the parts
+    of the programme's pack copy the type asked for (`PackSpec.part_reads`)."""
 
     pending: ValueRecord
     plan: PlanRecord
@@ -61,6 +64,7 @@ class CheckerFacts:
     values: Mapping[str, Tuple[ValueRecord, ...]] = field(default_factory=dict)
     made_by: Optional[str] = None
     progress: Tuple[ValueRecord, ...] = ()
+    parts: PackRecords = field(default_factory=dict)
 
 
 def input_attributes(descriptor: TypeDescriptor, milestones: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -101,8 +105,8 @@ def _value_lines(attribute: str, values: Tuple[ValueRecord, ...], descriptor: Ty
             f"{value_words(v, descriptor, uncut=True)}" for v in values]
 
 
-def _pack_part(descriptor: TypeDescriptor, frame: str, facts: Facts) -> Optional[str]:
-    part = descriptor.pack.part_for(frame, facts)
+def _pack_part(descriptor: TypeDescriptor, read: CheckerFacts) -> Optional[str]:
+    part = descriptor.pack.part_for(read.frame, read.facts, read.parts)
     if part is None or isinstance(part, str):
         return part
     return json.dumps(part, ensure_ascii=False, default=str)
@@ -127,7 +131,7 @@ def render_checker_input(read: CheckerFacts, descriptor: TypeDescriptor) -> str:
         (_THE_PLAN, [f"saved at: {', '.join(milestones)}", *_plan_lines(read.plan)])]
     if read.programme is not None:
         sections.append((_PROGRAMME, _plan_lines(read.programme)))
-    part = _pack_part(descriptor, read.frame, facts)
+    part = _pack_part(descriptor, read)
     if part is not None:
         sections.append((_CONTENT, [part]))
     sections.append((_FRAME, [

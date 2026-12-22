@@ -12,8 +12,11 @@ and what of it a plan must cover. The kernel makes the copy and never reads into
   `frame`, a frame's first programme plan. The copy (`pack_copy` and its parts) is written in that same commit.
 - `parts`: the parts a copy is stored in (`<pack copy id>/parts/<part>`): each a stored name, or its shape with the
   varying piece in angle brackets (`list-<level>`).
-- `part_for(frame, facts)`: the content a plan for the frame must cover, which the plan checker receives (text, or a
-  value rendered as JSON).
+- `part_for(frame, facts, parts)`: the content a plan for the frame must cover, which the plan checker receives (text,
+  or a value rendered as JSON). `parts` is what the programme's own copy holds under the names `part_reads` chose
+  ({part: its records}), so a plan is checked against the version its frame runs on, never a newer loaded pack.
+- `part_reads(frame, facts, held)`: the parts `part_for` needs, out of the names `held` by the copy. Only the check of a
+  plan reads them.
 
 This module holds the point's shapes, waiving the one-public-class rule (RFC §4.1).
 """
@@ -24,21 +27,27 @@ from typing import Any, Callable, Mapping, Optional, Tuple
 
 from ..facts import Facts
 
+PackRecords = Mapping[str, Tuple[Mapping[str, Any], ...]]       # records by part name, each a map stored as given
+
 
 @dataclass(frozen=True)
 class PackContent:
     """What a copy of a pack holds: its version, and by part name its records, each a map the kernel stores as given."""
 
     version: int
-    parts: Mapping[str, Tuple[Mapping[str, Any], ...]] = field(default_factory=dict)
+    parts: PackRecords = field(default_factory=dict)
 
 
 def _no_pack(facts: Facts) -> Optional[str]:
     return None
 
 
-def _no_part(frame: str, facts: Facts) -> Any:
+def _no_part(frame: str, facts: Facts, parts: PackRecords) -> Any:
     return None
+
+
+def _no_reads(frame: str, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, ...]:
+    return ()
 
 
 def _no_copy(code: str) -> Optional[PackContent]:
@@ -49,7 +58,8 @@ def _no_copy(code: str) -> Optional[PackContent]:
 class PackSpec:
     parse: Callable[[Mapping[str, str]], Any] = dict
     select: Callable[[Facts], Optional[str]] = _no_pack
-    part_for: Callable[[str, Facts], Any] = _no_part
+    part_for: Callable[[str, Facts, PackRecords], Any] = _no_part
+    part_reads: Callable[[str, Facts, Tuple[str, ...]], Tuple[str, ...]] = _no_reads
     copy_points: Tuple[str, ...] = ()
     parts: Tuple[str, ...] = ()
     select_by: Tuple[str, ...] = ()
