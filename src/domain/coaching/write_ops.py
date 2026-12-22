@@ -20,7 +20,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's.
 - **note** writes a free note on a one-word topic; code reads no note.
 - **plan** writes a plan version, counted per plan kind and `for`; `in_force` brings it into force (`programme_plan`
-  or `unit_plan` set to it), and a unit plan in force opens its unit (written by `unit_plan`, attempt counted by
+  or `unit_plan` set to it, a code-read value held to I2 like any `set`: a second one by the same step on the same
+  client day is refused, plan and all, unless its reason is a correction, which supersedes the first), and a unit plan in force opens its unit (written by `unit_plan`, attempt counted by
   `write_rules.unit_attempt`) and points the pointer at its first line.
 
 A reference (`key`, `cites`, `about`, `derived_from`) that starts with `$` names an earlier item of the call by its
@@ -426,6 +427,13 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     counters = (_PLAN, version_counter) + ((_VALUE,) if in_force else ())
 
     def apply(reads: CommitReads) -> CommitWrites:
+        supersedes: Optional[str] = None
+        if in_force:            # the in-force value is a code-read `set` of the plan's kind: I2 holds for it
+            same = same_day_record(reads.doc(DocName(kind)), None, ctx.step, ctx.day)
+            if same is not None:
+                if not is_correction(why):
+                    return _refused(texts.same_day(ctx.step, kind, same))
+                supersedes = same
         version = reads.allocate(version_counter)
         pid = record_id(RecordKind.PLAN, reads.allocate(_PLAN))
         records: List[Any] = [PlanRecord(envelope=_env(ctx, pid, _PLAN, why), plan_kind=kind, for_=for_,
@@ -437,7 +445,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         if in_force:
             vid = record_id(RecordKind.VALUE, reads.allocate(_VALUE))
             records.append(ValueRecord(envelope=_env(ctx, vid, _VALUE, why), attribute=kind,
-                                       fields={"plan": pid, "version": version}, cites=(pid,)))
+                                       fields={"plan": pid, "version": version}, cites=(pid,),
+                                       supersedes=supersedes))
             written.append(vid)
             tail = texts.in_force_tail()
             if unit_plan:

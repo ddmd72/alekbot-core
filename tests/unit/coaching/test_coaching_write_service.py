@@ -489,3 +489,20 @@ async def test_binding_for_a_step_the_type_names_as_opening_an_epoch_opens_one_o
 async def test_binding_for_a_step_that_opens_no_epoch_opens_none(world):
     await _bound_for(world, "goals")
     assert world.raw("coaching_code_epochs") == {}
+
+
+async def test_i2_holds_for_a_plans_in_force_value_by_the_same_step_on_the_same_day(world):
+    first = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}],
+                                                in_force=True))
+    assert not first.failed and (await world.current("unit_plan")).envelope.id == "val-1"
+    again = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
+                                                in_force=True), run=world.run("t-2"))
+    assert again.failed and "already wrote unit_plan on this client day (val-1)" in again.text
+    assert list(world.raw("coaching_plans")) == ["plan-1"]
+    fixed = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
+                                                in_force=True, why="Correction: the first outline was wrong"),
+                              run=world.run("t-3"))
+    assert not fixed.failed, fixed.text
+    assert list(world.raw("coaching_plans")) == ["plan-1", "plan-2"]
+    in_force = await world.current("unit_plan")
+    assert dict(in_force.fields) == {"plan": "plan-2", "version": 2} and in_force.supersedes == "val-1"
