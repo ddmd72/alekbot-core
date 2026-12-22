@@ -3,7 +3,9 @@ The call's text as one Markdown file (VOICE_CALL_LIVE_TEXT_RFC §4.11): pure fun
 
 Layout: `# <title>`, the call's local time span, the summary paragraph if there is one, `---`, then each entry as a
 quoted `> <source>` line and the reply under it (` …` after an interrupted one); a Lelik block is preceded by a
-`**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line.
+`**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line. A line that opens with `> ` is always
+the caller's: a reply that itself begins with `>` is written with a backslash before it, which reads the same, so what
+the companion said can never pass for the caller's words (a call review quotes those lines alone).
 
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
@@ -75,5 +77,5 @@ def render_call_text_file(title: str, started: datetime, duration_s: float, summ
         if entry.interrupted:
             reply = f"{reply} …" if reply else "…"
         if reply:
-            parts += [reply, ""]
+            parts += [f"\\{reply}" if reply.startswith(">") else reply, ""]
     return "\n".join(parts)

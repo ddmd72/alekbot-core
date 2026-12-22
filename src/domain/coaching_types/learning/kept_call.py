@@ -1,0 +1,101 @@
+"""What code reads back from a kept call file, and the part it writes for the call's task (COACHING_PLATFORM_RFC §5.3.1,
+§5.6.2). Pure: stdlib and domain.
+
+A sent call is kept as the file `call_text_markdown.render_call_text_file` writes, with the parts code adds under it: the
+call's task, when it had one, then the words due (`tutor_call_review_texts.with_must_say`). Two things are read back:
+
+- **The learner's own lines**, the only words a review may quote as theirs. The renderer writes each of them as one line
+  that opens with `> `, and never opens another line so: what the voice partner said, whatever it begins with, is not
+  among them, nor is the title, the time or a part of code's. A quote's place then counts within these lines.
+- **The call's task**: the part of the plan's line meant for a call, as the call was given it, with the line and the plan
+  version it is of. The review judges against it and not against what the course has reached by then, so a line taught
+  in the chat between the call and its review never puts another task in its place. The part is read only where code
+  writes it, right before the last one, in its own exact form: the renderer puts an empty line after everything said in
+  the call, so no words of a call can form it.
+
+Public interface:
+    TASK_HEADING, TASK_MAX
+    CallTask(text, line)        .to_record() -> dict, CallTask.from_record(value) -> Optional[CallTask]
+    with_task(text, task) -> str
+    task_of(text) -> Optional[CallTask]
+    learner_lines(text) -> str
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Dict, Final, Optional
+
+from ...coaching.api import SittingLine
+from .tutor_call_review_texts import MUST_SAY_HEADING
+
+TASK_HEADING: Final[str] = "**The call's task**"
+TASK_MAX: Final[int] = 400              # as a plan line's `call` part (`coaching/vocabulary.yaml`)
+_RULE = "\n---\n"
+_SAID = "> "
+_TASK_LINE = re.compile(r"- (?P<line>\S+) \((?P<plan>\S+), version (?P<version>\d+), attempt (?P<attempt>\d+)\): "
+                        r"(?P<text>\".*\")")
+_TEXT, _LINE, _PLAN, _VERSION, _ATTEMPT = "text", "line", "plan", "version", "attempt"
+
+
+def _stamped(line: str, plan: str, version: int, attempt: int) -> SittingLine:
+    return SittingLine(plan, version, line.rpartition(":")[0], attempt, line)
+
+
+@dataclass(frozen=True)
+class CallTask:
+    """The task a call was given and the plan line it is part of, stamped with the plan's version and the unit's attempt:
+    a line's id names another line once the unit is planned again."""
+
+    text: str
+    line: SittingLine
+
+    def to_record(self) -> Dict[str, Any]:
+        return {_TEXT: self.text, _LINE: self.line.line, _PLAN: self.line.plan, _VERSION: self.line.version,
+                _ATTEMPT: self.line.attempt}
+
+    @staticmethod
+    def from_record(value: Any) -> Optional["CallTask"]:
+        """The task `to_record` wrote; None for any other shape (never repaired)."""
+        if not isinstance(value, dict):
+            return None
+        text, line, plan = value.get(_TEXT), value.get(_LINE), value.get(_PLAN)
+        version, attempt = value.get(_VERSION), value.get(_ATTEMPT)
+        if not (isinstance(text, str) and text and isinstance(line, str) and line and isinstance(plan, str) and plan):
+            return None
+        if type(version) is not int or type(attempt) is not int:
+            return None
+        return CallTask(text, _stamped(line, plan, version, attempt))
+
+
+def with_task(text: str, task: Optional[CallTask]) -> str:
+    """The call file with the task's part under it; the file as it is without one."""
+    if task is None:
+        return text
+    held = task.line
+    line = (f"- {held.line} ({held.plan}, version {held.version}, attempt {held.attempt}): "
+            f"{json.dumps(' '.join(task.text.split()), ensure_ascii=False)}")
+    return "\n".join([text.rstrip("\n"), "", "---", "", TASK_HEADING, "", line]) + "\n"
+
+
+def task_of(text: str) -> Optional[CallTask]:
+    """The task the kept file `text` names; None when it names none."""
+    before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
+    if not last:
+        return None
+    _, heading, part = before.rpartition(f"{_RULE}\n{TASK_HEADING}\n")
+    found = _TASK_LINE.fullmatch(part.strip("\n")) if heading else None
+    if found is None:
+        return None
+    line = _stamped(found["line"], found["plan"], int(found["version"]), int(found["attempt"]))
+    try:
+        return CallTask(json.loads(found["text"]), line)
+    except ValueError:
+        return None
+
+
+def learner_lines(text: str) -> str:
+    """The learner's lines of the kept file `text`, in order, one a line, without their mark; "" when there is none."""
+    said = text.partition(_RULE)[2].split("\n")
+    return "\n".join(line[len(_SAID):] for line in said if line.startswith(_SAID))

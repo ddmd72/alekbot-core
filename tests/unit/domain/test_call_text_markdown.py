@@ -74,6 +74,11 @@ def test_whitespace_collapses_so_a_quote_stays_one_line():
     assert "> one two three\n" in text and "\na b\n" in text
 
 
+def test_a_reply_that_begins_as_a_quote_does_not_read_as_the_callers_line():
+    text = render_call_text_file("Call", START, 60, "", [CallTextEntry("a > b", "> c"), CallTextEntry("", ">d > e")])
+    assert text.endswith("---\n\n> a > b\n\n\\> c\n\n\\>d > e\n")
+
+
 PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note")]
 
 
