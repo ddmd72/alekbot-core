@@ -84,3 +84,14 @@ def test_an_exit_on_every_entry_answered_is_not_ended_by_one_answer():
                                                              by="toy:retest_check"))}
     assert exit_anchor(toy, "toy:retest_check", target="toy:check_result", every_entry=True) is None
     assert exit_anchor(toy, "toy:retest_check", target="toy:check_result").id == "val-12"
+
+
+def test_a_record_kind_exit_reads_the_stores_anchor_under_the_record_kind():
+    """The plan record and a sitting's close are anchored by the store beside the record (P10), keyed by the record
+    kind's value: the step's own anchor there ends its due; another step's does not."""
+    plan_exit = Anchor("plan-2", DAY, value("x", "unit", {}, minute=3).envelope.at)
+    close = Anchor("2027-03-08:toy:session:1", DAY, value("x", "unit", {}, minute=40).envelope.at)
+    anchors = {"plan": Anchors(by_step={"plan": plan_exit}), "sitting": Anchors(by_step={"sitting": close}),
+               "unit": Anchors(by_step={"plan": Anchor("val-1", DAY, plan_exit.at)})}
+    assert exit_anchor(anchors, "plan") == plan_exit and exit_anchor(anchors, "sitting") == close
+    assert exit_anchor({"plan": Anchors(by_step={"review": plan_exit})}, "plan") is None
