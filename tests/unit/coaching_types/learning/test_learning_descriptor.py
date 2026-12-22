@@ -11,6 +11,7 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
 from src.composition import coaching_setup
 from src.composition.coaching_setup import TypeEntry, build_coaching_kernel
 from src.domain.coaching.api import FieldKind, KeyKind, Layer, MergeRule, TypeData
+from src.domain.coaching.evidence_sources import modality_taken, sources_for
 from src.domain.coaching.names import KERNEL_STEPS
 from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
@@ -119,6 +120,29 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
     assert {e.id: e.sources for e in V.evidence_kinds} == EVIDENCE_SOURCES
     skills = {tuple(f.values) for e in V.evidence_kinds for f in e.fields if f.name == "skill"}
     assert skills == {vocabulary.SKILLS}
+
+
+BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result"))
+
+
+@pytest.mark.parametrize("kind_id", BY_SKILL)
+def test_speaking_comes_from_a_calls_text_and_writing_from_what_was_typed(kind_id):
+    """`sources_by` (COACHING_PLATFORM_RFC §5.5.2): words typed in the chat are no speech, and a spoken chat turn is a
+    request, whatever it is said to show."""
+    kind = V.evidence_kind(kind_id)
+    [typed] = [s for s in kind.sources if s != "file_quote"]
+    taken = {skill: sources_for(kind, {"skill": skill}) for skill in vocabulary.SKILLS}
+    assert taken == {"listening": kind.sources, "reading": kind.sources, "speaking": ("file_quote",),
+                     "writing": (typed,)}
+    assert sources_for(kind, {}) == ()                                   # the skill must be named
+    assert modality_taken(kind, typed, "typed") and not modality_taken(kind, typed, "spoken")
+    assert modality_taken(kind, "file_quote", None)
+
+
+def test_every_kind_with_a_skill_and_no_other_says_which_source_each_skill_takes():
+    assert {e.id for e in V.evidence_kinds if e.sources_by} == set(BY_SKILL)
+    assert {e.id for e in V.evidence_kinds if any(f.name == "skill" for f in e.fields)} == set(BY_SKILL)
+    assert modality_taken(V.evidence_kind("learning:homework_done"), "turn", "spoken")   # "I did it" may be spoken
 
 
 # How each field is stored, which the golden file of names does not show: a kind changed after the switch would misread
