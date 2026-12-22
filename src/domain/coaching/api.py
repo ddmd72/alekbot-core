@@ -18,8 +18,8 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
 from .facts import RECENT_DAYS, Facts, TypeFacts
-from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, Flag, Outcome,
-                    Practice)
+from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, EntryStatus, Flag,
+                    Outcome, Practice)
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .sitting_interface import SittingAnswer, SittingInterface
@@ -28,7 +28,7 @@ from .vocabulary_parse import parse_vocabulary
 
 __all__ = [
     "Attribute", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress", "ChecklistItem", "ChecklistKind",
-    "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "EvidenceRecord", "ExitWrite",
+    "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus", "EvidenceKind", "EvidenceRecord", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent",
     "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef", "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",

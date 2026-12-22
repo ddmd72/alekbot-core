@@ -9,7 +9,7 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   sittings, the progress section of each step at work, the with-client lines (open wishes, direction, engagement),
   what is coming up (dated entries from today on), today, the ids in force, the policies in force (every switch a
   text reads, `reader: text`) and the count of records this version cannot show;
-- **call review**: the status and today's sittings;
+- **call review**: the status and today's sittings; the type's sections follow, as in the chat and the day message;
 - **reminder** (and any other run without the owner): the status and the next line's `what` (no ids);
 - **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): no agenda; the status, the next line's `what` and
   the engagement. The day plan's row and lines reach the run as its event (`day_message.day_event`), which the day task
@@ -342,7 +342,8 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
             reminder.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
         return Summary("\n".join(reminder))
     if kind is RunKind.CALL_REVIEW:
-        return Summary("\n".join([texts.SUMMARY_HEADER, _today(inp)]))
+        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))), *_type_blocks(inp, kind)], uncut)
+        return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.DAY_MESSAGE:
         day = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
         what = inp.next_line[1].get("what") if inp.next_line else None
