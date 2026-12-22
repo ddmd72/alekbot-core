@@ -14,7 +14,8 @@ import asyncio
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
-from src.domain.coaching_hooks import FeedHook, no_feed
+from src.domain.coaching_hooks import Feed, FeedHook, no_feed
+from src.domain.project import Project
 from src.domain.secret_digest import fingerprint
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
@@ -62,6 +63,11 @@ async def release_one_call_marker(store: EphemeralStore, digest_key: bytes, user
     return True
 
 
+async def _no_bound_project(user_id: str) -> Optional[Project]:
+    """No voice binding is read: every call is unbound (a setup built without the reader)."""
+    return None
+
+
 class VoiceCallSetupError(Exception):
     """Lelik's session could not be prepared; ticket and marker are already released."""
 
@@ -76,8 +82,11 @@ class VoiceCallSetupService:
     def __init__(self, ephemeral_store: EphemeralStore, alert_sink: AlertSinkPort,
                  lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
                  *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600,
-                 feed: FeedHook = no_feed) -> None:
+                 feed: FeedHook = no_feed,
+                 bound_project: Callable[[str], Awaitable[Optional[Project]]] = _no_bound_project) -> None:
+        # Hook 6 and what it is asked about: the open project the user's voice binding names (`VoiceBoundProject`).
         self._feed = feed
+        self._bound_project = bound_project
         self._store = ephemeral_store
         self._digest_key = digest_key
         self._alerts = alert_sink
@@ -113,6 +122,19 @@ class VoiceCallSetupService:
             await asyncio.sleep(poll_s)
         return True
 
+    async def _fed(self, user_id: str, mode: VoiceMode) -> Optional[Feed]:
+        """Hook 6 for the open project the user's voice binding names; None without one, without a feed (no read then)
+        or when the binding cannot be read: logged, and the call goes on unfed, as a type's own failed render does."""
+        if self._feed is no_feed:
+            return None
+        try:
+            project = await self._bound_project(user_id)
+        except Exception:
+            logger.error(f"voice setup: the voice binding of {user_id} could not be read; the call runs unfed",
+                         exc_info=True)
+            return None
+        return await self._feed(project, mode.value) if project is not None else None
+
     async def prepare(self, ticket: str, user_id: str, account_id: str, call_kind: str,
                       mode: VoiceMode = VoiceMode.LELIK, *, control_token_sha256: Optional[str] = None,
                       location_at_start: bool = False, interpreter_languages: Optional[dict] = None) -> None:
@@ -138,7 +160,7 @@ class VoiceCallSetupService:
             # provider's lesson profile (Lelik's lesson role), with the type's block appended as data after the prompt;
             # its opening rides the call-kind record, so the end-of-call report knows where the call goes. A call
             # nothing feeds gets none of it.
-            feed = await self._feed(user_id, mode.value)
+            feed = await self._fed(user_id, mode)
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
                                                  lesson=feed is not None)
             kind_record = {"call_kind": call_kind, "mode": mode.value}

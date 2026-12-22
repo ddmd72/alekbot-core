@@ -12,8 +12,8 @@ so a host service built without the kernel behaves as it always has.
 | 2 | `project_tools(project)` (`ProjectToolsHook`) | Smart, where the project's record tools join the tool list | declarations |
 | 3 | `read_roots()` (`ReadRootsHook`) | `WorkspaceService._dispatch` | the read-only roots (`ReadRoot`) |
 | 4 | `reminder_fire(note, now)` (`ReminderFireHook`) | `ExecuteReminderTask`, before `notify` | `GateAnswer` |
-| 5 | `lifecycle(event, user_id, slug, project_type)` (`LifecycleHook`) | `ProjectCommandService`: a create after the files and before the record, a close after its writes, a reopen | nothing |
-| 6 | `feed(user_id, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built | `Feed` or None |
+| 5 | `lifecycle(event, project)` (`LifecycleHook`) | `ProjectCommandService`: a create after the files and before the record (the record about to be stored), a close after its writes, a reopen before its write | `LifecycleRefusal` or None |
+| 6 | `feed(project, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built, for the open project the voice binding names | `Feed` or None |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
@@ -30,6 +30,7 @@ Public interface:
     ReadRoot(folder, tree)                        one read-only root of the workspace (hook 3)
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
+    LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
     Feed(block, opening, tools)                   hook 6's answer
     ToolHandler, RecordWrite, RecordBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
     LifecycleHook, FeedHook                       the signatures
@@ -48,6 +49,7 @@ from .agent_note import AgentNote
 from .call_local_tool import CallLocalTool
 from .code_signal import CodeSignal
 from .playbook import Playbook
+from .project import Project
 from .project_template import LedgerFile
 
 # A local tool's handler, as the delegation engine runs it (`LocalToolHandler`): a `ToolCall` in, its `ToolResult`
@@ -149,6 +151,15 @@ class LifecycleEvent(str, Enum):
 
 
 @dataclass(frozen=True)
+class LifecycleRefusal:
+    """Hook 5's refusal (RFC §5.7 row 5: "a reopen of a coaching project without a root is refused"): `reason`, one
+    sentence the host shows the owner as the refusal's reason. The host stops a reopen it answers; at a create and a
+    close the RFC names no refusal, so the host logs it and goes on."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
 class Feed:
     """Hook 6's answer, the type's render for a call (RFC §5.7): the block appended to the call's instructions as data,
     the opening's fields kept on the call-kind record for the call's end, and the call-local tools the relay answers
@@ -161,15 +172,18 @@ class Feed:
 
 ReadRootsHook = Callable[[], Tuple[ReadRoot, ...]]
 ReminderFireHook = Callable[[AgentNote, datetime], Awaitable[GateAnswer]]
-LifecycleHook = Callable[[LifecycleEvent, str, str, str], Awaitable[None]]   # (event, user_id, slug, project_type)
-FeedHook = Callable[[str, str], Awaitable[Optional[Feed]]]                    # (user_id, the call's name: its mode)
+# (event, the project: at a create the record about to be stored) -> a refusal, or None (allowed)
+LifecycleHook = Callable[[LifecycleEvent, Project], Awaitable[Optional[LifecycleRefusal]]]
+# (the open project the user's voice binding names, the call's name: its mode)
+FeedHook = Callable[[Project, str], Awaitable[Optional[Feed]]]
 
 
-async def no_lifecycle(event: LifecycleEvent, user_id: str, slug: str, project_type: str) -> None:
-    """Hook 5 without the kernel and without a type's part: nothing more happens."""
+async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
+    """Hook 5 without the kernel and without a type's part: nothing more happens, nothing is refused."""
+    return None
 
 
-async def no_feed(user_id: str, name: str) -> Optional[Feed]:
+async def no_feed(project: Project, name: str) -> Optional[Feed]:
     """Hook 6 without the kernel and without a type's part: the call gets nothing."""
     return None
 

@@ -27,7 +27,7 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
     if container.workspace_store is None or container.workspace_service is None or projects.tutor_binding is None:
         return None
     return TutorCallService(
-        bound_project=projects.tutor_binding.bound_project, projects=projects.store,
+        projects=projects.store,
         template_of=basis.registry_guard.catalogues, workspace=container.workspace_store, users=user_repo,
         delivery=CallDelivery(notifications=notifications, files=container.workspace_service, queue=task_queue,
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts))

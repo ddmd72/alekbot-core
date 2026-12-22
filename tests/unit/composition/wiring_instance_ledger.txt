@@ -305,6 +305,7 @@ src.services.user_data_import_service.UserDataImportService 1  # by-design the g
 src.services.user_drive_service.UserDriveService 1  # by-design single instance
 src.services.user_notification_service.UserNotificationService 1  # by-design single instance
 src.services.video_generation_polling_task.VideoGenerationPollingTask 1  # by-design the one video_generation_polling runner, built by build_worker_tasks (worker_setup.py) and held in WorkerHandler._tasks
+src.services.voice_bound_project.VoiceBoundProject 1  # by-design the one read of the project a voice binding names, built in build_application_graph over the user repository and the project store, held by the graph (call_bound_project) for the web call setup's hook 6 (COACHING_PLATFORM_RFC 5.7 row 6)
 src.services.voice_note_intake_service.VoiceNoteIntakeService 1  # by-design the one upload intake behind POST /voice-notes/v1/notes (voice_notes_setup.py, VOICE_NOTES_RFC 8)
 src.services.voice_note_item_type.VoiceNoteItemType 1  # by-design the one voice_note owner inbox type (owner_inbox_types.py, VOICE_NOTES_RFC 10)
 src.services.voice_note_wake.VoiceNoteWake 1  # by-design the one voice-notes wake-up, built by _build_voice_note (owner_inbox_types.py) in build_owner_inbox and held by the one VoiceNoteItemType, whose hand calls it (VOICE_NOTES_RFC 10.4)

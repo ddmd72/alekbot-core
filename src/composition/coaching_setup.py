@@ -23,6 +23,7 @@ from ..domain.coaching_hooks import (
     FeedHook,
     LifecycleEvent,
     LifecycleHook,
+    LifecycleRefusal,
     ProjectRun,
     ProjectRunHooks,
     ProjectView,
@@ -35,6 +36,7 @@ from ..domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD
 from ..domain.coaching_types.learning.course_pack import CoursePack, parse_packs
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
+from ..domain.project import Project
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import ProjectType
 from ..domain.voice_mode import VoiceMode
@@ -60,13 +62,14 @@ def learning_packs(packages: ProjectPackages) -> Tuple[CoursePack, ...]:
 
 def learning_lifecycle(binding: Optional[TutorBindingService]) -> LifecycleHook:
     """Hook 5's Learning part: a close releases the voice tutor's binding to the closed project (`release` never
-    raises); a create and a reopen do nothing. The no-op default without the binding service (no user repository)."""
+    raises); a create and a reopen do nothing; it refuses nothing. The no-op default without the binding service (no user repository)."""
     if binding is None:
         return no_lifecycle
 
-    async def lifecycle(event: LifecycleEvent, user_id: str, slug: str, project_type: str) -> None:
+    async def lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
         if event is LifecycleEvent.CLOSED:      # the voice tutor's binding goes with its project (owner, R3)
-            await binding.release(user_id, slug)
+            await binding.release(project.user_id, project.slug)
+        return None
 
     return lifecycle
 
@@ -75,16 +78,17 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
     """Hook 6's Learning part: a tutor call (`name`: the call's mode) bound to an open Learning project is a lesson, fed
     the project's block (appended to the instructions as data), its opening (the slug and the must-say list, kept on
     the call-kind record under `OPENING_FIELD` for the call's end) and, when it carries the learnt list, the
-    `learnt_phrases` call-local tool with it (the relay declares and answers it from the config). Any other call, and
-    a tutor call with no bound open project (`call_context` None, its failures included), gets nothing. The no-op
+    `learnt_phrases` call-local tool with it (the relay declares and answers it from the config). The host asks it
+    with the open project the voice binding names (`VoiceBoundProject`); any other call, a project of another type,
+    and a project the block cannot be built for (`call_context` None, its failures included) get nothing. The no-op
     default without the tutor call service (no workspace)."""
     if tutor_calls is None:
         return no_feed
 
-    async def feed(user_id: str, name: str) -> Optional[Feed]:
-        if name != VoiceMode.TUTOR.value:
+    async def feed(project: Project, name: str) -> Optional[Feed]:
+        if name != VoiceMode.TUTOR.value or project.template != ProjectType.LEARNING.value:
             return None
-        tutor = await tutor_calls.call_context(user_id)
+        tutor = await tutor_calls.call_context(project)
         if tutor is None:
             return None
         return Feed(block=tutor.block, opening={OPENING_FIELD: tutor.opening.to_record()},
