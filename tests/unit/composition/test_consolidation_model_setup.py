@@ -48,8 +48,8 @@ def test_on_claude_consolidation_runs_the_pinned_model(builder):
     assert context.fallback_provider is None
 
 
-def test_the_pin_is_sonnet_5_5():
-    assert CONSOLIDATION.claude_model == "claude-sonnet-5-5"
+def test_the_pin_is_sonnet_5_6():
+    assert CONSOLIDATION.claude_model == "claude-sonnet-5-6"
 
 
 def test_a_users_model_override_still_wins(builder):

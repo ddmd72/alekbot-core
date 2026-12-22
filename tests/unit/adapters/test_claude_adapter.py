@@ -2015,22 +2015,6 @@ async def _version_gate_kwargs(model, **request_kwargs):
     return captured
 
 
-@pytest.mark.parametrize("model, expected_thinking", [
-    ("claude-sonnet-5", {"type": "disabled"}),
-    ("claude-sonnet-5-5", {"type": "between_tools"}),
-    ("claude-sonnet-5-6", None),
-    ("claude-sonnet-5-7", None),
-    ("claude-opus-5-6", None),
-    ("claude-opus-6", None),
-    ("claude-sonnet-4-6", None),
-])
-@pytest.mark.asyncio
-async def test_no_thinking_request_sends_an_off_setting_only_on_its_exact_version(model, expected_thinking):
-    captured = await _version_gate_kwargs(model)
-    assert captured.get("thinking") == expected_thinking
-    assert "output_config" not in captured
-
-
 @pytest.mark.parametrize("model, expected_choice", [
     ("claude-sonnet-5-6", "auto"),
     ("claude-opus-5-6", "auto"),
@@ -2064,14 +2048,10 @@ async def test_xhigh_is_clamped_only_below_the_version_that_brought_it(model, ex
     assert captured["output_config"] == {"effort": expected_effort}
 
 
-@pytest.mark.parametrize("primary, fallback, primary_thinking, fallback_thinking", [
-    ("claude-sonnet-5-6", "claude-sonnet-5-5", None, {"type": "between_tools"}),
-    ("claude-opus-5-6", "claude-opus-5-5", None, None),
-])
 @pytest.mark.asyncio
-async def test_5_6_falls_back_to_its_5_5_with_the_fallbacks_own_thinking_setting(
-    primary, fallback, primary_thinking, fallback_thinking,
-):
+async def test_opus_5_6_falls_back_to_sonnet_5_6_on_a_mid_stream_overload_with_its_own_thinking_setting():
+    primary, fallback = "claude-opus-5-6", "claude-sonnet-5-6"
+    low_floor = {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
     adapter = ClaudeAdapter(api_key="test-key")
     calls = []
     exc = _FakeAPIStatusError(
@@ -2088,8 +2068,8 @@ async def test_5_6_falls_back_to_its_5_5_with_the_fallbacks_own_thinking_setting
     adapter.client.messages.stream = stream
     result = await adapter.generate_content(request=LLMRequest(model_name=primary, messages=_MESSAGES))
     assert [c["model"] for c in calls] == [primary, fallback]
-    assert calls[0].get("thinking") == primary_thinking
-    assert calls[1].get("thinking") == fallback_thinking
+    for call in calls:
+        assert {k: call[k] for k in ("thinking", "output_config") if k in call} == low_floor
     assert result.text == "recovered"
 
 
@@ -2108,6 +2088,7 @@ async def test_5_6_falls_back_to_its_5_5_with_the_fallbacks_own_thinking_setting
     ("claude-opus-5-5", None, None),
     ("claude-fable-5-2", None, None),
     ("claude-haiku-5-5", None, None),
+    ("claude-sonnet-4-6", None, None),
 ])
 @pytest.mark.asyncio
 async def test_no_thinking_on_an_always_thinking_5_6_model_is_adaptive_at_low_effort(
@@ -2115,7 +2096,10 @@ async def test_no_thinking_on_an_always_thinking_5_6_model_is_adaptive_at_low_ef
 ):
     captured = await _version_gate_kwargs(model)
     assert captured.get("thinking") == expected_thinking
-    assert captured.get("output_config") == expected_output_config
+    if expected_output_config is None:
+        assert "output_config" not in captured
+    else:
+        assert captured["output_config"] == expected_output_config
 
 
 @pytest.mark.asyncio
@@ -2170,12 +2154,16 @@ async def test_same_provider_fallback_stays_within_the_models_generation(
     assert result.text == "recovered"
 
 
+@pytest.mark.parametrize("exc", [
+    _FakeAPIStatusError("server error", status_code=500),
+    _FakeAPIStatusError("{'type':'error','error':{'type':'overloaded_error','message':'Overloaded'}}",
+                        status_code=None),
+], ids=["5xx", "mid_stream_overload"])
 @pytest.mark.asyncio
-async def test_sonnet_5_6_has_no_same_provider_fallback():
+async def test_sonnet_5_6_has_no_same_provider_fallback(exc):
     """A transient error on Sonnet 5.6 propagates to the cross-provider failover: no retry on a 5.5 model."""
     adapter = ClaudeAdapter(api_key="test-key")
     models = []
-    exc = _FakeAPIStatusError("server error", status_code=500)
 
     def stream(**kwargs):
         models.append(kwargs["model"])
