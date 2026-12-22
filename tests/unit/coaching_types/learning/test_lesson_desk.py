@@ -690,3 +690,85 @@ async def test_a_line_done_and_then_said_to_be_cut_short_is_taken_up_by_its_name
     named = await world.wrote(turn.lesson("close", next_line="u1:l3"))
     assert "still u1:l2" in named.result_str and "to take u1:l3 next" in named.result_str
     assert not (await turn.lesson("open", line="u1:l1")).failed
+
+
+# ----------------------------------------------------------------------------- an answer goes to the line that names it
+
+
+async def _answered(world, *ids):
+    """The answers of one turn, written with the coaching tool."""
+    turn = await world.turn()
+    await world.wrote(turn.coaching("sitting", *(
+        item("observe", kind="learning:verdict", quote="Línea uno", about=[i], why="answered",
+             fields={"item": i, "skill": "writing", "verdict": "right"}) for i in ids)))
+
+
+def _taught(world):
+    return [(s["line"]["line"], outcome(s), s["record"].get("items")) for s in world.lessons()]
+
+
+BOTH_TAUGHT = [("u1:l1", "done", ["G01", "G02", "G03"]), ("u1:l2", "done", ["G04", "G05"])]
+
+
+@pytest.mark.parametrize("opened", [True, False])
+@pytest.mark.parametrize("later", [True, False])
+async def test_an_evening_that_went_on_to_a_second_line_keeps_the_answers_of_both(world, opened, later):
+    """The first line opened or not, the second only told of: at the end of the evening, or the next day."""
+    if opened:
+        await world.wrote((await world.turn()).lesson("open"))
+    await _answered(world, "G01", "G02", "G03")
+    await _answered(world, "G04", "G05")
+    day = {"day": "2027-03-08"} if later else {}
+    if later:
+        world.night()
+    for line in ("u1:l1", "u1:l2"):
+        await world.wrote((await world.turn()).lesson("report", line=line, line_ran="yes", **day))
+    assert _taught(world) == BOTH_TAUGHT and world.next_line() == "u1:l3"
+
+
+async def test_a_sheet_that_closes_the_first_line_leaves_the_second_its_answers(world):
+    turn = await world.turn()
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+    await _answered(world, "G01", "G02", "G03")
+    await _answered(world, "G04", "G05")
+    await world.wrote((await world.turn()).tool(**SHEET))
+    await world.wrote((await world.turn()).lesson("report", line="u1:l2", line_ran="yes"))
+    assert _taught(world) == BOTH_TAUGHT
+
+
+async def test_a_line_without_items_leaves_an_answer_to_the_line_that_names_it_and_keeps_the_rest(world):
+    free = {"kind": "sample", "fields": {"skill": "writing", "help": "alone"}}
+    await world.wrote((await world.turn()).lesson("open", line="u1:l3", evidence=[verdict("G04"), verdict("G05"), free]))
+    await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
+    await world.wrote((await world.turn()).lesson("report", line="u1:l2", line_ran="yes"))
+    assert _taught(world) == [("u1:l3", "done", ["G04", "G05"]), ("u1:l2", "done", ["G04", "G05"])]
+    await world.plan(({"what": "Toy line one"}, {"what": "Toy line two"}), "u2")
+    for line in ("u2:l1", "u2:l2"):
+        turn = await world.turn()
+        await world.wrote(turn.lesson("open", line=line, evidence=[free] if line == "u2:l1" else []))
+        await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
+    assert [o for _, o, _ in _taught(world)[2:]] == ["done", "partial"]         # a sample is the first one's alone
+
+
+@pytest.mark.parametrize("action", ["record", "close"])
+async def test_a_call_that_names_another_line_keeps_its_answer_for_that_line(world, action):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
+    wrong = await (await world.turn()).lesson(action, line="u1:l2", line_ran="yes", evidence=[verdict("G04"), verdict("G05")])
+    assert wrong.failed and "the call names u1:l2, and the lesson open today is on u1:l1" in wrong.result_str
+    assert "What was written above stays written" in wrong.result_str
+    assert len(world.evidence()) == 3 and [s["status"] for s in world.lessons()] == ["open"]
+    await world.wrote((await world.turn()).lesson("close", line="u1:l1", line_ran="cut_short"))
+    opened = await world.wrote((await world.turn()).lesson("open", line="u1:l2"))
+    assert opened.result_str.endswith("The lesson on u1:l2 is open.")           # nothing is left to ask
+
+
+async def test_a_record_says_it_counts_only_when_something_of_it_is_on_the_line(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open"))
+    beside = await world.wrote(turn.lesson("record", evidence=[verdict("G04")]))
+    assert "It counts for" not in beside.result_str and "The lesson on u1:l1 is open." in beside.result_str
+    assert "G04 is on u1:l2: it counts there once" in beside.result_str
+    both = await world.wrote(turn.lesson("record", evidence=[verdict("G05"), verdict("G01")]))
+    assert "It counts for the lesson on u1:l1, which is open." in both.result_str
+    homework = {"kind": "homework_done", "fields": {"outcome": "done"}}
+    assert "It counts for" not in (await world.wrote(turn.lesson("record", evidence=[homework]))).result_str

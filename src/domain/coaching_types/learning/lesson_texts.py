@@ -117,14 +117,14 @@ def reason_not_active(status: str) -> str:
 
 def reason_other_open(line: str, wanted: str) -> str:
     return (f"today's lesson on {line} is still open, and one lesson runs at a time. Close it first, with line_ran, then "
-            f"open {wanted} in this same reply, so that what you wrote for {wanted} counts for it too")
+            f"open {wanted}: what was answered for {wanted} today counts there")
 
 
 def reason_line_is_open(line: str, wanted: str) -> str:
-    """A record or a close of another line than the open lesson's: nothing of it was written."""
-    return (f"nothing of this call was written, its evidence neither: it names {wanted}, and the lesson open today is on "
-            f"{line}. If {line} was meant, send the call again with that line; if the learner went on to {wanted}, close "
-            f"{line} with line_ran, open {wanted}, then send this call again whole, all in this same reply")
+    """A record or a close of another line than the open lesson's: its evidence alone was written."""
+    return (f"the call names {wanted}, and the lesson open today is on {line}; an answer counts for the line that names its "
+            f"item, whichever was open. If {line} has ended, close it by its own line, with line_ran; if the learner went "
+            f"on to {wanted}, open {wanted} after that")
 
 
 def reason_which_line(day: str, lines: Sequence[str]) -> str:
@@ -183,8 +183,8 @@ def beside_line(ids: Sequence[str], elsewhere: Mapping[str, str]) -> str:
     that names it, when one does."""
     if not ids:
         return ""
-    known = "".join(f" {i} is on {elsewhere[i]}: if the learner went on to that line, open it in this same reply once this "
-                    "lesson is closed, and the answer counts there." for i in ids if i in elsewhere)
+    known = "".join(f" {i} is on {elsewhere[i]}: it counts there once a lesson of today on that line is opened or "
+                    "reported." for i in ids if i in elsewhere)
     unknown = [i for i in ids if i not in elsewhere]
     return (f" Not on this line: {', '.join(ids)}; the answer is kept, and counts for no item of this line.{known}" + (
         f" No line of the plan names {', '.join(unknown)}: if the id was mistyped, send that answer again with the right "
@@ -209,9 +209,11 @@ def opened(line: str, before: Sequence[str], missing: Sequence[str], again: bool
     return f"{named} is {'open already' if again else 'open'}.{begun}{_still(missing)}"
 
 
-def recorded(line: str, missing: Sequence[str]) -> str:
+def recorded(line: str, missing: Sequence[str], counts: bool) -> str:
+    """`counts`: something of what was written is work on the open lesson's line."""
     named = "the trial lesson" if line == "trial" else f"the lesson on {line}"
-    return f"It counts for {named}, which is open.{_still(missing)}"
+    said = f"It counts for {named}, which is open." if counts else f"{named[0].upper()}{named[1:]} is open."
+    return said + _still(missing)
 
 
 RECORDED_ALONE: Final[str] = (

@@ -7,7 +7,7 @@ kernel's, `sittings.py`):
 
 | Call | No lesson today | Open today | Closed today | Course paused or stopped |
 |---|---|---|---|---|
-| any, with `evidence` | written | written, but for a `record` or a `close` that names another line than the open one: refused whole, before anything is written | written | written |
+| any, with `evidence` | written | written; a `record` or a `close` that names another line than the open one is refused after it | written | written |
 | `open`, no line named | opens the next line; the trial during the intake | says it is open | opens another | refused: end the pause first |
 | `open`, a line named | opens it, when the plan in force holds it | the same line: says it is open; another: refused, naming the open one | as with none | refused |
 | `record` | kept, for the lesson opened or reported later that day: says to open or report it | counts for it; names what has no answer yet, and what is not on its line | judged again with it | kept, on no lesson |
@@ -24,8 +24,7 @@ starts, and again before anything opens.
 
 **What always holds.**
 - The evidence of a call is written first and whatever becomes of the rest, and the answer says so first: a refusal
-  never asks for an answer the learner gave. An item refused is refused alone. The one call refused whole (another line
-  than the open one's) says so, and is sent again in the same turn.
+  never asks for an answer the learner gave. An item refused is refused alone.
 - A lesson is closed on the word of a call about its own line, never of one that names another.
 - An answer that belongs to no item of the lesson's line is said to, with the line that names it; an id is the plan's
   own when it differs by its case alone.
@@ -57,7 +56,7 @@ from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
 from ....domain.coaching_types.learning.lesson_ops import (CLOSE, OPEN, RECORD, LessonCall, lesson_evidence,
                                                            parse_lesson)
-from ....domain.coaching_types.learning.lesson_rule import SHEET, TUTOR, beside, missing, named_by
+from ....domain.coaching_types.learning.lesson_rule import SHEET, TUTOR, beside, counts, missing, named_by
 from ....utils.logger import logger
 
 _CHAT, _INTAKE, _FALLBACK = "chat", "intake", "fallback"
@@ -116,8 +115,6 @@ class LessonDesk:
             self._failed("read", e)
             standing = None
         call = parse_lesson(args, standing.today) if standing is not None else texts.REASON_STORE
-        if isinstance(call, LessonCall) and (wrong := self._another_is_open(call, standing)):
-            return LessonAnswer(texts.answer("", texts.not_done(wrong, False)), failed=True)
         evidence = await self._evidence(args, standing)
         spoken = modality_refusals(evidence.text, SPOKEN) if evidence is not None else 0
         said = texts.evidence_written(evidence.text, spoken > 0) if evidence is not None else ""
@@ -128,6 +125,9 @@ class LessonDesk:
                 raise _Refused(str(call))
             if not self._present:
                 raise _Refused(texts.REASON_LEARNER_AWAY)
+            held = standing.open_now
+            if held is not None and call.action in (RECORD, CLOSE) and call.line not in ("", _name(held.line)):
+                raise _Refused(texts.reason_line_is_open(_name(held.line), call.line))
             if call.action == OPEN:
                 text = await self._open(call, standing, written)
             elif call.action == RECORD:
@@ -146,14 +146,6 @@ class LessonDesk:
             self._failed("written", e)
             return LessonAnswer(texts.answer(said, texts.not_done(texts.REASON_STORE, kept)), failed=True)
         return LessonAnswer(texts.answer(said, text))
-
-    @staticmethod
-    def _another_is_open(call: LessonCall, standing: Optional[SittingStanding]) -> str:
-        """Why a record or a close that names a line is not the open lesson's. "" when it is, or none is open."""
-        held = standing.open_now if standing is not None and call.day == standing.today else None
-        if held is None or call.action not in (RECORD, CLOSE) or call.line in ("", _name(held.line)):
-            return ""
-        return texts.reason_line_is_open(_name(held.line), call.line)
 
     async def _evidence(self, args: Mapping[str, Any], standing: Optional[SittingStanding]) -> Optional[WriteAnswer]:
         """The call's evidence, written as the coaching tool writes it; None when it has none."""
@@ -216,7 +208,8 @@ class LessonDesk:
     async def _record(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
         if standing.open_now is not None:
             view = await self._sittings.look(self._run, standing.open_now)
-            return texts.recorded(_name(standing.open_now.line), missing(view)) + self._beside_line(view, written, standing)
+            return texts.recorded(_name(standing.open_now.line), missing(view), counts(view, written)) + self._beside_line(
+                view, written, standing)
         held = self._of(standing, standing.today, call.line)
         if held is None:
             return texts.RECORDED_ALONE

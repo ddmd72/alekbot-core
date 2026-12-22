@@ -109,3 +109,12 @@ def test_the_sheet_says_the_line_was_run_and_nothing_more_and_a_phrase_covers_a_
     verdict = LESSON_RULE.judge(given)
     assert (verdict.outcome.value, verdict.record["items"], tuple(verdict.flags)) == (outcome, items, flags)
     assert {**given.record, **verdict.record}["ran"] == "yes"
+
+
+@pytest.mark.parametrize("fields, answer, taken", [
+    ({"items": ["A"]}, A, True), ({"items": ["A"]}, B, False), ({"can_dos": ["CD1"]}, seen(can_do="CD1"), True),
+    ({"items": ["A"], "check_tasks": ["T1"]}, seen(task="T1"), True), ({"items": ["A"]}, seen(skill="writing"), True),
+    ({"what": "Toy line"}, A, False), ({"what": "Toy line"}, seen(skill="writing"), True),
+])
+def test_a_line_takes_what_it_names_and_what_names_nothing(fields, answer, taken):
+    assert LESSON_RULE.takes(fields, answer) is taken
