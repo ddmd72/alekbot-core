@@ -84,8 +84,8 @@ _KNOWN_FIELDS = {
     LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"),
                   FieldSpec("exit", FieldKind.ENUM, values_from=FROM_STEPS)),   # P11 checks the exit is a step
     PAUSES: _SPAN_FIELDS,
-    # the version under check and the checker's failures in a row (`plan_check_failed`, X11)
-    PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)),
+    # the plan and version under check (versions count per plan) and the checker's failures in a row (X11)
+    PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)), FieldSpec("plan"),
                       FieldSpec("version", FieldKind.INTEGER), FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
 }

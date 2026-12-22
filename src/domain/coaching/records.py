@@ -102,7 +102,7 @@ class Amendment:
     """A later addition to a sitting's "what was done" (§5.2.3, §5.3.2): the client day and instant it was added (the
     instant orders a sitting's amendments), who added it (`actor`: the coach's re-runs the box's outcome rule, which
     ends a `sitting_outcome_unknown` due), the reason (required of the coach, I10), and the fields, in the box's record
-    fields (checked against its box, `sittings.amendment_problems`)."""
+    fields (checked against the box in the engine's sittings module, P9b)."""
 
     on: date
     at: datetime

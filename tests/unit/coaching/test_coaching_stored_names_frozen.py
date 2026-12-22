@@ -159,7 +159,7 @@ def test_a_token_in_two_namespaces_has_one_meaning():
     for line in names:
         namespace, token = line.split(" ", 1)
         if namespace in ("step", "attribute", "record_kind", "evidence_kind", "origin", "source", "break_kind",
-                         "due_kind"):
+                         "due_kind", "milestone"):
             by_token.setdefault(token, set()).add(namespace)
     repeats = {t: sorted(ns) for t, ns in by_token.items() if len(ns) > 1}
     assert repeats == ONE_MEANING_REPEATS

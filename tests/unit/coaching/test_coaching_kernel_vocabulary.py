@@ -17,6 +17,12 @@ def _attribute(key):
     return attribute
 
 
+def test_every_kernel_attribute_is_declared_once_with_typed_fields():
+    keys = [a.key for a in V.attributes]
+    assert sorted(keys) == sorted(n.KERNEL_ATTRIBUTES) and len(keys) == len(set(keys))
+    assert all(a.fields for a in V.attributes)
+
+
 @pytest.mark.parametrize("key, part, values, problems", [
     ("goals", None, {"what": "run the Rome marathon", "priority": "first", "success": "under 3h 45m",
                      "date": date(2026, 10, 18), "outcome": "open"}, ()),
@@ -73,6 +79,11 @@ def test_patterns_is_a_belief_with_standing_provisional_then_confirmed():
     patterns = _attribute("patterns")
     assert patterns.merge is MergeRule.STANDING and patterns.standing.levels == (n.CONFIRMED,)
     assert n.PROVISIONAL not in patterns.standing.levels      # the kernel's lower end, below every level
+
+
+def test_the_kernel_milestones_are_four_and_none_reuses_a_step_or_due_kind():
+    assert n.KERNEL_MILESTONES == ("first_plan", "after_reintake", "setting_change", "plateau_option")
+    assert not set(n.KERNEL_MILESTONES) & (set(n.KERNEL_STEPS) | set(n.KERNEL_DUE_KINDS))
 
 
 def test_every_kernel_step_has_its_exit_write_on_a_kernel_attribute_or_record_kind():

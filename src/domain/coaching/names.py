@@ -326,7 +326,8 @@ KERNEL_DUE_KINDS: Tuple[str, ...] = (
 class KernelExitWrite:
     """A kernel step's exit write: the attribute, or the record kind, whose write by that step is the step's exit, read
     through that step's anchor on it (so an interim write, a `bound_for` included, never takes a due off the agenda);
-    `every_entry` when the exit is every entry answered."""
+    `every_entry` when the exit is every entry answered. An attribute's anchors are on its projection document
+    (§5.2.5); a record kind's exit is anchored by the store (P10)."""
 
     attribute: str = ""
     record_kind: Optional[RecordKind] = None
@@ -334,7 +335,8 @@ class KernelExitWrite:
 
     @property
     def target(self) -> str:
-        """The name the target's anchors are kept under: the attribute, or the record kind's value."""
+        """The exit's target by name: the attribute (whose projection keeps the anchors), or the record kind's value
+        (anchored by the store, P10)."""
         return self.record_kind.value if self.record_kind is not None else self.attribute
 
 
@@ -350,7 +352,8 @@ EXIT_WRITES: Mapping[str, Optional[KernelExitWrite]] = {
     PLAN: KernelExitWrite(record_kind=RecordKind.PLAN),
     PLAN_CHECK: KernelExitWrite(FINDING, every_entry=True),
     UNIT_PLAN: KernelExitWrite(UNIT),        # P11: the unit a unit plan's coming into force opens is written by=unit_plan
-    SITTING: KernelExitWrite(record_kind=RecordKind.SITTING),   # its record's close; lesson writes carry by=sitting
+    # Its record's close; lesson writes carry by=sitting. P10: the exit reads the record's `closed_at`, not its creation.
+    SITTING: KernelExitWrite(record_kind=RecordKind.SITTING),
     UNIT_END: KernelExitWrite(UNIT_RESULT),
     CHECK: KernelExitWrite(CHECK_PROGRESS),
     PLATEAU: KernelExitWrite(LAST_REPLAN),
