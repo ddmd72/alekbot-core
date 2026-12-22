@@ -39,9 +39,11 @@ from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
+from src.services.coaching.plan_check_task import PlanChecker
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.domain.coaching_hooks import FeedHook
 from src.services.voice_bound_project import VoiceBoundProject
+from src.composition.coaching_checker_setup import build_plan_checker
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_wiring
 from src.composition.coaching_setup import coaching_export, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
@@ -298,7 +300,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
-    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, projects, container.workspace_store, identity.user_repo, project_commands)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
+    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -367,7 +369,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
         external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
-        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine)
+        project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
                                        worker_handler=worker_handler)
@@ -540,7 +542,8 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                           project_keepalive: Optional[ProjectKeepalive] = None,
                           owner_inbox: Optional[OwnerInbox] = None,
                           geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None,
-                          coaching: Optional[CoachingEngine] = None) -> WorkerHandler:
+                          coaching: Optional[CoachingEngine] = None,
+                          plan_checker: Optional[PlanChecker] = None) -> WorkerHandler:
     """`/worker`: Cloud Tasks is at-least-once, so claims keyed by task name stop a redelivered task from running twice
     (a claim whose attempt died is taken over by the retry; the 1 h TTL is garbage collection and the done-window, not
     the liveness rule). Built after the Slack adapter, whose queued-event entry it takes."""
@@ -590,7 +593,7 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
                 db_client=db_client, collection_name=env_config.worker_task_dedup_collection,
                 ttl_seconds=DRAFT_EVENT_MARK_TTL_S),
             project_keepalive=project_keepalive, owner_inbox=owner_inbox, geoip_download=geoip_download,
-            coaching=coaching),
+            coaching=coaching, plan_checker=plan_checker),
     )
 
 

@@ -12,6 +12,10 @@ with the task queue, the users, the projects and the notifier.
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 
+The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
+queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
+the checker's calls (`coaching_checker_setup`).
+
 Dark while no type is registered: the tick answers at once and reads nothing, the day task posts nothing and the gate
 reads and holds nothing (no project is a registered type's).
 """
@@ -27,6 +31,7 @@ from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.engine_reader import EngineReader
+from ..services.coaching.plan_check_queue import PlanCheckQueue, WorkerQueue
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
 from ..services.project_command_service import ProjectCommandService
@@ -53,11 +58,13 @@ class CoachingWiring(NamedTuple):
 
 
 def build_coaching_wiring(basis: ProjectBasis, projects: Projects, workspace_store: Optional[WorkspaceStorePort],
-                          users: UserRepository, commands: Optional[ProjectCommandService]) -> CoachingWiring:
+                          users: UserRepository, commands: Optional[ProjectCommandService],
+                          task_queue: Optional[WorkerQueue] = None) -> CoachingWiring:
     """The run hooks and the engine (module docstring)."""
     registry, store = basis.coaching_registry, basis.coaching_store
     kernel = coaching_kernel(registry, store, reader=basis.coaching_reader,
-                             passport_writer=commands.passport_status_writer if commands is not None else None)
+                             passport_writer=commands.passport_status_writer if commands is not None else None,
+                             on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None)
     hooks = joined_run_hooks(kernel.hooks, learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard),
                                                               projects.tutor_binding))
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry), settle=kernel.settle,

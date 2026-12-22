@@ -16,7 +16,7 @@ MaxMind download, `geoip_setup`) or `media_storage` None: `geoip_refresh` answer
 and the day task answer 501 and every reminder fire runs (the default gate); with it (`coaching_engine_setup`, dark while
 no coaching type is registered), the reminders gate, and with `task_dispatch` and `project_store` too, the day tick
 (enqueuing each day under the REMINDER kind's dispatch deadline: the day message is a reminder-kind run) and the day
-task.
+task. `coaching` or `plan_checker` (`coaching_checker_setup`) or `project_store` None: the plan check answers 501.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -60,6 +60,7 @@ from ..services.start_daily_email_review_task import StartDailyEmailReviewTask
 from ..services.task_dispatch_service import TaskDispatchService
 from ..services.coaching.day_task import DayTask
 from ..services.coaching.day_tick_task import DayTickTask
+from ..services.coaching.plan_check_task import PlanChecker, PlanCheckTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
 from ..services.video_generation_delivery import deliver_video
@@ -89,14 +90,13 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                        project_fold: Optional[ProjectFold] = None, project_store: Optional[ProjectStorePort] = None,
                        draft_event_marks: Optional[DedupStore] = None,
                        project_keepalive: Optional[ProjectKeepalive] = None, workspace_store: Optional[WorkspaceStorePort] = None,
-                       owner_inbox: Optional[OwnerInbox] = None,
+                       owner_inbox: Optional[OwnerInbox] = None, plan_checker: Optional[PlanChecker] = None,
                        geoip_download: Optional[Callable[[], Awaitable[bytes]]] = None, coaching: Optional[CoachingEngine] = None) -> Mapping[str, WorkerTask]:
     """Task type -> runner for every task served outside `WorkerHandler` (what a None dependency means: module docstring)."""
     tasks: Dict[str, WorkerTask] = {}
     empty_answer_reporter = BackgroundEmptyAnswerReporter(alert_sink=alert_sink)
     if notes_port is None:
-        tasks["execute_reminder"] = DisabledTask(
-            "execute_reminder: notes_port not configured", 501, {"error": "notes_port not configured"})
+        tasks["execute_reminder"] = DisabledTask("execute_reminder: notes_port not configured", 501, {"error": "notes_port not configured"})
     else:
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents,
@@ -110,10 +110,13 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
                                                  task_dispatch, coaching.deadline_seconds)
         tasks["coaching_day"] = DayTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader,
                                         coaching.settle, coaching.mirror, notification_service.notify, ensure_agents)
+    if coaching is None or plan_checker is None or project_store is None:
+        tasks["coaching_plan_check"] = DisabledTask("coaching_plan_check: not configured", 501, {"error": "not configured"})
+    else:
+        tasks["coaching_plan_check"] = PlanCheckTask(user_repo, project_store, coaching.store, coaching.registry, coaching.reader, plan_checker)
     if video_registry is None or task_dispatch is None:
-        tasks["video_generation_polling"] = DisabledTask(
-            "video_generation_polling: video_registry or task_dispatch not configured", 500,
-            {"error": "video_generation not configured"})
+        tasks["video_generation_polling"] = DisabledTask("video_generation_polling: video_registry or task_dispatch not configured", 500,
+                                                         {"error": "video_generation not configured"})
     else:
         tasks["video_generation_polling"] = VideoGenerationPollingTask(
             video_registry=video_registry, task_dispatch=task_dispatch, ensure_agents=ensure_agents,
@@ -209,8 +212,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             marks=draft_event_marks, users=user_repo, notification_service=notification_service,
             ensure_agents=ensure_agents, empty_answer_reporter=empty_answer_reporter)
     if project_keepalive is None:
-        tasks["project_keepalive"] = DisabledTask(
-            "project_keepalive: projects not configured", 501, {"error": "projects not configured"})
+        tasks["project_keepalive"] = DisabledTask("project_keepalive: projects not configured", 501, {"error": "projects not configured"})
     else:
         tasks["project_keepalive"] = ProjectKeepaliveTask(
             store=project_keepalive.store, users=user_repo, long_turns=project_keepalive.long_turns,
