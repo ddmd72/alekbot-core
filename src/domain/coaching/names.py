@@ -128,8 +128,8 @@ MIRROR_FIELDS: Tuple[str, ...] = ("mode", "generation", "day")            # _mir
 # fields (one per attribute, or per key of a `keyed: open` attribute under `keys/`), its anchors, and the small
 # documents' fields: the newest evidence per kind, the pointer's line, an id counter's next number. The record-kind
 # exits (the plan record, a sitting's close, `EXIT_WRITES`) keep their anchors in a document each, so a plan write and a
-# sitting's close never contend. An id counter is `_ids/counters/{counter}`: a record kind's value, or a list
-# attribute's key for its entry ids.
+# sitting's close never contend. An id counter is `_ids/counters/{counter}`: a record kind's value, a list
+# attribute's key for its entry ids, or a plan's kind and `for` for its versions (P11).
 RECORD_COLLECTIONS: Mapping[RecordKind, str] = {
     RecordKind.VALUE: "coaching_values", RecordKind.EVIDENCE: "coaching_evidence", RecordKind.NOTE: "coaching_notes",
     RecordKind.PLAN: "coaching_plans", RecordKind.SITTING: "coaching_sittings",
@@ -163,6 +163,8 @@ KEY_SHAPES: Mapping[str, str] = {
     "pack_copy_part": "<pack copy id>/parts/<part>",
     "return_mark": "brk-<n> | silence:<yyyy-mm-dd> | sittings:<yyyy-mm-dd>",
     "id_counter": "_ids/counters/<counter>",
+    # A plan's versions count per plan kind and `for` (§5.2.3), in a counter of their own (P11).
+    "plan_version_counter": "<plan_kind>:<for>",
 }
 
 # ----------------------------------------------------------------------------- the envelope's values

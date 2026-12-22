@@ -1,0 +1,269 @@
+"""The rules a coach write is held to (COACHING_PLATFORM_RFC §5.2.1, §5.2.3, §5.3.1, §5.3.6, §5.3.7). Pure: stdlib and
+domain. The write service (`src/services/coaching/write_service.py`) applies them inside each item's transaction.
+
+- **The steps a programme runs** are the kernel's (`KERNEL_STEPS`, never the reserved `restriction`) and the type's
+  own; a call names one of them (§5.3.7 item 1). A typed field whose values come from a registered set (`values_from`)
+  takes only that set's values: a step id (`bound_for`, `phase`, `last_return.exit`), a frame or setting value, a unit
+  kind, a registered break kind.
+- **Typed fields from a tool call.** A model sends JSON, so a date arrives as `yyyy-mm-dd`, a time as `hh:mm[:ss]`, a
+  whole number possibly as `2.0`, ids as a list; and any non-text field may arrive as a string (the declaration types a
+  field as a string when its owners' kinds disagree, and `value` is always one). `coerce_fields` turns each into its
+  declared kind before `field_problems` checks it: a string as a number (`2`, `2.5`; finite only), a whole number
+  (`2`, `2.0`), a flag (`true` or `false`, any case), a list of ids (a JSON array, or ids separated by commas), a date,
+  a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
+- **Epochs** (§5.2.3, M3): `bound_for` changed to a step of `epoch_steps` (`intake` always, and every step a standing
+  scheme names as opening an epoch) opens a new epoch, opened by that step; the same binding written again opens none.
+- **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's; a plan comes
+  into force through `plan … in_force`; a span's end day and a unit result's stamped unit and attempt are code's fields.
+- **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
+  §5.2.1) by the same step on the same client day is refused, unless it corrects the first: its `why` then starts
+  with the word `correction` and it supersedes the first. A list entry is keyed by its entry id.
+- **Intake's exit row** (§5.3.7 item 6): intake's exit write (`bound_for` written by `intake`) is refused while a
+  placed belief, an attribute item of the type's intake checklist, has neither a value nor `not_shown` in this intake:
+  a belief merged by standing counts in the current epoch, any other after intake's last exit write.
+- **The re-run keys** (§5.3.1): `normalised` is the value an `add` or a `note` is keyed on across a turn's attempts
+  (case and runs of spaces folded).
+- **A unit plan in force opens its unit** (§5.3.6 item 6): the plan's `for` is the unit's id and its lineage; the
+  attempt is the unit's current one, or the next once a unit result closed it; the outline's lines are numbered
+  `<unit>:l<n>` and the pointer starts on the first.
+
+Public interface:
+    CODE_WRITTEN, IN_FORCE_BY_PLAN, CODE_FIELDS
+    steps_run(descriptor), epoch_steps(descriptor), registered_sets(descriptor)
+    coerce_fields(specs, raw, registered) -> (values, problems)
+    is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
+    placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
+    normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline), unit_attempt(...)
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from datetime import date, time
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+
+from .anchors import Anchor
+from .breaks import registered_break_kinds
+from .descriptor import TypeDescriptor
+from .extension.steps import ChecklistItem, ChecklistKind
+from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
+                                   Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
+from .kernel_vocabulary import KERNEL_VOCABULARY
+from .names import INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT
+from .projection import ProjectionDoc
+from .records import ValueRecord
+
+CODE_WRITTEN: Tuple[str, ...] = (UNIT, LAST_SITTING)
+IN_FORCE_BY_PLAN: Tuple[str, ...] = (PROGRAMME_PLAN, UNIT_PLAN_ATTR)
+CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt")}
+CORRECTION = "correction"
+_SPACES = re.compile(r"\s+")
+_TOPIC = re.compile(r"[^a-z0-9_-]+")
+_FLAGS = {"true": True, "false": False}
+
+
+def steps_run(descriptor: TypeDescriptor) -> Tuple[str, ...]:
+    """Every step a programme of this type may name: the kernel's, then the type's own."""
+    return KERNEL_STEPS + tuple(step.id for step in descriptor.steps.type_steps)
+
+
+def epoch_steps(descriptor: TypeDescriptor) -> Tuple[str, ...]:
+    """The steps whose binding opens an epoch: the kernel's `intake` always (an intake opens one), then every other step
+    a standing scheme names in `epoch_steps`, the kernel's and the type's, in declaration order. A type's list adds to
+    intake, never replaces it."""
+    steps: List[str] = [INTAKE]
+    for attribute in KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes:
+        for step in attribute.standing.epoch_steps if attribute.standing is not None else ():
+            if step not in steps:
+                steps.append(step)
+    return tuple(steps)
+
+
+def registered_sets(descriptor: TypeDescriptor) -> Mapping[str, Tuple[str, ...]]:
+    """The value sets a `values_from` field draws from, for this type."""
+    vocabulary = descriptor.vocabulary
+    return {FROM_STEPS: steps_run(descriptor), FROM_FRAMES: vocabulary.frame_values,
+            FROM_SETTINGS: vocabulary.setting_values, FROM_UNIT_KINDS: vocabulary.plan_fields.unit_kinds,
+            FROM_BREAK_KINDS: tuple(registered_break_kinds(vocabulary))}
+
+
+def _number(text: str) -> Union[int, float]:
+    """A finite number written as text: an int when it is written as one; ValueError otherwise."""
+    try:
+        return int(text)
+    except ValueError:
+        number = float(text)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {text!r}")
+    return number
+
+
+def _whole(number: Union[int, float]) -> int:
+    if isinstance(number, float):
+        if not number.is_integer():
+            raise ValueError(f"not a whole number: {number!r}")
+        return int(number)
+    return number
+
+
+def _parsed(text: str, kind: FieldKind) -> Any:
+    """A string sent for a non-text field, as its kind (the declaration types such a field as a string when its owners'
+    kinds disagree, and `value` is always one); ValueError for one that does not parse."""
+    text = text.strip()
+    if kind is FieldKind.DATE:
+        return date.fromisoformat(text)
+    if kind is FieldKind.TIME:
+        return time.fromisoformat(text)
+    if kind is FieldKind.NUMBER:
+        return _number(text)
+    if kind is FieldKind.INTEGER:
+        return _whole(_number(text))
+    if kind is FieldKind.FLAG:
+        if text.casefold() not in _FLAGS:
+            raise ValueError(f"not a flag: {text!r}")
+        return _FLAGS[text.casefold()]
+    if kind is FieldKind.IDS:
+        if text.startswith("["):
+            try:
+                ids = json.loads(text)
+            except json.JSONDecodeError as e:
+                raise ValueError(str(e)) from e
+            if not isinstance(ids, list):
+                raise ValueError(f"not a list of ids: {text!r}")
+            return tuple(ids)
+        return tuple(part.strip() for part in text.split(",") if part.strip())
+    return text
+
+
+def _coerced(value: Any, spec: FieldSpec) -> Any:
+    """`value` as its field's kind; ValueError for one that does not parse as it."""
+    if value is None:
+        return None
+    if isinstance(value, str) and spec.kind not in (FieldKind.TEXT, FieldKind.ENUM):
+        return _parsed(value, spec.kind)
+    if spec.kind is FieldKind.INTEGER and isinstance(value, float) and value.is_integer():
+        return int(value)
+    if spec.kind is FieldKind.IDS and isinstance(value, list):
+        return tuple(value)
+    return value
+
+
+def coerce_fields(specs: Tuple[FieldSpec, ...], raw: Mapping[str, Any],
+                  registered: Mapping[str, Tuple[str, ...]]) -> Tuple[Dict[str, Any], Tuple[str, ...]]:
+    """The typed values of `raw`, and every problem: an undeclared field, a value that does not parse as its kind or
+    is not of it, a value outside its registered set."""
+    by_name = {spec.name: spec for spec in specs}
+    values: Dict[str, Any] = {}
+    problems: List[str] = []
+    for name, value in raw.items():
+        spec = by_name.get(name)
+        if spec is None:
+            values[name] = value          # field_problems names it
+            continue
+        try:
+            values[name] = _coerced(value, spec)
+        except ValueError:
+            problems.append(f"field '{name}' takes {spec.kind.value}, got {value!r}")
+    problems.extend(field_problems(specs, values))      # a value that did not parse is reported once, above
+    for name, value in values.items():
+        spec = by_name.get(name)
+        if spec is None or not spec.values_from or value is None:
+            continue
+        allowed = registered.get(spec.values_from, ())
+        given = value if isinstance(value, tuple) else (value,)
+        outside = [v for v in given if v not in allowed]
+        if outside:
+            problems.append(f"field '{name}' takes one of {', '.join(allowed) or 'nothing yet'}, got "
+                            f"{', '.join(map(str, outside))}")
+    return values, tuple(problems)
+
+
+def is_code_read(attribute: Attribute) -> bool:
+    """Whether code reads the attribute's values: it declares a typed field other than text (I2)."""
+    specs = list(attribute.fields) + [s for _, part in attribute.part_fields for s in part]
+    return any(spec.kind is not FieldKind.TEXT for spec in specs)
+
+
+def is_correction(why: str) -> bool:
+    """A same-day correction (I2): its reason starts with the word `correction`."""
+    words = re.findall(r"[a-z]+", why.casefold())
+    return bool(words) and words[0] == CORRECTION
+
+
+def same_day_record(doc: ProjectionDoc, key: Optional[str], step: str, day: date) -> Optional[str]:
+    """The id of the value `step` already wrote on `day` for `key` of this document (the value in force, or the
+    step's anchor on a document of one key), or None."""
+    current = doc.value(key)
+    if current is not None and current.envelope.by == step and current.envelope.on == day:
+        return current.envelope.id
+    anchor = doc.anchors.by_step.get(step)
+    keys = {v.key for v in doc.values}
+    if anchor is not None and anchor.on == day and keys <= {key}:
+        return anchor.id
+    return None
+
+
+def placed_beliefs(descriptor: TypeDescriptor) -> Tuple[ChecklistItem, ...]:
+    """The beliefs intake places: the attribute items of the type's intake checklist (a keyed attribute's with a
+    key)."""
+    use = descriptor.steps.use(INTAKE)
+    return tuple(item for item in (use.checklist if use else ()) if item.kind is ChecklistKind.ATTRIBUTE)
+
+
+def unplaced(items: Sequence[ChecklistItem], doc_of: Callable[[ChecklistItem], Optional[ProjectionDoc]],
+             attribute_of: Callable[[str], Optional[Attribute]], epoch: Optional[str],
+             since: Optional[Anchor]) -> Tuple[str, ...]:
+    """The placed beliefs with neither a value nor `not_shown` in this intake (module docstring), by name."""
+    missing = []
+    for item in items:
+        attribute = attribute_of(item.name)
+        doc = doc_of(item)
+        if attribute is None or doc is None:
+            continue
+        value = doc.value(item.key)
+        name = f"{item.name}:{item.key}" if item.key else item.name
+        if value is None:
+            missing.append(name)
+        elif attribute.merge is MergeRule.STANDING:
+            if value.epoch != epoch:
+                missing.append(name)
+        elif since is not None and (value.envelope.on, value.envelope.at) <= (since.on, since.at):
+            missing.append(name)
+    return tuple(missing)
+
+
+def normalised(value: Any) -> Any:
+    """`value` folded for a re-run key: text casefolded with runs of spaces collapsed, containers element by element."""
+    if isinstance(value, str):
+        return _SPACES.sub(" ", value.casefold()).strip()
+    if isinstance(value, Mapping):
+        return tuple(sorted((str(k), normalised(v)) for k, v in value.items() if v is not None))
+    if isinstance(value, (list, tuple)):
+        return tuple(normalised(v) for v in value)
+    return value
+
+
+def topic_slug(topic: str) -> str:
+    """A note's topic as stored: one word, small letters, digits, `_` and `-`."""
+    words = _TOPIC.sub(" ", topic.casefold()).split()
+    return words[0] if words else ""
+
+
+def cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit]
+
+
+def line_ids(for_: str, outline: Sequence[Mapping[str, Any]]) -> Tuple[str, ...]:
+    """A unit plan's line ids, numbered in outline order: `<unit>:l1`, `<unit>:l2`, ..."""
+    return tuple(f"{for_}:l{n}" for n in range(1, len(outline) + 1))
+
+
+def unit_attempt(current: Optional[ValueRecord], result: Optional[ValueRecord], unit_id: str) -> int:
+    """The attempt a unit plan in force opens `unit_id` with (module docstring)."""
+    if current is None or current.fields.get("id") != unit_id:
+        return 1
+    attempt = int(current.fields.get("attempt") or 1)
+    closed = (result is not None and result.fields.get("unit") == unit_id
+              and result.fields.get("attempt") == attempt)
+    return attempt + 1 if closed else attempt

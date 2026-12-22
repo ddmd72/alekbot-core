@@ -3,6 +3,8 @@ covers:
   src/domain/coaching/
   src/ports/coaching_store_port.py
   src/adapters/firestore_coaching_store.py
+  src/services/coaching/
+  src/infrastructure/coaching/
 -->
 # Coaching kernel (engineering map)
 
@@ -17,8 +19,9 @@ The kernel is what every coaching programme does, whatever it teaches. A type pl
 eight extension points, and the kernel never names a type. The kernel is built dark (P9–P17): nothing in production
 calls it until the switch (P18) registers Learning. Its pure part is in `src/domain/coaching/` (P9a: the stored
 surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup and
-refuses to start on any problem; the store (P10, dark: read only by the data export), the write tool and sittings (P11), the pages and summary (P12) and
-the engine (P13) follow.
+refuses to start on any problem; the store (P10), the write tool and sittings (P11, dark: no type is registered, so
+no project is a coaching type's and neither hook gives anything), the pages and summary (P12) and the engine (P13)
+follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
 
@@ -52,10 +55,10 @@ Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until
 startup on any problem. `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
 
-Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool, the sitting interface and `settle`'s
-service (P11); pages, the summary, the step at work and the anchor lines (P12); the fixed reader, the day tick and
-task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's due-kind evaluators (P19, the
-return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
+Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
+the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12); the fixed
+reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13); the agenda and the kernel's
+due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
 ## The store (P10)
 
@@ -89,6 +92,53 @@ Rules the store keeps:
 - **Ids.** A commit names its counters (`coaching_current/_ids/counters/{counter}`) and `apply` allocates from them; a
   keyed code record (a return mark, an inbound contact) is create-only by its key, the others take the next id.
 
+## The write tool and sittings (P11)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the record day; `day(cutoff)` |
+| `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
+| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), intake's exit row (`placed_beliefs`, `unplaced`), the re-run normalisation, a unit plan's line ids and attempt |
+| `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records) |
+| `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
+| `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
+| `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
+| `src/services/coaching/sitting_service.py` | `SittingService.settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by the box's `advance`, then the mirrors' replay (`open`, `close` and `report` land in P16 with the type's openers) |
+| `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
+| `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
+| `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
+
+Composition: `coaching_setup.coaching_run_hooks(registry, store, services)` builds the three services and the hooks,
+joined before Learning's part at Smart's carrier (`coaching_hooks.joined_run_hooks`, `application_graph.py`).
+`ProjectBasis.coaching_registry` carries the registry. With `COACHING_TYPES` empty nothing is declared or bound.
+
+Rules the write path keeps:
+- **One item, one transaction**, answered on its own; a refused item writes nothing (its counters included) and the
+  items after it still run; a store failure ends the call. Every record's envelope is checked (`envelope_problem`, I10)
+  before the commit writes.
+- **`by` is the call's step**; the coach's actor; the instant moves on by at least a microsecond per item, so same-day
+  order is written order. A code-opened `unit` is written `by: unit_plan`, actor `code`; an epoch is opened when
+  `bound_for` changes to `intake` or to a step a standing scheme names in `epoch_steps` (a type's list adds to intake,
+  never replaces it), `opened_by` that step and written by the step that sets it; the binding in force written again
+  (intake's interim stay) opens none.
+- **I2** holds for list entries too (an entry is a key) and for a plan's in-force value (`programme_plan`,
+  `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
+  and then supersedes the first.
+- **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
+  allocates, so a refused item moves no counter.
+- **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
+  An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
+  value; `note` keys on topic and normalised text in any attempt.
+- **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
+  kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
+
+Held for later PRs, by the RFC's plan: I7, `plan_check` pending and `under_check` (P14); `uncited_conclusion`, the gate
+pages and the reference forms other than `$label` (`attribute:key`, plan lines, `sitting:today`: P12, P14); the
+turn-local note of a re-run and the summary (P12); the day-run refusal (P13); a span's end and the return service (P13,
+P21); `file_quote`; the code fields a type adds (`pack_version`, P16); the types' own handlers and the startup half of
+the type-facts check (P16); the sitting interface's `open`, `close` and `report` (P16); `TurnRef.seq`, 0 until the
+turn is stored (P12).
+
 ## The toy type and the kernel suite
 
 `tests/fixtures/coaching_types/toy/` is a type registered only in tests (§7.4); its vocabulary is data
@@ -110,7 +160,7 @@ reader, the type follows from it (a step id, a vocabulary value, a plan's id and
 Where the RFC is silent, the names follow the kernel concept the RFC follows (its step contracts and state model): the
 milestones, the other typed fields, the exit writes. A reason is never a field: every coach write carries `why` in its
 envelope. A value set the registry holds (`values_from`: steps, frame and setting values, unit and break kinds) is
-checked by the write tool (P11), not by `field_problems`.
+checked by the write tool (`write_rules.coerce_fields`), not by `field_problems`.
 
 ## Stored names
 

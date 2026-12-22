@@ -175,6 +175,7 @@ key_shape:entry_id <attribute prefix>-<n>
 key_shape:id_counter _ids/counters/<counter>
 key_shape:keyed_open <attribute>/keys/<key>
 key_shape:pack_copy_part <pack copy id>/parts/<part>
+key_shape:plan_version_counter <plan_kind>:<for>
 key_shape:record_id <prefix>-<n>
 key_shape:return_mark brk-<n>
 key_shape:return_mark silence:<yyyy-mm-dd>

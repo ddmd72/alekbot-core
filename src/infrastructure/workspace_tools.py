@@ -14,7 +14,7 @@ known) makes the workspace refuse a text write to a registry such a tool writes.
 """
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, Mapping, Optional, Set
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, Mapping, Optional, Set
 
 from ..domain.llm import ToolCall
 from ..domain.playbook import WORKSPACE_PLAYBOOK_SENTENCE, Playbook
@@ -217,6 +217,37 @@ class WorkspaceSession:
                 self.line_generations.pop(path, None)
             else:
                 self.generations[path] = generation
+
+
+def serialized(session: WorkspaceSession) -> "Callable[[LocalToolHandler], LocalToolHandler]":
+    """A tool handler bound to the run's workspace session (`ProjectRun.serial`): it runs under the session's lock, so
+    its calls land among the workspace commands and record writes of one response in the order the model wrote them,
+    and it finishes shielded when its caller is cancelled. A raise is logged and answered as a failed result."""
+
+    def bind(handler: LocalToolHandler) -> LocalToolHandler:
+        async def run(tool_call: ToolCall) -> ToolResult:
+            try:
+                return await handler(tool_call)
+            finally:
+                session.lock.release()
+
+        async def handle(tool_call: ToolCall) -> ToolResult:
+            try:
+                await session.lock.acquire()   # the first await, as every workspace command's
+                task = asyncio.ensure_future(run(tool_call))
+                session.pending.add(task)   # type: ignore[arg-type]
+                task.add_done_callback(session.pending.discard)   # type: ignore[arg-type]
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error("[%s] failed: %s: %s", tool_call.name, type(e).__name__, e, exc_info=True)
+                return ToolResult(name=tool_call.name, result_str=f"Tool error: {tool_call.name} failed.",
+                                  failed=True)
+
+        return handle
+
+    return bind
 
 
 def make_workspace_handler(

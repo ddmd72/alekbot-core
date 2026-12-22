@@ -1,0 +1,206 @@
+"""The `coaching` tool's writes (COACHING_PLATFORM_RFC §5.3.1, §5.3.7): one call, its items each in its own
+transaction, in the order written, each answered on its own.
+
+A call is parsed against the steps the programme runs (`write_call.parse_call`); one without its step, or naming a step
+the programme does not run, is refused whole, and the refusal names the steps and the programme's `bound_for` (one
+read). Each item is prepared (`write_ops.prepare`: what needs no read), checked against the turn's earlier writes (the
+re-run keys, below), committed (`CoachingStorePort.commit`, where `apply` checks what needs the reads and builds the
+records), and its committed value records are handed to the type's `after_write`, awaited after the commit and outside
+its transaction (§5.5.8). A store failure ends the call there: that item and every later one answer
+`STORE_FAILED`, and nothing after it is written, so the written order holds.
+
+**The re-run keys (HR M14).** Smart re-runs a whole turn on another provider in the same process; the turn keeps its
+id and counts its attempt. This service keeps, per turn, what each committed item wrote under its keys: an identical
+item of the same step (any attempt) is a no-op answered with the first id, and in a later attempt a `plan` of the same kind and `for`,
+or an `observe` of the same kind and `about`, answers with the first attempt's id whatever its wording, and an `add`
+of the same attribute and normalised value whatever its cites, standing and reason (a `note` already keys on its topic
+and normalised text alone). The ledger is
+in-process, bounded to the latest `TURNS_KEPT` turns and guarded by an asyncio.Lock, since one service serves every
+run; a run with no turn id keys on nothing.
+
+Public interface:
+    CoachingWriteService(store, registry, after_write, clock)
+    write(run, args) -> WriteAnswer
+"""
+import asyncio
+from collections import OrderedDict
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+
+from ...domain.coaching import coaching_tool_texts as texts
+from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
+from ...domain.coaching.names import BOUND_FOR
+from ...domain.coaching.projection import DocName
+from ...domain.coaching.registry import CoachingRegistry
+from ...domain.coaching.run import CoachingRun
+from ...domain.coaching.store_calls import CommitReads, CommitWrites
+from ...domain.coaching.write_call import CallRefusal, ItemAnswer, WriteAnswer, WriteItem, parse_call
+from ...domain.coaching.write_ops import Applied, Label, Prepared, WriteContext, prepare
+from ...domain.coaching.write_rules import steps_run
+from ...ports.coaching_store_port import CoachingStorePort
+from ...utils.logger import logger
+
+AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
+TURNS_KEPT = 256
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class _Kept:
+    attempt: int
+    exact: Tuple[Any, ...]
+    loose: Optional[Tuple[Any, ...]]
+    written: Tuple[str, ...]
+    label: Optional[Label]
+
+
+class CoachingWriteService:
+    def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, after_write: AfterWrite,
+                 clock: Callable[[], datetime] = _utc_now) -> None:
+        self._store = store
+        self._registry = registry
+        self._after_write = after_write
+        self._clock = clock
+        self._turns: "OrderedDict[Tuple[str, str, str], List[_Kept]]" = OrderedDict()
+        self._lock = asyncio.Lock()
+        self._last = datetime.min.replace(tzinfo=timezone.utc)   # the latest item's instant
+
+    async def write(self, run: CoachingRun, args: Mapping[str, Any]) -> WriteAnswer:
+        """One call of the tool (module docstring)."""
+        entry = self._registry.entry(run.package)
+        steps = steps_run(entry.descriptor)
+        call = parse_call(args, steps)
+        if isinstance(call, CallRefusal):
+            return WriteAnswer(texts.call_refused(await self._call_refusal(run, call, steps)), failed=True)
+        day = run.day(entry.switches.day_cutoff_hour)
+        labels: Dict[str, Label] = {}
+        lines: List[str] = []
+        written: List[str] = []
+        refused = 0
+        broken = False
+        for item in call.items:
+            op = item.op.value if item.op is not None else "?"
+            if broken:
+                answer = ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True)
+            else:
+                ctx = WriteContext(entry.descriptor, run, call.step, day, self._instant(), labels)
+                answer, label, broken = await self._item(run, item, ctx, steps)
+                if label is not None and item.label:
+                    labels[item.label] = label
+            lines.append(texts.item_line(answer.index, answer.op, answer.text))
+            written.extend(answer.written)
+            refused += answer.refused
+        done = len(lines) - refused
+        return WriteAnswer(texts.call_answer(call.step, lines, done, refused), failed=refused > 0,
+                           written=tuple(written))
+
+    # ------------------------------------------------------------------------- one item
+
+    async def _item(self, run: CoachingRun, item: WriteItem, ctx: WriteContext,
+                    steps: Tuple[str, ...]) -> Tuple[ItemAnswer, Optional[Label], bool]:
+        op = item.op.value if item.op is not None else "?"
+        prepared = prepare(item, ctx)
+        if isinstance(prepared, str):
+            return ItemAnswer(item.index, op, texts.item_refused(prepared), refused=True), None, False
+        problem = self._envelope_problem(run, item, ctx, steps)
+        if problem:
+            return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
+        kept = await self._kept(run, prepared)
+        if kept is not None:
+            return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False
+        try:
+            committed = await self._store.commit(run.user_id, run.slug, prepared.names, self._guarded(prepared, steps))
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s item %d (%s) not written: %s: %s", run.user_id[:8], run.slug,
+                         item.index, op, type(e).__name__, e, exc_info=True)
+            return ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True), None, True
+        applied: Applied = committed.answer
+        if applied.refused:
+            return ItemAnswer(item.index, op, applied.text, refused=True), None, False
+        await self._keep(run, prepared, applied)
+        await self._after_write(run.package, tuple(committed.written))
+        return ItemAnswer(item.index, op, applied.text, written=applied.written), applied.label, False
+
+    @staticmethod
+    def _envelope_problem(run: CoachingRun, item: WriteItem, ctx: WriteContext,
+                          steps: Tuple[str, ...]) -> Optional[str]:
+        """The envelope the item's coach records will carry, checked before the commit, so a refused envelope takes no
+        id; the code records' envelopes (`by` a kernel step, actor `code`) cannot fail it."""
+        probe = Envelope(id="", kind="", form_version=FORM_VERSION, on=ctx.day, at=ctx.at, by=ctx.step,
+                         actor=run.actor, why=str(item.args.get("why") or "").strip(), turn=run.turn)
+        return envelope_problem(probe, steps)
+
+    @staticmethod
+    def _guarded(prepared: Prepared, steps: Tuple[str, ...]) -> Callable[[CommitReads], CommitWrites]:
+        """`apply` with every record's envelope checked (I10 among them) before anything is written: a backstop, as
+        `_envelope_problem` has refused a bad envelope before the commit."""
+
+        def apply(reads: CommitReads) -> CommitWrites:
+            writes = prepared.apply(reads)
+            for record in writes.records:
+                problem = envelope_problem(record.envelope, steps)
+                if problem:
+                    return CommitWrites(answer=Applied(texts.item_refused(problem), refused=True))
+            return writes
+
+        return apply
+
+    def _instant(self) -> datetime:
+        """The item's instant: the clock, made later than the previous item's, so same-day order is written order."""
+        now = self._clock()
+        if now <= self._last:
+            now = self._last + timedelta(microseconds=1)
+        self._last = now
+        return now
+
+    async def _call_refusal(self, run: CoachingRun, call: CallRefusal, steps: Tuple[str, ...]) -> str:
+        if call.reason:
+            return call.reason
+        bound_for = await self._bound_for(run)
+        return texts.step_missing(steps, bound_for) if call.step_missing else texts.step_unknown(call.step, steps,
+                                                                                                   bound_for)
+
+    async def _bound_for(self, run: CoachingRun) -> str:
+        try:
+            read = await self._store.read_projection(run.user_id, run.slug, (BOUND_FOR,))
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s bound_for not read: %s: %s", run.user_id[:8], run.slug,
+                         type(e).__name__, e)
+            return ""
+        doc = read.docs.get(DocName(BOUND_FOR))
+        value = doc.value() if doc is not None else None
+        return str(value.fields.get("value") or "") if value is not None else ""
+
+    # ------------------------------------------------------------------------- the re-run ledger
+
+    @staticmethod
+    def _turn_key(run: CoachingRun) -> Optional[Tuple[str, str, str]]:
+        return (run.user_id, run.slug, run.turn.id) if run.turn is not None and run.turn.id else None
+
+    async def _kept(self, run: CoachingRun, prepared: Prepared) -> Optional[_Kept]:
+        key = self._turn_key(run)
+        if key is None or run.turn is None:
+            return None
+        attempt = run.turn.attempt
+        async with self._lock:
+            for kept in self._turns.get(key, ()):
+                if kept.exact == prepared.exact:
+                    return kept
+                if prepared.loose is not None and kept.loose == prepared.loose and kept.attempt < attempt:
+                    return kept
+        return None
+
+    async def _keep(self, run: CoachingRun, prepared: Prepared, applied: Applied) -> None:
+        key = self._turn_key(run)
+        if key is None or run.turn is None or not applied.written:
+            return
+        async with self._lock:
+            self._turns.setdefault(key, []).append(
+                _Kept(run.turn.attempt, prepared.exact, prepared.loose, applied.written, applied.label))
+            self._turns.move_to_end(key)
+            while len(self._turns) > TURNS_KEPT:
+                self._turns.popitem(last=False)
