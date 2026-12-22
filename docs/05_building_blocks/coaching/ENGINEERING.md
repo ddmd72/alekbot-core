@@ -33,7 +33,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `names.py` | every stored name of the kernel, by namespace; the closed enumerations; the kernel milestones; each kernel step's exit write (`EXIT_WRITES`: an attribute or a record kind, or none) |
 | `ids.py` | the id maker: `val-231`, `goal-3`, `<day>:<box>:<seq>`; every id starts with a small letter or a digit |
 | `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment` |
-| `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it) and `field_problems`, merge rules, standing schemes, evidence kinds, origins, break kinds, type facts |
+| `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds, origins, break kinds, type facts |
 | `kernel_vocabulary.py` | the kernel's attributes with their typed fields, sources, origins and its two break kinds, declared with the types' shapes |
 
 ## What lives where: `src/domain/coaching/` (P9b, the rules)
@@ -41,10 +41,11 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields), `views`, `pack`, `services` (the fact provider and `after_write` protocol); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views`, `pack` (with the names of a copy's `parts`), `services` (the fact provider with its `fact_names`, and the `after_write` protocol); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
-| `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor, data and resolved switches per package id, and every problem of §5.5.10 |
+| `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
+| `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
 | `switches.py` | the frozen `Switches` (id and reader per field); a type's overrides by `dataclasses.replace` |
 | `merge.py`, `anchors.py` | field merge and M3; the anchors projection updated per write; `exit_anchor`, the one anchor that ends a step's due |
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status |
@@ -54,12 +55,15 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `facts.py` | the frozen `Facts` a run reads, `TypeFacts`, and the provider's runtime check |
 
 Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until the switch, P18) and
-`build_coaching_kernel`, which joins each descriptor with its package's `coaching/` data, validates it and refuses
-startup on any problem. `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
-`tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it.
+`build_coaching_kernel`, which hands each type's factory its package's text, validates the descriptor against the skills
+the host serves the type (the shipped system skills scoped to it or to `coaching`; `type_assets`) and refuses startup on
+any problem. With no type registered it reads nothing. `coaching_kernel` refuses startup when a type's services do not
+fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a type that is not registered). `project_setup.build_project_basis` calls it at startup, beside Learning's pack parse;
+`tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
+`test_coaching_setup_inputs.py` the inputs and the services.
 
 Not built in P9, by the RFC's plan: the store and its port (P10, below); the write tool and `settle`'s service (P11;
-the rest of the sitting interface, P16); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
+the rest of the sitting interface, P16c); pages, the summary, the step at work and the anchor lines (P12, below); the fixed
 reader, the day tick and task, the inbound contact, `sitting_day` and the gate (P13, below); the agenda and the kernel's
 due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds the due-kind protocol, which the toy's due kind exercises.
 
@@ -107,7 +111,7 @@ Rules the store keeps:
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
-| `src/services/coaching/sitting_service.py` | `SittingService.settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by the box's `advance`, then the mirrors' replay (`open`, `close` and `report` land in P16 with the type's openers) |
+| `src/services/coaching/sitting_service.py` | `SittingService.settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by the box's `advance`, then the mirrors' replay (`open`, `close` and `report` land in P16c) |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
@@ -140,8 +144,8 @@ Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, 
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
 stay held); the day-run refusal (built in P13, below); a span's end and the return service (P21; the span's end was not in P13's
 row and stays held, an owner question below); `file_quote`; the code fields a type adds
-(`pack_version`, P16); the types' own handlers and the startup half of the type-facts check (P16); the sitting
-interface's `open`, `close` and `report` (P16). The gate pages, the re-run note, the summary and `TurnRef.seq` are
+(`pack_version`, P16b); the types' own handlers (P16f; the startup half of the type-facts check is built, P16a); the
+sitting interface's `open`, `close` and `report` (P16c). The gate pages, the re-run note, the summary and `TurnRef.seq` are
 P12's (below).
 
 ## Pages and the summary (P12)
@@ -203,7 +207,7 @@ are capped; a done progress item's value is quoted (`value_words`), so no value 
 step at work.
 
 Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards and the return gap (a ranked card
-carries no fact text; P19, P21), the write-time `Tool note:` for a step whose text is not in the generation (P16), the
+carries no fact text; P19, P21), the write-time `Tool note:` for a step whose text is not in the generation (P16c), the
 sentence that a grep of the project folder never searches `client/` (P17). The plans pages, `uncited_conclusion` at
 write time and the reference forms `attribute:key`, `sitting:today` are P14's (below).
 
@@ -219,7 +223,7 @@ write time and the reference forms `attribute:key`, `sitting:today` are P14's (b
 | `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
 | `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
 | `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started), settle, the read, the mirror, the plan, the count, the run through `notify` |
-| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 44 documents for a small programme (`test_coaching_engine_reader.py` pins it), 283 on the three-year fixture, 562 with two contacts on every look-back day (each one fewer since P14 keys `finding` by finding), under the 600 ceiling the look-back fixes (`ENGINE_READ_BUDGET`, the same test) |
+| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 43 documents for a small programme (`test_coaching_engine_reader.py` pins it), 282 on the three-year fixture, 561 with two contacts on every look-back day, under the 600 ceiling the look-back fixes (`ENGINE_READ_BUDGET`, the same test) |
 | `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by both readers |
 | `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
 | `src/services/coaching/status_mirror.py` | `StatusMirror`: the computed status written through the host's Passport writer (`ProjectCommandService.passport_status_writer`), at every run start after the read and after a span write |
@@ -392,6 +396,7 @@ checked by the write tool (`write_rules.coerce_fields`), not by `field_problems`
 ## Stored names
 
 `tests/unit/coaching/stored_names.golden` lists every stored name by namespace, generated from `names.py`, the records
-and the shipped vocabularies (the kernel's until Learning's lands in P16). Its test fails on a removed or changed line
+and the descriptors of the types the repository ships, registered or not (`tests/support/shipped_coaching_types.py`
+finds them, so the kernel's suite names no type). Its test fails on a removed or changed line
 and on a name without its line (`UPDATE_PINS=1` adds lines, never removes). It is frozen at the switch (P18); before
 it a change is a design correction.

@@ -8,7 +8,7 @@ of the unit plan in force (its outline's lines, `<unit>:l<n>`). Then it replays 
 run start (`kernel_hooks.py`).
 
 The rest of the sitting interface (`open`, `close`, `report`, with sequence numbers per box and client day, and its
-protocol in `api.py`) lands with its first callers, the type's openers (P16); the domain rules it will run are
+protocol in `api.py`) lands in P16c, before the type's openers call it; the domain rules it will run are
 `domain/coaching/sittings.py`'s.
 
 Public interface:

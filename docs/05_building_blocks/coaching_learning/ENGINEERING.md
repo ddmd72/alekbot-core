@@ -27,7 +27,14 @@ changed behaviour.
 ## What lives where
 
 **Pure code, `src/domain/coaching_types/learning/`.** Moved here in P6 unchanged in content (names, signatures, values),
-except for their import paths:
+except for their import paths, but for the first group (P16a):
+- **What the kernel runs a course by:** `descriptor.py` (`descriptor(data)`, the one value composition registers at the
+  switch), `vocabulary.py` over the data `src/skills/projects/types/learning/coaching/vocabulary.yaml` (every stored
+  name and value; it refuses languages that differ from the packs shipped), `steps.py` (the four checks and decisions of
+  a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
+  two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
+  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues, the
+  pages and summary sections, the pack's functions, the lesson's rule (P16b–P16g, P19–P22).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `word_leech.py` (the leech threshold).
 - The learner record tool's pure side: `learner_record_write.py` (the lines code builds) and `learner_record_texts.py`
@@ -77,20 +84,24 @@ so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds 
 **Composition.** `src/composition/coaching_setup.py` holds Learning's adapters to the hooks, each built where its host
 service is built (its docstring's table): the packs, hook 5 (a close releases the tutor binding), hooks 1 and 2, the
 words-ledger service and hook 6 (a tutor call's block, opening and `learnt_phrases`, for the open project the host's
-voice-binding read hands over). P16 makes them one Learning `services(deps)` (COACHING_PLATFORM_RFC §6.2 ratchet note).
-The other composition files that
+voice-binding read hands over). Gathering them and the files below in one place waits for a second coaching type
+(COACHING_PLATFORM_RFC §6.2 ratchet note). The other composition files that
 build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `owner_inbox_types`, `worker_setup`,
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
-skeleton) and the box skills `src/skills/smart/lang-*`.
+skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`. The eight step texts `coach-*` that
+`steps.py` names are P17's; until they exist the descriptor cannot register, and `test_learning_descriptor.py` lists
+exactly what is owed.
 
 **Tests:** the moved modules' own tests are in `tests/unit/coaching_types/learning/` (the services' four files and
 `test_learner_tool.py` among them); the host tests that import a Learning module stay next to the host code they test
 (the Smart-level spoken-turn test is `tests/unit/agents/core/test_smart_learning_spoken_turn.py`). The words ledger's
 cases are `tests/unit/coaching_types/learning/test_words_ledger_service.py`; Smart's hook call sites are tested with a
 toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger rules' test is
-`tests/unit/domain/test_ledger_rules.py`.
+`tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations and the
+owed texts), `test_learning_steps.py` (the milestones, the exit writes and the checker's input over records) and
+`test_learning_records.py` (a course's first records through the write service and the store).
 
 ## Invariants and traps
 
@@ -99,6 +110,8 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of
   `src/infrastructure/`. They reach the general domain modules they build on (`project_registry`, `project_template`,
   `project_catalogue_write` and the like) with three-dot relative imports, and each other with one dot.
+- **A name in `vocabulary.yaml` is stored data.** The golden file `tests/unit/coaching/stored_names.golden` lists each;
+  from the switch a line may be added, never changed or removed. YAML reads a bare `on` as true, so that value is quoted.
 - **The ledger rules are loaded by name.** The template loader computes
   `src.domain.coaching_types.<code>.ledger_rules` from `template.yaml`'s `code:` (the host's one computed import, wall
   rule 7; `src/adapters/filesystem_project_template_loader.py`), and `ledger_rules.py` imports only stdlib and
@@ -118,6 +131,7 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
 
 ## Where to start reading
 
+- `src/domain/coaching_types/learning/descriptor.py` and `coaching/vocabulary.yaml` — what a course is to the kernel.
 - `src/domain/coaching_types/learning/word_schedule.py` and `src/domain/coaching_types/learning/ledger_rules.py` — the
   word clock and the words line.
 - `src/domain/coaching_types/learning/learner_record_write.py` — what the learner record tool writes.

@@ -16,7 +16,7 @@ that calls it is built.
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and the `learnt_phrases` call-local tool | `VoiceCallSetupService` |
 | `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES` (empty until the switch, P18): each type's descriptor built by its factory from its package's own text (`TypeData`: `coaching/`, `packs/`, the YAML loader) and validated (§5.5.10) against the system skills scoped to the type; any problem refuses startup (§7.5) | `build_project_basis` |
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies; dark until the switch: its one production reader is the data export, and nothing writes coaching data before P18 | `build_project_basis` |
-| `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, none until P16; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
+| `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, none until P16d; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13) | `coaching_engine_setup` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
@@ -137,7 +137,7 @@ def _refuse_startup(problems: Sequence[str]) -> NoReturn:
 
 
 def _registration(entry: TypeEntry, packages: ProjectPackages, assets: TypeAssets) -> TypeRegistration:
-    """One entry's descriptor, built from its package's data; startup refused, naming the type, when it does not parse."""
+    """One entry's descriptor, built from its package's data; text that does not parse refuses startup, by type."""
     try:
         return TypeRegistration(entry.descriptor(_type_data(packages, entry.package)), assets)
     except ValueError as e:
@@ -196,7 +196,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                     on_check: Optional[OnCheck] = None) -> CoachingKernel:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.4.5, §5.7): the write service and the sitting
     service over the store, the types' after-write calls and fact providers (`services` by package id; none until a
-    type brings its own, P16), the programme reader the summary reads with (`reader`: the graph's one, shared with
+    type brings its own, P16d), the programme reader the summary reads with (`reader`: the graph's one, shared with
     `client/`; else one over `store` and `services`), the inbound contact, the status mirror over the host's Passport
     writer (`passport_writer`; None: no mirror), the plan checker's queue (`on_check`; None: a pending check is
     written and not queued), and the kernel's hooks over them; `clock` (tests) is the services'
