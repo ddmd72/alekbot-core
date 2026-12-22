@@ -1510,7 +1510,8 @@ def _recording_lifecycle(world):
     """Hook 5 recording what it is told, and what the store held at that moment (COACHING_PLATFORM_RFC §5.7)."""
     told = []
 
-    async def lifecycle(event, user_id, slug, project_type):
+    async def lifecycle(event, told_project):
+        user_id, slug, project_type = told_project.user_id, told_project.slug, told_project.template
         project = await world.store.get_project(user_id, slug)
         told.append((event.value, user_id, slug, project_type, sorted(world.files()),
                      None if project is None else project.archived is not None))
@@ -1554,7 +1555,7 @@ async def test_a_refused_reopen_tells_the_lifecycle_hook_nothing(world):
 
 def _raising_lifecycle(world, at):
     """Hook 5 raising at one event (COACHING_PLATFORM_RFC §5.7): the host neither catches nor retries it."""
-    async def lifecycle(event, user_id, slug, project_type):
+    async def lifecycle(event, project):
         if event.value == at:
             raise RuntimeError("the type's lifecycle failed")
     world.service._lifecycle = lifecycle

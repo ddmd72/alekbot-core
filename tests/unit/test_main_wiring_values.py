@@ -13,6 +13,7 @@ adds recorders around the things `main()` builds itself, then asserts:
 """
 import ast
 import inspect
+from types import SimpleNamespace
 from typing import Any, Dict, List, NamedTuple, Optional
 
 import pytest
@@ -534,10 +535,11 @@ async def test_the_voice_call_setups_feed_is_learnings_over_the_graphs_tutor_cal
     assert tutor_calls is not None
     asked = []
 
-    async def call_context(user_id):
-        asked.append(user_id)
+    async def call_context(project):
+        asked.append(project.user_id)
         return None
     monkeypatch.setattr(tutor_calls, "call_context", call_context)
+    bound = SimpleNamespace(user_id="u-feed", slug="vokabeln", template="learning")   # the host's read (P8)
 
-    assert await setup._feed("u-feed", "lelik") is None and asked == []
-    assert await setup._feed("u-feed", "tutor") is None and asked == ["u-feed"]
+    assert await setup._feed(bound, "lelik") is None and asked == []
+    assert await setup._feed(bound, "tutor") is None and asked == ["u-feed"]

@@ -2,6 +2,8 @@
 object on the Slack and the Telegram `ConversationHandler`, and the per-platform inputs differ as declared (Slack alone
 has the channel binding and the history source; each has its own platform's RichContentService, the one the
 notification service delivers through)."""
+from types import SimpleNamespace
+
 import pytest
 
 from src.composition.chat_services import ChatServices
@@ -142,8 +144,9 @@ async def test_the_project_commands_lifecycle_is_learnings_releasing_the_graphs_
         return True
     monkeypatch.setattr(binding, "release", release)
 
-    await commands._lifecycle(LifecycleEvent.CREATED, "u-life", "garden-shed", "goal")
-    await commands._lifecycle(LifecycleEvent.REOPENED, "u-life", "garden-shed", "goal")
+    project = SimpleNamespace(user_id="u-life", slug="garden-shed", template="goal")   # hook 5 takes the project (P8)
+    await commands._lifecycle(LifecycleEvent.CREATED, project)
+    await commands._lifecycle(LifecycleEvent.REOPENED, project)
     assert released == []
-    await commands._lifecycle(LifecycleEvent.CLOSED, "u-life", "garden-shed", "goal")
+    await commands._lifecycle(LifecycleEvent.CLOSED, project)
     assert released == [("u-life", "garden-shed")]

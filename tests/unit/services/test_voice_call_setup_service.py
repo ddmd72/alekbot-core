@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -103,17 +104,20 @@ def _fed(feed):
     store, agent = MemoryStore(), _ModeAgent()
     asked = []
 
-    async def recording_feed(user_id, name):
-        asked.append((user_id, name))
-        return await feed(user_id, name)
+    async def bound_project(user_id):      # the open project the user's voice binding names (P8: the host reads it)
+        return SimpleNamespace(user_id=user_id, slug="garden-shed", template="toy")
+
+    async def recording_feed(project, name):
+        asked.append((project.user_id, name))
+        return await feed(project, name)
     service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32,
-                                    feed=recording_feed)
+                                    feed=recording_feed, bound_project=bound_project)
     return service, store, agent, asked
 
 
 @pytest.mark.asyncio
 async def test_a_fed_call_gets_the_block_the_opening_on_its_kind_record_and_only_the_new_tools_key():
-    async def feed(user_id, name):
+    async def feed(project, name):
         return Feed(block="the type's block", opening={"toy_opening": {"slug": "garden-shed"}}, tools=(_NOTE_TOOL,))
     service, store, agent, asked = _fed(feed)
     await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
@@ -129,7 +133,7 @@ async def test_a_fed_call_gets_the_block_the_opening_on_its_kind_record_and_only
 
 @pytest.mark.asyncio
 async def test_a_fed_call_without_tools_carries_no_tools_key_and_an_unfed_call_is_as_before():
-    async def feed(user_id, name):
+    async def feed(project, name):
         return Feed(block="b") if name == "tutor" else None
     service, store, agent, asked = _fed(feed)
     await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
