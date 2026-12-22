@@ -1552,6 +1552,39 @@ async def test_a_refused_reopen_tells_the_lifecycle_hook_nothing(world):
     assert told == []
 
 
+def _raising_lifecycle(world, at):
+    """Hook 5 raising at one event (COACHING_PLATFORM_RFC §5.7): the host neither catches nor retries it."""
+    async def lifecycle(event, user_id, slug, project_type):
+        if event.value == at:
+            raise RuntimeError("the type's lifecycle failed")
+    world.service._lifecycle = lifecycle
+
+
+async def test_a_lifecycle_that_raises_at_a_create_propagates_and_leaves_the_files_under_no_record(world):
+    # RFC §5.7 hook 5, created: "a crash between leaves a root under no record, completed by the same command repeated".
+    _raising_lifecycle(world, "created")
+    with pytest.raises(RuntimeError, match="the type's lifecycle failed"):
+        await world.run(f"project {SLUG} goal-dispatcher")
+    folder = f"projects/{SLUG}/"
+    assert sorted(world.files()) == [folder + name for name in ("log.md", "materials.md", "state.md")]
+    assert await world.store.get_project("u1", SLUG) is None
+    _recording_lifecycle(world)
+    assert (await world.run(f"project {SLUG} goal-dispatcher")).messages()[0] is M.PROJECT_CREATED
+    assert await world.store.get_project("u1", SLUG) is not None
+
+
+async def test_a_lifecycle_that_raises_at_a_close_propagates_after_the_close_is_recorded(world):
+    # The hook runs last, after the archive, the passport status, the fold request and the channels' release: a raise
+    # reaches the caller with the close already standing; a second close finds the project closed.
+    await world.existing(bound_channel=P2)
+    _raising_lifecycle(world, "closed")
+    with pytest.raises(RuntimeError, match="the type's lifecycle failed"):
+        await world.service.close_project("u1", SLUG, "reached", channel_id=P2)
+    project = await world.store.get_project("u1", SLUG)
+    assert project is not None and project.archived is not None and project.archived.outcome == "reached"
+    assert await world.binding(P2) is None
+
+
 # ------------------------------------------------------------------------------------------------ coaching types
 
 def _coaching_area(world, *, mode_owner=None, registered=frozenset()):
