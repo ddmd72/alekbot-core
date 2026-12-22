@@ -676,3 +676,14 @@ async def test_a_spoken_evening_is_never_asked_to_record_what_it_was_told_is_not
                                     {"op": "lesson", "action": "close", "line_ran": "yes"}])
     assert "Do not ask for it again" in shut.result_str and "closed: partial" in shut.result_str
     assert "record it" not in shut.result_str and "there is nothing to send again" in shut.result_str
+
+
+async def test_a_line_done_and_then_said_to_be_cut_short_is_taken_up_by_its_name(world):
+    turn = await world.turn()
+    await _finish(world, turn, "G01", "G02", "G03")
+    cut = await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    assert "judged again: partial" in cut.result_str
+    assert "to take u1:l1 next, open that lesson with its line" in cut.result_str and world.next_line() == "u1:l2"
+    named = await world.wrote(turn.lesson("close", next_line="u1:l3"))
+    assert "still u1:l2" in named.result_str and "to take u1:l3 next" in named.result_str
+    assert not (await turn.lesson("open", line="u1:l1")).failed
