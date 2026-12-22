@@ -1,8 +1,10 @@
 """`run_transaction` (`src/utils/firestore_transaction.py`) on the evaluating Firestore fake: contention (an aborted
 read, commits aborted past the client's five attempts) is retried in rounds and commits exactly once; contention that
-outlasts the policy is a `StoreContentionError` with nothing written; any other error propagates at once. Then the one
-contract on the stores that use it: a read-time `Aborted` on the hot document no longer reaches the caller, and a PIN attempt
-that cannot be recorded raises, never passes.
+outlasts the policy is a `StoreContentionError` with nothing written; any other error propagates at once. Under the
+client's real decorator (a scripted transaction): a commit of unknown outcome whose rollback the server answers with
+`Aborted` is never repeated, while plain aborts are. Then the one contract on the stores that use it: a read-time
+`Aborted` on the hot document no longer reaches the caller, and a PIN attempt that cannot be recorded raises, never
+passes.
 
 The fake aborts a commit when a document it read changed (`interfere_on_txn_read(after_read=True)`) and raises a queued
 read error (`raise_on_txn_read`); real reads abort on their own under contention, which only the cloud kits show. The
@@ -12,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from google.api_core.exceptions import Aborted, NotFound
+from google.api_core.exceptions import Aborted, DeadlineExceeded, NotFound, RetryError, ServiceUnavailable
 
 from src.adapters.firestore_facts_pin_repo import FirestoreFactsPinRepository
 from src.adapters.firestore_invite_code_repo import FirestoreInviteCodeRepository
@@ -23,7 +25,8 @@ from src.domain.invite_code import InviteCode, InviteType, invite_hint, normalis
 from src.domain.retry_policy import RetryPolicy
 from src.domain.secret_digest import keyed_digest
 from src.utils import firestore_transaction
-from src.utils.firestore_transaction import CONTENTION_RETRY_POLICY, max_contention_pause_s, run_transaction
+from src.utils.firestore_transaction import (CONTENTION_RETRY_POLICY, is_contention, max_contention_pause_s,
+                                             run_transaction)
 from tests.support.firestore_eval import EvalDb
 
 COL = "eval_hot"
@@ -130,6 +133,122 @@ async def test_any_other_error_propagates_at_once_unchanged(error):
 def test_the_default_policy_gives_up_within_four_seconds_of_pauses():
     assert CONTENTION_RETRY_POLICY.transient_max_attempts == 6
     assert max_contention_pause_s() == pytest.approx(3.75)    # 50 ms doubling six times, plus 100 ms of jitter each
+
+
+# --------------------------------------------------------------------------- unknown commit outcomes, real decorator
+
+EXPIRED = "The referenced transaction has expired or is no longer valid"
+
+
+class ScriptedTransaction:
+    """The part of the client's `AsyncTransaction` its real decorator drives (`_clean_up`, `_begin`, `_commit`,
+    `_rollback`), answering from a script shared by every transaction of one `ScriptedDb`: each commit takes the next
+    entry (None commits; a callable raises what it builds), each rollback raises `rollback()` when it is set."""
+
+    _read_only = False
+    _max_attempts = 5
+
+    def __init__(self, db: "ScriptedDb") -> None:
+        self._db = db
+        self._id = None
+
+    def _clean_up(self) -> None:
+        self._id = None
+
+    async def _begin(self, retry_id=None) -> None:
+        self._id = b"txn-a"
+
+    async def _commit(self) -> None:
+        step = self._db.commits.pop(0) if self._db.commits else None
+        if step is not None:
+            step()
+        self._db.committed += 1
+        self._id = None
+
+    async def _rollback(self) -> None:
+        self._id = None
+        if self._db.rollback is not None:
+            raise self._db.rollback()
+
+
+class ScriptedDb:
+    def __init__(self, commits=(), rollback=None) -> None:
+        self.commits = list(commits)
+        self.rollback = rollback
+        self.committed = 0
+
+    def transaction(self) -> ScriptedTransaction:
+        return ScriptedTransaction(self)
+
+
+def counted(reads=()):
+    """A body that counts its runs; each run first raises the next of `reads` (callables), while any are left."""
+    pending = list(reads)
+    runs = []
+
+    async def body(transaction):
+        runs.append(1)
+        if pending:
+            pending.pop(0)()
+        return "done"
+
+    body.runs = runs
+    return body
+
+
+def deadline_exceeded():
+    raise DeadlineExceeded("Deadline Exceeded")
+
+
+def unavailable_until_the_retry_deadline():
+    try:
+        raise ServiceUnavailable("unavailable")
+    except ServiceUnavailable as exc:
+        raise RetryError("Timeout of 60.0s exceeded", exc) from exc
+
+
+def aborted_commit():
+    raise Aborted("Aborted due to cross-transaction contention")
+
+
+def aborted_read():
+    try:
+        raise RuntimeError("AioRpcError: ABORTED")      # stands in for the gRPC error the client wraps
+    except RuntimeError as exc:
+        raise Aborted(CONTENTION) from exc
+
+
+@pytest.mark.parametrize("commit_error", [deadline_exceeded, unavailable_until_the_retry_deadline],
+                         ids=["deadline", "retry-error-over-unavailable"])
+async def test_a_commit_of_unknown_outcome_whose_rollback_answers_aborted_is_never_repeated(commit_error):
+    """The commit may have been applied; the server then answers the rollback with `Aborted`. Not contention."""
+    db = ScriptedDb(commits=[commit_error], rollback=lambda: Aborted(EXPIRED))
+    body = counted()
+    with pytest.raises(Aborted) as raised:
+        await run_transaction(db, body, what="test", policy=no_pause(3))
+    assert not isinstance(raised.value, StoreContentionError)
+    assert isinstance(raised.value.__context__, (DeadlineExceeded, RetryError))
+    assert len(body.runs) == 1
+
+
+async def test_an_aborted_read_under_the_real_decorator_is_retried_and_commits_once():
+    db = ScriptedDb()
+    body = counted(reads=[aborted_read])
+    assert await run_transaction(db, body, what="test", policy=no_pause(3)) == "done"
+    assert len(body.runs) == 2 and db.committed == 1
+
+
+async def test_commits_aborted_past_the_real_decorators_attempts_are_retried_and_commit_once():
+    db = ScriptedDb(commits=[aborted_commit] * 5)
+    body = counted()
+    assert await run_transaction(db, body, what="test", policy=no_pause(3)) == "done"
+    assert len(body.runs) == 6 and db.committed == 1
+
+
+def test_a_cyclic_chain_is_read_once():
+    first, second = ValueError("outer"), Aborted(CONTENTION)
+    first.__context__, second.__context__ = second, first
+    assert is_contention(first) is True
 
 
 # ------------------------------------------------------------------------------------------- the stores

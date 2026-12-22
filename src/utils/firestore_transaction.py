@@ -8,12 +8,24 @@ commit attempts. The evaluating fake never aborts a contending read, so only the
 
 What it does: `run_transaction(db, body, what=...)` runs `body` under the client decorator, so an aborted commit is
 still retried there with the client's retry id (the transaction keeps its place in the lock queue), in rounds driven by
-the shared executor `retry_async` (`retry.py`). A round that ends in contention is repeated on a fresh transaction after
-an exponential, jittered pause: an `Aborted` read or commit, the client's "Failed to commit transaction in N attempts"
-(a `ValueError` caused by an `Aborted`), or an error raised while rolling an aborted transaction back (its context is
-the `Aborted`). Repeating is safe because an aborted transaction wrote nothing and the next round reads again. Every
-other error propagates at once, unchanged: a commit whose outcome is unknown (a deadline, an unavailable backend) is
-never repeated here.
+the shared executor `retry_async` (`retry.py`). A round is repeated on a fresh transaction, after an exponential,
+jittered pause, only when its error chain (`__cause__` and `__context__`, followed to the end) holds an `Aborted` and no
+other Google API error: an `Aborted` read or commit, the client's "Failed to commit transaction in N attempts" (a
+`ValueError` raised from an `Aborted`), a rollback refused after such an abort. Then the transaction committed nothing
+and the next round reads again.
+
+Why the whole chain: the server also answers `Aborted` ("the referenced transaction has expired or is no longer
+valid") to a Commit or a Rollback of a transaction that already committed. When a Commit is applied but the client sees
+`DeadlineExceeded`, or a `RetryError` after `ServiceUnavailable`, the decorator rolls back, the rollback answers
+`Aborted`, and that `Aborted` carries the unknown-outcome error in its context. Such a chain holds another Google API
+error (or a `RetryError`), so it propagates unchanged after one round, as before this helper: a commit whose outcome
+this helper cannot see is never repeated by it. Every other error propagates unchanged too.
+
+The hole this helper does not close, in the client library itself: the commit RPC's own retry (gapic, up to 60 s)
+re-sends Commit with the same transaction id after `UNAVAILABLE` or `RESOURCE_EXHAUSTED`; when the first send was
+applied, the server answers the re-send with `Aborted`, the client's decorator takes it for an aborted commit and
+re-runs the body in the same call, and the write can land twice. Nothing in the error reaching this helper shows it.
+Closing it needs our own begin, body and commit loop in place of the decorator (a structural choice, not made here).
 
 The bound: `CONTENTION_RETRY_POLICY` allows a fixed number of rounds, so the pauses add up to at most
 `max_contention_pause_s()` (3.75 s); then the caller gets `StoreContentionError`, chained to the last contention error.
@@ -27,7 +39,7 @@ not import each other (REQ-ARCH-08).
 """
 from typing import Any, Awaitable, Callable, Optional, TypeVar
 
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import Aborted, GoogleAPICallError, RetryError
 from google.cloud import firestore
 
 from ..domain.exceptions import StoreContentionError
@@ -53,10 +65,23 @@ def max_contention_pause_s(policy: RetryPolicy = CONTENTION_RETRY_POLICY) -> flo
 
 
 def is_contention(exc: BaseException) -> bool:
-    """The round aborted on contention and wrote nothing: an `Aborted`, the client's exhausted-attempts `ValueError`
-    raised from one, or an error raised while rolling an aborted transaction back."""
-    return (isinstance(exc, Aborted) or isinstance(exc.__cause__, Aborted)
-            or isinstance(exc.__context__, Aborted))
+    """The round aborted on contention and committed nothing: its error chain (`__cause__` and `__context__`, every
+    link) holds an `Aborted` and no other Google API error or `RetryError`. An `Aborted` over a deadline or an
+    unavailable backend may answer a commit that was applied (module doc), so it is not contention."""
+    seen = set()
+    stack = [exc]
+    aborted = False
+    while stack:
+        link = stack.pop()
+        if id(link) in seen:
+            continue
+        seen.add(id(link))
+        if isinstance(link, Aborted):
+            aborted = True
+        elif isinstance(link, (GoogleAPICallError, RetryError)):
+            return False
+        stack.extend(nxt for nxt in (link.__cause__, link.__context__) if nxt is not None)
+    return aborted
 
 
 async def run_transaction(db: Any, body: Callable[[Any], Awaitable[T]], *, what: str,
