@@ -48,8 +48,9 @@ ledgers:
              "corrected:date", "said_in_call:date"]
   # The topic map: one line per block of a topic, in the order the blocks are worked. The model gives the topic, the
   # block's name and its plan; the block's status is computed by code from words.md
-  # (src/domain/coaching_types/learning/topic_map.py).
+  # (src/domain/coaching_types/learning/topic_map.py). Only the record tool writes it, as words.md.
   - path: topics.md
     id_prefix: B
     role: blocks
+    writer: tool
     fields: ["topic!", "name!", "plan:open|complete|dropped"]
