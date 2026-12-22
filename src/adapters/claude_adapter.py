@@ -225,8 +225,8 @@ class ClaudeAdapter(LLMPort):
     # ========================================================================
     MODEL_TIERS = {
         PerformanceTier.ECO:         "claude-haiku-5-5",
-        PerformanceTier.BALANCED:    "claude-sonnet-5-6",
-        PerformanceTier.PERFORMANCE: "claude-opus-5-6",
+        PerformanceTier.BALANCED:    "claude-sonnet-5-5",
+        PerformanceTier.PERFORMANCE: "claude-opus-5-5",
         PerformanceTier.ULTRA:       "claude-fable-5-2",
         PerformanceTier.TIER1:       "claude-haiku-5-5",
         PerformanceTier.TIER2:       "claude-haiku-5-5",
@@ -294,10 +294,10 @@ class ClaudeAdapter(LLMPort):
     # on the model named here before the request propagates to the cross-provider (AgentExecutionContext)
     # failover. One hop per request, never a chain walk. NOT applied to 4xx (a 400 is a real incompatibility we
     # must surface, not mask). Keyed by exact id on purpose: the target is a choice of a concrete model and price;
-    # a model not listed has no same-provider retry (Sonnet 5.6: the cross-provider failover covers it). No
-    # automatic path leads to a 5.5 model: the 5.5 / 5.0 links below are reached only when a manual lever selected
-    # that model (CLAUDE_PERFORMANCE_MODEL, `make claude-rollback`, a user's model_overrides). The instant rollback
-    # kill-switch is the CLAUDE_PERFORMANCE_MODEL env var (see __init__).
+    # a model not listed has no same-provider retry. The 5.6 link is readiness only: no tier selects a 5.6 model,
+    # so it is reached only when a lever does (CLAUDE_PERFORMANCE_MODEL, a user's model_overrides); Sonnet 5.6 has
+    # no link (the cross-provider failover covers it). The instant rollback kill-switch is the
+    # CLAUDE_PERFORMANCE_MODEL env var (see __init__).
     _MODEL_FALLBACK = {
         "claude-opus-5-6": "claude-sonnet-5-6",
         "claude-opus-5-5": "claude-sonnet-5-5",
@@ -343,8 +343,8 @@ class ClaudeAdapter(LLMPort):
             api_key=api_key,
             timeout=anthropic.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0),
         )
-        # PERFORMANCE-tier model is env-overridable (CLAUDE_PERFORMANCE_MODEL) so an Opus 5.6
-        # rollout can be rolled back (manually, e.g. to Opus 5.5) instantly, without a redeploy. Other tiers
+        # PERFORMANCE-tier model is env-overridable (CLAUDE_PERFORMANCE_MODEL) so a Sonnet 5.5
+        # rollout can be rolled back to Sonnet 5 instantly, without a redeploy. Other tiers
         # keep the class-level defaults. Explicit constructor arg wins over the env var.
         override = performance_model or os.getenv("CLAUDE_PERFORMANCE_MODEL")
         if override:
@@ -606,7 +606,7 @@ class ClaudeAdapter(LLMPort):
                     return await _attempt(kwargs)
                 except (LLMServerError, LLMUnavailableError) as e:
                     # Same-provider model fallback: a transient/capacity error retries once on the
-                    # model `_MODEL_FALLBACK` names (Opus 5.6 → Sonnet 5.6; the 5.5 / 5.0 links) before the request
+                    # model `_MODEL_FALLBACK` names (Opus 5.5 → Sonnet 5.5, Sonnet → previous Sonnet) before the request
                     # propagates to the cross-provider failover. 4xx client errors are NOT caught
                     # here — real incompatibilities surface instead of being masked.
                     fallback_model = self._MODEL_FALLBACK.get(model_name)

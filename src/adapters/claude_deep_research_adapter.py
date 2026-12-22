@@ -10,8 +10,8 @@ and result delivery (DocPlanner Cloud Task → DOCX → user notification).
 
 Tier → model mapping:
   ECO / TIER1-3 → claude-haiku-5-5  (fast + cheap debugging / light tasks)
-  BALANCED      → claude-sonnet-5-6           (research quality/cost sweet spot; 5.6 since 2026-12-22)
-  PERFORMANCE   → claude-sonnet-5-6           (same as BALANCED for deep research)
+  BALANCED      → claude-sonnet-5-5           (research quality/cost sweet spot; 5.5 since 2026-10-03)
+  PERFORMANCE   → claude-sonnet-5-5           (same as BALANCED for deep research)
   ULTRA         → claude-fable-5-1            (maximum quality; Fable 5.1 since 2026-10-03, $10/$50)
 
 Sonnet 5 note: the resolved model name is consumed by ClaudeDeepResearchRunnerAgent, whose
@@ -43,8 +43,8 @@ class ClaudeDeepResearchAdapter(DeepResearchPort):
 
     MODEL_TIERS = {
         PerformanceTier.ECO:         "claude-haiku-5-5",
-        PerformanceTier.BALANCED:    "claude-sonnet-5-6",
-        PerformanceTier.PERFORMANCE: "claude-sonnet-5-6",
+        PerformanceTier.BALANCED:    "claude-sonnet-5-5",
+        PerformanceTier.PERFORMANCE: "claude-sonnet-5-5",
         PerformanceTier.ULTRA:       "claude-fable-5-1",
         PerformanceTier.TIER1:       "claude-haiku-5-5",
         PerformanceTier.TIER2:       "claude-haiku-5-5",

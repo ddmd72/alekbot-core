@@ -242,7 +242,7 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # over-reports cache reads 2x. Opus 5.5 (2026-09-22): $4/$20 with cache reads also at 5% of
     # input ($0.20), not the usual 10%. Verified 2026-10-03 on the live model overview.
     "claude-sonnet-5-5":                 {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
-    # Sonnet 5.6 / Opus 5.6 (BALANCED / PERFORMANCE since 2026-12-22): the 5.5 prices, cache reads at 5% of input.
+    # Sonnet 5.6 / Opus 5.6 (priced ahead, no tier selects them yet): the 5.5 prices, cache reads at 5% of input.
     # Verified 2026-12-22 on the live model overview (platform.claude.com/docs/en/models/overview).
     "claude-sonnet-5-6":                 {"input": 2.00,  "output": 10.00, "cache_read": 0.05, "cache_write": 1.25},
     # Fable 5.1 (ULTRA since 2026-10-03): $10/$50, cache reads at 2.5% of input ($0.25).

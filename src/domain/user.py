@@ -161,8 +161,7 @@ _DEFAULT_AGENT_TIERS: Dict[str, "PerformanceTier"] = {
     "web_search_light": PerformanceTier.ECO,  # one grounded call for a live phone call: latency first
     "compute": PerformanceTier.ECO,      # Gemini code_execution sandbox — mechanical, not reasoning-bound
     "tasks": PerformanceTier.BALANCED,   # Multi-turn CRUD over TasksProviderPort — real reasoning, not mechanical
-    # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): BALANCED → claude-sonnet-5-6 (owner decision 2026-10-22;
-    # 5.6 since 2026-12-22).
+    # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): BALANCED → claude-sonnet-5-5 (owner decision 2026-10-22).
     "drive": PerformanceTier.BALANCED,
     # The task specialist (EXTERNAL_TASK_QUEUE_RFC §5.3): rare calls, the brief is copied verbatim and checked in code,
     # so a mid model is enough.

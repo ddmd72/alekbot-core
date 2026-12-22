@@ -219,8 +219,7 @@ class ConsolidationAgentConfig:
     # The model consolidation runs on whenever its provider is Claude (owner ruling 2026-11-20;
     # decisions/sonnet55_adaptive_thinking_stall.md). A pin, so neither the PERFORMANCE tier's model nor
     # CLAUDE_PERFORMANCE_MODEL decides it; a user's model_overrides["consolidation"] still wins.
-    # Sonnet 5.6 since 2026-12-22 (owner: the whole system on 5.6).
-    claude_model: str = "claude-sonnet-5-6"
+    claude_model: str = "claude-sonnet-5-5"
 
 
 # ---------------------------------------------------------------------------
@@ -401,7 +400,7 @@ class FactProfilerAgentConfig:
     max_parse_retries: int = 1
     thinking: str = "high"
     # Used when FACT_PROFILER_MODEL is unset (read in composition, never here).
-    default_model: str = "claude-sonnet-5-6"
+    default_model: str = "claude-sonnet-5-5"
 
 
 # EmailCardAgent (email index v2): one structured call per mail. The probe measured the lean card on flash-lite (output
@@ -552,8 +551,7 @@ class DriveAgentConfig:
     turn_clock_margin_s: float = 15.0   # under the caller's turn clock: now + clock.call_timeout() − this
     run_deadline_margin_s: float = 20.0  # under the caller's own timeout (CURRENT_RUN_DEADLINE) − this
     call_timeout_s: int = 120         # one LLM call at most; clamped to the time left (§5.6)
-    # Claude BALANCED (claude-sonnet-5-6 since 2026-12-22) adaptive thinking, effort medium (owner decision
-    # 2026-10-22). A user's agent_thinking wins.
+    # claude-sonnet-5-5 adaptive thinking, effort medium (owner decision 2026-10-22). A user's agent_thinking wins.
     thinking_effort: str = "medium"
 
 
