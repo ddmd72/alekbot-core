@@ -740,3 +740,81 @@ async def test_a_unit_result_that_cites_no_evidence_of_a_gate_window_is_kept_and
     cited = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"},
                                                cites=["ev-1"], why="Correction: cite the evidence"))
     assert not cited.failed and cited.flagged == 0 and world.values()[cited.written[0]]["flags"] == []
+
+
+@pytest.mark.parametrize("sent, why", [
+    (item("set", attribute="programme_plan", key="toy:first_stand", value="plan-1"), "takes no key"),
+    (item("set", attribute="programme_plan", fields={}), texts.PLAN_ID_MISSING),
+])
+async def test_set_programme_plan_without_a_plan_id_or_with_a_key_is_refused(world, sent, why):
+    await world.write("plan", programme_item())
+    answer = await world.write("plan", sent)
+    assert answer.failed and why in answer.text and await world.current("programme_plan") is None
+
+
+async def test_i2_holds_for_set_programme_plan_by_the_same_step_on_the_same_day(world):
+    await world.write("plan", programme_item(), programme_item(text="toy second version"))
+    await findings_in(world)
+    await world.write("plan", item("set", attribute="programme_plan", value="plan-1"))
+    again = await world.write("plan", item("set", attribute="programme_plan", value="plan-2"), run=world.run("t-2"))
+    assert again.failed and "already wrote programme_plan on this client day" in again.text
+    assert (await world.current("programme_plan")).fields["plan"] == "plan-1"
+
+
+@pytest.mark.parametrize("sent", [
+    item("set", attribute="programme_plan", value="plan-1"),
+    programme_item(derived_from="plan-1", in_force=True),
+])
+async def test_a_coming_into_force_whose_check_changed_after_its_read_is_refused_to_be_sent_again(world, monkeypatch,
+                                                                                              sent):
+    from tests.support.coaching_store_kit import value
+    await world.write("plan", programme_item())
+    await findings_in(world)
+    read = world.writes._reads.read
+
+    async def a_check_lands_in_between(*args, **kwargs):
+        pre = await read(*args, **kwargs)
+        await world.kit.append(value("val-c9", "plan_check", {"status": "pending", "plan": "plan-1", "version": 1,
+                                                              "milestone": "first_plan"}, minute=-40, by="plan"))
+        return pre
+
+    monkeypatch.setattr(world.writes._reads, "read", a_check_lands_in_between)
+    answer = await world.write("plan", sent, run=world.run("t-2"))
+    assert answer.failed and texts.CHECK_CHANGED in answer.text and await world.current("programme_plan") is None
+
+
+async def test_a_failed_pre_read_ends_the_call_as_a_store_failure(world, monkeypatch):
+    await world.write("plan", programme_item())
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("the store is down")
+
+    monkeypatch.setattr(world.store, "plan_versions", down)
+    answer = await world.write("plan", item("set", attribute="programme_plan", value="plan-1"),
+                               item("note", topic="plan", text="toy note after it"), run=world.run("t-2"))
+    assert answer.refused == 2 and texts.STORE_FAILED in answer.text and world.raw("coaching_notes") == {}
+
+
+async def test_a_types_milestone_predicate_that_raises_is_logged_and_queues_no_check(world, monkeypatch, caplog):
+    from tests.unit.coaching.write_world import REGISTRY
+    await _first_in_force(world)
+
+    def broken(facts):
+        raise ValueError("toy predicate broke")
+
+    monkeypatch.setitem(REGISTRY.entry(toy.PACKAGE).descriptor.predicates, "toy.shifted", broken)
+    world.clock.day(1)
+    answer = await world.write("plan", programme_item(), run=world.run("t-2", days=1))
+    assert not answer.failed and len(_checks(world)) == 2
+    assert "milestone toy:after_shift not evaluated" in caplog.text
+
+
+async def test_a_sitting_reference_resolves_to_the_named_box_and_a_unit_result_with_no_unit_reads_no_window(world):
+    opened = await world.kit.open(sitting(1, on=DAY))
+    noted = await world.write("intake", item("note", topic="footing", text="toy note text",
+                                             about=[f"sitting:today:{toy.SESSION}", f"sitting:today:{toy.CHECKIN}"]))
+    assert world.raw("coaching_notes")["note-1"]["about"] == [f"sitting:today:{toy.SESSION}={opened.envelope.id}",
+                                                             f"sitting:today:{toy.CHECKIN}"]
+    assert noted.unresolved == 1
+    result = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}))
+    assert "uncited_conclusion" not in result.text                       # no unit attempt: no gate window

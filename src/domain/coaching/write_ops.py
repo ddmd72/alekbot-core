@@ -623,11 +623,9 @@ def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Pre
     named = _ref(ctx, fields.get("plan") if fields else args.get("value"))
     if not named:
         return texts.PLAN_ID_MISSING
-    plan = ctx.pre.plan
+    plan = ctx.pre.plan             # read among the programme plans only (`write_reads`)
     if plan is None or plan.envelope.id != named:
         return texts.plan_unknown(named)
-    if plan.plan_kind != PROGRAMME_PLAN:
-        return texts.plan_not_programme(named, plan.plan_kind)
     kind = PROGRAMME_PLAN
     docs = (DocName(kind),) + _check_docs(ctx) + tuple(n for n in _in_force_docs(kind) if n != DocName(kind))
 

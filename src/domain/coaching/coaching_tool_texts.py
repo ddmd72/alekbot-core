@@ -173,11 +173,7 @@ CHECK_CHANGED: Final[str] = ("the plan check changed while this write was made; 
 
 
 def plan_unknown(plan: str) -> str:
-    return f"no saved plan {plan!r}; name a saved version by its id, or save the version first"
-
-
-def plan_not_programme(plan: str, kind: str) -> str:
-    return f"{plan} is a {kind}; set programme_plan brings a programme plan into force"
+    return f"no saved programme plan {plan!r}; name a saved version by its id, or save the version first"
 
 
 def finding_unknown(finding: str, findings: Sequence[str]) -> str:

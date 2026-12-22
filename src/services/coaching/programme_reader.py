@@ -80,7 +80,7 @@ class ProgrammeReader:
         facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, sittings=today, spans=spans)
         facts = await self._with_type_facts(facts, package, day, user_id, slug)
-        check = await self._check(user_id, slug, read.docs.get(DocName(PLAN_CHECK_ATTR)))
+        check = await self._check(user_id, slug, read.docs[DocName(PLAN_CHECK_ATTR)])   # an absent one is empty
         if check is not None:
             kind = milestone_kind(d, check.milestone)
             exit_ = answered_exit(check, d, facts.value(kind) if kind else None)
@@ -123,10 +123,8 @@ class ProgrammeReader:
         """The next line (id and fields) while a unit is in progress (`next_line.next_line`)."""
         return await next_line(self._store, user_id, slug, facts, pointer)
 
-    async def _check(self, user_id: str, slug: str, doc: Optional[ProjectionDoc]) -> Optional[CheckState]:
+    async def _check(self, user_id: str, slug: str, doc: ProjectionDoc) -> Optional[CheckState]:
         """The plan check in force with its findings and their answers, or None while no check was written."""
-        if doc is None:
-            return None
         bare = check_state(doc)
         if bare.value is None or bare.since is None:
             return None

@@ -236,13 +236,11 @@ def answered_exit(check: CheckState, descriptor: TypeDescriptor,
                   in_force: Optional[ValueRecord]) -> Optional[Anchor]:
     """plan_check's exit (module docstring), or None while a finding is open or none are in. `in_force` is the value
     in force of the kind the check gates."""
-    if check.value is None:
-        return None
     kind = milestone_kind(descriptor, check.milestone)
-    if kind is not None and not is_open(check, descriptor, kind, in_force) and in_force is not None:
+    if kind is not None and in_force is not None and not is_open(check, descriptor, kind, in_force):
         env = in_force.envelope
         return Anchor(env.id, env.on, env.at)
-    if not check.every_answered:
+    if check.value is None or not check.every_answered:
         return None
     ids = {f.envelope.id for f in check.checked()}
     envelopes = [check.value.envelope] + [v.envelope for k, v in check.answers.items() if k in ids]
