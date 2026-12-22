@@ -192,19 +192,22 @@ skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-
 The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learning`: `coach-intake` (`start`, `intake`,
 `goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
 load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
-(`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good result
-looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth, `coach-lesson`, is
-the lesson box's text (`boxes.py`): how an evening goes, what is recorded of it and when, an evening by voice, one cut
-short or told of later, the close. Step `sitting` has no text of its own: an open lesson's anchor names `coach-lesson`,
-and before one opens the summary's line after the next line does (in the intake, for the trial, `coach-intake` does).
-What every step shares (how the learner is spoken to and what they are never told, where the record is silent, a refused
-write, what goes first, a request, a pause) is not repeated in the nine: it is the kernel's common text,
-`src/skills/projects/coaching/SKILL.md`, which a registered coaching type's procedure carries (RFC §5.5.6). **The nine
-are marked `programme: true`**: until Learning is registered no list of skills holds them, since they name a tool no run
-has yet. **Can-dos of listening are left for later**: the call page prints every word Lelik says and the chat
-sends no sound, so nothing yet shows that a learner understood by ear. The map, the unit plan, the lesson, the intake and
-the checks each say it in one sentence, to be changed when a call can hide its text; until then listening stays
-`not_shown`, its can-dos stay open, and no level is certified whole. Four rules the texts share:
+(`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good
+result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
+`coach-lesson`, is the lesson box's text (`boxes.py`). It fixes the end of an evening (an answer of the learner's own on
+each thing the line names) and leaves the way there to the coach, who reads each answer and picks the next move; the
+road for new things is the usual one, less what the answers make needless. What the coach does with the learner stands
+before what is written down. The unit's plan gives each line a shape and says which items are thought known; both are
+proposals and stand in fields of the line in free words, since no declared line field holds them. Step `sitting` has no
+text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next
+line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and
+what they are never told, where the record is silent, a refused write, what goes first, a request, a pause) is not
+repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered
+coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: until Learning is registered
+no list of skills holds them, since they name a tool no run has yet. **Can-dos of listening are left for later**: the
+call page prints every word Lelik says, so nothing yet shows that a learner understood by ear. The map, the unit plan,
+the lesson, the intake and the checks each say it in one sentence, to be changed when a call can hide its text; until
+then listening stays `not_shown`, its can-dos stay open, and no level is certified whole. Four rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
