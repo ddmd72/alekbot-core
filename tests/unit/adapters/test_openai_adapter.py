@@ -88,13 +88,13 @@ def test_openai_model_for_tier():
 
 
 def test_openai_model_for_tier_ultra():
-    """ULTRA tier maps to gpt-6-astra (GPT-6 model refresh 2026-10-03, from gpt-5.6-sol).
+    """ULTRA tier maps to gpt-6.3-astra (owner's decision 2026-12-22, from gpt-6-astra, which stays the rollback target).
 
     ULTRA is the top model of each provider's family.
     See docs/04_solution_strategy/decisions/model_refresh_2026_10.md.
     """
     adapter = OpenAIAdapter(api_key="test-key")
-    assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6-astra"
+    assert adapter.get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6.3-astra"
 
 
 def test_openai_unsupported_tier_raises():
@@ -1345,3 +1345,40 @@ async def test_usage_metadata_warns_when_cache_read_and_write_overlap(caplog):
 
     assert result.usage_metadata.prompt_tokens == 0
     assert any("cache legs overlap" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# ULTRA = gpt-6.3-astra (probed live 2026-12-22)
+# ---------------------------------------------------------------------------
+
+
+def test_ultra_tier_is_gpt_6_3_astra_and_the_rollback_lever_restores_gpt_6_astra(monkeypatch):
+    monkeypatch.delenv("OPENAI_TIER_OVERRIDES", raising=False)
+    assert OpenAIAdapter(api_key="test-key").get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6.3-astra"
+    monkeypatch.setenv("OPENAI_TIER_OVERRIDES", "ultra=gpt-6-astra")
+    assert OpenAIAdapter(api_key="test-key").get_model_for_tier(PerformanceTier.ULTRA) == "gpt-6-astra"
+
+
+@pytest.mark.asyncio
+async def test_gpt_6_3_astra_is_a_reasoning_model_that_takes_max_and_sends_no_effort_unasked():
+    assert OpenAIAdapter(api_key="test-key")._is_reasoning_model("gpt-6.3-astra")
+    assert (await _capture_reasoning("gpt-6.3-astra", thinking="max"))["reasoning"]["effort"] == "max"
+    unasked = await _capture_reasoning("gpt-6.3-astra")
+    assert "reasoning" not in unasked and "temperature" not in unasked
+
+
+@pytest.mark.asyncio
+async def test_gpt_6_3_astra_sends_the_system_prompt_as_the_leading_developer_item_not_instructions():
+    captured = await _capture_reasoning("gpt-6.3-astra")
+    assert "instructions" not in captured
+    first = captured["input"][0]
+    assert first["role"] == "developer" and "You are helpful." in json.dumps(first["content"])
+    # the model it replaced keeps its payload
+    assert "instructions" in await _capture_reasoning("gpt-6-astra")
+
+
+def test_gpt_6_3_astra_is_priced_at_8_40_with_cache_reads_at_five_percent():
+    from src.domain.billing import calculate_cost
+
+    assert calculate_cost("gpt-6.3-astra", 1_000_000, 1_000_000) == 48.0
+    assert calculate_cost("gpt-6.3-astra", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.40)

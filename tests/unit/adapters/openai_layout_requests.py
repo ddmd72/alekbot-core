@@ -73,10 +73,10 @@ REQUESTS: Dict[str, Callable[[str], LLMRequest]] = {
     "smart_turn": smart_turn, "json_mode": json_mode, "project_turn": project_turn}
 
 # The older models whose payloads are pinned, and the tier overrides each runs under (the rollback lever puts the 6.1
-# Sol back on PERFORMANCE, where it runs with the reasoning summary it had on `main`).
+# Sol back on PERFORMANCE and gpt-6-astra back on ULTRA, where each runs with the reasoning summary it had on `main`).
 PINNED_MODELS: Dict[str, str] = {
     "gpt-6-luna": "",
-    "gpt-6-astra": "",
+    "gpt-6-astra": "ultra=gpt-6-astra",
     "gpt-6.1-terra": "",
     "gpt-6.1-sol": "performance=gpt-6.1-sol",
     "gpt-5.4-mini": "",

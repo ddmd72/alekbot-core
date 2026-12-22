@@ -80,11 +80,11 @@ async def test_search_calls_counted_by_the_adapter_are_billed_at_submit_transcri
 @pytest.mark.asyncio
 async def test_an_unpriced_search_leg_is_logged_as_an_error_not_billed_silently(caplog):
     with caplog.at_level(logging.ERROR):
-        quota_service = await _submit({"grok-voice-think-fast-2.0": {"billable_audio_seconds": 60, "web_search_calls": 3}})
+        quota_service = await _submit({"grok-voice-3.0": {"billable_audio_seconds": 60, "code_execution_calls": 3}})
 
     *_, cost = quota_service.record_usage.await_args.args
-    assert cost == 0.08  # the seconds only: the deprecated model has no search price
-    assert any(r.levelno == logging.ERROR and "web_search_calls" in r.getMessage() and "$0" in r.getMessage()
+    assert cost == 0.08  # the seconds only: the model has no price for this per-call leg
+    assert any(r.levelno == logging.ERROR and "code_execution_calls" in r.getMessage() and "$0" in r.getMessage()
                for r in caplog.records)
 
 
