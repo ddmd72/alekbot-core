@@ -5,7 +5,10 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - every attribute's page exists (a kernel page or one of the type's views);
 - every `ends_with` names a known attribute or kind;
 - every step's and box's text exists, and every step's skill is in the catalog for the type (or `common`);
-- every checklist item names a declared attribute (and a key it has), evidence kind or type fact;
+- every checklist item names a declared attribute (and a key it has), evidence kind (and, where the kind has the
+  field pages are split by, a value of it as its key) or type fact;
+- every evidence kind's sources and modalities are registered, and its `sources_by` names one of its enumerated
+  fields, values of that field, and for each value one or more of the kind's own sources;
 - every stored kind carries the package id (attributes, evidence kinds, steps, due kinds, cards, milestones, boxes,
   origins, sources, break kinds);
 - every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
@@ -33,7 +36,7 @@ from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 from .descriptor import TypeDescriptor
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
-from .extension.vocabulary import Attribute, KeyKind, Vocabulary
+from .extension.vocabulary import Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
@@ -69,8 +72,29 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
         attribute = next((a for a in _attributes(v) if a.key == item.name), None)
         return f"undeclared attribute {item.name!r}" if attribute is None else _key_problem(attribute, item.key)
     if item.kind is ChecklistKind.EVIDENCE:
-        return None if v.evidence_kind(item.name) else f"undeclared evidence kind {item.name!r}"
+        kind = v.evidence_kind(item.name)
+        if kind is None:
+            return f"undeclared evidence kind {item.name!r}"
+        split = next((f for f in kind.fields if f.name == d.views.page_by), None)
+        if item.key is not None and split is not None and split.values and item.key not in split.values:
+            return f"{item.name} has no {split.name} {item.key!r}"
+        return None
     return None if any(f.name == item.name for f in v.type_facts) else f"undeclared type fact {item.name!r}"
+
+
+def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
+    by = kind.sources_by
+    if by is None:
+        return
+    values = next((f.values for f in kind.fields if f.name == by.field and f.kind is FieldKind.ENUM), ())
+    if not values:
+        yield f"sources_by: {by.field!r} is no enumerated field of the kind"
+        return
+    for value, sources in by.sources:
+        if value not in values:
+            yield f"sources_by: {by.field} has no value {value!r}"
+        if not sources or set(sources) - set(kind.sources):
+            yield f"sources_by: {value!r} takes one or more of the kind's sources"
 
 
 def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
@@ -182,6 +206,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
         for modality in e.modalities:
             if modality not in _MODALITIES:
                 say(f"evidence kind {e.id}: unknown modality {modality!r}")
+        for problem in _sources_by_problems(e):
+            say(f"evidence kind {e.id}: {problem}")
     for wait in s.client_waits:
         if wait.step not in steps:
             say(f"client wait: unknown step {wait.step!r}")

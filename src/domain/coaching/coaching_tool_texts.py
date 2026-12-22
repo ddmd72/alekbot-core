@@ -12,7 +12,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from typing import Final, Iterable, Sequence
+from typing import Final, Iterable, Optional, Sequence
 
 COACHING_TOOL: Final[str] = "coaching"
 OPS: Final = ("set", "add", "observe", "note", "plan")
@@ -58,7 +58,8 @@ PARAMS: Final = {
                "by its resumes_on, and a re-plan trigger is taken up by the last_replan that names it in triggers."),
     "value": "set: the one field of an attribute that has a single field, given without its name.",
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
-                 "keeps it provisional."),
+                 "keeps it provisional. not_shown says that nothing has shown it yet and needs no fields; intake may "
+                 "write it too, though it concludes no belief."),
     "why": "The reason for this write, in one sentence. Every write carries one.",
     "cites": ("set, plan: the records this one rests on: by id, by $label, by attribute or attribute:key (the value "
               "in force), or sitting:today (today's latest sitting; sitting:today:<box> names the box). A concluding "
@@ -314,6 +315,13 @@ def evidence_kind_unknown(kind: str, kinds: Sequence[str]) -> str:
 
 def source_refused(kind: str, source: str, allowed: Sequence[str]) -> str:
     return f"{kind} is not taken from a {source} source; it takes {_listed(allowed)}"
+
+
+def source_by_refused(kind: str, field_name: str, value: Optional[str], source: str, allowed: Sequence[str]) -> str:
+    """A record whose field narrows where it may come from (`evidence_sources.py`)."""
+    if value is None:
+        return f"{kind} names its {field_name}: where it may come from depends on it"
+    return f"{kind} with {field_name} {value} is not taken from a {source} source; it takes {_listed(allowed)}"
 
 
 def modality_refused(kind: str, modality: str, allowed: Sequence[str]) -> str:

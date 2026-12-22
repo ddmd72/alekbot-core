@@ -203,7 +203,9 @@ class EntryStatus(str, Enum):
 # ----------------------------------------------------------------------------- evidence, sittings, plans, spans
 
 SOURCE_KINDS: Tuple[str, ...] = ("turn", "turn_quote", "file_quote", "code", "role_agent")   # an open set (§4.3)
-QUOTE_SOURCES: Tuple[str, ...] = ("turn_quote", "file_quote")
+TURN, TURN_QUOTE, FILE_QUOTE = "turn", "turn_quote", "file_quote"
+TURN_SOURCES: Tuple[str, ...] = (TURN, TURN_QUOTE)          # the client's words of a turn: they came in a modality
+QUOTE_SOURCES: Tuple[str, ...] = (TURN_QUOTE, FILE_QUOTE)
 KERNEL_ORIGINS: Tuple[str, ...] = ("chat", "call", "intake", "fallback")                     # an open set (§4.4)
 TRIAL_LINE: Final[str] = "trial"     # the intake's trial sitting has no plan line
 PACK_COPY_AT_START: Final[str] = "start"      # a copy point, and what the first copy `serves`

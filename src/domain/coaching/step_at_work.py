@@ -14,7 +14,9 @@ or `not_shown`, and the type's intake-complete fact) and, only where the type de
 attribute item carries its value; the summary words it (`value_words`: free text quoted on one line, so a value can
 never add a line to the system-voice part). One window:
 records after this step's last exit write, and for intake within the current epoch, so a re-intake never starts out
-done. An evidence item counts only the sources and modalities the vocabulary allows its kind.
+done. An evidence item counts what its kind may come from (`evidence_sources.counts`, the write's own rule); its key,
+where it has one, is matched with the record's `page_by` field when the kind declares that field, else with what the
+record is `about`.
 
 Public interface:
     steps_at_work(anchors, latest_evidence, bound_for, descriptor) -> tuple of step ids
@@ -30,6 +32,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 from .anchors import Anchor, Anchors, exit_anchor
 from .descriptor import TypeDescriptor
+from .evidence_sources import counts
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import EvidenceKind, MergeRule
 from .facts import Facts
@@ -114,11 +117,13 @@ def _in_window(env: Any, since: Optional[Anchor]) -> bool:
     return since is None or (env.on, env.at) > (since.on, since.at)
 
 
-def _counted(record: EvidenceRecord, kind: EvidenceKind) -> bool:
-    """Whether a record of `kind` counts: from a source, and in a modality, the kind takes."""
-    if record.source.kind not in kind.sources:
-        return False
-    return not kind.modalities or record.source.modality in kind.modalities
+def _keyed(record: EvidenceRecord, kind: EvidenceKind, key: Optional[str], page_by: Optional[str]) -> bool:
+    """Whether a record is of the item's key (module docstring)."""
+    if key is None:
+        return True
+    if page_by and any(spec.name == page_by for spec in kind.fields):
+        return record.fields.get(page_by) == key
+    return key in record.about
 
 
 def _attribute_item(item: ChecklistItem, descriptor: TypeDescriptor, facts: Facts, epoch: Optional[str],
@@ -145,7 +150,8 @@ def _evidence_item(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Tu
     # Registration refuses a checklist's undeclared evidence kind (validation.py), so the kind is declared.
     kind = {k.id: k for k in descriptor.vocabulary.evidence_kinds}[item.name]
     have = sum(1 for e in evidence if e.evidence_kind == item.name and _in_window(e.envelope, since)
-               and (item.key is None or item.key in e.about) and _counted(e, kind))
+               and _keyed(e, kind, item.key, descriptor.views.page_by)
+               and counts(kind, e.source.kind, e.source.modality, e.fields))
     if have >= item.count:
         return ProgressItem(name, ProgressState.DONE, f"{have} of {item.count}")
     return ProgressItem(name, ProgressState.OPEN, f"{have} of {item.count}" if have else "")

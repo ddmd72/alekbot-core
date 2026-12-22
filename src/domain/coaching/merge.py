@@ -4,7 +4,8 @@
 - **M1 replace / M2 accumulate.** Both are a new record that `supersedes` nothing or the value it replaces; a list
   attribute (M2) keeps one value per entry key, so its merge is per entry.
 - **M3 standing.** A standing written by a step that is not one of the belief's concluders is kept as `provisional`
-  (the write is kept, its standing not applied). Within an epoch a value is replaced only by one of equal or stronger
+  (the write is kept, its standing not applied), but for one: a step that opens the belief's epoch may say `not_shown`,
+  since its exit is that every belief is placed or not shown. Within an epoch a value is replaced only by one of equal or stronger
   standing; a new epoch (opened by an intake) or an override step's conclusion replaces whatever the standing.
   `not_shown` is a conclusion with no evidence, ranked with the weakest level.
 
@@ -34,10 +35,12 @@ def merge_fields(current: Mapping[str, Any], given: Mapping[str, Any]) -> Dict[s
 
 
 def effective_standing(attribute: Attribute, by: str, standing: Optional[str]) -> Optional[str]:
-    """The standing a write keeps: `provisional` from a step that does not conclude the belief."""
-    if attribute.merge is not MergeRule.STANDING or standing is None:
+    """The standing a write keeps (the module's M3): `provisional` from a step that does not conclude the belief, but
+    for `not_shown` from a step that opens its epoch."""
+    if attribute.merge is not MergeRule.STANDING or standing is None or by in attribute.concluders:
         return standing
-    return standing if by in attribute.concluders else PROVISIONAL
+    opens = attribute.standing is not None and by in attribute.standing.epoch_steps
+    return NOT_SHOWN if opens and standing == NOT_SHOWN else PROVISIONAL
 
 
 @dataclass(frozen=True)

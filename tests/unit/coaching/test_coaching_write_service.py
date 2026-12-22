@@ -227,6 +227,24 @@ async def test_not_shown_places_a_belief_and_a_value_of_an_earlier_epoch_does_no
     assert refused.failed and "toy:level" in refused.text
 
 
+async def test_intake_concludes_a_belief_as_not_shown_without_a_value_and_another_step_does_not(world):
+    await _bound_for(world, "intake")
+    other = await world.write("sitting", item("set", attribute="toy:level", standing="not_shown"))
+    assert other.failed and texts.FIELDS_MISSING in other.text         # it would be kept provisional, with no value
+    said = await world.write("intake", item("set", attribute="toy:level", standing="not_shown"))
+    assert not said.failed and texts.STANDING_NOT_PROVISIONAL not in said.text
+    level = await world.current("toy:level")
+    assert (level.standing, dict(level.fields), level.epoch) == ("not_shown", {}, "epoch-1")
+    firmer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="tested",
+                                              why="Correction: they stood once"))
+    assert texts.STANDING_NOT_PROVISIONAL in firmer.text and (await world.current("toy:level")).standing == "provisional"
+    await world.write("intake", item("set", attribute="toy:level", standing="not_shown", why="Correction: held on"),
+                      run=world.run("t-2"))
+    done = await world.write("intake", item("set", attribute="bound_for", value="goals",
+                                            why="Correction: intake is done"))
+    assert not done.failed, done.text
+
+
 # ----------------------------------------------------------------------------- add, spans and sittings
 
 

@@ -9,7 +9,8 @@ others), then allocates the ids and builds the records, so a refused item uses u
 every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answer`.
 
 - **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
-  provisional and a weaker standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
+  provisional (but for `not_shown` from a step that opens the epoch, which may come with no field) and a weaker
+  standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
   supersedes the same-day value it corrects (I2). `bound_for` changed to a step that opens an epoch
   (`write_rules.epoch_steps`) opens a new one (`EpochRecord`, `opened_by` that step, written by the binding step);
   writing the binding in force again (intake's interim "stay in intake") opens none. A
@@ -74,6 +75,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 from . import coaching_tool_texts as texts
 from . import check_run, unit_end
 from .breaks import PauseSpan, overlap, parse_span, registered_break_kinds
+from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
@@ -335,6 +337,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         answered = next((f for f in ctx.pre.findings if name == FINDING and f.envelope.id == key), None)
     specs = attribute.fields_for(key if attribute.key_kind is KeyKind.PARTS else None)
     raw = _given(args, specs)
+    if raw is None and args.get("standing") == NOT_SHOWN and attribute.merge is MergeRule.STANDING \
+            and effective_standing(attribute, ctx.step, NOT_SHOWN) == NOT_SHOWN:
+        raw = {}                        # a belief not shown has no value to give; kept provisional it would need one
     if raw is None:
         return texts.FIELDS_MISSING
     ends: Optional[str] = None
@@ -541,10 +546,10 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         return texts.TURN_TEXT_MISSING
     quote = str(args.get("quote") or "").strip()
     source = _TURN_QUOTE if quote else _TURN
-    if source not in kind.sources:
+    if not source_taken(kind, source):
         return texts.source_refused(kind_id, source, kind.sources)
     modality = run.modality.value
-    if kind.modalities and modality not in kind.modalities:
+    if not modality_taken(kind, source, modality):
         return texts.modality_refused(kind_id, modality, kind.modalities)
     raw = args.get("fields")
     versioned = names_version(kind)
@@ -553,6 +558,10 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     values = _typed(ctx, kind_id, kind.fields, dict(raw) if isinstance(raw, dict) else {})
     if isinstance(values, str):
         return values
+    taken = sources_for(kind, values)
+    if source not in taken:
+        by = kind.sources_by.field if kind.sources_by is not None else ""
+        return texts.source_by_refused(kind_id, by, values.get(by), source, taken)
     span: Optional[Tuple[int, int]] = None
     words = run.turn_text
     if quote:

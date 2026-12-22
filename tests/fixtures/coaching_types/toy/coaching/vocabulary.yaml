@@ -43,6 +43,14 @@ evidence_kinds:
     fields:
       - {name: text}
     sources: [turn_quote]
+  # A swing on the left is shown on a recording alone; one on the right in typed words too.
+  - id: "toy:swing"
+    fields:
+      - {name: side, kind: enum, values: [left, right, both]}
+      - {name: reps, kind: number}
+    sources: [turn, turn_quote, file_quote]
+    modalities: [typed]
+    sources_by: {field: side, left: [file_quote], right: [turn, file_quote]}
 plan_fields:
   unit_kinds: [block]
   size_unit: sittings
