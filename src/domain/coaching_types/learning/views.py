@@ -6,7 +6,7 @@ its sections of the turn summary. Pure.
 | Section | Runs | What it says |
 |---|---|---|
 | `learning:now` | the chat, a call's review | the stage; how many words are due today, or that it was not computed; the slower pace after a break while it is on (the chat) |
-| `learning:last_lessons` | the chat | the last two lessons (`practice.last_lessons`): the day, the line, how it ended, what was taught, the homework set. Without it the tutor would not know what yesterday's lesson was |
+| `learning:last_lessons` | the chat | the last two lessons (`practice.last_lessons`): the day, the line, how it ended, what was taught, the homework set. Without it the tutor would not know what yesterday's lesson was. When the last lesson is older than the look-back (two weeks), it says so, with its day and the page that holds it, so that a break never reads as a course with no lesson yet |
 | `learning:wishes` | a call's review | the learner's open wishes about how they are taught, which the review of a call is held against |
 
 The daily message has none: its event already carries the day's words and the phrases of the last two lessons, and a
@@ -19,10 +19,11 @@ Public interface:
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Final, Iterable, List, Tuple
 
 from ...code_signal import signal_value
-from ...coaching.api import TRIAL_LINE, EntryStatus, Facts, SittingRecord, SummarySection, Views
+from ...coaching.api import RECENT_DAYS, TRIAL_LINE, EntryStatus, Facts, SittingRecord, SummarySection, Views
 from .pages import pages
 from .practice import last_lessons
 from .vocabulary import RETURN_PACE, STAGE
@@ -32,6 +33,9 @@ LESSONS_BUDGET: Final[int] = 1200
 WISHES_BUDGET: Final[int] = 600
 _CHAT, _CALL_REVIEW = "chat", "call_review"         # the kernel's run kinds, as `render` receives them
 _TEXT_CAP: Final[int] = 240                         # characters of one quoted text of a lesson's line
+
+NO_RECENT_LESSON: Final[str] = ("the last lessons: none in the last {days} days; the latest one was on {day}, and "
+                                "client/sittings/{month}.md holds it")
 
 
 def _now(facts: Facts, run_kind: str) -> str:
@@ -63,8 +67,15 @@ def _lesson(lesson: SittingRecord) -> str:
 
 
 def _last_lessons(facts: Facts, run_kind: str) -> str:
-    lines: List[str] = [_lesson(lesson) for lesson in last_lessons(facts)] if run_kind == _CHAT else []
-    return "\n".join(["the last lessons, the latest first:", *lines]) if lines else ""
+    if run_kind != _CHAT:
+        return ""
+    lines: List[str] = [_lesson(lesson) for lesson in last_lessons(facts)]
+    if lines:
+        return "\n".join(["the last lessons, the latest first:", *lines])
+    last = facts.last_sitting_on        # only the lesson box makes sittings (`boxes.py`), so this is a lesson's day
+    if last is None or last >= facts.day - timedelta(days=RECENT_DAYS):
+        return ""
+    return NO_RECENT_LESSON.format(days=RECENT_DAYS, day=last.isoformat(), month=last.strftime("%Y-%m"))
 
 
 def _wishes(facts: Facts, run_kind: str) -> str:

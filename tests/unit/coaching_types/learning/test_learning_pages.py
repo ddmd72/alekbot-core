@@ -2,7 +2,7 @@
 page service, over the course's own copy of the invented pack, its values and its words file. Every value is invented."""
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -14,6 +14,7 @@ from src.domain.coaching.api import PageExtra
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.store_schema import StoreSchema
+from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets
 from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.descriptor import descriptor
@@ -26,7 +27,16 @@ from src.services.coaching.client_pages import ClientPagesService
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
 from src.services.project_registry_guard import ProjectRegistryGuard
-from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, CoachingStoreKit, at, value
+from tests.support.coaching_store_kit import (
+    CLIENT_DAYS,
+    PROJECTS,
+    SLUG,
+    USER,
+    CoachingStoreKit,
+    at,
+    sitting,
+    value,
+)
 from tests.support.invented_pack import replaced, under
 from tests.support.learning_kit import DAY, PACKAGES, facts, word, words_file
 from tests.unit.coaching.write_world import Clock, World, item
@@ -174,6 +184,45 @@ async def test_a_page_reads_its_own_records_and_no_others(course):
     assert cost["levels.md"] == cost["words.md"]                    # the facts alone: words.md is a file
     assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 7      # the value, the copy, its seven parts
     assert cost["programme-items/grammar-a1.md"] == cost["programme-items/checks.md"] + 1 == cost["levels.md"] + 3
+
+
+async def test_a_search_of_the_parts_reads_what_they_share_once(course):
+    """The root, the facts, the copy and the labels are read once for the whole call; each page adds its own part."""
+    await course.append(*(value(f"val-90{n}", "learning:item_label", {"value": "shaky"}, DAY, n, key=f"{item}:writing")
+                          for n, item in enumerate(("G01", "G02", "F01"))))
+    names = await course.pages.listing(USER, SLUG, "programme-items/")
+    course.meter.take()
+    alone = {name: "\n".join(await course.lines(name)) for name in names}
+    one_by_one = course.meter.take()
+    await course.lines("levels.md")
+    facts_alone = course.meter.take()
+    found = dict(await course.pages.texts(USER, SLUG, "programme-items/"))
+    assert course.meter.take() == facts_alone + 1 + 3 + len(names)                    # the copy, the labels, a part each
+    assert one_by_one > len(names) * facts_alone
+    assert {name: "\n".join(text.split("\n")[1:-1]) for name, text in found.items()} == alone
+
+
+async def test_a_page_opened_after_a_search_shows_what_was_written_since(course):
+    await course.pages.texts(USER, SLUG, "programme-items/")
+    await course.append(value("val-901", "learning:item_label", {"value": "shaky"}, DAY, key="G01:writing"))
+    (_, text), = await course.pages.texts(USER, SLUG, "programme-items/grammar-a1.md")
+    assert "writing: shaky" in text
+
+
+async def test_the_chats_summary_after_weeks_away_names_the_last_lesson_at_no_read_more(course):
+    """The day comes from the anchor a closed lesson leaves, in the projection every run's start reads."""
+    async def start(day):
+        course.meter.take()
+        found = await course.pages._reader.read(USER, SLUG, "learning", day, DAY)
+        return render_summary(found, RunKind.CHAT).text, course.meter.take()
+
+    never, before = await start(DAY + timedelta(days=21))
+    held = sitting(1, DAY, box="learning:lesson")
+    await CoachingStoreKit.open(course, held)
+    await course.close(held)
+    later, after = await start(DAY + timedelta(days=21))
+    assert "last lessons" not in never and "the latest one was on 2027-03-08, and client/sittings/2027-03.md" in later
+    assert after == before
 
 
 def test_every_page_of_the_shipped_pack_can_be_viewed_whole():

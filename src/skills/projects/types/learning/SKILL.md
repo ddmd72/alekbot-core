@@ -154,8 +154,8 @@ sheet in sight at the next lesson is read instead of recalled.
 ## Who keeps what: code counts, you observe
 
 The schedule of the learning is code's. When a result is written, code computes from it when the word comes back and
-which way it is asked - the added, step, due, recheck, lapses, history, parked_until, dropped and origin fields of
-words.md are all code's. Between folds it keeps the list of words due today, which the
+which way it is asked - the added, step, due, recheck, lapses, history, parked_until, dropped, origin, corrected and
+said_in_call fields of words.md are all code's. Between folds it keeps the list of words due today, which the
 learner_record tool returns with due_today. At the start of the learner's agreed window it wakes this project for a
 round of words, or, on a day with no words due, for one line offering the next lesson. It also counts facts about the learning in the learner's files when a threshold is crossed; a fact
 code counted shows up among your behaviour hints, with its facts, in a run where the moment fits it. You never write those

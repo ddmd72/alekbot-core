@@ -1,13 +1,15 @@
 """What a Learning course shows of itself (`domain/coaching_types/learning/views.py`): its sections of the turn summary,
 by the kind of run, inside the kernel's summary."""
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching.names import Outcome
 from src.domain.coaching.summary import RunKind, SummaryInput, render_summary
 from src.domain.coaching.switches import Switches
-from tests.support.coaching_store_kit import value
+from tests.support.coaching_store_kit import at, value
 from tests.support.learning_kit import DAY, facts, lesson
 from tests.support.shipped_coaching_types import shipped_descriptors
 
@@ -42,6 +44,26 @@ def test_a_first_day_says_what_there_is_and_no_heading_stands_empty():
     assert "stage" not in text and "return pace" not in text and "last lessons" not in text
     lifted = value("val-2", "learning:return_pace", {"value": "lifted"}, DAY)
     assert "return pace" not in _summary(facts(lifted, words_due=0)).text
+
+
+def _closed_ago(days, held=None, **more):
+    """Facts whose newest closed sitting is `days` ago, as its anchor says."""
+    on = DAY - timedelta(days=days)
+    anchor = Anchors(by_step={"sitting": Anchor(f"{on.isoformat()}:learning:lesson:1", on, at(on))})
+    return replace(held or facts(**more), anchors={"sitting": anchor})
+
+
+def test_after_weeks_away_the_chat_is_told_when_the_last_lesson_was_and_where_it_is():
+    line = ("the last lessons: none in the last 14 days; the latest one was on 2027-02-15, and "
+            "client/sittings/2027-02.md holds it")
+    assert line in _summary(_closed_ago(21)).text and line not in _summary(_closed_ago(21), RunKind.CALL_REVIEW).text
+    assert "none in the last" in _summary(_closed_ago(15)).text
+
+
+def test_a_lesson_of_the_last_two_weeks_is_never_called_missing():
+    assert "last lessons" not in _summary(_closed_ago(14)).text                 # its record alone could not be shown
+    listed = _summary(_closed_ago(1, facts(sittings=(YESTERDAY,)))).text
+    assert "the last lessons, the latest first:" in listed and "none in the last" not in listed
 
 
 def test_a_calls_review_gets_the_stage_the_words_due_and_the_open_wishes():

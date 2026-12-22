@@ -34,7 +34,7 @@ Public interface:
     ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
     joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
     ReadRoot(folder, tree, pages)                 one read-only root of the workspace (hook 3)
-    ClientPages(read, listing, history)           a root whose pages are rendered per read for the run's project
+    ClientPages(read, texts, listing, history)    a root whose pages are rendered per read for the run's project
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
@@ -199,6 +199,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
 CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)
 # (user id, project slug, path under the root) -> the page's text; raises `WorkspaceRefused` for no such page
 PageRead = Callable[[str, str, str], Awaitable[str]]
+# (user id, project slug, path under the root, a folder too) -> (path, text) of every page it names, for one search
+PageTexts = Callable[[str, str, str], Awaitable[Tuple[Tuple[str, str], ...]]]
 # (user id, project slug, folder under the root, "" for the root) -> the paths it holds (a folder ends with `/`)
 PageListing = Callable[[str, str, str], Awaitable[Tuple[str, ...]]]
 # (user id, project slug, page, pattern) -> the page's history: how the values it shows changed, newest first
@@ -208,10 +210,12 @@ PageHistory = Callable[[str, str, str, str], Awaitable[str]]
 @dataclass(frozen=True)
 class ClientPages:
     """A root whose pages are rendered on every read for the run's project (the coaching kernel's `client/`, RFC
-    §5.3.3): its page, its folder listings and a page's history. Each refuses with `WorkspaceRefused` (a project with
-    no programme, a path that is no page) and raises on a store failure."""
+    §5.3.3): its page, every page a path names (one call, so what they share is read once), its folder listings and a
+    page's history. Each refuses with `WorkspaceRefused` (a project with no programme, a path that is no page) and
+    raises on a store failure."""
 
     read: PageRead
+    texts: PageTexts
     listing: PageListing
     history: PageHistory
 

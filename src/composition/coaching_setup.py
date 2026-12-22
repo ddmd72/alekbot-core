@@ -282,7 +282,8 @@ def coaching_client_root(registry: CoachingRegistry, store: CoachingStorePort,
     if not registry.descriptors():
         return None
     pages = ClientPagesService(reader or ProgrammeReader(store, registry, services), store)
-    return ReadRoot(CLIENT_ROOT, pages=ClientPages(read=pages.read, listing=pages.listing, history=pages.history))
+    return ReadRoot(CLIENT_ROOT, pages=ClientPages(
+        read=pages.read, texts=pages.texts, listing=pages.listing, history=pages.history))
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,
