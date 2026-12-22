@@ -3,8 +3,11 @@ and `settle`, which closes the ended days. What each call does to the open sitti
 table of `domain/coaching/sittings.py`; this service reads what the decision needs and writes what it answers.
 
 - **open** closes a sitting of the box left open from an earlier client day by that day's end first, then decides and
-  writes in one transaction over the open sittings, the day's sittings and the breaks, so two openers at once make one
-  sitting: the second is answered with the first one's.
+  writes in one transaction over the open sittings, the day's sittings, the breaks and the pointer, so two openers at
+  once make one sitting: the second is answered with the first one's. A line whose plan, version or attempt is not the
+  pointer's is refused, since a sitting of it could move nothing and the client would be taught the line again; the
+  refusal names the line to send. With no pointer to compare with, nothing is refused; a report of a past day is not
+  checked, since it tells what was run then.
 - **close** and an amendment read the evidence, the plan version, the breaks and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -54,6 +57,11 @@ NO_SITTINGS = "the box {box!r} makes no sittings"
 ORIGIN_REFUSED = "the box {box!r} opens from {known}, not from {origin!r}"
 CLOSER_REFUSED = "a sitting of the box {box!r} is closed by {known}, not by {closer!r}"
 LINE_REFUSED = "a sitting runs a line of a unit plan, or the trial"
+LINE_REPLACED = ("the line {line} (plan {plan}, version {version}, attempt {attempt}) is not of the unit plan in force, so a "
+                 "sitting of it would move nothing; send {now}, with its plan {now_plan}, version {now_version}, attempt "
+                 "{now_attempt}")
+NEXT_LINE = "{line}, the next line of the plan in force"
+NO_LINE_LEFT = "a line of the plan in force to run again (none of its lines is left to run)"
 DAY_AHEAD = "{day} has not come yet; a sitting is of today or of a day before it"
 NONE_OPEN = "no sitting of the box {box!r} is open"
 MOVED = "the sitting {key} changed while this was written; read it again and send what is still missing"
@@ -61,6 +69,17 @@ MOVED = "the sitting {key} changed while this was written; read it again and sen
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _replaced(line: Line, pointer: Optional[PointerMark]) -> str:
+    """Why `line` may not be opened: it is not of the plan, version and attempt the pointer stands in. Empty when it
+    is, for the trial, and with no pointer to compare with."""
+    if not isinstance(line, SittingLine) or pointer is None or (
+            line.plan, line.version, line.attempt) == (pointer.plan, pointer.version, pointer.attempt):
+        return ""
+    now = NEXT_LINE.format(line=pointer.line) if pointer.line else NO_LINE_LEFT
+    return LINE_REPLACED.format(line=line.line, plan=line.plan, version=line.version, attempt=line.attempt, now=now,
+                                now_plan=pointer.plan, now_version=pointer.version, now_attempt=pointer.attempt)
 
 
 class SittingService:
@@ -94,10 +113,13 @@ class SittingService:
                 return CommitWrites(answer=decision)
             if isinstance(decision, Feed):
                 return CommitWrites(answer=SittingAnswer(known[decision.key]))
+            replaced = _replaced(line, reads.pointer)
+            if replaced:
+                return CommitWrites(answer=replaced)
             record = self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at)
             return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
 
-        names = CommitNames(docs=(DocName(PAUSES),), open_sittings=True, sittings_on=performed_on)
+        names = CommitNames(docs=(DocName(PAUSES),), open_sittings=True, pointer=True, sittings_on=performed_on)
         return await self._commit(run, f"{box} of {performed_on}", names, apply)
 
     async def close(self, run: CoachingRun, box: str, closer: str,

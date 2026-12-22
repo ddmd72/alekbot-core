@@ -448,3 +448,38 @@ async def test_a_close_judged_and_then_overtaken_is_not_answered_as_made(cover, 
 
     monkeypatch.setattr(cover.store, "sitting_conditional", overtaken)
     assert "changed while this was written" in await cover.close(YES)
+
+
+# ----------------------------------------------------------------------------- a line replaced, and the switch
+
+
+async def test_an_opener_on_a_replaced_line_is_told_what_to_send_instead(cover):
+    gone = cover.line("u1:l2", plan="plan-0")
+    told = await cover.open(line=gone)
+    assert "u1:l2 (plan plan-0, version 1, attempt 1)" in told
+    assert "send u1:l1, the next line of the plan in force, with its plan plan-1, version 1, attempt 1" in told
+    assert isinstance(await cover.open(line=cover.line(attempt=2)), str) and cover.stored() == {}
+    for line in ("u1:l1", "u1:l2"):
+        await cover.open(line=cover.line(line))
+        for side in ("left", "right"):
+            await cover.side(side, turn=f"t-{line}")
+        await cover.close(YES)
+    assert cover.next_line() is None
+    assert "send a line of the plan in force to run again (none of its lines is left to run)" in await cover.open(line=gone)
+    assert (await cover.open()).opened                              # a line of the plan in force, run again
+
+
+async def test_an_opener_is_not_refused_for_what_moves_nothing_or_is_told_of_later(cover):
+    await cover.open()
+    fed = await cover.open(line=cover.line(plan="plan-0"))          # an open sitting is fed, whatever line is named
+    assert not fed.opened and fed.record.line == cover.line()
+    await cover.close()
+    assert (await cover.open(line=TRIAL_LINE)).opened               # the trial is of no plan
+    await cover.close()
+    told = await cover.report(1, YES, days=1, line=cover.line(plan="plan-0"))
+    assert not isinstance(told, str)                                # a report tells what was run then
+
+
+async def test_an_opener_with_no_pointer_to_read_opens(kit_db):
+    cover = CoverWorld(kit_db)
+    assert (await cover.open()).opened and "_pointer" not in cover.raw("coaching_current")
