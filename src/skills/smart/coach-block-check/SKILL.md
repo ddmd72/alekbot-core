@@ -24,7 +24,8 @@ half-level: not whether they know the last units, but whether they have begun to
 **What to sample.** Two to five can-dos of the next half-level in each skill, `client/programme-items/cando-<half>`
 (`client/index.md` has the exact names). Take first those not sampled yet, then those done so far only with help or on
 one prompt, then what a dated situation needs, and spread them over different things people do with language. Leave
-out the excused. The kinds of task and their size are on the page `checks`; the prompts are ones no lesson used.
+out the excused. The kinds of task and their size are on `client/programme-items/checks`; the prompts are ones no
+lesson used.
 - *Reading*, two or three texts, and *listening*, two or three pieces: questions with a key, at least two for each
   can-do. A listening text is read by Lelik word for word, twice; the questions come in the chat after the call.
 - *Speaking*, three tasks in a call: a conversation, a role play of something they really need, a short talk. Lelik
@@ -33,11 +34,15 @@ out the excused. The kinds of task and their size are on the page `checks`; the 
   check agrees.
 Spread them over the lessons of a week or two, on lines with `check_tasks`; teach nothing they test in between.
 
-**What they show.** Score each with `learning:check_task`: a key by its share right, talk and writing in bands: 0 far
-from the level, 1 near, 2 reached, 3 above. At A1 and A2 the bands are for the language used and for getting the task
-done; at B1 and B2 for coherence and fit to the genre, accuracy, range and fluency. A mistake counts only on a form
-the pack counts from this level on: missing what nobody asks yet is not a fault. Record `learning:can_do_attempt` for
-each can-do: `alone` only when it was done without help beyond what the can-do itself allows.
+**What they show.** Score each with `learning:check_task`, its `task`, and `score` out of `max`: a key by its share
+right, talk and writing in bands: 0 far from the level, 1 near, 2 reached, 3 above. At A1 and A2 the bands are for the
+language used and for getting the task done; at B1 and B2 for coherence and fit to the genre, accuracy, range and
+fluency. A mistake counts only on a form the pack counts from this level on: missing what nobody asks yet is not a
+fault. Record `learning:can_do_attempt` for each can-do they tried, with its `prompt` and `help`: `alone`, managed
+with no help beyond what the can-do itself allows; `with_help`, managed with help; `not_done`, tried and not managed
+even with help. What never came up, or belonged to a call never sent, gets no record.
+
+Read `client/evidence/` for the months since the last check.
 
 **What you conclude**, for each skill apart, over all that was recorded since the last check and not the check alone:
 - *Most of the next half-level is there*: most questions right; two of three speaking tasks at band 2; both writing
@@ -47,10 +52,13 @@ each can-do: `alone` only when it was done without help beyond what the can-do i
   are at least eight unaided samples, six of the latest eight at the new level. Otherwise keep the level, write it
   `measured`, and say in `why` what is on the way.
 - *Not shown*: too few samples, usually speaking with no call sent. Standing `not_shown`, which leaves a level already
-  in force as it was, and one plain invitation to a call; never "no gain".
-- `learning:can_do` is `alone` when four of the last five attempts were, over at least two prompts, the last a week or
-  more after it was last taught; else `with_help` or `not_done`.
-After a break of a month or more judge only by what came since the return, and count that first check as no result.
+  in force as it was, and one plain invitation to a call; never "no gain". A `not_done` is not this: the skill was
+  tried.
+- `learning:can_do`, for the current half-level and the next, goes by its last five `learning:can_do_attempt` records
+  and nothing else, or a final task would count twice: `alone` when four of the five were, those four over at least
+  two prompts and the latest of them a week or more after it was last taught; else `with_help` when any of the five
+  was managed; else `not_done`.
+After a break of four weeks or more judge only by what came since the return, and count that first check as no result.
 
 **The end**: `phase` learning:skill_check; `bound_for`: learning:level_change when a skill moved, else sitting when
 the unit still has lines, else unit_plan; last, `check_progress`: `gained` when any skill gained; `no_gain` when
@@ -61,12 +69,12 @@ it), `bound_for` is plateau.
 
 ## The level check (`learning:level_check`)
 
-After the last unit of the map comes a look at the whole level: the four skills, in the kinds and sizes that `checks`
-gives for this level, over several days. It takes the place of a skill check due then. Each skill is worth a quarter;
-reading with writing, and listening with speaking, must each reach six tenths of their points, and a strong pair does
-not pay for a weak one. Gather and score, nothing more: the decision is its own step, so that one good evening does
-not decide it. With the speaking not shown, record the rest. `phase` learning:level_check, `bound_for`
-learning:level_change, last `check_progress` not_counted.
+After the last unit of the map comes a look at the whole level: the four skills, in the kinds and sizes
+`client/programme-items/checks` gives for this level, over several days. It takes the place of a skill check due then.
+Each skill is worth a quarter; reading with writing, and listening with speaking, must each reach six tenths of their
+points, and a strong pair does not pay for a weak one. Gather and score, nothing more: the decision is its own step,
+so that one good evening does not decide it. With the speaking not shown, record the rest. `phase`
+learning:level_check, `bound_for` learning:level_change, last `check_progress` not_counted.
 
 ## The change of level (`learning:level_change`)
 
