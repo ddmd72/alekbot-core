@@ -76,3 +76,76 @@ async def test_prepare_without_a_configured_lelik_fails_closed():
     with pytest.raises(VoiceCallSetupError):
         await service.prepare("t1", "u1", "a1", "web")
     alert.post.assert_awaited_once()
+
+
+# --- hook 6, feed (COACHING_PLATFORM_RFC §5.7, §6.6) ---------------------------------------------------------------
+
+from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, Collect, tool_from_config  # noqa: E402
+from src.domain.coaching_hooks import Feed  # noqa: E402
+from src.domain.voice_mode import VoiceMode  # noqa: E402
+from tests.unit.web.test_voice_web_call_app import MemoryStore  # noqa: E402
+
+_NOTE_TOOL = Collect(declaration={"name": "jot_note", "description": "Jot one line down.",
+                                  "parameters": {"type": "object", "properties": {"line": {"type": "string"}}}},
+                     fields=("line",), ack="Noted.")
+
+
+class _ModeAgent:
+    def __init__(self):
+        self.asked = []
+
+    async def session_config(self, user_id, account_id, mode=VoiceMode.LELIK, *, lesson=False):
+        self.asked.append((mode, lesson))
+        return {"instructions": "base", "tools": [{"name": "end_call"}]}
+
+
+def _fed(feed):
+    store, agent = MemoryStore(), _ModeAgent()
+    asked = []
+
+    async def recording_feed(user_id, name):
+        asked.append((user_id, name))
+        return await feed(user_id, name)
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32,
+                                    feed=recording_feed)
+    return service, store, agent, asked
+
+
+@pytest.mark.asyncio
+async def test_a_fed_call_gets_the_block_the_opening_on_its_kind_record_and_only_the_new_tools_key():
+    async def feed(user_id, name):
+        return Feed(block="the type's block", opening={"toy_opening": {"slug": "garden-shed"}}, tools=(_NOTE_TOOL,))
+    service, store, agent, asked = _fed(feed)
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    ticket = store.data[ticket_key("t1")]
+    assert asked == [("u1", "tutor")] and agent.asked == [(VoiceMode.TUTOR, True)]
+    assert ticket["instructions"] == "base\n\nthe type's block"
+    assert ticket["tools"] == [{"name": "end_call"}]          # the relay declares the call-local tool from its key
+    assert [tool_from_config(t) for t in ticket[CALL_LOCAL_TOOLS_FIELD]] == [_NOTE_TOOL]
+    assert set(ticket) == {"instructions", "tools", CALL_LOCAL_TOOLS_FIELD, "user_id", "account_id", "call_kind", "mode"}
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor",
+                                               "toy_opening": {"slug": "garden-shed"}}
+
+
+@pytest.mark.asyncio
+async def test_a_fed_call_without_tools_carries_no_tools_key_and_an_unfed_call_is_as_before():
+    async def feed(user_id, name):
+        return Feed(block="b") if name == "tutor" else None
+    service, store, agent, asked = _fed(feed)
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    await service.prepare("t2", "u1", "a1", "web", VoiceMode.LELIK)
+    assert CALL_LOCAL_TOOLS_FIELD not in store.data[ticket_key("t1")]
+    assert store.data[ticket_key("t2")] == {"instructions": "base", "tools": [{"name": "end_call"}], "user_id": "u1",
+                                            "account_id": "a1", "call_kind": "web", "mode": "lelik"}
+    assert store.data[call_kind_key("t2")] == {"call_kind": "web", "mode": "lelik"}
+    assert agent.asked == [(VoiceMode.TUTOR, True), (VoiceMode.LELIK, False)]
+    assert asked == [("u1", "tutor"), ("u1", "lelik")]
+
+
+@pytest.mark.asyncio
+async def test_without_a_feed_no_call_is_fed():
+    store, agent = MemoryStore(), _ModeAgent()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=agent), digest_key=b"k" * 32)
+    await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    assert store.data[ticket_key("t1")]["instructions"] == "base" and agent.asked == [(VoiceMode.TUTOR, False)]
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}

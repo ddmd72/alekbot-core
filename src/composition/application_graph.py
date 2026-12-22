@@ -40,6 +40,8 @@ from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
+from src.domain.coaching_hooks import FeedHook
+from src.composition.coaching_setup import learning_feed
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -189,6 +191,7 @@ class ApplicationGraph:
     companion_extractor_runner: CompanionExtractorRunner
     call_text_files: CallTextFileService    # the web call's "keep as a file" (VOICE_CALL_LIVE_TEXT_RFC §4.11)
     tutor_calls: Optional[TutorCallService]  # a tutor call on its bound Learning project's words; None without the workspace
+    call_feed: FeedHook     # hook 6 for the web call's setup: Learning's tutor call render (`coaching_setup.learning_feed`)
     geo_marks: Optional[GeoMarkService]     # the `$geo` page's routes (GEO_MARKS_RFC §4.5); None without a task queue
     external_tasks: Optional[ExternalTaskService]    # the external task queue (EXTERNAL_TASK_QUEUE_RFC); None without a task queue
     config_admin: ConfigAdminService         # the administration area's write service (CONFIG_OVERRIDE_HIERARCHY_RFC §4.7)
@@ -383,7 +386,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         task_dispatch=jobs.task_dispatch, file_token_service=delivery.file_token_service,
         media_storage=delivery.media_storage, short_link_service=delivery.short_link_service,
         companion_extractor_runner=companions.extractor_runner, call_text_files=companions.call_text_files,
-        tutor_calls=companions.tutor_calls, geo_marks=chat.geo_mark_service,
+        tutor_calls=companions.tutor_calls, call_feed=learning_feed(companions.tutor_calls),
+        geo_marks=chat.geo_mark_service,
         external_tasks=external_tasks, user_data_export=user_data_export, user_data_import=user_data_import,
         memory_inbox=memory.memory_inbox, owner_inbox=owner_inbox,
         config_admin=config_admin, provider_catalogue=container.config_service.built_in.catalogue,

@@ -14,14 +14,9 @@ import asyncio
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
+from src.domain.coaching_hooks import FeedHook, no_feed
 from src.domain.secret_digest import fingerprint
-from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
-from src.domain.coaching_types.learning.voice_learnt_phrases import (
-    LEARNT_FIELD,
-    learnt_phrases_tool,
-    learnt_phrases_tool_declaration,
-)
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
@@ -31,7 +26,6 @@ from src.utils.logger import logger
 
 if TYPE_CHECKING:  # type-only: services/ must not import agents/ at runtime
     from src.agents.lelik_agent import LelikAgent
-    from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 
 
 # The one-call marker's field naming the call that holds it (`one_call_owner` of its ticket). A marker without it (written
@@ -75,16 +69,15 @@ class VoiceCallSetupError(Exception):
 class VoiceCallSetupService:
     """Everything a call needs before any audio flows, whatever the transport
     (VOICE_WEB_TRANSPORT_RFC §5.5): the one-call-per-user marker, Lelik's warm session on the
-    ticket the relay redeems, and the call kind the pickup note and the summary header follow; for a tutor call bound to
-    a Learning project also its opening (`domain/coaching_types/learning/tutor_lesson_opening.py`) on the call-kind
-    record, which the end-of-call
-    report hands to `TutorCallHandoff`."""
+    ticket the relay redeems, and the call kind the pickup note and the summary header follow; for a call its type feeds
+    (hook 6, `feed`: a tutor call bound to a Learning project) also the type's block in the instructions, its opening on
+    the call-kind record, which the end-of-call report hands on, and its call-local tools in the session config."""
 
     def __init__(self, ephemeral_store: EphemeralStore, alert_sink: AlertSinkPort,
                  lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
                  *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600,
-                 tutor_calls: Optional["TutorCallService"] = None) -> None:
-        self._tutor = tutor_calls
+                 feed: FeedHook = no_feed) -> None:
+        self._feed = feed
         self._store = ephemeral_store
         self._digest_key = digest_key
         self._alerts = alert_sink
@@ -141,27 +134,22 @@ class VoiceCallSetupService:
             agent = await self._lelik(user_id)
             if agent is None:
                 raise RuntimeError("voice companion is not configured on this deployment")
-            # A tutor call bound to an open Learning project is a lesson: its prompt is the provider's lesson profile
-            # (Lelik's lesson role), and the project's block is appended as data after the prompt; its opening (the
-            # project's slug and the must_say_today list) rides the call-kind record, so the end-of-call report knows
-            # which project the call goes to and which words its review scores. An unbound call gets none of it.
-            tutor = await self._tutor.call_context(user_id) if mode is VoiceMode.TUTOR and self._tutor is not None else None
+            # A call its type feeds (hook 6; a tutor call bound to an open Learning project, a lesson) runs on the
+            # provider's lesson profile (Lelik's lesson role), with the type's block appended as data after the prompt;
+            # its opening rides the call-kind record, so the end-of-call report knows where the call goes. A call
+            # nothing feeds gets none of it.
+            feed = await self._feed(user_id, mode.value)
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
-                                                 lesson=tutor is not None)
+                                                 lesson=feed is not None)
             kind_record = {"call_kind": call_kind, "mode": mode.value}
-            if tutor is not None:
-                session = {**session, "instructions": f"{session['instructions']}\n\n{tutor.block}"}
-                kind_record[OPENING_FIELD] = tutor.opening.to_record()
-                if tutor.learnt is not None:
-                    # The call-local tool and its data travel together: the relay answers `learnt_phrases` from this
-                    # list, so a call declares the tool exactly when it carries the list
-                    # (domain/coaching_types/learning/voice_learnt_phrases).
-                    # Both shapes (COACHING_PLATFORM_RFC §6.6): the older keys (the declaration in `tools`, the list
-                    # under `LEARNT_FIELD`) for a relay a release behind, and the neutral call-local tool, which a relay
-                    # of this release reads alone.
-                    session = {**session, "tools": [*session.get("tools", []), learnt_phrases_tool_declaration()],
-                               LEARNT_FIELD: tutor.learnt.to_config(),
-                               CALL_LOCAL_TOOLS_FIELD: [learnt_phrases_tool(tutor.learnt).to_config()]}
+            if feed is not None:
+                session = {**session, "instructions": f"{session['instructions']}\n\n{feed.block}"}
+                kind_record.update(feed.opening)
+                if feed.tools:
+                    # A call-local tool and its data travel together (COACHING_PLATFORM_RFC §6.6): the relay declares
+                    # each from this key and answers it from its data, so a call declares a tool exactly when it
+                    # carries its data. The older keys are no longer written (P8): the relay reads this key since P2.
+                    session = {**session, CALL_LOCAL_TOOLS_FIELD: [tool.to_config() for tool in feed.tools]}
             # identity wins over anything the session carried: /voice/delegate trusts these ids.
             await self._store.set(ticket_key(self._digest_key, ticket), {
                 **session, "user_id": user_id, "account_id": account_id, "call_kind": call_kind, "mode": mode.value,

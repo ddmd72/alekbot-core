@@ -24,6 +24,7 @@ from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES, LearntList
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
+from src.composition.coaching_setup import learning_feed
 from src.services.voice_call_setup_service import VoiceCallSetupService
 from src.services.workspace_service import WorkspaceService
 from tests.support.recording_task_queue import make_task_queue
@@ -601,3 +602,38 @@ async def test_an_unbound_tutor_call_carries_no_call_local_tools():
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert CALL_LOCAL_TOOLS_FIELD not in store.data[ticket_key("t1")]
+
+
+# -- hook 6's Learning part (P8): the call config carries the call-local tool alone ----------------------------------
+
+async def test_a_bound_call_carries_learnt_phrases_only_as_its_call_local_tool():
+    service = _service(files=_lesson_files())
+    store = MemoryStore()
+
+    async def provider(user_id):
+        return _Agent()
+    setup = VoiceCallSetupService(store, SimpleNamespace(post=_raise), provider, digest_key=DIGEST_KEY,
+                                  feed=learning_feed(service))
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    ticket = store.data[ticket_key("t1")]
+    context = await service.call_context("u1")
+    assert context is not None and context.learnt is not None
+    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
+    assert tool_from_config(local) == learnt_phrases_tool(context.learnt)
+    assert tool_from_config(local).name == LEARNT_PHRASES
+    assert LEARNT_FIELD not in ticket and ticket["tools"] == []      # the older keys are no longer written
+
+
+async def test_learnings_feed_answers_only_a_tutor_call_and_never_reads_for_another():
+    reads = []
+
+    class _Counting:
+        async def call_context(self, user_id):
+            reads.append(user_id)
+            return None
+    feed = learning_feed(_Counting())
+    assert await feed("u1", VoiceMode.LELIK.value) is None and await feed("u1", VoiceMode.INTERPRETER.value) is None
+    assert reads == []
+    assert await feed("u1", VoiceMode.TUTOR.value) is None and reads == ["u1"]
+    from src.domain.coaching_hooks import no_feed
+    assert learning_feed(None) is no_feed
