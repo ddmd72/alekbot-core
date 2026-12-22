@@ -2,7 +2,9 @@
 its attributes, origins, sources and break kinds with the shapes a type uses (`extension/vocabulary.py`). Pure.
 
 Layers are the concept's four (§4.1); a list attribute is one with an entry id prefix (§5.2.3), merged M2; the
-other attributes are merged M1 except `patterns`, a belief merged M3 (provisional · confirmed). A stored field has the
+other attributes are merged M1 except `patterns`, a belief merged M3 (provisional · confirmed). `finding` is keyed by
+the finding it answers (`keyed: open`, one document per finding), and `plan_check` anchors its latest `pending`
+record, the start of a check's cycle (P14). A stored field has the
 type the code reading it needs, since no code reads `text` (§5.2.1): the RFC's readers type `bound_for` and `phase`
 (a step), `frame` and `setting` (the vocabulary's values), the plan in force (id and version, §5.3.6), the plan
 check (its version and failures, X11), availability's parts (weekdays, the day run's start, the daily message, the
@@ -84,11 +86,15 @@ _KNOWN_FIELDS = {
     LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"),
                   FieldSpec("exit", FieldKind.ENUM, values_from=FROM_STEPS)),   # P11 checks the exit is a step
     PAUSES: _SPAN_FIELDS,
-    # the plan and version under check (versions count per plan) and the checker's failures in a row (X11)
+    # the plan and version under check (versions count per plan), the milestone it is checked at (the checker's input
+    # and the plan kind it gates follow from it, §5.3.6; P14) and the checker's failures in a row (X11)
     PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)), FieldSpec("plan"),
-                      FieldSpec("version", FieldKind.INTEGER), FieldSpec("failures", FieldKind.INTEGER)),
+                      FieldSpec("version", FieldKind.INTEGER), FieldSpec("milestone"),
+                      FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
 }
+# The latest pending check is the start of a check's cycle (`plan_check.py`): a later status write keeps it findable.
+_ANCHOR_VALUES = {PLAN_CHECK_ATTR: (("status", PlanCheckStatus.PENDING.value),)}
 _PART_FIELDS = {
     AVAILABILITY: (
         ("sittings", (FieldSpec(VALUE_FIELD, FieldKind.IDS, WEEKDAYS),)),    # the agreed weekdays (§5.4.6)
@@ -110,7 +116,10 @@ def _attribute(key: str, layer: Layer, page: str) -> Attribute:
     standing = None
     if key == PATTERNS:
         merge, standing = MergeRule.STANDING, StandingScheme(levels=(CONFIRMED,))
+    if key == FINDING:              # one answer per finding, keyed by its id (`set attribute=finding key=find-2`, §5.3.6)
+        kind = KeyKind.KEYED_OPEN
     return Attribute(key=key, layer=layer, key_kind=kind, merge=merge, id_prefix=prefix, page=page,
+                     anchor_values=_ANCHOR_VALUES.get(key, ()),
                      parts=AVAILABILITY_PARTS if key == AVAILABILITY else (),
                      fields=_KNOWN_FIELDS.get(key, (TEXT_FIELD,)), part_fields=_PART_FIELDS.get(key, ()),
                      standing=standing)
