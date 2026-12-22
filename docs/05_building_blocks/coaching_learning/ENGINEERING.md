@@ -192,7 +192,7 @@ The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learn
 `goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
 load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
 (`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good result
-looks like and which writes end it; what code computes, refuses or shows is left to code. Three rules they share:
+looks like and which writes end it; what code computes, refuses or shows is left to code. Four rules they share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
@@ -200,18 +200,21 @@ looks like and which writes end it; what code computes, refuses or shows is left
 - **`bound_for` stays `plan_check` while a level's first map is checked**, so that the summary shows the findings when
   they arrive; the first unit is planned and run meanwhile.
 - **A name in code font is a name of the code.** `test_learning_step_texts.py` looks each up in the registry and holds
-  each text to a size, because a loaded text stays in the conversation until the next fold.
+  each text to a size, because a loaded text stays in the conversation until the next fold. The same file's table
+  `NUMBERS` ties a number that stands in a text and in code; a PR that gives code such a number adds its row.
+- **`help` has three meanings**, explained once in `coach-block-check`: `alone`, `with_help`, and `not_done` for tried
+  and not managed. The vocabulary declares the third with P16f; until then the test keeps it in `AWAITED_HELP`.
 
 **Tests:** the moved modules' own tests are in `tests/unit/coaching_types/learning/` (the services' four files and
 `test_learner_tool.py` among them); the host tests that import a Learning module stay next to the host code they test
 (the Smart-level spoken-turn test is `tests/unit/agents/core/test_smart_learning_spoken_turn.py`). The words ledger's
 cases are `tests/unit/coaching_types/learning/test_words_ledger_service.py`; Smart's hook call sites are tested with a
 toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger rules' test is
-`tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations and the
-owed texts), `test_learning_steps.py` (the milestones, the exit writes and the checker's input over records),
-`test_learning_records.py` (a course's first records through the write service and the store) and
-`test_learning_step_texts.py` (the step texts: scope, size, names). The pages are opened through the kernel's page
-service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the store, in
+`tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations, and that
+a missing step text refuses the start), `test_learning_steps.py` (the milestones, the exit writes and the checker's
+input over records), `test_learning_records.py` (a course's first records through the write service and the store) and
+`test_learning_step_texts.py` (the step texts: scope, size, names, and the numbers that also stand in code). The pages
+are opened through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the store, in
 `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 
 ## Invariants and traps
