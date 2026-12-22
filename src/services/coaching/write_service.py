@@ -65,7 +65,7 @@ class CoachingWriteService:
         self._clock = clock
         self._turns: "OrderedDict[Tuple[str, str, str], List[_Kept]]" = OrderedDict()
         self._lock = asyncio.Lock()
-        self._last: Optional[datetime] = None
+        self._last = datetime.min.replace(tzinfo=timezone.utc)   # the latest item's instant
 
     async def write(self, run: CoachingRun, args: Mapping[str, Any]) -> WriteAnswer:
         """One call of the tool (module docstring)."""
@@ -137,7 +137,7 @@ class CoachingWriteService:
     def _instant(self) -> datetime:
         """The item's instant: the clock, made later than the previous item's, so same-day order is written order."""
         now = self._clock()
-        if self._last is not None and now <= self._last:
+        if now <= self._last:
             now = self._last + timedelta(microseconds=1)
         self._last = now
         return now
