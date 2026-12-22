@@ -14,9 +14,9 @@ from ..ports.ephemeral_store import EphemeralStore
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
-from ..services.tutor_call_handoff_service import TutorCallHandoff
-from ..services.tutor_call_review_task import CALL_REVIEW_KIND
-from ..services.tutor_call_service import CallDelivery, TutorCallService
+from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
+from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND
+from ..services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from ..services.user_notification_service import UserNotificationService
 from .project_setup import ProjectBasis, Projects
 

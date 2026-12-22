@@ -39,7 +39,7 @@ from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
-from src.services.tutor_call_service import TutorCallService
+from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity

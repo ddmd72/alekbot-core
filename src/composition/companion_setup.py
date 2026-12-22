@@ -17,7 +17,7 @@ from .companion_extractor_runner import CompanionExtractorRunner
 from .language_setup import Languages
 from .project_setup import ProjectBasis, Projects
 from .tutor_call_setup import build_tutor_calls
-from ..services.tutor_call_service import TutorCallService
+from ..services.coaching_types.learning.tutor_call_service import TutorCallService
 
 
 @dataclass(frozen=True)

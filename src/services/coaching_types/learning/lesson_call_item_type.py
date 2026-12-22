@@ -19,15 +19,20 @@ Logs carry ids and counts, never the call's text or title.
 """
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence, Union
 
-from ..domain.coaching_types.learning.lesson_call import LESSON_CALL_POLICY, LESSON_CALL_TYPE_ID, LessonCall, with_title
-from ..domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
-from ..domain.owner_inbox_cabinet_view import InboxCard, card_title
-from ..domain.owner_inbox_policy import InboxTypePolicy
-from ..ports.owner_inbox_item_type_port import InboxItemTypePort
-from ..utils.logger import logger
+from ....domain.coaching_types.learning.lesson_call import (
+    LESSON_CALL_POLICY,
+    LESSON_CALL_TYPE_ID,
+    LessonCall,
+    with_title,
+)
+from ....domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
+from ....domain.owner_inbox_cabinet_view import InboxCard, card_title
+from ....domain.owner_inbox_policy import InboxTypePolicy
+from ....ports.owner_inbox_item_type_port import InboxItemTypePort
+from ....utils.logger import logger
 
 if TYPE_CHECKING:
-    from .call_text_file_service import CallTextFileService
+    from ...call_text_file_service import CallTextFileService
 
 
 class LessonCallItemType(InboxItemTypePort):

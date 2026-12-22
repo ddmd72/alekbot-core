@@ -15,9 +15,9 @@ Public interface:
 """
 from typing import Optional
 
-from ..domain.coaching_types.learning.tutor_binding import TutorBinding
-from ..ports.user_repository import UserRepository
-from ..utils.logger import logger
+from ....domain.coaching_types.learning.tutor_binding import TutorBinding
+from ....ports.user_repository import UserRepository
+from ....utils.logger import logger
 
 
 class TutorBindingService:

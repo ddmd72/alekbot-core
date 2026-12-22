@@ -130,7 +130,7 @@ if TYPE_CHECKING:
     from ...services.project_prompt_service import ProjectPromptService
     from ...services.project_text_service import ProjectTextService
     from ...services.project_awaiting_answers_service import ProjectAwaitingAnswersService
-    from ...services.tutor_binding_service import TutorBindingService
+    from ...services.coaching_types.learning.tutor_binding_service import TutorBindingService
     from ...services.project_management_service import ProjectManagementService
     from ...services.memory_fact_service import MemoryFactService
     from ...services.skill_service import SkillService
