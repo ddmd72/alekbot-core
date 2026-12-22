@@ -194,6 +194,9 @@ _CLAUDE_HAIKU_NATIVE_FORMATS = _CLAUDE_NATIVE_FORMATS[:-1] + (
 _LONG_TTL_KEEPALIVE_S = 60 * 60 - PING_LEAD_S
 # The output ceiling of a prefill-only request (the keep-alive's ping): the answer is discarded.
 _PREFILL_ONLY_MAX_TOKENS = 1
+# The stop reason of a structured-output response that did not match its schema (models after 5.5); see the resend in
+# `generate_content`.
+_SCHEMA_ENFORCEMENT_FAILED = "schema_enforcement_failed"
 
 # A Claude model id read as family and version: `claude-sonnet-5-6` -> ("sonnet", (5, 6)), `claude-sonnet-5` ->
 # ("sonnet", (5, 0)), `claude-haiku-4-5-20251001` -> ("haiku", (4, 5)): the minor is one or two digits, so an 8-digit
@@ -537,7 +540,8 @@ class ClaudeAdapter(LLMPort):
                             create_kwargs.get("tool_choice"))
 
         if _use_dynamic_search:
-            llm_response = await self._grounded_stream_loop(create_kwargs)
+            async def _serve_once() -> Optional[LLMResponse]:
+                return await self._grounded_stream_loop(create_kwargs)
         else:
             request_timeout = request.timeout
 
@@ -596,43 +600,76 @@ class ClaudeAdapter(LLMPort):
                         raise LLMClientError(str(e), http_status=status) from e
                     raise
 
-            try:
-                response = await _attempt(create_kwargs)
-            except (LLMServerError, LLMUnavailableError) as e:
-                # Same-provider model fallback: a transient/capacity error retries once on the
-                # model `_MODEL_FALLBACK` names (Opus 5.6 → Sonnet 5.6; the 5.5 / 5.0 links) before the request
-                # propagates to the cross-provider failover. 4xx client errors are NOT caught
-                # here — real incompatibilities surface instead of being masked.
-                fallback_model = self._MODEL_FALLBACK.get(model_name)
-                if fallback_model is None or request.prefill_only:
-                    # A keep-alive on another model would write a cache nobody reads (caches are per model).
-                    raise
-                logger.warning(
-                    "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
-                    model_name, e, fallback_model,
+            async def _serve(kwargs: dict) -> Any:
+                """The request on its model, then once on the same-provider fallback model on a transient error."""
+                try:
+                    return await _attempt(kwargs)
+                except (LLMServerError, LLMUnavailableError) as e:
+                    # Same-provider model fallback: a transient/capacity error retries once on the
+                    # model `_MODEL_FALLBACK` names (Opus 5.6 → Sonnet 5.6; the 5.5 / 5.0 links) before the request
+                    # propagates to the cross-provider failover. 4xx client errors are NOT caught
+                    # here — real incompatibilities surface instead of being masked.
+                    fallback_model = self._MODEL_FALLBACK.get(model_name)
+                    if fallback_model is None or request.prefill_only:
+                        # A keep-alive on another model would write a cache nobody reads (caches are per model).
+                        raise
+                    logger.warning(
+                        "[ClaudeAdapter] transient error on %s (%s) — retrying once on %s",
+                        model_name, e, fallback_model,
+                    )
+                    kwargs["model"] = fallback_model
+                    # Thinking, sampling and tool_choice are model-dependent — recompute them for
+                    # the fallback (Sonnet 5.5 needs `between_tools`, Sonnet 5 rejects it). output_config keeps
+                    # whatever the primary built: format on the native path, none on the deliver path.
+                    for key in ("thinking", "tool_choice"):
+                        kwargs.pop(key, None)
+                    fallback_params = self._model_dependent_params(
+                        fallback_model, thinking_effort or None,
+                        force_tool_use=bool(force_tool_use and claude_tools),
+                    )
+                    # Merge, not replace: keep the primary's output_config (format on the native
+                    # path, none on the deliver path), take the fallback's (possibly clamped) effort.
+                    output_config = {k: v for k, v in (kwargs.get("output_config") or {}).items()
+                                     if k != "effort"}
+                    output_config.update(fallback_params.pop("output_config", {}))
+                    if output_config:
+                        kwargs["output_config"] = output_config
+                    else:
+                        kwargs.pop("output_config", None)
+                    kwargs.update(fallback_params)
+                    return await _attempt(kwargs)
+
+            async def _serve_once() -> Optional[LLMResponse]:
+                response = await _serve(dict(create_kwargs))
+                if getattr(response, "stop_reason", None) == _SCHEMA_ENFORCEMENT_FAILED:
+                    return None
+                return self._parse_response(response, deliver_path=deliver_path)
+
+        # `schema_enforcement_failed` (models after 5.5): HTTP 200 with the output not matching the response schema;
+        # `content` may be empty, cut-off JSON or absent. The provider's guidance
+        # (platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches): discard the
+        # response (no text, no tool calls, nothing into history), send the same request once more, and log a
+        # repeat instead of dropping it. The repeat raises LLMServerError, as the grammar-compilation timeout does: a
+        # constrained-decoding fault on the provider's side, so the agent's failover path serves the turn elsewhere,
+        # and a chronic recurrence trips the breaker, which alerts.
+        llm_response = await _serve_once()
+        if llm_response is None:
+            logger.warning(
+                "[ClaudeAdapter] event=schema_enforcement_failed attempt=1 model=%s "
+                "— response discarded, sending the same request again",
+                model_name,
+            )
+            llm_response = await _serve_once()
+            if llm_response is None:
+                logger.error(
+                    "[ClaudeAdapter] event=schema_enforcement_failed attempt=2 model=%s "
+                    "— the output did not match the schema twice; failing the call",
+                    model_name,
                 )
-                create_kwargs["model"] = fallback_model
-                # Thinking, sampling and tool_choice are model-dependent — recompute them for
-                # the fallback (Sonnet 5.5 needs `between_tools`, Sonnet 5 rejects it). output_config keeps
-                # whatever the primary built: format on the native path, none on the deliver path.
-                for key in ("thinking", "tool_choice"):
-                    create_kwargs.pop(key, None)
-                fallback_params = self._model_dependent_params(
-                    fallback_model, thinking_effort or None,
-                    force_tool_use=bool(force_tool_use and claude_tools),
+                raise LLMServerError(
+                    f"schema_enforcement_failed twice on {model_name}: the output never matched the response schema",
+                    http_status=200,
                 )
-                # Merge, not replace: keep the primary's output_config (format on the native
-                # path, none on the deliver path), take the fallback's (possibly clamped) effort.
-                output_config = {k: v for k, v in (create_kwargs.get("output_config") or {}).items()
-                                 if k != "effort"}
-                output_config.update(fallback_params.pop("output_config", {}))
-                if output_config:
-                    create_kwargs["output_config"] = output_config
-                else:
-                    create_kwargs.pop("output_config", None)
-                create_kwargs.update(fallback_params)
-                response = await _attempt(create_kwargs)
-            llm_response = self._parse_response(response, deliver_path=deliver_path)
 
         return llm_response
 
@@ -704,7 +741,7 @@ class ClaudeAdapter(LLMPort):
                      getattr(response, "model", "?"), category, explanation)
         raise LLMRefusalError(f"refusal (category={category}): {explanation or 'no explanation'}")
 
-    async def _grounded_stream_loop(self, create_kwargs: dict) -> LLMResponse:
+    async def _grounded_stream_loop(self, create_kwargs: dict) -> Optional[LLMResponse]:
         """
         Streaming loop for use_grounding=True calls.
 
@@ -715,6 +752,9 @@ class ClaudeAdapter(LLMPort):
 
         Pattern mirrors ClaudeDeepResearchRunnerAgent._call_with_overload_retry /
         _research_loop, scoped to the grounding use-case.
+
+        Returns None when a response stops on `schema_enforcement_failed`: the whole loop's output is discarded
+        and the caller sends the request again (see `generate_content`).
         """
         _MAX_PAUSE_TURNS = 20
 
@@ -776,6 +816,8 @@ class ClaudeAdapter(LLMPort):
                 total_cache_creation_1h += _cache_write_1h_tokens(response.usage)
 
             self._raise_on_refusal(response)
+            if response.stop_reason == _SCHEMA_ENFORCEMENT_FAILED:
+                return None    # discarded whole, continuations included; the caller sends the request again
             accumulated_content.extend(response.content)
 
             if response.stop_reason == "end_turn":
