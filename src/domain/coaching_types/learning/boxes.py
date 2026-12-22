@@ -9,8 +9,8 @@ each, what it may record and what counts as the learner's activity and presence.
   is a lesson, so neither makes a record. The learner did something in both, but was in the chat in neither: activity
   yes, presence no.
 
-The lesson's rule (what a close decides, the next line) comes with the lesson's own operations, and the practice's
-content with the word clock's facts.
+The lesson's rule (what a close decides, the next line) comes with the lesson's own operations. What a daily message
+practises is `practice.compose`'s.
 
 Public interface:
     LESSON, SENT_CALL, PRACTICE, BOXES
@@ -20,10 +20,12 @@ from __future__ import annotations
 from typing import Final, Tuple
 
 from ...coaching.api import Box, FieldKind, FieldSpec
+from .practice import LESSON, compose
 from .vocabulary import (CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE, SENT_CALL_ORIGIN,
                          TASK_STEP, VERDICT)
 
-LESSON: Final[str] = "learning:lesson"
+__all__ = ["LESSON", "SENT_CALL", "PRACTICE", "BOXES"]
+
 SENT_CALL: Final[str] = SENT_CALL_ORIGIN
 PRACTICE: Final[str] = "learning:practice"
 
@@ -37,5 +39,5 @@ BOXES: Tuple[Box, ...] = (
                        FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
                        FieldSpec("ran", FieldKind.ENUM, ("yes", "cut_short")), FieldSpec("next_line"))),
     Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
-    Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False),
+    Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False, compose=compose),
 )

@@ -1,0 +1,78 @@
+"""What a Learning course's daily message practises (`domain/coaching_types/learning/practice.py`): the lines of each
+row, and which lessons are the last two."""
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from src.domain.coaching.day_message import composed
+from src.domain.coaching.day_plan import DayLine, DayPlan, DayRow
+from src.domain.coaching.names import Outcome, SittingStatus
+from src.domain.coaching_types.learning import practice
+from src.domain.coaching_types.learning.practice import last_lessons
+from tests.support.coaching_store_kit import at, sitting
+from tests.support.learning_kit import DAY, facts, lesson
+from tests.support.shipped_coaching_types import shipped_descriptors
+
+LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
+IDS = tuple(f"W{n}" for n in range(20))
+
+
+def _ago(days):
+    return DAY - timedelta(days=days)
+
+
+def _said(row, *lessons, due=(), smaller=False, lines=()):
+    """The row's lines as the day task gets them: through the descriptor's own boxes."""
+    held = facts(sittings=lessons, smaller=due[:15], word_ids_due=due, words_due=len(due), content_due=bool(due))
+    return composed(LEARNING, held, DayPlan(row, lines=lines, smaller=smaller))
+
+
+OLD, NEW = lesson(_ago(5), phrases="toy one,\n toy two"), lesson(_ago(1), phrases='toy "three"')
+OLD_LINE = f'phrases of the lesson of {_ago(5).isoformat()}: "toy one, toy two"'
+NEW_LINE = f'phrases of the lesson of {_ago(1).isoformat()}: "toy \\"three\\""'
+
+
+def test_an_ordinary_day_gives_the_round_and_the_phrases_of_the_last_two_lessons():
+    first, *phrases = _said(DayRow.PRACTICE, OLD, NEW, lesson(_ago(9), phrases="toy zero"), due=IDS)
+    assert first.endswith(": " + ", ".join(IDS)) and phrases == [NEW_LINE, OLD_LINE]
+
+
+def test_after_silent_days_the_message_is_the_fifteen_most_overdue_words_alone():
+    [line] = _said(DayRow.PRACTICE, OLD, NEW, due=IDS, smaller=True)
+    assert line.startswith("smaller: ") and line.endswith(": " + ", ".join(IDS[:15]))
+
+
+def test_with_no_words_due_the_last_lessons_phrases_are_the_practice():
+    assert _said(DayRow.PRACTICE, OLD, NEW, lesson(DAY)) == (practice.NONE_DUE_LINE, NEW_LINE)     # today's had none
+    assert _said(DayRow.PRACTICE, OLD, smaller=True) == (practice.NONE_DUE_LINE, OLD_LINE)
+
+
+def test_with_nothing_to_practise_the_day_is_silent_unless_it_has_a_line_of_its_own():
+    assert _said(DayRow.PRACTICE) == ()
+    assert _said(DayRow.PRACTICE, lines=(DayLine.SITTING_OFFER,)) == (practice.DAY_LINES_ONLY,)
+
+
+def test_a_pause_brings_at_most_five_words_and_nothing_on_a_day_with_none_due():
+    [line] = _said(DayRow.PAUSE_PRACTICE, NEW, due=IDS)
+    assert line.endswith(": W0, W1, W2, W3, W4")
+    assert _said(DayRow.PAUSE_PRACTICE, NEW) == ()
+
+
+@pytest.mark.parametrize("row", [DayRow.WELCOME, DayRow.COMEBACK])
+def test_the_way_back_is_one_small_thing_and_always_says_something(row):
+    assert _said(row, NEW, due=IDS) == (practice.SMALL_START_WORD.format(id="W0"),)
+    assert _said(row, OLD, NEW) == (practice.SMALL_START_PHRASES, NEW_LINE)
+    assert _said(row) == (practice.SMALL_START_BARE,)
+
+
+@pytest.mark.parametrize("row", [DayRow.PAUSE_NOTE, DayRow.NOTHING])
+def test_a_row_with_no_practice_has_no_lines(row):
+    assert _said(row, NEW, due=IDS) == ()
+
+
+def test_the_last_two_lessons_are_the_two_closed_last_whatever_their_outcome():
+    second = replace(lesson(_ago(1), "trial", Outcome.PARTIAL), opened_at=at(_ago(1), 500))
+    still_open = replace(lesson(DAY), status=SittingStatus.OPEN, closed_at=None)
+    held = facts(sittings=(OLD, NEW, second, sitting(1, DAY), still_open))
+    assert last_lessons(held) == (second, NEW)

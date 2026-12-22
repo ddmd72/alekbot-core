@@ -7,7 +7,8 @@ with no value could never be chosen and a value with no pack would run the cours
 refuses a difference, and startup with it.
 
 Public interface:
-    PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH
+    PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH,
+    RETURN_PACE
     SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, HOMEWORK_DONE, CALL_RESULT, SENT_CALL_ORIGIN
     SKILLS                                       the four skills, the parts of `learning:level`
     learning_vocabulary(data) -> Vocabulary      ValueError naming what does not fit
@@ -30,6 +31,7 @@ HOMEWORK: Final[str] = "learning:homework"
 LANGUAGE: Final[str] = "learning:language"
 FIRST_LANGUAGE: Final[str] = "learning:first_language"
 LESSON_LENGTH: Final[str] = "learning:lesson_length"
+RETURN_PACE: Final[str] = "learning:return_pace"
 
 SAMPLE: Final[str] = "learning:sample"
 VERDICT: Final[str] = "learning:verdict"
