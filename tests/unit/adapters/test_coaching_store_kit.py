@@ -196,6 +196,24 @@ async def test_plan_records_and_sitting_closes_anchor_their_steps_beside_the_rec
     assert (await kit.store.open_sittings(USER, SLUG)).records == ()
 
 
+
+async def test_the_newest_note_per_step_is_anchored_beside_it_and_rebuilds_from_the_log(kit):
+    """A note is a coaching call the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3): its newest one per
+    step is anchored in `_last_note`, read with the projection, and equal to the log's rebuild."""
+    later = replace(note("note-2"), envelope=env("note-2", RecordKind.NOTE, minute=9, by="toy:retest_check"))
+    earlier = replace(note("note-3"), envelope=env("note-3", RecordKind.NOTE, minute=2, by="toy:retest_check"))
+    await kit.append(note("note-1"))
+    await kit.append(later)
+    await kit.append(earlier)                       # an earlier instant does not move the step's anchor
+    read = await kit.store.read_projection(USER, SLUG, ())
+    by_step = read.exits["note"].by_step
+    assert by_step["intake"] == Anchor("note-1", DAY, at(DAY, 0))
+    assert by_step["toy:retest_check"] == Anchor("note-2", DAY, at(DAY, 9))
+    assert "_last_note" in kit.raw("coaching_current")
+    records = [r async for r in kit.store.programme_records(USER, SLUG)]
+    rebuilt = rebuild_projection([], SCHEMA.attribute, notes=[r for r in records if r.envelope.kind == "note"])
+    assert read.exits == rebuilt.exits
+
 async def test_the_newest_evidence_per_kind_pointer_mirror_and_counters(kit):
     await kit.append(drill("ev-1", minute=5), drill("ev-2", minute=2))
     remark = replace(drill("ev-3", minute=1), evidence_kind="toy:remark", fields={"text": "toy remark one"})
@@ -407,7 +425,9 @@ async def test_a_facts_read_over_three_years_stays_under_its_budget_and_every_do
     in_lookback = sum(1 for d in kit.raw("coaching_sittings").values()
                       if d["performed_on"] >= (today - LOOKBACK).isoformat())
     reads = await _facts_shaped_read(kit, today)
-    assert reads == len(_unkeyed()) + 5 + 1 + in_lookback        # bounded by the schema and the look-back alone
+    # bounded by the schema and the look-back alone; 6 small documents: `_latest_evidence`, `_pointer`, `_mirror`,
+    # `_exit_plan`, `_exit_sitting` and `_last_note` (the newest note per step, RFC §5.3.7 item 3; P12)
+    assert reads == len(_unkeyed()) + 6 + 1 + in_lookback
     assert reads <= FACTS_READ_BUDGET
     largest = max(len(json.dumps(d, default=str).encode())
                   for sub in ("coaching_current", "coaching_current/toy:skill_label/keys")

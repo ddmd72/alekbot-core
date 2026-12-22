@@ -13,7 +13,7 @@ Layout (§5.2.2), under the project record `{prefix}projects/{user_id}:{slug}` (
 | `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim, its forward-only states |
 | `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force and the anchors (one document per attribute, per key for `keyed: open`) |
 | `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror` | the small documents |
-| `coaching_current/_exit_plan`, `_exit_sitting` | the record-kind exits' anchors (the plan record, a sitting's close) |
+| `coaching_current/_exit_plan`, `_exit_sitting`, `_last_note` | the record kinds' anchors per step: the exits (the plan record, a sitting's close) and the newest note (a coaching call the step at work follows) |
 | `coaching_current/_ids/counters/{counter}` | an id counter (`next`): a record kind's value, or a list attribute's key |
 
 and, per client, `{prefix}coaching_client_days/{user_id}:{yyyy-mm-dd}` (`sent`: the slugs counted that day).
@@ -564,8 +564,11 @@ class FirestoreCoachingStore(CoachingStorePort):
             latest = await self._get(current.document(LATEST_EVIDENCE), transaction) if evidence else None
             plans = [r for r in writes.records if isinstance(r, PlanRecord)]
             closes = [s for s in writes.sittings if exit_of(s) is not None]
-            exits = await self._get_many([current.document(EXIT_DOCUMENTS[k]) for k, rs in
-                                          ((RecordKind.PLAN, plans), (RecordKind.SITTING, closes)) if rs], transaction)
+            notes = [r for r in writes.records if isinstance(r, NoteRecord)]
+            anchored: Tuple[Tuple[RecordKind, Sequence[Any]], ...] = (
+                (RecordKind.PLAN, plans), (RecordKind.SITTING, closes), (RecordKind.NOTE, notes))
+            exits = await self._get_many([current.document(EXIT_DOCUMENTS[k]) for k, rs in anchored if rs],
+                                         transaction)
             package = await self._package(base) if plans and any(p.outline for p in plans) else ""
 
             for record in writes.records:
@@ -585,7 +588,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                     transaction.set(self._counter_ref(base, counter), {"next": number})
             if evidence:
                 self._write_latest(transaction, current, latest, evidence)
-            for kind, records in ((RecordKind.PLAN, plans), (RecordKind.SITTING, closes)):
+            for kind, records in anchored:
                 if records:
                     self._write_exit(transaction, current, exits.get(EXIT_DOCUMENTS[kind]), kind, records)
             for sitting in writes.sittings:     # a later version's keys of the stored sitting are kept
@@ -643,7 +646,7 @@ class FirestoreCoachingStore(CoachingStorePort):
         transaction.set(current.document(LATEST_EVIDENCE), {**(raw or {}), "by_kind": by_kind})
 
     def _write_exit(self, transaction: Any, current: Any, raw: Optional[Mapping[str, Any]], kind: RecordKind,
-                    records: Sequence[Union[PlanRecord, SittingRecord]]) -> None:
+                    records: Sequence[Union[PlanRecord, SittingRecord, NoteRecord]]) -> None:
         anchors = _anchors((raw or {}).get("anchors"))
         for record in records:
             anchor = exit_of(record)

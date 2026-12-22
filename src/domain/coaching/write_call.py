@@ -72,12 +72,16 @@ class ItemAnswer:
 
 @dataclass(frozen=True)
 class WriteAnswer:
-    """The tool's answer to one call: its text, whether the call failed (refused whole, or any item refused), and every
-    id written, in order."""
+    """The tool's answer to one call: its text, whether the call failed (refused whole, or any item refused), every
+    id written, in order, and the counts the run line records (COACHING_PLATFORM_RFC §5.4.7): items refused, records
+    written with a flag, and same-day corrections (a value that supersedes with `why: correction`)."""
 
     text: str
     failed: bool
     written: Tuple[str, ...] = ()
+    refused: int = 0
+    flagged: int = 0
+    corrected: int = 0
 
 
 def _op(value: Any) -> Optional[Op]:

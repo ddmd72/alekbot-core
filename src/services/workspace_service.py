@@ -10,8 +10,12 @@ The project pilot's playbook (`domain/playbook.py`) is served as a read-only `pl
 roots (`read_roots`, the coaching seam's hook 3, `domain/coaching_hooks.py`; `with_playbook` adds the pilot's tree)
 hold one and the call opts in (`WorkspaceCall.playbook`, the pilot's project turns): `view` of a file shows the entry,
 `view` of a folder its listing and its `index.md`, `grep` searches it; any other command naming a `playbook/` path is
-refused (`read_only`). Served before the path rule, which stays as it is (`FOLDERS` holds no `playbook/`). A root
-under another folder is not served yet (the coaching kernel's `client/` root comes with its pages).
+refused (`read_only`). Served before the path rule, which stays as it is (`FOLDERS` holds no `playbook/`). The
+coaching kernel's `client/` root (a `ReadRoot` with `pages`, COACHING_PLATFORM_RFC §5.3.3) is served the same way for
+the run's project alone: `view` of a page shows it (a long page as its outline), `view` of a folder its listing, `grep`
+searches the pages a path names, `history client/<page> pattern=<text>` lists how its values changed; any other
+command naming a `client/` path is refused, and so is every command in a run bound to no project. A grep of the
+project's folder never reaches it.
 
 A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_replace or insert writes it: every line the
 write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
@@ -48,7 +52,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, FrozenSet, Lis
 
 from ..domain import drive_ref
 from ..domain.exceptions import EmailFileNotTransferable, WorkspaceConflict, WorkspaceFileTooLarge, WorkspaceRefused
-from ..domain.coaching_hooks import ReadRoot, ReadRootsHook, no_read_roots, with_read_root
+from ..domain.coaching_hooks import CLIENT_ROOT, ClientPages, ReadRoot, ReadRootsHook, no_read_roots, with_read_root
 from ..domain.playbook import PLAYBOOK_ROOT, Playbook, PlaybookFile, is_playbook_path, playbook_path
 from ..domain.run_project import current_run_project
 from ..domain import project_catalogue_texts as record_texts
@@ -142,6 +146,12 @@ RegistryLedger = Callable[[str, str], Awaitable[Optional[LedgerFile]]]
 _PROJECTS = "projects"
 
 
+def _is_client_path(raw: object) -> bool:
+    """Whether a command's path names the `client/` root or a path under it."""
+    path = str(raw).strip().lstrip("/") if isinstance(raw, str) else ""
+    return path == "client" or path.startswith(CLIENT_ROOT)
+
+
 @dataclass
 class _LogFields:
     path: str
@@ -217,8 +227,13 @@ class WorkspaceService:
     def with_playbook(self, playbook: Playbook) -> "WorkspaceService":
         """The same service (store, copy sources, nonce, registry ledger, its other read roots) that also serves
         `playbook` as its `playbook/` root (composition, when the project pilot is on)."""
+        return self.with_root(ReadRoot(PLAYBOOK_ROOT, playbook))
+
+    def with_root(self, root: ReadRoot) -> "WorkspaceService":
+        """The same service that also serves `root` (composition: the pilot's `playbook/`, the coaching kernel's
+        `client/` once a type is registered)."""
         return WorkspaceService(self._store, self._file_conversion, self._nonce, self._registry_ledger,
-                                read_roots=with_read_root(self._read_roots, ReadRoot(PLAYBOOK_ROOT, playbook)),
+                                read_roots=with_read_root(self._read_roots, root),
                                 registry_template=self._registry_template)
 
     async def run(self, call: WorkspaceCall, command: str, args: Mapping[str, Any]) -> WorkspaceResult:
@@ -248,6 +263,9 @@ class WorkspaceService:
     async def _dispatch(
         self, call: WorkspaceCall, command: str, args: Mapping[str, Any], log: _LogFields,
     ) -> WorkspaceResult:
+        pages = self._client_pages()
+        if pages is not None and any(_is_client_path(args.get(key)) for key in ("path", "new_path")):
+            return await self._client_command(call, pages, command, args, log)
         tree = call.playbook_tree or self._playbook_tree()
         if call.playbook and tree is not None:
             served = self._playbook_command(tree, command, args, log)
@@ -274,6 +292,10 @@ class WorkspaceService:
         if command == "copy":
             return await self._copy(call, args, log)
         raise WorkspaceRefused(f"unknown command '{command}'; use one of: {', '.join(COMMANDS)}", reason="command")
+
+    def _client_pages(self) -> Optional[ClientPages]:
+        """The pages of the service's `client/` read root; None when it has none."""
+        return next((root.pages for root in self._read_roots() if root.folder == CLIENT_ROOT), None)
 
     def _playbook_tree(self) -> Optional[Playbook]:
         """The tree of the service's `playbook/` read root; None when it has none."""
@@ -410,6 +432,52 @@ class WorkspaceService:
                                     files_only=parse_flag(args.get("files_only")))
         log.files, log.matches = len(files), matches
         return WorkspaceResult(text=text)
+
+    # -- the read-only client/ root -----------------------------------------------------------------------------
+
+    async def _client_command(self, call: WorkspaceCall, pages: ClientPages, command: str, args: Mapping[str, Any],
+                              log: _LogFields) -> WorkspaceResult:
+        """A command naming a `client/` path (module docstring)."""
+        raw = args.get("path") if _is_client_path(args.get("path")) else args.get("new_path")
+        rel = str(raw).strip().lstrip("/")[len(CLIENT_ROOT):] if str(raw).strip().lstrip("/") != "client" else ""
+        log.path = f"{CLIENT_ROOT}{rel}"
+        room = current_run_project()
+        if room is None:
+            raise WorkspaceRefused(f"{CLIENT_ROOT} holds a coaching programme's pages, read in its own project's runs",
+                                   reason="not_found")
+        if command == "view":
+            if rel == "" or rel.endswith("/"):
+                paths = await pages.listing(call.user_id, room, rel)
+                return WorkspaceResult(text="\n".join([f"[workspace:{CLIENT_ROOT}{rel} · {len(paths)} entries · "
+                                                       "read-only, generated per read]",
+                                                       *(f"{CLIENT_ROOT}{p}" for p in paths)]))
+            text = await pages.read(call.user_id, room, rel)
+            size = len(text.encode("utf-8"))
+            log.nbytes = size
+            return WorkspaceResult(text="\n".join(self._body(f"{CLIENT_ROOT}{rel}", text, size, args)))
+        if command == "grep":
+            pattern = str(args.get("pattern") if args.get("pattern") is not None else "")
+            if not pattern or len(pattern) > GREP_MAX_PATTERN_CHARS:
+                raise WorkspaceRefused(f"grep needs a pattern of 1 to {GREP_MAX_PATTERN_CHARS} characters",
+                                       reason="pattern")
+            try:
+                matcher = compile_line_matcher(
+                    pattern, regex=parse_flag(args.get("regex")), ignore_case=parse_flag(args.get("ignore_case")))
+            except InvalidPattern as e:
+                raise WorkspaceRefused(str(e), reason="pattern") from e
+            names = ((await pages.listing(call.user_id, room, rel)) if rel == "" or rel.endswith("/") else (rel,))
+            files = [(f"{CLIENT_ROOT}{name}", await pages.read(call.user_id, room, name))
+                     for name in names if not name.endswith("/")]
+            text, matches = render_grep(pattern, f"{CLIENT_ROOT}{rel}", files, matcher,
+                                        context=parse_context(args.get("context")),
+                                        files_only=parse_flag(args.get("files_only")))
+            log.files, log.matches = len(files), matches
+            return WorkspaceResult(text=text)
+        if command == "history" and rel and not rel.endswith("/"):
+            pattern = str(args.get("pattern") or "")
+            return WorkspaceResult(text=await pages.history(call.user_id, room, rel, pattern))
+        raise WorkspaceRefused(f"{CLIENT_ROOT}{rel} is generated from the programme's records: view, grep and "
+                               "history read it; nothing changes it", reason="read_only")
 
     # -- view / history ----------------------------------------------------------------------------------------
 

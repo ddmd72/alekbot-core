@@ -14,6 +14,9 @@ from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
 from src.domain.system_fingerprint import wrap_system
 from src.domain.turn_note import NOTE_KEYS, ReplyNote
 from src.domain.turn_note_render import render_turn_note
+from typing import Any, List
+
+from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart
 from tests.support.scripted_llm import ScriptedLLM, tools
 from tests.support.tool_e2e import smart_message, smart_rig
 from tests.unit.agents.core.test_smart_project_cache_prefix import (  # noqa: F401  (the `world` fixture)
@@ -135,3 +138,127 @@ async def test_a_learning_project_without_the_pilot_gets_the_same_hint(world):
     response = await agent.execute(message)
     assert response.status == AgentStatus.SUCCESS
     assert _hint(llm) is not None
+
+
+# ----------------------------------------------------------------------------- hook 1's inputs and the note (P12)
+
+CODE_SUMMARY = "Code's summary line."
+
+
+class _Recording:
+    """A type's part that only records the run it was told and the run's end, and shows one summary line."""
+
+    def __init__(self) -> None:
+        self.runs: List[ProjectRun] = []
+        self.ends: List[Any] = []
+
+    def hooks(self) -> ProjectRunHooks:
+        async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+            self.runs.append(run)
+
+            async def finish(end) -> None:
+                self.ends.append(end)
+            return RunStart(summary=(CODE_SUMMARY,), finish=finish)
+        return ProjectRunHooks(run_start=run_start, project_tools=lambda project: ())
+
+
+async def _noted_run(world, part: _Recording, *steps):
+    llm = ScriptedLLM([*steps, tools(("deliver_response", {"response": "Roof first."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=part.hooks())
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status == AgentStatus.SUCCESS and llm.pending() == 0 and llm.unanswered == 0
+    return llm
+
+
+async def _stored_turn(world, activity: str, note=None) -> None:
+    await world.sessions.append_owner_turn(
+        USER, SLUG, turn_id="t1", started_at=STORE_CLOCK, text=OWN[0], tool_activity=activity, answer="Toy answer.",
+        prompt_tokens=None, note=note, run_started_at=STORE_CLOCK)
+
+
+async def test_hook_1_is_told_the_skills_the_history_shows_and_the_next_seq_and_finish_is_awaited_once(world):
+    from src.domain.project_tool_activity import TOOL_RESULT_PREFIX
+    from src.domain.skill import body_marker
+    activity = 'Tool call: use_skill({"name": "toy-intake"})\n\n' + TOOL_RESULT_PREFIX + body_marker("toy-intake", 2)
+    await _stored_turn(world, activity + "\n1. Toy step one.")
+    part = _Recording()
+    await _noted_run(world, part)
+    [run] = part.runs
+    assert run.skill_names == ("toy-intake",) and run.seq > 0
+    assert [end.skills_loaded for end in part.ends] == [()]
+
+
+async def test_the_thread_note_stays_shown_before_the_coaching_summary(world):
+    await _stored_turn(world, "", note=ReplyNote(**NOTE))
+    llm = await _noted_run(world, _Recording())
+    hint = _hint(llm)
+    texts = [p.text for p in llm.requests[0].messages[-1].parts if p.text]
+    assert hint is not None and wrap_system(CODE_SUMMARY, KEY) in texts
+    assert texts.index(hint.text) < texts.index(wrap_system(CODE_SUMMARY, KEY))
+
+
+class _FailingPrompt(ProjectPromptBuilder):
+    async def build_for_agent(self, **kwargs: Any) -> str:  # type: ignore[override]
+        raise RuntimeError("toy prompt store down")
+
+
+async def test_a_run_that_fails_while_its_prompt_is_built_still_ends_hook_1(world):
+    from src.domain.agent import AgentStatus
+    part = _Recording()
+    agent = smart_rig(ScriptedLLM([]), user_id=USER, prompt_builder=_FailingPrompt([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=part.hooks())
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status != AgentStatus.SUCCESS
+    assert len(part.runs) >= 1 and len(part.ends) == len(part.runs)      # each run started is ended once
+    assert all(end.skills_loaded == () for end in part.ends)
+
+
+async def test_the_tool_loop_runs_in_the_owners_zone(world):
+    """A tool's reader that dates by the client's day (`client/` pages) reads the owner's profile zone."""
+    from src.domain.llm import ToolCall
+    from src.domain.run_project import current_run_zone
+    from src.infrastructure.delegation_engine import ToolResult
+    seen: List[Any] = []
+
+    async def handle(call: ToolCall) -> ToolResult:
+        seen.append(current_run_zone())
+        return ToolResult(name=call.name, result_str="Tool note: toy zone read.")
+
+    declaration = {"name": "toy_zone", "description": "Read the toy zone.",
+                   "parameters": {"type": "object", "properties": {}, "required": []}}
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        return RunStart(handlers={"toy_zone": handle})
+
+    hooks = ProjectRunHooks(run_start=run_start, project_tools=lambda project: (declaration,))
+    llm = ScriptedLLM([tools(("toy_zone", {})), tools(("deliver_response", {"response": _answer()}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=hooks)
+    await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL, **_history()))
+    assert seen == [ZONE] and current_run_zone() is None and llm.pending() == 0 and llm.unanswered == 0
+
+
+async def test_a_hook_1_finish_that_raises_is_logged_and_the_run_answers_as_usual(world, caplog):
+    from src.domain.agent import AgentStatus
+    caplog.set_level(logging.INFO)
+
+    async def run_start(project: ProjectView, run: ProjectRun) -> RunStart:
+        async def finish(end) -> None:
+            raise RuntimeError("toy finish down")
+        return RunStart(summary=(CODE_SUMMARY,), finish=finish)
+
+    llm = ScriptedLLM([tools(("deliver_response", {"response": "Roof first."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=ProjectRunHooks(run_start=run_start, project_tools=lambda project: ()))
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status == AgentStatus.SUCCESS and "Roof first." in str(response.result)
+    [line] = [r for r in caplog.records if "run finish failed" in r.getMessage()]
+    assert line.levelno == logging.ERROR and "toy finish down" in line.getMessage()

@@ -59,3 +59,23 @@ def test_the_roots_are_read_when_asked_not_when_joined():
     joined()
     joined()
     assert asked == [1, 1]
+
+
+async def test_a_raising_first_finish_does_not_skip_the_second_and_its_error_reaches_the_host():
+    from src.domain.coaching_hooks import ProjectRunHooks, RunEnd, RunStart, joined_run_hooks
+    ended = []
+
+    def part(name, fails):
+        async def finish(end):
+            ended.append(name)
+            if fails:
+                raise RuntimeError(f"{name} finish failed")
+
+        async def start(project, run):
+            return RunStart(finish=finish)
+        return ProjectRunHooks(run_start=start, project_tools=lambda project: ())
+
+    start = await joined_run_hooks(part("kernel", True), part("type", False)).run_start(None, None)
+    with pytest.raises(RuntimeError, match="kernel finish failed"):
+        await start.finish(RunEnd())
+    assert ended == ["kernel", "type"]

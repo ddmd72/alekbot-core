@@ -1,0 +1,171 @@
+"""The `client/` root's pages (COACHING_PLATFORM_RFC §5.3.3): the run's programme's pages rendered from its records on
+every read, its folders listed, and `history <page>`; served by `WorkspaceService` through the root hook 3 gives
+(`coaching_hooks.ClientPages`).
+
+Every answer is for the run's own project (the workspace passes the run's project, `current_run_project()`): a project
+with no programme root has no `client/` pages and every command is refused with a `Tool note:` (`WorkspaceRefused`). A
+path that is no page is refused naming the index. A store failure raises, and the workspace answers it as any store
+failure. Pages are computed on the client day of now in the run's zone (`run_project.current_run_zone`, the owner's
+profile zone Smart sets for its tool loop; UTC when no run set one), cut at the type's hour, so `now.md` dates as the
+run's summary does (§5.4.1).
+
+- `read(user_id, slug, path)`: a page's text (`index.md`, `now.md`, `for-client.md`, `about.md`, `programme.md`,
+  `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
+  a type page);
+- `listing(user_id, slug, folder)`: the pages of `""` (the root), `sittings/`, `evidence/` (the months and the unit
+  attempts' folders) or one attempt's folder (its windows);
+- `history(user_id, slug, path, pattern)`: for a page, every value of the attributes it shows (`Attribute.page`), each
+  attribute and key a group, newest first, only the lines holding `pattern` (case folded), cut at `VIEW_MAX_BYTES`.
+
+Public interface:
+    ClientPagesService(reader, store, clock)
+    read, listing, history
+"""
+from datetime import date, datetime, timezone
+from typing import Callable, Dict, List, Optional, Tuple
+
+from ...domain.coaching import summary_texts as texts
+from ...domain.coaching.client_day import client_day
+from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
+from ...domain.coaching.names import RecordKind, UNIT, UNIT_RESULT
+from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, for_client_page, gate_windows,
+                                      index_page, months, notes_page, programme_page, record_lines, sittings_page)
+from ...domain.coaching.records import ProgrammeRoot, ReturnMark
+from ...domain.coaching.summary import RunKind, render_summary
+from ...domain.exceptions import WorkspaceRefused
+from ...domain.run_project import current_run_zone
+from ...domain.workspace import VIEW_MAX_BYTES
+from ...ports.coaching_store_port import CoachingStorePort
+from .programme_reader import ProgrammeReader
+
+_TOP = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "notes.md")
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ClientPagesService:
+    def __init__(self, reader: ProgrammeReader, store: CoachingStorePort,
+                 clock: Callable[[], datetime] = _utc_now) -> None:
+        self._reader = reader
+        self._store = store
+        self._clock = clock
+
+    async def read(self, user_id: str, slug: str, path: str) -> str:
+        root, day = await self._root(user_id, slug)
+        d = self._reader.descriptor(root.package)
+        type_pages = {p.name: p for p in d.views.pages}
+        if path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
+            inp = await self._reader.read(user_id, slug, root.package, day, root.start_on)
+            if path == "now.md":
+                return render_summary(inp, RunKind.CHAT, uncut=True).text + "\n"
+            if path == "for-client.md":
+                return for_client_page(inp.facts.values, d)
+            if path == "about.md":
+                return about_page(inp.facts.values, d)
+            if path == "programme.md":
+                marks = (await self._store.records_on(user_id, slug, RecordKind.RETURN_MARK, root.start_on)).records
+                return programme_page(inp.facts.values, d, [m for m in marks if isinstance(m, ReturnMark)])
+            return type_pages[path].render(inp.facts)
+        if path == "index.md":
+            return index_page(d, tuple(type_pages))
+        if path == "notes.md":
+            return notes_page((await self._store.notes_since(user_id, slug, root.start_on)).records, d)
+        month = self._month(path, root, day)
+        if month is not None and path.startswith("sittings/"):
+            first = date.fromisoformat(f"{month}-01")
+            return sittings_page(month, (await self._store.sittings_since(user_id, slug, first)).records, d)
+        if month is not None:
+            first = date.fromisoformat(f"{month}-01")
+            return evidence_page(month, (await self._store.evidence_since(user_id, slug, first)).records, d)
+        if path.startswith("evidence/unit-") and path.count("/") == 2:
+            folder, name = path.split("/")[1:]
+            pages = await self._windows(user_id, slug, root, folder)
+            if pages is not None and f"{folder}/{name}" in pages:
+                return pages[f"{folder}/{name}"]
+        raise WorkspaceRefused(texts.not_a_page(f"client/{path}"), reason="not_found")
+
+    async def listing(self, user_id: str, slug: str, folder: str) -> Tuple[str, ...]:
+        root, day = await self._root(user_id, slug)
+        d = self._reader.descriptor(root.package)
+        if folder == "":
+            return (*_TOP, *(p.name for p in d.views.pages), "sittings/", "evidence/")
+        if folder == "sittings/":
+            return tuple(f"sittings/{m}.md" for m in months(root.start_on, day))
+        if folder == "evidence/":
+            attempts = await self._attempts(user_id, slug)
+            return (*(f"evidence/{m}.md" for m in months(root.start_on, day)),
+                    *(f"evidence/{a.folder}/" for a in attempts))
+        if folder.startswith("evidence/unit-") and folder.count("/") == 2:
+            pages = await self._windows(user_id, slug, root, folder.split("/")[1])
+            if pages is not None:
+                return tuple(f"evidence/{p}" for p in sorted(pages))
+        raise WorkspaceRefused(texts.not_a_page(f"client/{folder}"), reason="not_found")
+
+    async def history(self, user_id: str, slug: str, path: str, pattern: str) -> str:
+        root, _ = await self._root(user_id, slug)
+        d = self._reader.descriptor(root.package)
+        names = [a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes if a.page == path]
+        if not names:
+            raise WorkspaceRefused(texts.not_a_page(f"client/{path}"), reason="not_found")
+        folded = pattern.casefold()
+        out: List[str] = []
+        size = 0
+        for name in names:
+            groups: Dict[str, List[str]] = {}
+            for record in (await self._store.history(user_id, slug, name)).records:
+                lines = record_lines(record, d)
+                if folded and not any(folded in line.casefold() for line in lines):
+                    continue
+                groups.setdefault(record.key or "", []).extend(lines)
+            for key, lines in groups.items():
+                for line in [texts.history_group(name, key), *lines]:
+                    size += len(line.encode("utf-8")) + 1
+                    if size > VIEW_MAX_BYTES:
+                        return "\n".join([*out, texts.history_cut(VIEW_MAX_BYTES)]) + "\n"
+                    out.append(line)
+        return "\n".join(out) + "\n"
+
+    # ------------------------------------------------------------------------- the parts
+
+    async def _root(self, user_id: str, slug: str) -> Tuple[ProgrammeRoot, date]:
+        root = await self._store.read_root(user_id, slug)
+        if root is None:
+            raise WorkspaceRefused(texts.NO_CLIENT_ROOT, reason="not_found")
+        cutoff = self._reader.switches(root.package).day_cutoff_hour
+        return root, client_day(self._clock(), current_run_zone() or "UTC", cutoff)
+
+    @staticmethod
+    def _month(path: str, root: ProgrammeRoot, day: date) -> Optional[str]:
+        for folder in ("sittings/", "evidence/"):
+            if path.startswith(folder) and path.endswith(".md") and path.count("/") == 1:
+                month = path[len(folder):-3]
+                return month if month in months(root.start_on, day) else None
+        return None
+
+    async def _attempts(self, user_id: str, slug: str) -> Tuple[UnitAttempt, ...]:
+        units = sorted((await self._store.history(user_id, slug, UNIT)).records,
+                       key=lambda v: (v.envelope.on, v.envelope.at))
+        results = (await self._store.history(user_id, slug, UNIT_RESULT)).records
+        starts: List[Tuple[str, int, Tuple[date, datetime]]] = []
+        for value in units:        # a unit value rewritten within one attempt opens no new attempt
+            unit, attempt = str(value.fields.get("id")), int(value.fields.get("attempt") or 1)
+            if not starts or starts[-1][:2] != (unit, attempt):
+                starts.append((unit, attempt, (value.envelope.on, value.envelope.at)))
+        attempts = []
+        for i, (unit, attempt, since) in enumerate(starts):
+            until = starts[i + 1][2] if i + 1 < len(starts) else None
+            conclusion = next((r for r in results if r.fields.get("unit") == unit
+                               and r.fields.get("attempt") == attempt), None)   # newest first: the latest
+            attempts.append(UnitAttempt(unit, attempt, since, until, conclusion))
+        return tuple(attempts)
+
+    async def _windows(self, user_id: str, slug: str, root: ProgrammeRoot,
+                       folder: str) -> Optional[Dict[str, str]]:
+        attempt = next((a for a in await self._attempts(user_id, slug) if a.folder == folder), None)
+        if attempt is None:
+            return None
+        d = self._reader.descriptor(root.package)
+        evidence = (await self._store.evidence_since(user_id, slug, attempt.since[0])).records
+        return gate_windows(attempt, evidence, d.views.page_by, d)

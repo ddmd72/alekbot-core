@@ -35,6 +35,7 @@ from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..ports.whitelist_repository import WhitelistRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
+from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.channel_session_handoff import ChannelSessionHandoff
 from ..services.project_command_service import ProjectCommandEvents, ProjectCommandQueues, ProjectCommandService
@@ -89,6 +90,7 @@ class ProjectBasis:
     registry_guard: ProjectRegistryGuard
     coaching_store: FirestoreCoachingStore      # the coaching kernel's store (dark until P18; read by the export)
     coaching_registry: CoachingRegistry         # the registered coaching types (empty until P18): hooks 1 and 2
+    coaching_reader: ProgrammeReader            # the one reader of a programme, for hook 1's summary and `client/`
 
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
@@ -96,9 +98,10 @@ def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> Projec
     packages = replace(load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES)
     learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
     coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
+    coaching_store = build_coaching_store(db_client, env_config, coaching)
     return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages),
-                        coaching_store=build_coaching_store(db_client, env_config, coaching),
-                        coaching_registry=coaching)
+                        coaching_store=coaching_store, coaching_registry=coaching,
+                        coaching_reader=ProgrammeReader(coaching_store, coaching))
 
 
 @dataclass(frozen=True)

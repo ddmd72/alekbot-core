@@ -4,6 +4,7 @@ alone, from the descriptor; hook 1 binds its handler to the run (the host's seri
 counted, the client's words taken on the owner's turn), runs `settle` first, and refuses every call in a project with
 no programme root. With no registered type (production until the switch) both hooks give nothing."""
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, List
 
@@ -144,3 +145,114 @@ async def test_joined_hooks_declare_and_bind_both_parts_the_kernels_first():
     assert start.summary == ("kernel", "type") and start.handlers["shared"] == "kernel"
     assert set(start.handlers) == {"kernel", "type", "shared"} and start.return_gap_days == 4
 
+
+
+# ----------------------------------------------------------------------------- the summary and the run line (P12)
+
+async def _bound(hooks: Any) -> None:
+    handler = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "t-bind"}))
+    assert not (await handler(_call(item("set", attribute="bound_for", value="intake")))).failed
+
+
+async def test_a_chat_runs_summary_is_one_part_opened_by_the_anchor_line_a_reminders_is_short(kit):
+    from src.domain.coaching import summary_texts
+    from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    await _bound(hooks)
+    chat = await hooks.run_start(VIEW, replace(_run(), skill_names=("toy-intake",)))
+    [text] = chat.summary
+    assert text.split("\n")[0] == summary_texts.anchor_line("intake", "toy-intake", True)
+    assert summary_texts.progress_header("intake", True) in text
+    reminder = await hooks.run_start(VIEW, replace(_run(owner=False), run_origin=REMINDER_RUN_ORIGIN))
+    [short] = reminder.summary
+    assert short.split("\n")[0] == summary_texts.SUMMARY_HEADER and "progress of" not in short
+
+
+async def test_a_folded_generation_keeps_the_anchor_and_the_progress_from_the_records(kit):
+    """A fold drops the history, so the skill's body is no longer shown; the summary still names the step and its
+    progress, and now says to load the text."""
+    from src.domain.coaching import summary_texts
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    await _bound(hooks)
+    before = (await hooks.run_start(VIEW, replace(_run(), skill_names=("toy-intake",)))).summary[0]
+    after = (await hooks.run_start(VIEW, replace(_run(), generation=4))).summary[0]
+    assert before.split("\n")[0] == summary_texts.anchor_line("intake", "toy-intake", True)
+    assert after.split("\n")[0] == summary_texts.anchor_line("intake", "toy-intake", False)
+    assert before.split("\n")[1:] == after.split("\n")[1:]
+
+
+async def test_the_turns_seq_from_the_hosts_history_read_is_on_every_record(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {}), replace(_run(), seq=7))
+    await handler(_call(item("note", topic="footing", text="toy note")))
+    assert kit.raw("coaching_notes")["note-1"]["turn"]["seq"] == 7
+
+
+async def test_a_later_attempt_of_the_turn_opens_with_what_the_earlier_one_recorded(kit):
+    from src.domain.coaching import summary_texts
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {})
+    first = await _handler(hooks, _run())
+    await first(_call(item("note", topic="footing", text="toy note")))
+    retry = await hooks.run_start(VIEW, _run())
+    assert summary_texts.rerun_note(("note-1",)) in retry.summary[0]
+
+
+async def test_a_failed_record_read_shows_the_unread_line_and_refuses_every_write(kit, monkeypatch):
+    from src.domain.coaching import summary_texts
+    await kit.store.create_root(USER, SLUG, ROOT)
+
+    async def down(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("toy outage")
+
+    monkeypatch.setattr(kit.store, "read_projection", down)
+    start = await coaching_run_hooks(REGISTRY, kit.store, {}).run_start(VIEW, _run())
+    assert start.summary == (summary_texts.SUMMARY_UNREAD,)
+    result = await start.handlers[texts.COACHING_TOOL](_call(item("note", topic="footing", text="toy note")))
+    assert result.failed and result.result_str == texts.call_refused(texts.RUN_UNREAD)
+    assert kit.raw("coaching_notes") == {}
+
+
+async def test_a_project_without_a_programme_root_says_so_in_its_summary(kit):
+    from src.domain.coaching import summary_texts
+    start = await coaching_run_hooks(REGISTRY, kit.store, {}).run_start(VIEW, _run())
+    assert start.summary == (summary_texts.NO_PROGRAMME,)
+
+
+async def test_the_run_line_counts_the_tools_answers_and_says_whether_the_named_text_was_loaded(kit, caplog):
+    import logging
+    from src.domain.coaching_hooks import RunEnd
+    caplog.set_level(logging.INFO)
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    await _bound(hooks)
+    start = await hooks.run_start(VIEW, _run())
+    handler = start.handlers[texts.COACHING_TOOL]
+    await handler(_call(item("note", topic="footing", text="toy note"),
+                        item("set", attribute="toy:mood", value="toy")))
+    await start.finish(RunEnd(skills_loaded=("toy-intake",)))
+    [record] = [r for r in caplog.records if getattr(r, "json_fields", {}).get("event") == "coaching.run"]
+    fields = record.json_fields
+    assert (fields["user"], fields["package"], fields["generation"], fields["run_kind"]) == (USER[:8], toy.PACKAGE,
+                                                                                            3, "chat")
+    assert fields["steps_at_work"] == ["intake"] and fields["read"] is True
+    assert fields["anchors"] == [{"name": "intake", "skill": "toy-intake", "shown": False, "loaded": True}]
+    assert (fields["calls"], fields["written"], fields["refused"]) == (1, 1, 1)
+    assert SLUG not in record.getMessage() and SLUG not in str(fields)       # no project name, no text
+    assert fields["summary_chars"] == len(start.summary[0]) and fields["sections_cut"] == []
+
+
+def test_the_run_kind_is_chat_with_the_owner_a_review_by_its_record_day_and_any_other_background_run_a_reminders():
+    """Review (P12): §5.3.4's rows by run kind; a background run that is neither a reminder nor a call review gets the
+    shortest row (the reminder's), never the chat row."""
+    from src.domain.coaching.summary import RunKind
+    from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
+    from src.services.coaching.kernel_hooks import run_kind
+    assert run_kind(_run()) is RunKind.CHAT
+    assert run_kind(_run(**{RECORD_DAY_KEY: "2027-03-08"})) is RunKind.CHAT           # the owner present wins
+    assert run_kind(replace(_run(owner=False), run_origin=REMINDER_RUN_ORIGIN)) is RunKind.REMINDER
+    assert run_kind(replace(_run(owner=False, **{RECORD_DAY_KEY: "2027-03-08"}),
+                            run_origin="background:toy_review")) is RunKind.CALL_REVIEW
+    assert run_kind(replace(_run(owner=False), run_origin="background:toy_other")) is RunKind.REMINDER

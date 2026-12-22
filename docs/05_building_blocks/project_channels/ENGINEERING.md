@@ -1726,17 +1726,18 @@ host call site since P8:
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers)` | Smart, before the pilot's turn (`ProjectRunHooks.run_start`) | the kernel's part (`coaching_setup.coaching_run_hooks`, P11; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
-| 3 | `read_roots() -> (ReadRoot(folder, tree), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook` | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel adds `client/` with its pages |
+| 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
-  whether the owner is in it, its context (read, never written), the skill names (empty until a type reads them) and
-  `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
+  whether the owner is in it, its context (read, never written), the skill names (the skills whose body the run's history
+  shows in this generation, `visible_skill_names` over the neutralised history, which Smart now reads before hook 1),
+  `seq` (the next seq of that history read, 0 when unknown; P12) and `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
   the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
   run writes no record (no registries, no workspace). Since P11 it also carries the user's `zone`, the `run_origin`, the
   project's `generation` and `serial`, the host's binding of any handler to the run's workspace session
@@ -1747,7 +1748,8 @@ host call site since P8:
   handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a
   workspace text write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
   `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
-  `OWNER_RETURN_GAP_DAYS` knob).
+  `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
+  showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised); a failure there is logged.
 - **A type's own record tools are data.** A type's `template.yaml` names its tools and the registry roles each writes
   (`tools:`); the loader carries it as `TypePackage.tool_roles`, `ProjectPackages.type_tool_roles` merges the loaded
   types' and refuses at startup a tool that takes a general tool's name or role, or a role two tools claim, and `compose`

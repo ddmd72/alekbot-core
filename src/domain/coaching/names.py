@@ -141,7 +141,10 @@ PROGRAMME_COLLECTION, CURRENT_COLLECTION, CLIENT_DAYS_COLLECTION = ("coaching_pr
                                                                     "coaching_client_days")
 KEYS_COLLECTION: Final[str] = "keys"                                     # coaching_current/{attribute}/keys/{key}
 COUNTERS_COLLECTION: Final[str] = "counters"                             # coaching_current/_ids/counters/{counter}
-EXIT_DOCUMENTS: Mapping[RecordKind, str] = {RecordKind.PLAN: "_exit_plan", RecordKind.SITTING: "_exit_sitting"}
+# The record kinds' anchor documents, per step: the record-kind exits (the plan record, a sitting's close) and the
+# newest note, a coaching call of its own the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3).
+EXIT_DOCUMENTS: Mapping[RecordKind, str] = {RecordKind.PLAN: "_exit_plan", RecordKind.SITTING: "_exit_sitting",
+                                            RecordKind.NOTE: "_last_note"}
 PROJECTION_FIELDS: Tuple[str, ...] = ("attribute", "key", "values", "anchors")
 ANCHORS_FIELDS: Tuple[str, ...] = ("by_step", "by_value")                # `anchors` of a projection or exit document
 ANCHOR_FIELDS: Tuple[str, ...] = ("id", "on", "at")                      # one anchor (by_step: step -> anchor)

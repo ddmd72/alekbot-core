@@ -18,6 +18,10 @@ A `ContextVar`, as the billing ledger and the project spend tag are (`billing.py
 the context at creation, so concurrent executions never see each other's value; `reset` on exit is load-bearing, so an
 execution awaited inline never leaves its project on the caller. An outer project is kept: an execution inside a
 project's run (a delegated specialist) stays bound to it and cannot unbind itself.
+
+**The run's zone** rides the same way (`run_zone_scope`, `current_run_zone`): the owner's profile zone, set by Smart
+around its tool loop, so a reader that dates by the client's day (the coaching `client/` pages, COACHING_PLATFORM_RFC
+§5.4.1) dates as the run's summary does; None when no run set one (the reader falls back to UTC).
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -26,6 +30,7 @@ from typing import Any, Iterator, Mapping, Optional
 from .project_inbox_sending import project_room
 
 _RUN_PROJECT: ContextVar[Optional[str]] = ContextVar("run_project", default=None)
+_RUN_ZONE: ContextVar[Optional[str]] = ContextVar("run_zone", default=None)
 
 
 def current_run_project() -> Optional[str]:
@@ -52,3 +57,23 @@ def run_project_of(context: Mapping[str, Any]) -> Optional[str]:
     """The project an execution with this message context belongs to (module docstring); None without a user."""
     user_id = context.get("user_id")
     return project_room(context, user_id) if isinstance(user_id, str) and user_id else None
+
+
+def current_run_zone() -> Optional[str]:
+    """The IANA zone of the owner the current execution runs for; None when no run set one."""
+    return _RUN_ZONE.get()
+
+
+@contextmanager
+def run_zone_scope(zone: Optional[str]) -> Iterator[Optional[str]]:
+    """Make `zone` the run's zone for the block, unless one is current already (the outer is kept, as the project
+    is). Yields the zone in force; resets on exit."""
+    current = _RUN_ZONE.get()
+    if current is not None or not zone:
+        yield current
+        return
+    token = _RUN_ZONE.set(zone)
+    try:
+        yield zone
+    finally:
+        _RUN_ZONE.reset(token)

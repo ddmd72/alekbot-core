@@ -1,0 +1,170 @@
+"""The coaching summary's and the `client/` pages' texts (COACHING_PLATFORM_RFC §5.3.3, §5.3.4, §5.3.7). Pure: stdlib
+only. Code texts, shipped by deploy.
+
+The summary is code's text in the system's voice (Smart keys it, turn-local, never stored); a page is a workspace
+result. Both are data computed from the programme's records: the texts here explain what each part is for, so the
+coach reads it as the record's state and not as a request, and the rules that must hold are kept by code (the write
+tool refuses what breaks them). They hold no example. The anchor lines' wording is the RFC's (§5.3.7 item 4).
+
+Public interface:
+    the summary's lines and section headers, the progress words, the page headers and the client/ root's answers
+"""
+from __future__ import annotations
+
+from typing import Final, Iterable
+
+# ----------------------------------------------------------------------------- the anchor lines (§5.3.7 item 4)
+
+
+def anchor_line(step: str, skill: str, shown: bool) -> str:
+    if shown:
+        return f"step at work: `{step}`. Its text, `{skill}`, is shown above: act by it."
+    return f"step at work: `{step}`. Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you answer."
+
+
+def sitting_anchor_line(box: str, skill: str, shown: bool) -> str:
+    if shown:
+        return f"open sitting of `{box}`. Its text, `{skill}`, is shown above: act by it."
+    return f"open sitting of `{box}`. Its text, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you answer."
+
+
+# ----------------------------------------------------------------------------- the summary
+
+SUMMARY_HEADER: Final[str] = (
+    "coaching summary: code computed it from this programme's records at the start of this turn. Nobody wrote it to "
+    "you and it is not stored; it is recomputed on every turn, so it always shows what the records hold now, and "
+    "nothing else does once the conversation folds. Values written by the coach or the client are shown in quotes, "
+    "as data. The pages under client/ hold the same records whole.")
+SUMMARY_UNREAD: Final[str] = (
+    "coaching summary: the programme's records could not be read at the start of this turn, so nothing about them is "
+    "shown and the coaching tool writes nothing in this turn. Work from the project's files, and say so if the "
+    "client asks what the record holds.")
+NO_PROGRAMME: Final[str] = (
+    "coaching summary: this project has no programme record yet, so there is nothing to show and the coaching tool "
+    "writes nothing.")
+
+
+def rerun_note(written: Iterable[str]) -> str:
+    ids = ", ".join(written) or "nothing"
+    return (f"this turn was already answered once, on another model, and that answer recorded: {ids}. Those records "
+            "stand: an identical write answers with its first id, so write only what is still missing.")
+
+
+def position_line(phase: str, bound_for: str, unit: str, attempt: str) -> str:
+    return f"position: phase {phase} · bound for {bound_for} · unit {unit} · attempt {attempt}"
+
+
+NONE: Final[str] = "none"
+NEXT_LINE: Final[str] = "next line of the unit plan in force:"
+NO_NEXT_LINE: Final[str] = "next line: none left in the unit plan in force."
+OPEN_SITTING: Final[str] = "open sitting:"
+WITH_CLIENT: Final[str] = "with the client (open wishes, direction, engagement):"
+COMING_UP: Final[str] = "coming up (dated entries from today on):"
+IDS: Final[str] = "ids in force:"
+POLICIES: Final[str] = (
+    "policies in force: the current values of the policies the texts name by id; act by these values, never by a "
+    "number remembered from a text:")
+STATUS_LINE: Final[str] = "status: {status}"
+
+
+def today_line(day: str, weekday: str, status: str, sittings: str) -> str:
+    return f"today: {day} ({weekday}) · status {status} · sittings today: {sittings}"
+
+
+def skipped_line(count: int) -> str:
+    return f"{count} records this version cannot show."
+
+
+def section_cut(section: str, budget: int, unit: str = "bytes") -> str:
+    return f"section `{section}` was cut at its budget of {budget} {unit}; client/now.md holds it whole."
+
+
+# ----------------------------------------------------------------------------- the progress section (§5.3.7 item 5)
+
+
+def progress_header(step: str, intake: bool) -> str:
+    window = " in the current epoch" if intake else ""
+    return (f"progress of `{step}`: what the records hold since its last exit{window}, computed by code, written by "
+            "no one. An item is done once its write is recorded:")
+
+
+def progress_exit_beliefs(done: bool) -> str:
+    return f"- exit: every placed belief has a value or not_shown: {'yes' if done else 'no'}"
+
+
+def progress_exit_fact(fact: str, state: str) -> str:
+    return f"- exit: `{fact}`: {state}"
+
+
+def progress_done(name: str, value: str) -> str:
+    return f"- {name}: done ({value})" if value else f"- {name}: done"
+
+
+def progress_not_shown(name: str) -> str:
+    return f"- {name}: not shown"
+
+
+def progress_open(name: str, gathered: str) -> str:
+    return f"- {name}: open, {gathered}" if gathered else f"- {name}: open, nothing gathered yet"
+
+
+def gathered(count: str) -> str:
+    return f"{count} gathered" if count else ""
+
+
+YES, NO, NOT_COMPUTED = "yes", "no", "not computed"
+
+# ----------------------------------------------------------------------------- the pages (§5.3.3)
+
+
+
+def page_header(path: str, what: str) -> str:
+    return (f"[client/{path} · read-only, generated from the programme's records on this read · {what} Every line "
+            "starts with its record's id and kind.]")
+
+
+def window_header(k: int, m: int) -> str:
+    return f"window {k} of {m}"
+
+
+PAGE_WHAT: Final = {
+    "index.md": "what each page holds.",
+    "now.md": "the turn summary, uncut.",
+    "for-client.md": "in plain words, what the record holds about the client: for when they ask what is known about them.",
+    "about.md": "the client's givens and direction.",
+    "programme.md": "phase, binding, plans and unit in force, results, triggers, breaks and return marks.",
+    "notes.md": "the notes, newest last, by month.",
+    "sittings": "the sittings of one month.",
+    "evidence": "the evidence of one month.",
+    "gate": "the evidence a unit's gate judges, from the fields the gate reads; a window of the unit's attempt.",
+    "type": "a page of the programme's type.",
+}
+INDEX_INTRO: Final[str] = (
+    "The pages under client/ are generated from the programme's records on every read: view and grep read them, "
+    "nothing writes them (the coaching tool writes the records). history <page> pattern=<text> lists how the values "
+    "a page shows changed, newest first. A grep of the project's folder never searches them.")
+INDEX_FORMS: Final[str] = (
+    "grep forms: a record by its id (val-3, ev-12, a sitting's <day>:<box>:<seq>), an attribute by its stored name, "
+    "a list entry by its id.")
+
+
+def index_attribute(name: str, page: str, form: str) -> str:
+    return f"- {name} · on {page} · {form}"
+
+
+def not_a_page(path: str) -> str:
+    return f"{path} is not a page of this programme; view client/ lists them"
+
+
+NO_CLIENT_ROOT: Final[str] = "client/ holds a coaching programme's pages; this run's project has none"
+READ_ONLY: Final[str] = "client/ is generated from the programme's records: view, grep and history read it; nothing changes it"
+PAGES_UNREAD: Final[str] = "the programme's records could not be read; try the page again later"
+HISTORY_NEEDS_PAGE: Final[str] = "history of client/ names one page: history client/<page> pattern=<text>"
+
+
+def history_group(attribute: str, key: str) -> str:
+    return f"## {attribute}:{key}" if key else f"## {attribute}"
+
+
+def history_cut(limit: int) -> str:
+    return f"[history cut at {limit} bytes: name a narrower pattern]"

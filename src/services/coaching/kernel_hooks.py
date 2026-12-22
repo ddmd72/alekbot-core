@@ -1,6 +1,7 @@
-"""The kernel's part of hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), as P11 needs it: the `coaching` tool declared
-for a project whose type is a registered coaching type, and its handler bound to the run. The summary, the anchor
-lines, the progress section, the cards and the run line join in P12; the inbound contact in P13.
+"""The kernel's part of hooks 1 and 2 (COACHING_PLATFORM_RFC §5.3.4, §5.3.7, §5.4.7, §5.7): the `coaching` tool
+declared for a project whose type is a registered coaching type, its handler bound to the run, the turn summary and
+the run line. The inbound contact joins in P13, the cards and the return gap with the agenda and the return (P19,
+P21).
 
 - **Hook 2** (`project_tools`): the tool's declaration for the project's type, from the descriptor alone (built once
   per type at construction), so every run of a generation declares the same tools; nothing for any other project.
@@ -12,6 +13,17 @@ lines, the progress section, the cards and the run line join in P12; the inbound
   (`RECORD_DAY_KEY`, else the client day of the run's start), the turn it serves (`TURN_ID_CONTEXT_KEY`, with this
   run's attempt), and the client's words of the turn when the owner is in the run (a voice note's transcript is
   `spoken`). The host's `serial` binding puts the handler under the run's workspace lock.
+- **The summary** (`summary.render_summary`) is read after `settle` (`read`, the programme reader) for the run's
+  kind: chat when the owner is in the run, a reminder's run, a call review (a run whose records carry the call's day),
+  and any other run without the owner as a reminder's. Its anchor lines read the skill names the host saw in this
+  generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
+  (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
+- **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
+  package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
+  it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
+  cannot show, and the tool's calls, records written, refused, flagged and corrected. No personal data: the user by
+  its first eight characters, no slug, no text. The agenda's kinds, the day plan's row and the gate decisions join it
+  with their PRs (P19, P13).
 - **The attempt** a run serves is counted here: every run start of one turn id counts one more (Smart re-runs a whole
   turn on another provider with the same context, so the same id). The count is in-process, bounded to the latest
   `TURNS_COUNTED` turns and guarded by an asyncio.Lock.
@@ -21,22 +33,26 @@ infrastructure): the write service's `write`, the sitting service's `settle`, an
 builders.
 
 Public interface:
-    KernelRunHooks(registry, store, write, settle, declare, handler, clock)
+    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock)
     .hooks() -> ProjectRunHooks
 """
 import asyncio
 from collections import OrderedDict
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ...domain.coaching import coaching_tool_texts as texts
+from ...domain.coaching import summary_texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
 from ...domain.coaching.names import Modality
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
+from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
 from ...domain.coaching.write_call import WriteAnswer
-from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart, ToolHandler
+from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart, ToolHandler
+from ...domain.external_task_entry import REMINDER_RUN_ORIGIN
 from ...domain.project_turn_keys import RECORD_DAY_KEY, SPOKEN_TURN_KEY, record_day_of
 from ...domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ...ports.coaching_store_port import CoachingStorePort
@@ -47,7 +63,41 @@ BoundWrite = Callable[[Mapping[str, Any]], Awaitable[WriteAnswer]]
 Settle = Callable[[CoachingRun], Awaitable[Any]]
 Declare = Callable[[TypeDescriptor], Dict[str, Any]]
 MakeHandler = Callable[[BoundWrite], ToolHandler]
+Read = Callable[[str, str, str, date, date], Awaitable[SummaryInput]]
+Recorded = Callable[[CoachingRun], Awaitable[Tuple[str, ...]]]
 TURNS_COUNTED = 256
+RUN_LINE = "coaching.run"
+
+
+async def _nothing_recorded(run: CoachingRun) -> Tuple[str, ...]:
+    return ()
+
+
+@dataclass
+class _Tally:
+    """The tool's counts over one run, for the run line."""
+
+    calls: int = 0
+    written: int = 0
+    refused: int = 0
+    flagged: int = 0
+    corrected: int = 0
+
+    def add(self, answer: WriteAnswer) -> None:
+        self.calls += 1
+        self.written += len(answer.written)
+        self.refused += answer.refused
+        self.flagged += answer.flagged
+        self.corrected += answer.corrected
+
+
+def run_kind(run: ProjectRun) -> RunKind:
+    """The summary's run kind (module docstring)."""
+    if run.owner_present:
+        return RunKind.CHAT
+    if run.run_origin == REMINDER_RUN_ORIGIN:
+        return RunKind.REMINDER
+    return RunKind.CALL_REVIEW if run.context.get(RECORD_DAY_KEY) else RunKind.REMINDER
 
 
 def _utc_now() -> datetime:
@@ -62,7 +112,11 @@ def _turn_text(context: Mapping[str, Any]) -> str:
 
 class KernelRunHooks:
     def __init__(self, registry: CoachingRegistry, store: CoachingStorePort, write: Write, settle: Settle,
-                 declare: Declare, handler: MakeHandler, clock: Callable[[], datetime] = _utc_now) -> None:
+                 declare: Declare, handler: MakeHandler, read: Read, recorded: Recorded = _nothing_recorded,
+                 clock: Callable[[], datetime] = _utc_now) -> None:
+        self._registry = registry
+        self._read = read
+        self._recorded = recorded
         self._store = store
         self._write = write
         self._settle = settle
@@ -83,36 +137,86 @@ class KernelRunHooks:
         package = project.project_type
         if package not in self._declarations or not run.user_id:
             return RunStart()
+        kind = run_kind(run)
         try:
             root = await self._store.read_root(run.user_id, project.slug)
         except Exception as e:
             logger.error("[CoachingHooks] %s:%s root not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e)
-            return self._refusing(run, texts.RUN_UNREAD)
+            return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
         if root is None:
-            return self._refusing(run, texts.NO_PROGRAMME)
+            return self._refusing(run, texts.NO_PROGRAMME, summary_texts.NO_PROGRAMME, package, kind)
         coaching = await self._run(project, run)
         try:
             await self._settle(coaching)
         except Exception as e:      # the next run's settle closes what is left open
             logger.error("[CoachingHooks] %s:%s settle failed: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
+        day = coaching.day(self._registry.entry(package).switches.day_cutoff_hour)
+        try:
+            inp = await self._read(run.user_id, project.slug, package, day, root.start_on)
+        except Exception as e:      # §9: "record not read"; no write is attempted
+            logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
+                         type(e).__name__, e, exc_info=True)
+            return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
+        recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
+        summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded), kind)
+        tally = _Tally()
 
         async def write(args: Mapping[str, Any]) -> WriteAnswer:
-            return await self._write(coaching, args)
+            answer = await self._write(coaching, args)
+            tally.add(answer)
+            return answer
 
-        return RunStart(handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))})
+        async def finish(end: RunEnd) -> None:
+            self._run_line(run, package, kind, summary, inp.skipped, tally, end)
+
+        return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
+                        finish=finish)
+
+    # ------------------------------------------------------------------------- the run line
+
+    @staticmethod
+    def _run_line(run: ProjectRun, package: str, kind: RunKind, summary: Optional[Summary], skipped: int,
+                  tally: _Tally, end: RunEnd) -> None:
+        loaded = set(end.skills_loaded)
+        anchors: List[Dict[str, Any]] = [
+            {"name": a.name, "skill": a.skill, "shown": a.shown, "loaded": a.skill in loaded}
+            for a in (summary.anchors if summary is not None else ())]
+        fields: Dict[str, Any] = {
+            "event": RUN_LINE, "user": run.user_id[:8], "package": package, "generation": run.generation,
+            "run_kind": kind.value, "origin": run.run_origin, "read": summary is not None,
+            "steps_at_work": list(summary.steps) if summary is not None else [], "anchors": anchors,
+            "summary_chars": len(summary.text) if summary is not None else 0,
+            "sections_cut": list(summary.cut) if summary is not None else [], "skipped": skipped,
+            "calls": tally.calls, "written": tally.written, "refused": tally.refused, "flagged": tally.flagged,
+            "corrected": tally.corrected,
+        }
+        logger.info("[CoachingRun] user=%s package=%s kind=%s read=%s steps=%s anchors=%d unloaded=%d cut=%d "
+                    "calls=%d written=%d refused=%d flagged=%d corrected=%d", fields["user"], package, kind.value,
+                    fields["read"], ",".join(fields["steps_at_work"]) or "-", len(anchors),
+                    sum(1 for a in anchors if not a["shown"] and not a["loaded"]), len(fields["sections_cut"]),
+                    tally.calls, tally.written, tally.refused, tally.flagged, tally.corrected,
+                    extra={"json_fields": fields})
 
     # ------------------------------------------------------------------------- the parts
 
     def _bound(self, run: ProjectRun, handler: ToolHandler) -> ToolHandler:
         return run.serial(handler) if run.serial is not None else handler
 
-    def _refusing(self, run: ProjectRun, reason: str) -> RunStart:
-        async def write(args: Mapping[str, Any]) -> WriteAnswer:
-            return WriteAnswer(texts.call_refused(reason), failed=True)
+    def _refusing(self, run: ProjectRun, reason: str, summary: str, package: str, kind: RunKind) -> RunStart:
+        tally = _Tally()
 
-        return RunStart(handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))})
+        async def write(args: Mapping[str, Any]) -> WriteAnswer:
+            answer = WriteAnswer(texts.call_refused(reason), failed=True, refused=1)
+            tally.add(answer)
+            return answer
+
+        async def finish(end: RunEnd) -> None:
+            self._run_line(run, package, kind, None, 0, tally, end)
+
+        return RunStart(summary=(summary,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
+                        finish=finish)
 
     async def _attempt(self, user_id: str, slug: str, turn_id: str) -> int:
         key = (user_id, slug, turn_id)
@@ -129,8 +233,9 @@ class KernelRunHooks:
         turn_id = str(context.get(TURN_ID_CONTEXT_KEY) or "")
         turn: Optional[TurnRef] = None
         if turn_id:
-            # The turn's place in the session is unknown before it is stored (seq 0); its id and attempt key it.
-            turn = TurnRef(id=turn_id, generation=run.generation, seq=0,
+            # The turn's place in the session: the seq the store gives the next turn, read by the host with the run's
+            # history (0: unknown). The turn is stored after its reply, under that seq unless another lands first.
+            turn = TurnRef(id=turn_id, generation=run.generation, seq=run.seq,
                            attempt=await self._attempt(run.user_id, project.slug, turn_id))
         spoken = bool(context.get(SPOKEN_TURN_KEY))
         return CoachingRun(user_id=run.user_id, slug=project.slug, package=project.project_type, zone=run.zone,
