@@ -188,6 +188,7 @@ value:day_claim.state started
 value:envelope.actor coach_turn
 value:envelope.actor code
 value:envelope.actor role_agent
+value:envelope.by engine
 value:envelope.flags fallback_open
 value:envelope.flags uncited_conclusion
 value:envelope.flags yes_kept_partial

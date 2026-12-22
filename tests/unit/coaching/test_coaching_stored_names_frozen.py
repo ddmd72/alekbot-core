@@ -69,6 +69,7 @@ def generated() -> Set[str]:
                         (n.KernelCloser, "sitting.closed_by"), (n.ClaimState, "day_claim.state"),
                         (n.CheckProgress, "check_progress")):
         add(f"value:{owner}", _values(enum))
+    add("value:envelope.by", [n.ENGINE])     # `by` is a step (namespace `step`) or `engine` (§5.2.3)
     add("value:value.standing", (n.PROVISIONAL, n.NOT_SHOWN))
     add("value:sitting.line", [n.TRIAL_LINE])
     add("value:pack_copy.serves", [n.PACK_COPY_AT_START])
@@ -122,6 +123,18 @@ def test_every_stored_name_has_its_line_and_every_line_is_still_stored():
     missing = sorted(made - set(names), key=_order)
     assert not gone, "a stored name was changed or removed (a migration from P18, never an edit):\n" + "\n".join(gone)
     assert not missing, "stored names with no line in stored_names.golden; add them:\n" + "\n".join(missing)
+
+
+def test_the_generator_reaches_every_record_kind_and_every_enumeration():
+    # The golden test compares the file with `generated()`, so a stored name the generator never walks would pass
+    # unpinned: every record kind needs its record class here, and every closed enumeration of `names.py` must reach
+    # the file under some owner.
+    assert set(RECORDS) == set(n.RecordKind)
+    tokens = {line.split(" ", 1)[1] for line in generated()}
+    enums = [v for v in vars(n).values()
+             if isinstance(v, type) and issubclass(v, Enum) and v.__module__ == n.__name__]
+    unreached = {e.__name__: sorted(set(_values(e)) - tokens) for e in enums if set(_values(e)) - tokens}
+    assert enums and not unreached
 
 
 def test_the_file_is_sorted_by_namespace_with_no_repeats():

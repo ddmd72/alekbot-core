@@ -74,11 +74,20 @@ def test_every_kernel_step_has_its_exit_write_on_a_kernel_attribute_or_record_ki
     ("intake", "bound_for"), ("plan", "plan"), ("unit_plan", "unit"), ("plateau", "last_replan"),
     ("check", "check_progress"), ("review", "last_replan"), ("unit_end", "unit_result"), ("pause", "pauses"),
     ("return_entry", "last_return"), ("sitting", None), ("client_message", None),
+    # the RFC's own (§5.3.7 item 2): plan_check's is every finding answered, return_end's its last_return conclusion;
+    # start and goals exit by bound_for (concept §3.1, §3.3), finish by its end span in pauses (§3.16)
+    ("plan_check", "finding"), ("return_end", "last_return"), ("start", "bound_for"), ("goals", "bound_for"),
+    ("finish", "pauses"),
 ])
 def test_each_steps_exit_is_the_write_its_contract_names(step, target):
     exit_write = n.EXIT_WRITES[step]
     assert (exit_write.target if exit_write else None) == target
     assert n.EXIT_WRITES["plan"].record_kind is n.RecordKind.PLAN and n.EXIT_WRITES["plan_check"].every_entry
+
+
+def test_only_plan_check_exits_on_every_entry_answered():
+    every = {step for step, w in n.EXIT_WRITES.items() if w is not None and w.every_entry}
+    assert every == {"plan_check"}
 
 
 def test_a_field_kind_takes_only_its_values():
