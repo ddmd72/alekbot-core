@@ -1,0 +1,133 @@
+"""Where a programme stands when a voice call begins (`src/services/coaching/call_reader.py`, COACHING_PLATFORM_RFC
+§5.6.2), on the toy type over the store kit: the lines of the running and the coming sitting, the pack part a type asks
+for, and how many documents each read takes. Every value is invented."""
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from src.domain.coaching.api import EntryStatus
+from src.domain.coaching.names import TRIAL_LINE, RecordKind
+from src.domain.coaching.records import PackCopy, PackPart, SittingLine
+from src.domain.coaching.store_calls import CommitNames, CommitWrites
+from src.services.coaching.call_reader import CallReader
+from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import SLUG, USER, env, sitting
+from tests.unit.coaching.write_world import DAY, REGISTRY, ZONE, World, item
+
+OUTLINE = [{"drill": "stand"}, {"drill": "heel walk"}]
+LEVEL = "toy:level"
+
+
+@pytest.fixture
+async def world(kit_db):
+    made = World(kit_db)
+    await made.root()
+    return made
+
+
+async def _planned(world, outline=OUTLINE, days=0):
+    answer = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True,
+                                                 why="correction: toy reason"), run=world.run(f"t-plan-{days}", days=days))
+    assert not answer.failed, answer.text
+
+
+def _reader(world):
+    return CallReader(world.store, REGISTRY, clock=world.clock)
+
+
+async def _now(world, attributes=(LEVEL,), package=toy.PACKAGE):
+    return await _reader(world).read(USER, SLUG, package, ZONE, toy.SESSION, attributes)
+
+
+def _at(line, version=1, plan="plan-1"):
+    return SittingLine(plan, version, "u1", 1, line)
+
+
+async def test_a_project_that_is_no_programme_answers_none_after_one_read_and_an_uncoached_type_after_none(kit_db):
+    world = World(kit_db)
+    world.kit.meter.take()
+    assert await _now(world) is None and world.kit.meter.take() <= 1
+    assert await _now(world, package="journal") is None and world.kit.meter.take() == 0
+
+
+async def test_a_programme_without_a_unit_has_no_line_and_its_values_read(world):
+    await world.write("toy:retest_check", item("set", attribute=LEVEL, fields={"grade": 3}, standing="tested"))
+    now = await _now(world)
+    assert (now.active, now.running, now.coming, now.open_now) == (True, None, None, False)
+    held = now.facts.value(LEVEL)
+    assert held is not None and held.fields["grade"] == 3 and held.status != EntryStatus.ENDED.value
+
+
+async def test_the_line_that_comes_next_is_stamped_and_has_its_fields(world):
+    await _planned(world)
+    now = await _now(world)
+    assert now.coming.at == _at("u1:l1") and now.coming.fields["drill"] == "stand"
+    assert (now.running, now.open_now) == (None, False)
+
+
+async def test_todays_open_sitting_runs_the_coming_line_or_another_of_its_own_plan(world):
+    await _planned(world)
+    opened = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
+    now = await _now(world)
+    assert now.open_now and now.running is now.coming
+    await _planned(world, OUTLINE[1:], days=1)                    # a new version: today's sitting runs the old one's line
+    now = await _now(world)
+    assert opened.line == now.running.at == _at("u1:l1") and now.running.fields["drill"] == "stand"
+    assert now.coming.at.version == 2 and now.coming.fields["drill"] == "heel walk"
+
+
+@pytest.mark.parametrize("line", [TRIAL_LINE, _at("u1:l9"), _at("u1:l1", plan="plan-9")],
+                         ids=["trial", "no-such-line", "no-such-plan"])
+async def test_an_open_sitting_whose_line_no_plan_holds_is_open_with_no_running_line(world, line):
+    await _planned(world)
+    await world.kit.open(replace(sitting(1, on=DAY), line=line))
+    now = await _now(world)
+    assert now.open_now and now.running is None and now.coming is not None
+
+
+async def test_a_sitting_left_open_on_an_earlier_day_is_not_todays(world):
+    await _planned(world)
+    await world.kit.open(sitting(1, on=DAY - timedelta(days=1)))
+    now = await _now(world)
+    assert not now.open_now and now.running is None
+
+
+async def test_a_paused_programme_says_so(world):
+    fields = {"start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+    answer = await world.write("intake", item("add", attribute="pauses", fields=fields))
+    assert not answer.failed, answer.text
+    assert (await _now(world)).active is False
+
+
+async def test_a_call_reads_a_bounded_few_documents(world):
+    """The root, one document of each attribute, the open sittings and the unit's plan versions: the count does not
+    grow with the course's history."""
+    await _planned(world)
+    world.kit.meter.take()
+    await _now(world)
+    first = world.kit.meter.take()
+    for day in range(1, 6):
+        await world.write("sitting", item("observe", kind="toy:drill", fields={"reps": day}),
+                          run=world.run(f"t-{day}", days=day))
+    world.kit.meter.take()
+    await _now(world)
+    assert world.kit.meter.take() == first <= 16
+
+
+async def test_a_part_of_the_pack_copy_is_read_alone_and_an_absent_one_is_empty(world):
+    now = await _now(world)
+    assert await _reader(world).part(USER, SLUG, now.facts, "toy") == ()
+
+    def copied(reads):
+        rid = f"pc-{reads.allocate('pack_copy')}"
+        copy = PackCopy(envelope=env(rid, RecordKind.PACK_COPY, DAY, 0, by="engine"), pack="balance", pack_version=1,
+                        serves="start", parts=("toy", "other"))
+        return CommitWrites(records=(copy,), pack_parts=(PackPart("toy", ({"id": "T1"},)), PackPart("other", ())))
+
+    await world.store.commit(USER, SLUG, CommitNames(counters=("pack_copy",)), copied)
+    await world.write("start", item("set", attribute="frame", fields={"value": "start"}))
+    now = await _now(world)
+    assert await _reader(world).part(USER, SLUG, now.facts, "none") == ()
+    found = await _reader(world).part(USER, SLUG, now.facts, "toy")
+    assert [dict(r) for r in found] == [{"id": "T1"}]
