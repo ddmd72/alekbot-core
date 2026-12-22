@@ -8,8 +8,11 @@ setting are resolved as Smart's project turn resolves them. Every value is inven
 import json
 from typing import Any, Dict, List
 
+import anthropic
+import httpx
 import pytest
 
+from src.adapters.claude_adapter import ClaudeAdapter
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from src.agents.coaching_plan_checker_agent import (AGENT_TYPE, CHECK_INVALID_OUTPUT, CHECK_PROMPT_UNAVAILABLE,
                                                     CoachingPlanCheckerAgent, check_message,
@@ -144,6 +147,27 @@ async def test_an_unavailable_model_fails_the_check_and_no_other_provider_is_ask
     response = await rig.check(CLAUDE)
     assert response.status is not AgentStatus.SUCCESS
     assert rig.calls() == ["claude"]          # nor is the same one asked twice: the queue redelivers the task
+
+
+async def test_a_provider_that_is_down_never_serves_the_check_on_a_smaller_model_of_its_own(monkeypatch):
+    """The owner's decision (2026-12-22): the check runs on the project's own model or fails; code never downgrades.
+    Over the real Claude adapter, whose step to a sibling model (Opus to Sonnet) serves a chat turn, not a check."""
+    adapter, asked = ClaudeAdapter(api_key="toy-key"), []
+
+    def down(**kwargs):
+        asked.append(kwargs["model"])
+        raise anthropic.InternalServerError(
+            "overloaded_error", response=httpx.Response(529, request=httpx.Request("POST", "https://toy.test")), body=None)
+
+    monkeypatch.setattr(adapter.client.messages, "stream", down)
+    rig = CheckerRig()
+    registry = ProviderRegistry()
+    for name, llm in rig.llms.items():
+        registry.register(name, adapter if name == "claude" else llm)
+    rig.context_builder = AgentContextBuilder(registry, resilience_port=InMemoryProviderResilience())
+    response = await rig.check(CLAUDE)
+    assert response.status is not AgentStatus.SUCCESS
+    assert asked == [adapter.get_model_for_tier(PerformanceTier.PERFORMANCE)]
 
 
 # ----------------------------------------------------------------------------- the request
