@@ -5,7 +5,7 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_yaml_text
 from src.domain.coaching_types.learning.course_pack import CoursePack, parse_packs
-from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, Pack, PackItem
+from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, OrderStep, Pack, PackItem, parts_of
 from src.domain.project_template import TemplateError
 from tests.support.invented_pack import FILES, MANIFEST, pack_files, replaced, under
 
@@ -55,6 +55,32 @@ def test_no_segment_of_a_line_is_lost():
 def test_the_words_right_after_the_id_are_the_text_though_they_look_like_a_field():
     items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", "- F02 · from toy to toy")).items)
     assert items["F02"].text == "from toy to toy" and items["F02"].fields == {"source": "toy book"}
+
+
+ORDER = """## 9. Order inside the half-level
+1. **Toy step one.** G01 (its toy form), F01–F02, FN001; H01 again. Builds
+   toward CD002, CD001. Reason: toy one comes
+   before CD004.
+
+2. Toy step two: S01, G77 → CD001 · reason: a toy reason
+3. Toy step three, G02
+- All along: G03 as it comes.
+## 10. Toy notes
+4. G04 is no step
+"""
+
+
+def test_the_order_inside_a_half_level_is_its_steps_with_what_each_teaches_and_why():
+    assert PACK.order == ()                                             # a pack whose files hold no such list
+    files = pack_files({"levels/a1plus.md": FILES["levels/a1plus.md"] + ORDER})
+    assert parsed(files).order == (
+        OrderStep("ST201", "A1+", "**Toy step one.** G01 (its toy form), F01–F02, FN001; H01 again. Builds toward CD002, "
+                                  "CD001.", ("G01", "F01", "F02", "FN001", "H01"), ("CD002", "CD001"),
+                  "toy one comes before CD004."),
+        OrderStep("ST202", "A1+", "Toy step two: S01, G77 → CD001", ("S01",), ("CD001",), "a toy reason"),
+        OrderStep("ST203", "A1+", "Toy step three, G02", ("G02",)),
+        OrderStep("ST200", "A1+", "All along: G03 as it comes.", ("G03",)))
+    assert [r["id"] for r in parts_of(parsed(files))["order-a1plus"]] == ["ST201", "ST202", "ST203", "ST200"]
 
 
 def test_line_ends_blanks_and_an_indented_line_change_nothing():

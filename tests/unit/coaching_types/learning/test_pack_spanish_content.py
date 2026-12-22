@@ -77,3 +77,16 @@ def test_the_registers_are_one_part_and_what_each_half_level_takes_from_them_ano
 def test_the_pack_sends_the_tutor_to_no_file_a_project_no_longer_has():
     gone = re.compile(r"\bjournal\b|\btargets\.md\b|\bprofile\.md\b|\blearner_record\b", re.IGNORECASE)
     assert [(name, found) for name, text in FILES.items() for found in gone.findall(text)] == []
+
+
+def test_the_order_of_each_half_level_is_read_whole_and_teaches_every_item_of_it():
+    """The lesson takes its grammar from the order, so an item no step teaches would never be taught. The exceptions are
+    the shipped text's own, for its next version."""
+    assert Counter(step.half for step in SPANISH.order) == {
+        "A1": 7, "A1+": 9, "A2": 10, "A2+": 10, "B1": 10, "B1+": 7, "B2": 6}
+    taught = {item for step in SPANISH.order for item in step.items}
+    assert {item.id for item in SPANISH.items if not item.retired} - taught == {"F26", "F67"}
+    assert [step.id for step in SPANISH.order if not step.items] == []
+    place = {record.id: HALVES.index(record.half) for record in (*SPANISH.items, *SPANISH.can_dos)}
+    assert [(step.id, can_do) for step in SPANISH.order for can_do in step.can_dos
+            if place[can_do] != HALVES.index(step.half)] == []

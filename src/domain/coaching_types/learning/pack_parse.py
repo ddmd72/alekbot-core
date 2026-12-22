@@ -9,7 +9,7 @@ reference to an id the pack does not have, which only reads worse, is a test's t
 |---|---|
 | `pack.yaml` | `code`, `version`, `names`, `layers: {<layer>: {languages: [...], file: l1/<name>.md}}` |
 | `course_map.md` | the course items, full lines: `- G30 · <text> · <field>: <value> · …` |
-| `levels/<half>.md`, seven files | can-dos (item shape), the items this half-level teaches (`- G30 · <short name>`), and what it takes from the lists (`- FN001: …`) |
+| `levels/<half>.md`, seven files | can-dos (item shape), the items this half-level teaches (`- G30 · <short name>`), and what it takes from the lists (`- FN001: …`); the order it is taught in (below) |
 | `registers.md` | the lists: `- FN001: …`, a function group as `- FG1: …` |
 | `l1/<name>.md`, one per layer | the typical transfer errors, item shape |
 | `checks.md` | the check tasks, item shape |
@@ -19,6 +19,12 @@ reference to an id the pack does not have, which only reads worse, is a test's t
 with its line number, never skipped. Every other line is the tutor's text. In a record, ` · ` separates segments; a
 segment `<field>: <value>` is a field (and `appears A1`, `correct from A1`, `counts from B2`, `recognise from A1`,
 `from A2` without the colon, as the course map writes them); any other segment belongs to the one before it.
+
+**The order inside a half-level** is the numbered list under a level file's heading that ends in `Order inside the
+half-level`: one step per number, its lines joined. A step's words up to `Reason:` name what it teaches and what it
+builds toward: of the ids there, the can-dos (`CD`) are its can-dos and every other is its items, a range (`F01–F04`)
+being the pack's ids of that kind between its ends. A `- ` line there is what goes on along every step. It is the tutor's prose, so nothing in it is refused: a file without
+the list has no order, and an id the pack does not hold is left out (a test holds every shipped step to its pack).
 
 **What it refuses** (TemplateError naming the file, and the line where there is one):
 - a manifest with a missing or unknown key, a code that is not its folder's, a version that is no whole number from 1, a
@@ -41,12 +47,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, Final, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...project_template import TemplateError
 from .course_map import COURSE_MAP_FILE
 from .pack import (GRAMMAR, HALVES, PACK_ID, PHRASE, SOUND_PRODUCE, SOUND_RECOGNISE, CanDo, CheckTask, L1Error, Layer,
-                   ListEntry, Pack, PackItem, half_slug)
+                   ListEntry, OrderStep, Pack, PackItem, half_slug)
 
 PACK_FILE: Final[str] = "pack.yaml"
 REGISTERS, CHECKS, IDS_LOCK = "registers.md", "checks.md", "ids.lock"
@@ -72,6 +78,10 @@ _LEVEL = re.compile(r"[ABC][12]\+?")
 _CELL = re.compile(r"FG\d\.(?:A1|A2|B1|B2)")
 _PROMPT = re.compile(r"(?:^|;\s+)(p\d)\s+")
 _SEPARATOR = " · "
+_ORDER_HEADING = re.compile(r"#+ .*\bOrder inside the half-level")
+_STEP = re.compile(r"(?:(\d+)\.|-)\s+(\S.*)")
+_NAMED = re.compile(r"\b([A-Z]{1,3}\d{2,3}[a-z]?)\b(?:\s?[–-]\s?([A-Z]{1,3}\d{2,3}[a-z]?)\b)?")
+_REASON = re.compile(r"\breason:\s*", re.IGNORECASE)
 
 
 def _kind(id_: str) -> str:
@@ -209,6 +219,37 @@ def _ids(line: _Line, name: str, shape: "re.Pattern[str]") -> Tuple[str, ...]:
         if not shape.fullmatch(piece):
             raise line.refuse(f"{name}: {piece!r} is no id")
     return tuple(pieces)
+
+
+def _named(text: str, known: Iterable[str]) -> Tuple[str, ...]:
+    """The pack's ids `text` names, each once in its order; a range stands for the ids of its kind between its ends."""
+    ids = sorted(known)
+    found: List[str] = []
+    for first, last in _NAMED.findall(text):
+        found += [i for i in ids if _kind(i) == _kind(first) and first <= i <= last] if last else [first]
+    return tuple(i for i in dict.fromkeys(found) if i in ids)
+
+
+def _order(text: str, half: str, known: Iterable[str]) -> List[OrderStep]:
+    """A level file's order (module docstring)."""
+    steps: List[List[str]] = []
+    inside = False
+    for raw in map(str.strip, _rows(text)):
+        if raw.startswith("#"):
+            inside = _ORDER_HEADING.fullmatch(raw) is not None
+        elif inside and _STEP.fullmatch(raw):
+            steps.append([raw])
+        elif inside and steps and raw:
+            steps[-1].append(raw)
+    out: List[OrderStep] = []
+    for lines in steps:
+        found = _STEP.fullmatch(" ".join(lines))
+        assert found is not None        # each step starts as one
+        words, reason = [*_REASON.split(found.group(2), maxsplit=1), ""][:2]
+        ids = _named(words, known)
+        out.append(OrderStep(f"ST{HALVES.index(half) + 1}{int(found.group(1) or 0):02d}", half, words.strip(" ·"), tuple(i for i in ids if _kind(i) != "CD"),
+                             tuple(i for i in ids if _kind(i) == "CD"), reason.strip()))
+    return out
 
 
 def _can_do(line: _Line, half: str, skills: Tuple[str, ...]) -> CanDo:
@@ -354,5 +395,7 @@ def parse_pack(code: str, manifest: Any, files: Mapping[str, str], skills: Tuple
     errors = [_error(line, layer, items, full) for layer in layers for line in reader.only(layer.file, "XL")]
     checks = [_check_task(line) for line in reader.only(CHECKS, "CHK")]
     reader.locked()
+    known = {*items, *(c.id for c in can_dos), *(entry.id for entry in lists)}
+    order = [step for name, half in LEVEL_FILES.items() for step in _order(files[name], half, known)]
     return Pack(code, version, names, layers, tuple(items.values()), tuple(can_dos), tuple(errors), tuple(checks),
-                tuple(lists))
+                tuple(lists), tuple(order))
