@@ -2,18 +2,27 @@
 #
 # One line per stored name: `<namespace> <token>`, sorted, namespaces in the order below. Lines starting with `#` are
 # notes; blank lines are ignored. Namespaces:
-#   step, attribute, attribute_part, record_kind, span_kind, evidence_kind, source, origin, break_kind, due_kind,
-#   card, milestone;
-#   value:<field>          the values of each enumeration field;
-#   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line or a
-#                          record kind (generated from the vocabularies).
+#   collection, document   the Firestore collections and the fixed documents under them (§5.2.2);
+#   step, attribute, attribute_part (`<attribute>.<part>`), record_kind, span_kind, evidence_kind, source, origin,
+#   break_kind, due_kind, card, milestone;
+#   reserved:<what>        names kept for a deferred shape (the fitness-only break-kind fields, ruling 18);
+#   id_prefix:<owner>      the id prefix of a record kind or a list attribute's entries;
+#   key_shape:<key>        how a keyed document's key is shaped;
+#   value:<owner>.<field>  the values of each enumeration field with a fixed list (`<owner>.standing`: a belief's
+#                          standings; an attribute part's owner is `<attribute>.<part>`);
+#   field:<owner>          every typed field's name, where <owner> is an attribute, an evidence kind, a line, a
+#                          record kind, the envelope, a nested shape (`evidence.source`, `sitting.line`,
+#                          `sitting.amendment`) or a small document (`_claims`, `_mirror`)
+#                          (generated from `src/domain/coaching/names.py`, the records and the vocabularies).
 # A token may appear in two namespaces only with one meaning (the step `plan_check` and the attribute `plan_check`).
 # A type's names carry its package prefix (`<package>:<name>`); the kernel's have none. Ids from the concept (I1,
 # PP-1, R4, ...) never appear here: they are not stored.
 #
-# Lifecycle: P1 adds this scaffold with no names; P9 fills it from `src/domain/coaching/names.py` and the shipped
-# vocabularies and adds its test (`test_coaching_stored_names_frozen.py`); P18, the switch, freezes it. From P18 a
-# line may be added, and a changed or removed line fails: renaming a stored name is then a migration, never an edit.
+# Lifecycle: P1 added this scaffold with no names; P9 filled it from `src/domain/coaching/names.py` and the shipped
+# vocabularies (the kernel's: no type ships one before P16) with its test (`test_coaching_stored_names_frozen.py`);
+# P18, the switch, freezes it. Where the RFC is silent the names follow the kernel concept's step contracts and state
+# model (the milestones, the kernel attributes' typed fields). From P18 a line may be added, and a changed or removed
+# line fails: renaming a stored name is then a migration, never an edit.
 # Before P18 a change is a design correction. The run line is a log line and is not in this file.
 #
 # The client-day boundary (§5.4.1), since every record's `on` is stored for ever: `on` is the client day, the client's
@@ -21,3 +30,380 @@
 # every type). An instant before the cutoff belongs to the day before (a sitting at 01:30 is the previous day's). The
 # window start (`availability:window`) only says when the day run fires; it never moves the boundary. Every `on` comes
 # from `client_day(instant, zone, cutoff)` in `src/domain/coaching/client_day.py`.
+
+collection coaching_client_days
+collection coaching_code_contacts_in
+collection coaching_code_day_claims
+collection coaching_code_epochs
+collection coaching_code_findings
+collection coaching_code_pack_copies
+collection coaching_code_return_marks
+collection coaching_current
+collection coaching_evidence
+collection coaching_notes
+collection coaching_plans
+collection coaching_programme
+collection coaching_sittings
+collection coaching_values
+document _claims
+document _ids
+document _latest_evidence
+document _mirror
+document _pointer
+document root
+step check
+step client_message
+step finish
+step goals
+step intake
+step pause
+step plan
+step plan_check
+step plateau
+step restriction
+step return_end
+step return_entry
+step review
+step sitting
+step start
+step unit_end
+step unit_plan
+attribute agreed_dates
+attribute availability
+attribute bound_for
+attribute check_progress
+attribute direction
+attribute engagement
+attribute events
+attribute finding
+attribute frame
+attribute goals
+attribute ground_rules
+attribute how_coached
+attribute interests
+attribute last_replan
+attribute last_return
+attribute last_sitting
+attribute material
+attribute patterns
+attribute pauses
+attribute phase
+attribute plan_check
+attribute programme_plan
+attribute replan_trigger
+attribute requests
+attribute rhythm
+attribute self_view
+attribute setting
+attribute situations
+attribute span
+attribute time_outside
+attribute unit
+attribute unit_plan
+attribute unit_result
+attribute_part availability.daily_message
+attribute_part availability.limit
+attribute_part availability.sittings
+attribute_part availability.window
+record_kind contact_in
+record_kind day_claim
+record_kind epoch
+record_kind evidence
+record_kind note
+record_kind pack_copy
+record_kind plan
+record_kind plan_finding
+record_kind return_mark
+record_kind sitting
+record_kind value
+span_kind end
+span_kind pause
+source code
+source file_quote
+source role_agent
+source turn
+source turn_quote
+origin call
+origin chat
+origin fallback
+origin intake
+break_kind illness_or_loss
+break_kind ordinary
+due_kind date_passed
+due_kind plan_check_answers
+due_kind plan_check_failed
+due_kind plan_pending
+due_kind reintake
+due_kind replan
+due_kind return_check
+due_kind return_end
+due_kind return_entry
+due_kind review
+due_kind sitting_outcome_unknown
+due_kind type_step_pending
+due_kind unit_end_pending
+due_kind unit_plan_pending
+milestone after_reintake
+milestone first_plan
+milestone plateau_option
+milestone setting_change
+reserved:break_kind_field check_ons
+reserved:break_kind_field ends_on
+reserved:break_kind_field return
+id_prefix:agreed_dates date
+id_prefix:epoch epoch
+id_prefix:events evt
+id_prefix:evidence ev
+id_prefix:goals goal
+id_prefix:how_coached wish
+id_prefix:note note
+id_prefix:pack_copy pc
+id_prefix:pauses brk
+id_prefix:plan plan
+id_prefix:plan_finding find
+id_prefix:replan_trigger trig
+id_prefix:situations situ
+id_prefix:value val
+key_shape:client_day <user_id>:<yyyy-mm-dd>
+key_shape:contact_in <yyyy-mm-dd>:<origin>
+key_shape:day_claim <yyyy-mm-dd>
+key_shape:entry_id <attribute prefix>-<n>
+key_shape:keyed_open <attribute>/keys/<key>
+key_shape:pack_copy_part <pack copy id>/parts/<part>
+key_shape:record_id <prefix>-<n>
+key_shape:return_mark brk-<n>
+key_shape:return_mark silence:<yyyy-mm-dd>
+key_shape:return_mark sittings:<yyyy-mm-dd>
+key_shape:sitting <yyyy-mm-dd>:<box>:<seq>
+value:availability.daily_message.value lighter
+value:availability.daily_message.value off
+value:availability.daily_message.value on
+value:availability.sittings.value friday
+value:availability.sittings.value monday
+value:availability.sittings.value saturday
+value:availability.sittings.value sunday
+value:availability.sittings.value thursday
+value:availability.sittings.value tuesday
+value:availability.sittings.value wednesday
+value:check_progress.value gained
+value:check_progress.value no_gain
+value:check_progress.value not_counted
+value:day_claim.state claimed
+value:day_claim.state released
+value:day_claim.state sent
+value:day_claim.state started
+value:envelope.actor coach_turn
+value:envelope.actor code
+value:envelope.actor role_agent
+value:envelope.by engine
+value:envelope.flags fallback_open
+value:envelope.flags uncited_conclusion
+value:envelope.flags yes_kept_partial
+value:finding.status accepted
+value:finding.status rejected
+value:goals.outcome dropped
+value:goals.outcome open
+value:goals.outcome past
+value:goals.outcome reached
+value:last_replan.mode review
+value:last_replan.mode triggered
+value:pack_copy.serves start
+value:patterns.standing confirmed
+value:patterns.standing provisional
+value:pauses.contact do_not_write
+value:pauses.contact may_write
+value:pauses.contact unsaid
+value:pauses.practice a_little
+value:pauses.practice none
+value:pauses.span_kind end
+value:pauses.span_kind pause
+value:plan.plan_kind programme_plan
+value:plan.plan_kind unit_plan
+value:plan_check.status answered
+value:plan_check.status failed
+value:plan_check.status findings_in
+value:plan_check.status pending
+value:plan_check.status retry
+value:sitting.closed_by day_end
+value:sitting.closed_by pause
+value:sitting.line trial
+value:sitting.outcome done
+value:sitting.outcome partial
+value:sitting.outcome unknown
+value:sitting.status closed
+value:sitting.status open
+value:source.modality spoken
+value:source.modality typed
+value:unit_result.result met
+value:unit_result.result not_met
+value:unit_result.result unscored
+value:value.standing not_shown
+value:value.standing provisional
+value:value.status ended
+value:value.status open
+value:value.status taken
+field:_claims last_claimed_on
+field:_mirror day
+field:_mirror generation
+field:_mirror mode
+field:agreed_dates moved_from
+field:agreed_dates moved_to
+field:availability.daily_message value
+field:availability.limit value
+field:availability.sittings value
+field:availability.window value
+field:bound_for value
+field:check_progress value
+field:client_day sent
+field:contact_in day
+field:contact_in origin
+field:contact_in turn_id
+field:day_claim attempt
+field:day_claim day
+field:day_claim state
+field:day_claim task
+field:direction text
+field:engagement text
+field:envelope actor
+field:envelope at
+field:envelope by
+field:envelope flags
+field:envelope form_version
+field:envelope id
+field:envelope kind
+field:envelope on
+field:envelope turn
+field:envelope why
+field:envelope.turn attempt
+field:envelope.turn generation
+field:envelope.turn id
+field:envelope.turn seq
+field:epoch opened_by
+field:events date
+field:events outcome
+field:events text
+field:evidence about
+field:evidence answer_text
+field:evidence asked_text
+field:evidence evidence_kind
+field:evidence fields
+field:evidence note
+field:evidence source
+field:evidence.source file
+field:evidence.source kind
+field:evidence.source modality
+field:evidence.source span
+field:evidence.source turn_ids
+field:finding status
+field:frame value
+field:goals date
+field:goals outcome
+field:goals priority
+field:goals success
+field:goals what
+field:ground_rules text
+field:how_coached text
+field:interests text
+field:last_replan changed
+field:last_replan mode
+field:last_replan option
+field:last_replan triggers
+field:last_return conclusion
+field:last_return entry
+field:last_return exit
+field:last_sitting text
+field:material text
+field:note about
+field:note text
+field:note topic
+field:pack_copy pack
+field:pack_copy pack_version
+field:pack_copy parts
+field:pack_copy serves
+field:patterns text
+field:pauses break_kind
+field:pauses contact
+field:pauses ended_on
+field:pauses practice
+field:pauses resumes_on
+field:pauses span_kind
+field:pauses start
+field:phase value
+field:plan cites
+field:plan derived_from
+field:plan for
+field:plan outline
+field:plan plan_kind
+field:plan text
+field:plan version
+field:plan_check failures
+field:plan_check plan
+field:plan_check status
+field:plan_check version
+field:plan_finding criterion
+field:plan_finding milestone
+field:plan_finding part
+field:plan_finding plan
+field:plan_finding text
+field:plan_finding version
+field:programme_plan plan
+field:programme_plan version
+field:replan_trigger text
+field:requests text
+field:return_mark band
+field:return_mark days_away
+field:return_mark entry
+field:rhythm text
+field:root created_at
+field:root form_version
+field:root package
+field:root start_on
+field:self_view text
+field:setting value
+field:sitting amendments
+field:sitting box
+field:sitting closed_at
+field:sitting closed_by
+field:sitting line
+field:sitting opened_at
+field:sitting origin
+field:sitting outcome
+field:sitting performed_on
+field:sitting record
+field:sitting recorded_on
+field:sitting seq
+field:sitting status
+field:sitting.amendment actor
+field:sitting.amendment at
+field:sitting.amendment on
+field:sitting.amendment record
+field:sitting.amendment why
+field:sitting.line attempt
+field:sitting.line line
+field:sitting.line plan
+field:sitting.line unit
+field:sitting.line version
+field:situations date
+field:situations outcome
+field:situations text
+field:span text
+field:time_outside text
+field:unit attempt
+field:unit id
+field:unit kind
+field:unit lineage
+field:unit_plan plan
+field:unit_plan under_check
+field:unit_plan version
+field:unit_result attempt
+field:unit_result part
+field:unit_result result
+field:unit_result unit
+field:value attribute
+field:value cites
+field:value epoch
+field:value fields
+field:value key
+field:value standing
+field:value status
+field:value supersedes
