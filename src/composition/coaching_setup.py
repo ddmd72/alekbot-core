@@ -158,13 +158,9 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
     async def replay(user_id: str, slug: str, package: str) -> None:
         await dispatch.replay(store, user_id, slug, package)
 
-    async def on_spans(run: CoachingRun) -> None:
-        if mirror is not None:
-            await mirror.after_spans(run.user_id, run.slug, run.package, run.day(
-                registry.entry(run.package).switches.day_cutoff_hour))
-
     timed = {"clock": clock} if clock is not None else {}
-    writes = CoachingWriteService(store, registry, dispatch.dispatch, on_spans=on_spans if mirror else None, **timed)
+    on_spans = _mirror_after_spans(mirror, registry) if mirror is not None else None
+    writes = CoachingWriteService(store, registry, dispatch.dispatch, on_spans=on_spans, **timed)
     sittings = SittingService(store, registry, replay, **timed)
     read = (reader or ProgrammeReader(store, registry, services)).read
     contact = ContactService(store, **timed)
@@ -172,6 +168,16 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                            make_coaching_handler, read, writes.recorded, contact=contact.record,
                            mirror=mirror.mirror if mirror else None, **timed).hooks()
     return CoachingKernel(hooks=hooks, settle=sittings.settle, mirror=mirror)
+
+
+def _mirror_after_spans(mirror: StatusMirror,
+                        registry: CoachingRegistry) -> Callable[[CoachingRun], Awaitable[None]]:
+    """The write service's `on_spans`: the status of the run's client day mirrored after a span write."""
+    async def on_spans(run: CoachingRun) -> None:
+        await mirror.after_spans(run.user_id, run.slug, run.package,
+                                 run.day(registry.entry(run.package).switches.day_cutoff_hour))
+
+    return on_spans
 
 
 def coaching_run_hooks(registry: CoachingRegistry, store: CoachingStorePort,
