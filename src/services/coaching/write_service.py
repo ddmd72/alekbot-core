@@ -54,6 +54,7 @@ from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .write_reads import WriteReads
 
+STALE_ATTEMPTS = 3                  # a plan or `set programme_plan` whose plan check changed after its read (§9)
 AfterWrite = Callable[[str, Tuple[Any, ...]], Awaitable[None]]
 OnSpans = Callable[[CoachingRun], Awaitable[None]]
 TURNS_KEPT = 256
@@ -132,29 +133,41 @@ class CoachingWriteService:
     async def _item(self, run: CoachingRun, item: WriteItem, ctx: WriteContext, steps: Tuple[str, ...],
                     counts: List[int]) -> Tuple[ItemAnswer, Optional[Label], bool]:
         op = item.op.value if item.op is not None else "?"
-        try:
-            pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
-        except Exception as e:
-            logger.error("[CoachingWrite] %s:%s item %d (%s) not read: %s: %s", run.user_id[:8], run.slug,
-                         item.index, op, type(e).__name__, e, exc_info=True)
-            return ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True), None, True
-        ctx = replace(ctx, pre=pre)
-        prepared = prepare(item, ctx)
-        if isinstance(prepared, str):
-            return ItemAnswer(item.index, op, texts.item_refused(prepared), refused=True), None, False
-        problem = self._envelope_problem(run, item, ctx, steps)
-        if problem:
-            return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
-        kept = await self._kept(run, prepared)
-        if kept is not None:
-            return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False
-        try:
-            committed = await self._store.commit(run.user_id, run.slug, prepared.names, self._guarded(prepared, steps))
-        except Exception as e:
-            logger.error("[CoachingWrite] %s:%s item %d (%s) not written: %s: %s", run.user_id[:8], run.slug,
-                         item.index, op, type(e).__name__, e, exc_info=True)
-            return ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True), None, True
-        applied: Applied = committed.answer
+        stale: Optional[Applied] = None
+        for attempt in range(STALE_ATTEMPTS):
+            if attempt:                 # the plan check changed after the read: read and commit again, a new instant
+                ctx = replace(ctx, at=self._instant())
+            try:
+                pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
+            except Exception as e:
+                logger.error("[CoachingWrite] %s:%s item %d (%s) not read: %s: %s", run.user_id[:8], run.slug,
+                             item.index, op, type(e).__name__, e, exc_info=True)
+                text = stale.text if stale is not None else texts.item_refused(texts.STORE_FAILED)
+                return ItemAnswer(item.index, op, text, refused=True), None, True
+            ctx = replace(ctx, pre=pre)
+            got = prepare(item, ctx)
+            if isinstance(got, str):
+                return ItemAnswer(item.index, op, texts.item_refused(got), refused=True), None, False
+            prepared = got
+            problem = self._envelope_problem(run, item, ctx, steps)
+            if problem:
+                return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
+            kept = await self._kept(run, prepared)
+            if kept is not None:
+                return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False
+            try:
+                committed = await self._store.commit(run.user_id, run.slug, prepared.names,
+                                                     self._guarded(prepared, steps))
+            except Exception as e:
+                logger.error("[CoachingWrite] %s:%s item %d (%s) not written: %s: %s", run.user_id[:8], run.slug,
+                             item.index, op, type(e).__name__, e, exc_info=True)
+                return ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True), None, True
+            applied: Applied = committed.answer
+            if not applied.stale:
+                break
+            stale = applied
+            logger.info("[CoachingWrite] %s:%s item %d (%s): the plan check changed after its read (attempt %d)",
+                        run.user_id[:8], run.slug, item.index, op, attempt + 1)
         if applied.refused:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False
         await self._keep(run, prepared, applied)

@@ -86,10 +86,11 @@ _KNOWN_FIELDS = {
     LAST_RETURN: (FieldSpec("entry"), FieldSpec("conclusion"),
                   FieldSpec("exit", FieldKind.ENUM, values_from=FROM_STEPS)),   # P11 checks the exit is a step
     PAUSES: _SPAN_FIELDS,
-    # the plan and version under check (versions count per plan), the milestone it is checked at (the checker's input
-    # and the plan kind it gates follow from it, §5.3.6; P14) and the checker's failures in a row (X11)
+    # the plan and version under check (versions count per plan), the milestone it is checked at (the plan kind it
+    # gates follows from it, §5.3.6; P14), the other milestones that held at the save, when any (a type's milestone
+    # fires once it begins to hold; the checker reads every one's inputs) and the checker's failures in a row (X11)
     PLAN_CHECK_ATTR: (FieldSpec("status", FieldKind.ENUM, _values(PlanCheckStatus)), FieldSpec("plan"),
-                      FieldSpec("version", FieldKind.INTEGER), FieldSpec("milestone"),
+                      FieldSpec("version", FieldKind.INTEGER), FieldSpec("milestone"), FieldSpec("held", FieldKind.IDS),
                       FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
 }

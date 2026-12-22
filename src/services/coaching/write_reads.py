@@ -2,14 +2,19 @@
 (queries, a plan record, a type predicate over the projection) made once per item, before `prepare`, and handed to
 the write ops as `write_ops.PreRead`. Every read is made only for an item that needs it:
 
-- **the plan check** (a `plan`, a `set programme_plan`, a `set finding`): the `plan_check` document, and the findings
-  of client days from its cycle's start on (`records_on(plan_finding)`) naming its plan and version; the check's value
-  id goes with them, and the commit refuses a coming into force whose check changed in between;
+- **the plan check** (a `plan`, a `set programme_plan`, a `set finding`): the `plan_check` document (its value's id
+  goes with the read: the commit answers `stale` when it changed in between, and the service reads again), the history
+  of `plan_check` with each programme plan's `for` (`CheckLog`), and the findings of client days from the oldest
+  candidate's pending on (`records_on(plan_finding)`) naming a candidate's plan and version: the check in force, the
+  latest check of each scope, and the checks of the version named and the one it derives from;
+- **the setting's change** (a programme `plan`): the history of `setting`, the latest record whose value differs from
+  the one before it;
 - **the type milestones** (a `plan` of a kind a type milestone checks): the projection of the non-keyed attributes,
   as `Facts` with no type facts, and each such milestone's `when` (a predicate that raises counts as not holding, logged);
 - **the saved plan** (a `set programme_plan`): the programme plan versions, the one named by id;
-- **references by name** (`cites`, `about`; `references.py`): the projection of the attributes named, and the client
-  day's sittings for `sitting:today`; a name that resolves to nothing is counted (`unresolved`);
+- **references by name** (`cites`, `about`; `references.py`): the projection of the attributes named, the client
+  day's sittings for `sitting:today`, and for a plan line the programme plan and unit plan in force, the unit and the
+  frame, and the saved versions; a name that resolves to nothing is counted (`unresolved`);
 - **the gate windows** (a `set unit_result`): the unit attempt in force, from the log of `unit` and `unit_result`, and
   its evidence by the type's `page_by`.
 
@@ -26,18 +31,41 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import (FINDING, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_RESULT, PlanKind,
-                                      RecordKind)
+from ...domain.coaching.names import (FINDING, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT, UNIT_PLAN_ATTR,
+                                      UNIT_RESULT, PlanCheckStatus, PlanKind, RecordKind)
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
-from ...domain.coaching.plan_check import check_state
+from ...domain.coaching.plan_check import FIRST_PLAN, CheckLog, Triggers, milestone_kind
 from ...domain.coaching.projection import DocName
-from ...domain.coaching.records import PlanFinding, ValueRecord
-from ...domain.coaching.references import latest_sitting, parse_reference, resolved
+from ...domain.coaching.records import PlanFinding, PlanRecord, ValueRecord
+from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
 from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+
+
+def _named(plans: Tuple[PlanRecord, ...], args: Mapping[str, Any]) -> Optional[PlanRecord]:
+    """The saved programme plan a `set programme_plan` names by id."""
+    fields = args.get("fields") if isinstance(args.get("fields"), dict) else None
+    named = str((fields or {}).get("plan") or args.get("value") or "").strip()
+    return next((p for p in plans if named and p.envelope.id == named), None)
+
+
+def _candidates(log: CheckLog, d: TypeDescriptor, check_id: Optional[str],
+                named: Tuple[Optional[str], Optional[str]]) -> Dict[str, Any]:
+    """The checks whose findings an item may meet, each plan with its checked version: the check in force, the latest
+    pending of each scope, and the checks of the plans `named` (the version and the one it derives from)."""
+    scopes: Dict[Tuple[Optional[str], Any], str] = {}
+    for r in log.pendings():
+        first = r.fields.get("milestone") == FIRST_PLAN
+        scopes[(milestone_kind(d, str(r.fields.get("milestone") or "")), log.frame(r) if first else None)] = \
+            str(r.fields.get("plan") or "")
+    current = log.record(check_id)
+    wanted = set(scopes.values()) | {p for p in named if p} | (
+        {str(current.fields.get("plan") or "")} if current is not None else set())
+    return {str(r.fields.get("plan")): r.fields.get("version") for r in log.pendings()
+            if r.fields.get("plan") in wanted and r.fields.get("status") == PlanCheckStatus.PENDING.value}
 
 
 def _names(raw: Any) -> Tuple[str, ...]:
@@ -56,12 +84,21 @@ class WriteReads:
         attribute = str(args.get("attribute") or "").strip()
         setting = item.op is Op.SET
         found: Dict[str, Any] = {}
-        if item.op is Op.PLAN or (setting and attribute in (PROGRAMME_PLAN, FINDING)):
-            found["findings"], found["check_id"] = await self._check(run)
-        if item.op is Op.PLAN:
-            found["holding"] = await self._holding(run, descriptor, str(args.get("kind") or "").strip(), day)
+        planning = item.op is Op.PLAN or (setting and attribute == PROGRAMME_PLAN)
+        kind = str(args.get("kind") or "").strip() if item.op is Op.PLAN else PROGRAMME_PLAN
+        plans = (await self._store.plan_versions(run.user_id, run.slug, PlanKind.PROGRAMME_PLAN)).records \
+            if planning else ()
         if setting and attribute == PROGRAMME_PLAN:
-            found["plan"] = await self._plan(run, args)
+            found["plan"] = _named(plans, args)
+        if planning or (setting and attribute == FINDING):
+            named = found.get("plan")
+            derived = (named.derived_from if named is not None
+                       else str(args.get("derived_from") or "").strip() if item.op is Op.PLAN else None)
+            found.update(await self._check(run, descriptor, plans, (named.envelope.id if named else None, derived)))
+        if item.op is Op.PLAN:
+            found["holding"] = await self._holding(run, descriptor, kind, day)
+            if kind == PROGRAMME_PLAN:
+                found["triggers"] = Triggers(await self._setting_changed(run))
         if setting and attribute == UNIT_RESULT:
             found["windows"] = await self._windows(run, descriptor)
         refs, unresolved = await self._refs(run, item, descriptor, day)
@@ -69,16 +106,32 @@ class WriteReads:
 
     # ------------------------------------------------------------------------- the plan check
 
-    async def _check(self, run: CoachingRun) -> Tuple[Tuple[PlanFinding, ...], Optional[str]]:
+    async def _check(self, run: CoachingRun, d: TypeDescriptor, plans: Tuple[PlanRecord, ...],
+                     named: Tuple[Optional[str], Optional[str]]) -> Dict[str, Any]:
         read = await self._store.read_projection(run.user_id, run.slug, (PLAN_CHECK_ATTR,))
-        doc = read.docs.get(DocName(PLAN_CHECK_ATTR))
-        check = check_state(doc) if doc is not None else None
-        if check is None or check.value is None or check.since is None:
-            return (), None
-        page = await self._store.records_on(run.user_id, run.slug, RecordKind.PLAN_FINDING, check.since[0])
-        findings = tuple(r for r in page.records if isinstance(r, PlanFinding)
-                         and r.plan == check.plan and r.version == check.version)
-        return findings, check.value.envelope.id
+        value = read.docs[DocName(PLAN_CHECK_ATTR)].value()
+        history = (await self._store.history(run.user_id, run.slug, PLAN_CHECK_ATTR)).records
+        records = tuple(r for r in reversed(history) if isinstance(r, ValueRecord))
+        log = CheckLog(records, {p.envelope.id: p.for_ for p in plans})
+        check_id = value.envelope.id if value is not None else None
+        candidates = _candidates(log, d, check_id, named)
+        if not candidates:
+            return {"checks": log, "check_id": check_id}
+        since = min(r.envelope.on for r in log.pendings() if r.fields.get("plan") in candidates)
+        page = await self._store.records_on(run.user_id, run.slug, RecordKind.PLAN_FINDING, since)
+        versions = {(p, v) for p, v in candidates.items()}
+        findings = tuple(r for r in page.records if isinstance(r, PlanFinding) and (r.plan, r.version) in versions)
+        return {"checks": log, "check_id": check_id, "findings": findings}
+
+    async def _setting_changed(self, run: CoachingRun) -> Optional[Tuple[date, Any]]:
+        history = (await self._store.history(run.user_id, run.slug, SETTING)).records
+        changed, before = None, None
+        for record in reversed(history):
+            fields = dict(record.fields) if isinstance(record, ValueRecord) else None
+            if fields != before:
+                changed = (record.envelope.on, record.envelope.at)
+            before = fields
+        return changed
 
     async def _holding(self, run: CoachingRun, d: TypeDescriptor, kind: str, day: date) -> Tuple[str, ...]:
         declared = tuple(m for m in d.steps.milestones if m.checks == kind)
@@ -101,14 +154,6 @@ class WriteReads:
                 logger.error("[CoachingWrite] %s:%s milestone %s not evaluated: %s: %s", run.user_id[:8], run.slug,
                              milestone.id, type(e).__name__, e)
         return tuple(holding)
-
-    async def _plan(self, run: CoachingRun, args: Mapping[str, Any]) -> Any:
-        fields = args.get("fields") if isinstance(args.get("fields"), dict) else None
-        named = str((fields or {}).get("plan") or args.get("value") or "").strip()
-        if not named:
-            return None
-        page = await self._store.plan_versions(run.user_id, run.slug, PlanKind.PROGRAMME_PLAN)
-        return next((p for p in page.records if p.envelope.id == named), None)
 
     async def _windows(self, run: CoachingRun, d: TypeDescriptor) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
         units = (await self._store.history(run.user_id, run.slug, UNIT)).records
@@ -151,4 +196,34 @@ class WriteReads:
                     sittings, day, ()))
                 if sitting is not None:
                     refs[ref.text] = resolved(ref.text, sitting.envelope.id)
+        lines = [r for r in parsed if r.unit]
+        if lines:
+            refs.update(await self._lines(run, lines))
         return refs, sum(1 for r in parsed if r.text not in refs)
+
+    async def _lines(self, run: CoachingRun, lines: List[Reference]) -> Dict[str, str]:
+        """The plan lines named (`references.unit_line`): against the programme plan in force, else the newest saved
+        one for the frame in force (PP-34); a line against its unit's plan in force, else the unit's newest saved."""
+        read = await self._store.read_projection(run.user_id, run.slug, (PROGRAMME_PLAN, UNIT_PLAN_ATTR, UNIT, FRAME))
+        plans = (await self._store.plan_versions(run.user_id, run.slug)).records
+        by_id = {p.envelope.id: p for p in plans}
+
+        def in_force(name: str) -> Optional[PlanRecord]:
+            value = read.docs[DocName(name)].value()
+            return by_id.get(str(value.fields.get("plan") or "")) if value is not None else None
+
+        def newest(kind: str, for_: Any) -> Optional[PlanRecord]:
+            return max((p for p in plans if p.plan_kind == kind and p.for_ == for_), key=lambda p: p.version,
+                       default=None)
+
+        frame = read.docs[DocName(FRAME)].value()
+        programme = in_force(PROGRAMME_PLAN) or newest(PROGRAMME_PLAN, frame.fields.get("value") if frame else None)
+        unit_plan = in_force(UNIT_PLAN_ATTR)
+        found: Dict[str, str] = {}
+        for ref in lines:
+            own = unit_plan if unit_plan is not None and unit_plan.for_ == ref.unit else newest(
+                PlanKind.UNIT_PLAN.value, ref.unit)
+            stored = unit_line(ref, programme, own, read.docs[DocName(UNIT)].value())
+            if stored is not None:
+                found[ref.text] = stored
+        return found

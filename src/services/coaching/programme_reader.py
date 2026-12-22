@@ -8,8 +8,8 @@ from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
 of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
 section, the evidence of the checklists' kinds since the earliest window of a step at work; while a plan check is in
-force (P14), its findings (`records_on(plan_finding)` from its cycle's start) and their answer documents, and
-plan_check's exit computed over them (`plan_check.answered_exit`, handed in under `every_entry_path(finding)`).
+force and its cycle open (P14), its findings (`records_on(plan_finding)` from its cycle's start) and their answer
+documents, and plan_check's exit computed over them (once the cycle closed, the version in force is the exit) (`plan_check.answered_exit`, handed in under `every_entry_path(finding)`).
 Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
 
 Public interface:
@@ -80,7 +80,7 @@ class ProgrammeReader:
         facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, sittings=today, spans=spans)
         facts = await self._with_type_facts(facts, package, day, user_id, slug)
-        check = await self._check(user_id, slug, read.docs[DocName(PLAN_CHECK_ATTR)])   # an absent one is empty
+        check = await self._check(user_id, slug, read.docs[DocName(PLAN_CHECK_ATTR)], d, facts)
         if check is not None:
             kind = milestone_kind(d, check.milestone)
             exit_ = answered_exit(check, d, facts.value(kind) if kind else None)
@@ -123,11 +123,17 @@ class ProgrammeReader:
         """The next line (id and fields) while a unit is in progress (`next_line.next_line`)."""
         return await next_line(self._store, user_id, slug, facts, pointer)
 
-    async def _check(self, user_id: str, slug: str, doc: ProjectionDoc) -> Optional[CheckState]:
-        """The plan check in force with its findings and their answers, or None while no check was written."""
-        bare = check_state(doc)
+    async def _check(self, user_id: str, slug: str, doc: ProjectionDoc, d: TypeDescriptor,
+                     facts: Facts) -> Optional[CheckState]:
+        """The plan check in force with its findings and their answers, or None while no check was written; once its
+        cycle closed (a version of its kind in force since its start), the check alone: its exit is that version."""
+        bare = check_state(doc)         # an absent document is empty
         if bare.value is None or bare.since is None:
             return None
+        kind = milestone_kind(d, bare.milestone)
+        in_force = facts.value(kind) if kind else None
+        if in_force is not None and (in_force.envelope.on, in_force.envelope.at) > bare.since:
+            return bare
         page = await self._store.records_on(user_id, slug, RecordKind.PLAN_FINDING, bare.since[0])
         findings = tuple(f for f in page.records if isinstance(f, PlanFinding)
                          and f.plan == bare.plan and f.version == bare.version)

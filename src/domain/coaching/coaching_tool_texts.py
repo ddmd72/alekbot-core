@@ -306,6 +306,19 @@ def check_pending_tail(milestone: str) -> str:
             f"it comes into force once each is answered and the accepted ones are cited")
 
 
+def set_kept(attribute: str, plan: str, reason: str) -> str:
+    return f"{attribute}: {plan} is kept, not in force: {reason}"
+
+
+def replan_trigger_text(plan: str, checked: str) -> str:
+    return (f"the programme plan {plan} came into force in place of {checked}, the version the unit in force was "
+            f"planned under, so the unit is planned again against {plan}")
+
+
+def replan_tail(entry: str) -> str:
+    return f"; a re-plan trigger is open ({entry}): the unit was planned under another version"
+
+
 def mark_ended_tail(unit_plan: str) -> str:
     return f"; the unit plan in force ({unit_plan}) runs under it now, no longer under check"
 
