@@ -1469,10 +1469,12 @@ async def test_the_status_has_one_mode_sentence_per_case(world):
 
 def _with_tutor(world):
     from src.adapters.firestore_user_repo import FirestoreUserRepository
+    from src.composition.coaching_setup import learning_lifecycle
     from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
     users = FirestoreUserRepository(world.db, SimpleNamespace(domain_users_collection="eval_users",
                                                               is_production=False), None)
-    world.service._tutor_binding = TutorBindingService(users)
+    # The binding a close releases reaches the service as Learning's part of hook 5, as composition wires it (P8).
+    world.service._lifecycle = learning_lifecycle(TutorBindingService(users))
     return users
 
 
@@ -1481,7 +1483,8 @@ async def test_a_close_releases_the_tutor_binding_that_names_the_project_and_no_
     users = _with_tutor(world)
     await users.create_user(UserProfile(user_id="u1", account_id="a1", display_name="Learner", email="learner@example.com"))
     await world.existing(bound_channel=P2)
-    tutor = world.service._tutor_binding
+    from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
+    tutor = TutorBindingService(users)      # the binding's own reads, over the same user records
     await tutor.bind("u1", "palavras")
     assert (await world.service.close_project("u1", SLUG, "reached", channel_id=P2)).done
     assert await tutor.bound_project("u1") == "palavras"          # bound elsewhere: this close leaves it
