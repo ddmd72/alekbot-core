@@ -46,12 +46,14 @@ from google.cloud.firestore_v1.vector import Vector
 
 from ..config.environment import EnvironmentConfig
 from ..domain.drive_index import DriveIndexStoreUnavailable
+from ..domain.exceptions import StoreContentionError
 from ..domain.drive_note import (
     VERSIONS_SUBCOLLECTION, BoundBy, DriveNote, DriveNoteConflict, DriveNoteVersion, NoteSnapshot, NoteState,
     EraseResult, erase_stub, indexer_writer, note_doc_id,
 )
 from ..ports.drive_note_repository import DriveNoteRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 IN_VALUES_MAX = 30                     # Firestore's limit on the values of one array-contains-any
 TRANSACTION_WRITES_MAX = 500           # Firestore's limit on the writes of one transaction or batch
@@ -208,7 +210,6 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
         data = {**note_to_doc(note), "revision": note.revision + 1, "updated_at": firestore.SERVER_TIMESTAMP}
         version_data = version_to_doc(version)
 
-        @firestore.async_transactional
         async def _write(transaction: Any) -> None:
             # Reads first (Firestore's transaction rule): the parent and the version to close.
             snap = await ref.get(transaction=transaction)
@@ -227,7 +228,7 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
             transaction.set(new_ref, version_data)
             transaction.set(ref, data)
 
-        await _run(_write, self._db.transaction(), note.note_id)
+        await _run(_write, self._db, note.note_id)
 
     # -- the tick and the deleted-files search -----------------------------------------------------------------------
 
@@ -284,7 +285,6 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
         bumps `revision` and `updated_at` and stamps `last_writer` = indexer (lifecycle writes are the tick's)."""
         ref = self._ref(user_id, note_id)
 
-        @firestore.async_transactional
         async def _update(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             stored = snap.to_dict() if snap.exists else None
@@ -298,7 +298,7 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
                                      "updated_at": firestore.SERVER_TIMESTAMP})
             return True
 
-        return bool(await _run(_update, self._db.transaction(), note_id))
+        return bool(await _run(_update, self._db, note_id))
 
     async def archive(self, user_id: str, note_id: str, *, archived_at: datetime, last_seen_at: Optional[datetime],
                       snapshot: Optional[NoteSnapshot] = None) -> bool:
@@ -362,7 +362,6 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
                     batch.delete(self._version_ref(user_id, note_id, v))
                 await batch.commit()
 
-            @firestore.async_transactional
             async def _stub(transaction: Any) -> Optional[bool]:
                 fresh = await ref.get(transaction=transaction)
                 data = fresh.to_dict() if fresh.exists else None
@@ -377,7 +376,7 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
                                       "updated_at": firestore.SERVER_TIMESTAMP})
                 return True
 
-            done = await _run(_stub, self._db.transaction(), note_id)
+            done = await _run(_stub, self._db, note_id)
             if done is not None:
                 return bool(done)
         logger.warning(f"[DriveNote] erase of {note_id} kept moving under concurrent writes; refused")
@@ -407,7 +406,6 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
     async def delete_stub(self, user_id: str, note_id: str) -> bool:
         ref = self._ref(user_id, note_id)
 
-        @firestore.async_transactional
         async def _delete(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             data = snap.to_dict() if snap.exists else None
@@ -416,20 +414,17 @@ class FirestoreDriveNoteRepository(DriveNoteRepository):
             transaction.delete(ref)
             return True
 
-        return bool(await _run(_delete, self._db.transaction(), note_id))
+        return bool(await _run(_delete, self._db, note_id))
 
 
-async def _run(function: Callable[[Any], Awaitable[Any]], transaction: Any, note_id: str) -> Any:
-    """Run a transactional function. When contention outlasts Firestore's own retries the client raises a plain
-    ValueError ("Failed to commit transaction in N attempts") from the last Aborted: that, and only that, is a conflict
-    for the caller. Any other ValueError (a pydantic ValidationError from a corrupt document, a client misuse) keeps
-    its own type."""
+async def _run(function: Callable[[Any], Awaitable[Any]], db: Any, note_id: str) -> Any:
+    """Run a transactional function through `run_transaction` (contention is retried in bounded rounds). When
+    contention outlasts them the caller gets `StoreContentionError`: for this store that, and only that, is a conflict
+    (`DriveNoteConflict`). Any other error (a ValueError from a corrupt document, a client misuse) keeps its own type."""
     try:
-        return await function(transaction)
-    except ValueError as exc:
-        if not isinstance(exc.__cause__, Aborted):
-            raise
-        logger.warning(f"[DriveNote] transaction on {note_id} gave up under contention: {exc}")
+        return await run_transaction(db, function, what="drive note")
+    except StoreContentionError as exc:
+        logger.warning(f"[DriveNote] transaction on {note_id} gave up under contention")
         raise DriveNoteConflict(f"note {note_id}: contention outlasted the transaction's retries") from exc
 
 

@@ -9,7 +9,7 @@ from google.cloud.firestore_v1.vector import Vector
 from google.cloud.firestore_v1.base_vector_query import DistanceMeasure
 from ..domain.due_fact import DueFact
 from ..domain.entities import ExpiryKind, FactEntity, FactState
-from ..domain.exceptions import FactWriteConflict
+from ..domain.exceptions import FactWriteConflict, StoreContentionError
 from ..domain.fact_lifecycle import REVIEW_CLOSED_STATES, require_in_place
 from ..domain.fact_profile import require_profile_fields
 from ..domain.fact_resolution import ForwardWalk
@@ -860,17 +860,17 @@ class FirestoreFactRepository(FactRepository):
         return wrote
 
     async def _in_transaction(self, body: Callable[[Any], Awaitable[None]], fact_id: str) -> None:
-        """Run `body` in a fresh transaction. A read-time Aborted, the client's ValueError after 5 aborted commits and
-        any error that replaced one of them (a failed rollback keeps the original only in __context__) all mean
-        someone else wrote the document."""
-        @firestore.async_transactional
-        async def run(transaction: Any) -> None:
-            await body(transaction)
-
+        """Run `body` through `run_transaction`: contention is retried in bounded rounds, and when it outlasts them
+        someone else wrote the document, which is `FactWriteConflict`. A chain that holds an Aborted beside another
+        API error (a rollback that failed, an unknown commit outcome) is not retried and reaches here unchanged; as
+        before, it also means someone else wrote the document. `body` is a function of its transaction alone (it
+        resets what it reports to the caller at its top)."""
         try:
-            await run(self.db.transaction())
+            await run_transaction(self.db, body, what="fact write")
         except FactWriteConflict:
             raise
+        except StoreContentionError as exc:
+            raise FactWriteConflict(fact_id) from exc
         except Exception as exc:
             if _has_aborted_in_chain(exc):
                 raise FactWriteConflict(fact_id) from exc

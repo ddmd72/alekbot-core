@@ -18,9 +18,9 @@ so reads still check expiry themselves.
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from google.cloud import firestore
 
 from ..ports.ephemeral_store import EphemeralStore
+from ..utils.firestore_transaction import run_transaction
 
 
 class FirestoreEphemeralStore(EphemeralStore):
@@ -43,7 +43,6 @@ class FirestoreEphemeralStore(EphemeralStore):
         document and returns False. An expired document is overwritten in the same commit."""
         doc_ref = self._db.collection(self._collection).document(key)
 
-        @firestore.async_transactional
         async def _transaction(transaction) -> bool:
             snap = await doc_ref.get(transaction=transaction)
             now = datetime.now(timezone.utc)
@@ -52,7 +51,7 @@ class FirestoreEphemeralStore(EphemeralStore):
             transaction.set(doc_ref, {"value": value, "expires_at": now + timedelta(seconds=ttl_s)})
             return True
 
-        return await _transaction(self._db.transaction())
+        return await run_transaction(self._db, _transaction, what="ephemeral set if absent")
 
     async def get(self, key: str) -> Optional[dict]:
         doc = self._db.collection(self._collection).document(key)
@@ -80,7 +79,7 @@ class FirestoreEphemeralStore(EphemeralStore):
         (Contrast `FirestoreUserRepository.link_platform_identity`, whose
         residual gap is a *query*-based phantom read; there is no query here.)
         When two transactions collide, Firestore aborts one and
-        `@firestore.async_transactional` retries it; the retry re-reads, finds
+        `run_transaction` retries it; the retry re-reads, finds
         the document gone, and returns None. Exactly one caller wins.
 
         An expired document is deleted and reported as absent, same
@@ -95,7 +94,6 @@ class FirestoreEphemeralStore(EphemeralStore):
         """
         doc_ref = self._db.collection(self._collection).document(key)
 
-        @firestore.async_transactional
         async def _transaction(transaction) -> Optional[dict]:
             snap = await doc_ref.get(transaction=transaction)
             if not snap.exists:
@@ -107,5 +105,4 @@ class FirestoreEphemeralStore(EphemeralStore):
                 return None
             return data["value"]
 
-        transaction = self._db.transaction()
-        return await _transaction(transaction)
+        return await run_transaction(self._db, _transaction, what="ephemeral get and delete")
