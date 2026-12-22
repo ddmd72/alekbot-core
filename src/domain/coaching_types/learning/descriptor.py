@@ -2,9 +2,8 @@
 built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`, `boxes.py`, `views.py`). Composition registers it
 at the switch (P18); until then nothing calls it outside the tests.
 
-What is declared here and not filled yet, each with the change that brings it: the dues and cards, and the lesson's
-rule. `POLICY_OVERRIDES` is empty: every switch of the kernel has the value a course
-needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take
+What is declared here and not filled yet: the dues and cards. `POLICY_OVERRIDES` is empty: every switch of the kernel
+has the value a course needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take
 are those the packs' first-language layers serve, and `other`: a language with no value could never be told and a value
 with no layer would never show an error, so a difference is refused (packs of the first layout have no layers to compare).
 

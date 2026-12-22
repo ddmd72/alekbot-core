@@ -9,8 +9,8 @@ each, what it may record and what counts as the learner's activity and presence.
   is a lesson, so neither makes a record. The learner did something in both, but was in the chat in neither: activity
   yes, presence no.
 
-The lesson's rule (what a close decides, the next line) comes with the lesson's own operations. What a daily message
-practises is `practice.compose`'s.
+What a close of a lesson decides, and the line after it, is `lesson_rule.py`'s. What a daily message practises is
+`practice.compose`'s.
 
 Public interface:
     LESSON, SENT_CALL, PRACTICE, BOXES
@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Final, Tuple
 
 from ...coaching.api import Box, FieldKind, FieldSpec
+from .lesson_rule import CUT_SHORT, LESSON_RULE, SHEET, TUTOR, YES
 from .practice import LESSON, compose
 from .vocabulary import (CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE, SENT_CALL_ORIGIN,
                          TASK_STEP, VERDICT)
@@ -34,10 +35,10 @@ _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 BOXES: Tuple[Box, ...] = (
     Box(LESSON, texts=("lang-lesson",), activity=True, presence=True, held=True, makes_sittings=True,
         evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
-        closers=("sheet", "tutor"),
+        closers=(SHEET, TUTOR), rule=LESSON_RULE,
         record_fields=(FieldSpec("items", FieldKind.IDS), FieldSpec("can_dos", FieldKind.IDS),
                        FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
-                       FieldSpec("ran", FieldKind.ENUM, ("yes", "cut_short")), FieldSpec("next_line"))),
+                       FieldSpec("ran", FieldKind.ENUM, (YES, CUT_SHORT)), FieldSpec("next_line"))),
     Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
     Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False, compose=compose),
 )
