@@ -6,15 +6,39 @@ from datetime import timedelta
 import pytest
 
 from src.domain.coaching.names import Actor, KernelCloser, Outcome, SittingStatus
-from src.domain.coaching.records import Amendment
-from src.domain.coaching.sittings import (NOT_ACTIVE, Amend, Feed, NewSitting, advance, amended, amendment_problems,
-                                          close_for_pause, closed, late_report, open_decision, settle)
+from src.domain.coaching.records import (Amendment, EvidenceRecord, EvidenceSource, PlanRecord, SittingLine)
+from src.domain.coaching.sittings import (NOT_ACTIVE, Act, Amend, Feed, NewSitting, SittingRead, advance, amended,
+                                          amendment_problems, close_for_pause, closed, late_report, open_decision, settle)
+from src.domain.coaching.store_calls import PointerMark
 from tests.fixtures.coaching_types import toy
 from tests.fixtures.coaching_types.toy import LINES, RULE, SESSION
 
-from .kit import DAY, NOON, sitting
+from .kit import DAY, NOON, env, sitting
 
-DRILL = {"kind": "toy:drill"}
+BOX = toy.descriptor().box(SESSION)      # record fields: drills (integer), felt (steady · shaky)
+BOXES = {SESSION: BOX}
+
+
+def _drills(count, on=DAY):
+    """What was read for a sitting of `on` that holds `count` drills."""
+    return SittingRead(evidence=tuple(EvidenceRecord(
+        replace(env(f"ev-{n + 1}", "evidence", on=on), at=NOON), "toy:drill", {}, EvidenceSource("turn"))
+        for n in range(count)))
+
+
+def _act(closer="toy:close"):
+    return Act(closer, NOON)
+
+
+def _moved(pointer, outcome):
+    """The pointer's line after a sitting of that line closed by the toy with `outcome`, in the toy's plan."""
+    line = SittingLine("plan-1", 1, "u1", 1, pointer or LINES[0])
+    plan = PlanRecord(env("plan-1", "plan"), "unit_plan", "u1", 1, outline=({}, {}, {}))
+    drills = {Outcome.DONE: 2, Outcome.PARTIAL: 1}[outcome]
+    judged = closed(sitting(SESSION, 1, line=line), BOX, _act(), replace(_drills(drills), plan=plan))
+    mark = PointerMark(pointer, "plan-1", 1, 1) if pointer else None
+    after = advance(RULE, mark, judged, None) or mark
+    return after.line if after is not None else None
 
 
 def test_two_sittings_of_one_box_on_one_day_get_two_sequence_numbers():
@@ -32,23 +56,25 @@ def test_a_second_opener_feeds_the_open_record_and_a_paused_programme_opens_noth
 
 
 def test_the_box_rule_decides_the_outcome_and_what_was_done():
-    record = closed(sitting(SESSION, 1), RULE, "toy:close", (DRILL, DRILL), NOON)
+    record = closed(sitting(SESSION, 1), BOX, _act(), _drills(2)).record
     assert (record.status, record.outcome, record.closed_by, record.record) == (
         SittingStatus.CLOSED, Outcome.DONE, "toy:close", {"drills": 2})
-    assert closed(sitting(SESSION, 1), RULE, "toy:close", (DRILL,), NOON).outcome is Outcome.PARTIAL
+    assert closed(sitting(SESSION, 1), BOX, _act(), _drills(1)).record.outcome is Outcome.PARTIAL
 
 
 def test_settle_closes_only_what_an_ended_day_left_open():
-    yesterday = sitting(SESSION, 1, on=DAY - timedelta(days=1))
+    yesterday = replace(sitting(SESSION, 1, on=DAY - timedelta(days=1)), opened_at=NOON - timedelta(days=1))
     today = sitting(SESSION, 1)
-    shut = settle((yesterday, today), DAY, {SESSION: RULE}, NOON, written={yesterday.envelope.id: (DRILL,)})
+    reads = {yesterday.envelope.id: _drills(1, on=DAY - timedelta(days=1))}
+    shut = [j.record for j in settle((yesterday, today), DAY, BOXES, NOON, reads)]
     assert [s.envelope.id for s in shut] == [yesterday.envelope.id]
     assert (shut[0].closed_by, shut[0].outcome) == (KernelCloser.DAY_END.value, Outcome.PARTIAL)
-    assert settle((yesterday,), DAY, {SESSION: RULE}, NOON)[0].outcome is Outcome.UNKNOWN
+    assert settle((yesterday,), DAY, BOXES, NOON)[0].record.outcome is Outcome.UNKNOWN
 
 
 def test_a_pause_starting_today_closes_the_days_open_sittings_partial():
-    shut = close_for_pause((sitting(SESSION, 1), sitting(SESSION, 1, on=DAY - timedelta(days=1))), DAY, NOON)
+    shut = close_for_pause((sitting(SESSION, 1), sitting(SESSION, 1, on=DAY - timedelta(days=1))), DAY, BOXES,
+                           _act("pause"), {})
     assert [(s.performed_on, s.outcome, s.closed_by) for s in shut] == [(DAY, Outcome.PARTIAL, "pause")]
 
 
@@ -59,12 +85,11 @@ def test_a_late_report_amends_the_days_latest_record_or_opens_one():
 
 
 def test_the_pointer_moves_only_to_a_line_of_the_unit_plan_in_force():
-    assert advance(RULE, None, Outcome.DONE, {}, LINES) == "u1:l1"
-    assert advance(RULE, "u1:l1", Outcome.PARTIAL, {}, LINES) == "u1:l2"   # the toy always moves
-    assert advance(RULE, "u1:l3", Outcome.DONE, {}, LINES) == "u1:l3"      # past the plan: it stays
+    assert _moved(None, Outcome.DONE) == "u1:l1"
+    assert _moved("u1:l1", Outcome.PARTIAL) == "u1:l2"   # the toy always moves
+    assert _moved("u1:l3", Outcome.DONE) == "u1:l3"      # past the plan: it stays
 
 
-BOX = toy.descriptor().box(SESSION)      # record fields: drills (integer), felt (steady · shaky)
 LATER = NOON + timedelta(days=1)
 
 
@@ -73,19 +98,24 @@ def _late(record, actor=Actor.COACH_TURN, why="they said so the next day"):
 
 
 def _unknown():
-    return closed(sitting(SESSION, 1, on=DAY - timedelta(days=1)), RULE, "day_end", (), NOON)
+    return closed(sitting(SESSION, 1, on=DAY - timedelta(days=1)), BOX, _act("day_end")).record
+
+
+def _amended(record, amendment, drills=0):
+    done = amended(record, BOX, amendment, Act(None, LATER), _drills(drills, on=DAY - timedelta(days=1)))
+    return done if isinstance(done, tuple) else done.record
 
 
 def test_a_coach_amendment_reruns_the_boxs_outcome_over_what_the_sitting_holds():
     late = _late({"drills": 2, "felt": "steady"})
-    record = amended(_unknown(), BOX, late, (DRILL, DRILL))
+    record = _amended(_unknown(), late, 2)
     assert (record.outcome, record.record, record.amendments) == (Outcome.DONE, {"drills": 2, "felt": "steady"},
                                                                   (late,))
 
 
 def test_a_code_amendment_keeps_the_outcome_and_none_clears_a_field():
-    first = amended(_unknown(), BOX, _late({"felt": "shaky"}), (DRILL,))
-    record = amended(first, BOX, _late({"felt": None}, actor=Actor.CODE, why=""), (DRILL, DRILL))
+    first = _amended(_unknown(), _late({"felt": "shaky"}), 1)
+    record = _amended(first, _late({"felt": None}, actor=Actor.CODE, why=""), 2)
     assert record.outcome is Outcome.PARTIAL and record.record == {"drills": 0} and len(record.amendments) == 2
 
 
@@ -103,5 +133,5 @@ def test_an_amendment_is_checked_against_its_box(record, why, problems):
 
 
 def test_an_amendment_outside_the_boxs_fields_or_of_an_open_sitting_is_refused():
-    assert amended(_unknown(), BOX, _late({"laps": 3}), ()) == ("field 'laps' is not declared",)
-    assert amended(sitting(SESSION, 1), BOX, _late({"drills": 1}), ()) == ("an open sitting is fed, not amended",)
+    assert _amended(_unknown(), _late({"laps": 3})) == ("field 'laps' is not declared",)
+    assert _amended(sitting(SESSION, 1), _late({"drills": 1})) == ("an open sitting is fed, not amended",)

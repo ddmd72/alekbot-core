@@ -29,8 +29,8 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Milestone,
-    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, StepUse, StepsSpec, SummarySection,
-    TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Views, parse_vocabulary)
+    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
 PACKAGE = "toy"
 SESSION, CHECKIN = "toy:session", "toy:checkin"
@@ -81,21 +81,17 @@ def _return_sign(facts: Facts) -> bool:
     return bool(facts.type_facts.typed.get("toy:due_count", 0))
 
 
-def _outcome(line: Any, written: Tuple[Mapping[str, Any], ...]) -> Outcome:
+def _judge(view: SittingView) -> Verdict:
     """Done with two drills or more, partial with one, unknown with none (values unlike Learning's)."""
-    drills = sum(1 for w in written if w.get("kind") == "toy:drill")
-    return Outcome.DONE if drills >= 2 else Outcome.PARTIAL if drills == 1 else Outcome.UNKNOWN
+    drills = sum(1 for e in view.evidence if e.kind == "toy:drill")
+    outcome = Outcome.DONE if drills >= 2 else Outcome.PARTIAL if drills == 1 else Outcome.UNKNOWN
+    return Verdict(outcome, {"drills": drills})
 
 
-def _record(line: Any, written: Tuple[Mapping[str, Any], ...]) -> Mapping[str, Any]:
-    return {"drills": sum(1 for w in written if w.get("kind") == "toy:drill")}
-
-
-def _advance(pointer: Optional[str], outcome: Outcome, record: Mapping[str, Any]) -> Optional[str]:
-    """Always moves one line on, whatever the outcome; past the last line it names one that is not in force."""
-    if pointer is None:
-        return LINES[0]
-    index = LINES.index(pointer) if pointer in LINES else len(LINES)
+def _advance(view: SittingView, verdict: Verdict) -> Optional[str]:
+    """Always names one line on, whatever the outcome; past the last line it names one that is not in force."""
+    line = getattr(view.line, "line", view.line)
+    index = LINES.index(line) if line in LINES else len(LINES)
     return LINES[index + 1] if index + 1 < len(LINES) else "u1:l9"
 
 
@@ -106,8 +102,7 @@ def _compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     return (f"{plan.row.value.capitalize()}: one balance drill",)
 
 
-RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),),
-                   outcome=_outcome, record=_record, advance=_advance)
+RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),), judge=_judge, advance=_advance)
 
 BOXES = (
     Box(SESSION, texts=("toy-session",), activity=True, presence=True, held=True, makes_sittings=True,

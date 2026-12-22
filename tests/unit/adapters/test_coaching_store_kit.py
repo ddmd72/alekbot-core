@@ -240,7 +240,7 @@ async def test_the_newest_evidence_per_kind_pointer_mirror_and_counters(kit):
 
     assert (await kit.store.commit(USER, SLUG, names, apply)).answer == (1, 2, 1)
     second = await kit.store.commit(USER, SLUG, names, lambda reads: CommitWrites(
-        answer=(reads.allocate("value"), reads.pointer, reads.mirror)))
+        answer=(reads.allocate("value"), reads.pointer.line, reads.mirror)))
     assert second.answer == (3, "u1:l2", MirrorMark("stage", 3, DAY))
     assert kit.raw("coaching_current/_ids/counters") == {"value": {"next": 4}, "goal": {"next": 2}}
     read = await kit.store.read_projection(USER, SLUG, ())
