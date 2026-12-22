@@ -30,6 +30,10 @@ the host names no type and imports none: this is the one computed import outside
 shape. A `code` that is not a bare package name or names no such folder, a module that does not import or holds no
 `LEDGER_RULES`, a name it does not hold, `rules` without `code`, and rules that do not follow the protocol refuse
 startup, so no reader runs on a ledger whose rules were lost.
+
+A type's own record tools (`tools:`, COACHING_PLATFORM_RFC §6.2 row 9) are taken off its `template.yaml` into
+`TypePackage.tool_roles` (`project_packages.parse_tool_roles`); every type's declaration is checked against the others
+and the host's general tools once all are loaded (`ProjectPackages.type_tool_roles`), refusing startup on a clash.
 """
 import importlib
 import re
@@ -40,7 +44,7 @@ import yaml
 
 from ..domain.project_composition import ModuleSpec, ParamValue, module_refused, parse_module_spec, parse_type_pack
 from ..domain.project_fold import check_state
-from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage
+from ..domain.project_packages import ModulePackage, ProjectPackages, TypePackage, parse_tool_roles
 from ..domain.project_template import STATE_FILE, TemplateError
 
 PROJECT_PACKAGES_ROOT = Path(__file__).resolve().parent.parent / "skills" / "projects"
@@ -48,6 +52,7 @@ PROJECT_PACKAGES_ROOT = Path(__file__).resolve().parent.parent / "skills" / "pro
 COACHING_TYPES_ROOT = Path(__file__).resolve().parent.parent / "domain" / "coaching_types"
 CODE_KEY = "code"
 RULES_KEY = "rules"
+TOOLS_KEY = "tools"
 _CODE = re.compile(r"[a-z_]+")
 TYPES_FOLDER = "types"
 MODULES_FOLDER = "modules"
@@ -87,7 +92,7 @@ def load_project_packages(root: Path) -> ProjectPackages:
     for folder in _package_folders(root / TYPES_FOLDER):
         template_file = folder / TEMPLATE_FILE
         _only_known(folder, (TEMPLATE_FILE, SKILL_FILE, FOLD_FILE, SKELETON_FOLDER, PACKS_FOLDER, COACHING_FOLDER))
-        pack = _parsed(template_file, lambda raw: parse_type_pack(with_ledger_rules(raw)))
+        pack, tool_roles = _parsed(template_file, _type_pack)
         if pack.project_type.value != folder.name:
             raise TemplateError(f"{template_file}: type {pack.project_type.value!r} must equal its folder "
                                 f"{folder.name!r}")
@@ -97,7 +102,8 @@ def load_project_packages(root: Path) -> ProjectPackages:
         types[pack.project_type] = TypePackage(pack=pack, skill_text=_text(folder / SKILL_FILE),
                                                fold_text=_text(folder / FOLD_FILE), skeleton=skeleton,
                                                pack_files=_skeleton(folder / PACKS_FOLDER),
-                                               coaching_files=_skeleton(folder / COACHING_FOLDER))
+                                               coaching_files=_skeleton(folder / COACHING_FOLDER),
+                                               tool_roles=tool_roles)
         type_files[pack.project_type] = template_file
     modules: Dict[str, ModulePackage] = {}
     module_files: Dict[str, Path] = {}
@@ -114,6 +120,10 @@ def load_project_packages(root: Path) -> ProjectPackages:
     if common.is_dir():
         _only_known(common, (SKILL_FILE,))
     packages = ProjectPackages(types=types, modules=modules, common_text=_text(common / SKILL_FILE))
+    try:
+        packages.type_tool_roles()
+    except TemplateError as e:
+        raise TemplateError(f"{root / TYPES_FOLDER}: {e}") from e
     for project_type, template_file in type_files.items():
         _validate_type(packages, project_type, template_file, module_files)
     return packages
@@ -148,6 +158,14 @@ def _validate_type(packages: ProjectPackages, project_type: Any, template_file: 
                 state_file = template_file.parent / SKELETON_FOLDER / STATE_FILE
                 raise TemplateError(f"{state_file}: does not pass under its template: "
                                     + "; ".join(v.detail for v in violations))
+
+
+def _type_pack(raw: Any) -> Tuple[Any, Mapping[str, Any]]:
+    """A type's pack and its own record tools (`tools:`, taken off before the pack is parsed: the pack refuses an
+    unknown key; `project_packages.parse_tool_roles`)."""
+    tools = parse_tool_roles(raw.get(TOOLS_KEY)) if isinstance(raw, Mapping) else {}
+    rest = {key: value for key, value in raw.items() if key != TOOLS_KEY} if isinstance(raw, Mapping) else raw
+    return parse_type_pack(with_ledger_rules(rest)), tools
 
 
 def with_ledger_rules(raw: Any, types_root: Path = COACHING_TYPES_ROOT) -> Any:

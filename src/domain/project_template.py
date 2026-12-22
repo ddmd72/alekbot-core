@@ -370,7 +370,9 @@ class LedgerRules(Protocol):
 class LedgerFile:
     """A registry the agent writes while working: one record per line with a leading id of `id_prefix`, then the
     `fields`. With no fields it only reserves its prefix (no record is read or checked). `rules`: the type's rules for
-    its line (`LedgerRules`), None for the generic defaults."""
+    its line (`LedgerRules`), None for the generic defaults. `tool`: the type's own record tool that writes it, put on
+    the ledger by `ProjectPackages.compose` from what the type package declares (`TypePackage.tool_roles`); None
+    (never parsed from a template) leaves it to the host's general record tools (`project_catalogue_write`)."""
 
     path: str
     id_prefix: str
@@ -378,6 +380,7 @@ class LedgerFile:
     fields: Tuple[FieldSpec, ...] = ()
     writer: Optional[str] = None     # `TOOL_WRITER`: only a tool writes its records (the workspace tool is refused)
     rules: Optional[LedgerRules] = None
+    tool: Optional[str] = None
 
     @property
     def tool_written(self) -> bool:

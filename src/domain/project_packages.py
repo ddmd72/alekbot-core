@@ -17,7 +17,12 @@ dropped with its separator when no own field is given). A type package may also 
 here as plain text and never parsed by the host (COACHING_PLATFORM_RFC §5.5.1, §6.2 rows 1 and 10): its `packs/`
 folder (`pack_files`; Learning's language course packs) and its `coaching/` folder (`coaching_files`; a coaching
 type's vocabulary and steps), each by path relative to the folder. The type's pure code parses them in composition at
-startup.
+startup. A type package may also declare its own record tools (`tools:` of its `template.yaml`, `tool_roles`): the
+tool's name and the registry roles it writes (Learning: `learner_record` writes `words` and `blocks`). `compose` puts
+the tool on every composed ledger of those roles (`LedgerFile.tool`), so the host's record-tool rules
+(`project_catalogue_write.record_tool_for`) find a type's tool without the host naming it (COACHING_PLATFORM_RFC §6.2
+row 9). Every loaded type's declaration is merged (`type_tool_roles`), as the host's table held it: a role a general
+tool writes, a type's tool named like a general one, or one role two tools claim is refused at startup.
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
 project's template is built from it (by the project's type and its attached modules with their parameters), and
@@ -36,7 +41,8 @@ rule.
 import re
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
+from dataclasses import replace
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .project_composition import (
     DUE_HEADING,
@@ -47,8 +53,12 @@ from .project_composition import (
     compose_child_template,
     compose_template,
 )
-from .project_template import ProjectTemplate, ProjectType, TemplateError
+from .project_catalogue_write import GENERAL_TOOL_ROLES
+from .project_template import ProjectTemplate, ProjectType, RegistryRole, TemplateError
 
+
+# A type's record tool name, as `tools:` of its template.yaml gives it.
+_TOOL_NAME_RE = re.compile(r"[a-z][a-z_]*")
 
 # The shape `utils/skill_md.py` parses (domain may not import it): a leading `---` block closed by `---`.
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.DOTALL)
@@ -66,6 +76,28 @@ class TypePackage:
     skeleton: Mapping[str, str] = dataclass_field(default_factory=dict)
     pack_files: Mapping[str, str] = dataclass_field(default_factory=dict)
     coaching_files: Mapping[str, str] = dataclass_field(default_factory=dict)
+    tool_roles: Mapping[str, FrozenSet[RegistryRole]] = dataclass_field(default_factory=dict)   # module docstring
+
+
+def parse_tool_roles(raw: Any) -> Mapping[str, FrozenSet[RegistryRole]]:
+    """A type's own record tools (`tools:` of its template.yaml: a mapping of a tool's name to the list of registry
+    roles it writes); {} when absent. TemplateError naming the field otherwise."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise TemplateError("pack.tools: a mapping of a record tool's name to the registry roles it writes")
+    out: Dict[str, FrozenSet[RegistryRole]] = {}
+    for name, roles in raw.items():
+        where = f"pack.tools.{name}"
+        if not isinstance(name, str) or not _TOOL_NAME_RE.fullmatch(name):
+            raise TemplateError(f"{where}: a tool's name in lower-case letters and '_'")
+        if not isinstance(roles, list) or not roles:
+            raise TemplateError(f"{where}: a list of the registry roles the tool writes")
+        try:
+            out[name] = frozenset(RegistryRole(role) for role in roles)
+        except ValueError:
+            raise TemplateError(f"{where}: roles are {[r.value for r in RegistryRole]}, not {roles}") from None
+    return out
 
 
 @dataclass(frozen=True)
@@ -87,6 +119,23 @@ class ProjectPackages:
     modules: Mapping[str, ModulePackage]
     common_text: str = ""
     registered_coaching_types: FrozenSet[ProjectType] = frozenset()   # module docstring; composition sets it
+
+    def type_tool_roles(self) -> Mapping[RegistryRole, str]:
+        """Each registry role a type's own record tool writes, with that tool, over every loaded type (module
+        docstring). TemplateError when a type's tool takes a general tool's name or role, or two tools claim a role."""
+        general_roles = {role: tool for tool, roles in GENERAL_TOOL_ROLES.items() for role in roles}
+        by_role: Dict[RegistryRole, str] = {}
+        for project_type, package in self.types.items():
+            for tool, roles in package.tool_roles.items():
+                where = f"types/{project_type.value}: tools.{tool}"
+                if tool in GENERAL_TOOL_ROLES:
+                    raise TemplateError(f"{where}: {tool!r} is a general record tool")
+                for role in sorted(roles, key=lambda r: r.value):
+                    if role in general_roles:
+                        raise TemplateError(f"{where}: the {general_roles[role]} tool writes {role.value!r}")
+                    if by_role.setdefault(role, tool) != tool:
+                        raise TemplateError(f"{where}: the {by_role[role]} tool writes {role.value!r} already")
+        return by_role
 
     def coaching_types(self) -> FrozenSet[str]:
         """The loaded types whose pack says `coaching: true`, by value."""
@@ -138,11 +187,17 @@ class ProjectPackages:
                 modules: Sequence[Tuple[str, Mapping[str, ParamValue]]] = (),
                 extra_log_tags: Sequence[str] = ()) -> ProjectTemplate:
         """The template of a project of that type with those modules attached, in order, each with its parameters
-        (`extra_log_tags`: tags added to its log's, a family's child types'); TemplateError with the reason when a type
-        or module is unknown or the composition is invalid."""
+        (`extra_log_tags`: tags added to its log's, a family's child types'), each ledger a type's own record tool
+        writes carrying that tool (module docstring); TemplateError with the reason when a type or module is unknown or
+        the composition is invalid."""
         pack = self.type_package(project_type).pack
         attachments = [ModuleAttachment(self.module_package(module).spec, dict(params)) for module, params in modules]
-        return compose_template(name, pack, attachments, extra_log_tags=extra_log_tags)
+        template = compose_template(name, pack, attachments, extra_log_tags=extra_log_tags)
+        tools = self.type_tool_roles()
+        if not any(ledger.role in tools for ledger in template.ledgers):
+            return template
+        return replace(template, ledgers=tuple(replace(ledger, tool=tools[ledger.role]) if ledger.role in tools
+                                               else ledger for ledger in template.ledgers))
 
     def compose_child(self, name: str, project_type: Union[ProjectType, str]) -> ProjectTemplate:
         """The template of a subproject's state file of that type (`compose_child_template`); TemplateError as

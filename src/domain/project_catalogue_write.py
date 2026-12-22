@@ -25,6 +25,7 @@ refused.
 
 Public interface:
     CATALOGUE_TOOL, LEARNING_TOOL (from `project_catalogue_texts`)
+    GENERAL_TOOL_ROLES                                 the general record tools and the roles each writes
     record_tool_for(ledger) -> Optional[str]           which tool writes a registry (None: the workspace tool)
     tool_registries(registries, tool) -> Tuple[LedgerFile, ...]
     kind_of(ledger) -> str                             a registry's kind, its file name without `.md`
@@ -42,7 +43,6 @@ from typing import Any, Collection, Dict, FrozenSet, List, Mapping, Optional, Se
 
 from . import project_catalogue_texts as texts
 from .external_task_entry import REMINDER_RUN_ORIGIN
-from .coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
 from .playbook import WORKER_RESULT_RUN_ORIGIN
 from .project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from .project_fold_inputs import next_free_id
@@ -98,11 +98,12 @@ _NAMED_ORIGINS: Mapping[str, str] = {
     EMAIL_REVIEW_ORIGIN: "email",
 }
 
-_TOOL_ROLES: Mapping[str, FrozenSet[RegistryRole]] = {
+# The host's general record tools and the roles each writes. A type's own record tool is the type's to declare
+# (`TypePackage.tool_roles`); the composed template's ledgers carry it (`LedgerFile.tool`, COACHING_PLATFORM_RFC §6.2
+# row 9), so the host names no type's tool.
+GENERAL_TOOL_ROLES: Mapping[str, FrozenSet[RegistryRole]] = {
     CATALOGUE_TOOL: frozenset({RegistryRole.CATALOGUE}),
     LEARNING_TOOL: frozenset({RegistryRole.REVIEW, RegistryRole.MISTAKES}),
-    # The Learning type's own tool (its lines are built by `learner_record_write`).
-    LEARNER_RECORD_TOOL: frozenset({RegistryRole.WORDS, RegistryRole.BLOCKS}),
 }
 # The fields code writes, by role; the model never gives them.
 _CODE_FIELDS: Mapping[RegistryRole, FrozenSet[str]] = {
@@ -134,14 +135,16 @@ class RecordOutcome:
 # --- which tool, which fields ------------------------------------------------------------------------------------------
 
 def record_tool_for(ledger: LedgerFile) -> Optional[str]:
-    """The record tool that writes this registry, or None for one the workspace tool still writes (a chronology)."""
-    return next((tool for tool, roles in _TOOL_ROLES.items() if ledger.role in roles), None)
+    """The record tool that writes this registry: the type's own tool the ledger carries (`LedgerFile.tool`), else the
+    general tool of its role; None for one the workspace tool still writes (a chronology)."""
+    if ledger.tool is not None:
+        return ledger.tool
+    return next((tool for tool, roles in GENERAL_TOOL_ROLES.items() if ledger.role in roles), None)
 
 
 def tool_registries(registries: Sequence[LedgerFile], tool: str) -> Tuple[LedgerFile, ...]:
     """The registries `tool` writes, in the template's order."""
-    roles = _TOOL_ROLES.get(tool, frozenset())
-    return tuple(ledger for ledger in registries if ledger.role in roles)
+    return tuple(ledger for ledger in registries if record_tool_for(ledger) == tool)
 
 
 def kind_of(ledger: LedgerFile) -> str:

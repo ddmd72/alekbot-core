@@ -333,6 +333,12 @@ BROKEN: Dict[str, Callable[[Path], List[str]]] = {
     "type code unknown": _edit("types/learning/template.yaml", "code: learning\n", "code: nosuch\n"),
     "type code not a package name": _edit("types/learning/template.yaml", "code: learning\n", "code: ../learning\n"),
     "ledger rules without a code": _edit("types/learning/template.yaml", "code: learning\n", ""),
+    # A type's own record tools (COACHING_PLATFORM_RFC §6.2 row 9): a declaration that does not parse names the file;
+    # one that clashes with a general tool names the types folder.
+    "tools not parsed": _edit("types/learning/template.yaml", "learner_record: [words, blocks]",
+                              "learner_record: [sentences]"),
+    "tools clash": lambda root: [*_edit("types/learning/template.yaml", "learner_record: [words, blocks]",
+                                        "catalogue: [words]")(root)[:0], "types"],
     # A module whose prefix collides with a pack's: both files are named.
     "composition refused": lambda root: [*_edit("modules/learning/module.yaml", "id_prefix: M\n",
                                                 "id_prefix: MS\n")(root), "types/goal/template.yaml"],

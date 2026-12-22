@@ -57,3 +57,54 @@ def test_the_shipped_learning_type_keeps_its_mode_in_its_programme():
     reason = SHIPPED.mode_refusal(ProjectType.LEARNING)
     assert reason is not None and "kept by its coaching programme" in reason
     assert SHIPPED.mode_refusal(ProjectType.GOAL) is None and SHIPPED.mode_refusal(ProjectType.AREA) is None
+
+
+# --- a type's own record tools (COACHING_PLATFORM_RFC §6.2 row 9: the host names no type's tool) ---------------------
+
+def test_the_shipped_learning_package_declares_its_record_tool_and_its_composed_ledgers_carry_it():
+    from src.domain.project_catalogue_write import CATALOGUE_TOOL, LEARNING_TOOL, record_tool_for
+    from src.domain.project_template import RegistryRole
+    assert SHIPPED.types[ProjectType.LEARNING].tool_roles == {
+        "learner_record": frozenset({RegistryRole.WORDS, RegistryRole.BLOCKS})}
+    assert SHIPPED.type_tool_roles() == {RegistryRole.WORDS: "learner_record", RegistryRole.BLOCKS: "learner_record"}
+    learning = SHIPPED.compose("demo", ProjectType.LEARNING, [])
+    assert {r.path: record_tool_for(r) for r in learning.registries()} == {
+        "words.md": "learner_record", "topics.md": "learner_record"}
+    goal = SHIPPED.compose("demo", ProjectType.GOAL, [("catalogue", {"kind": "items"}), ("learning", {})])
+    assert {r.tool for r in goal.ledgers} == {None}
+    assert {record_tool_for(r) for r in goal.registries()} == {CATALOGUE_TOOL, LEARNING_TOOL}
+
+
+def _with_area_tools(tool_roles) -> ProjectPackages:
+    area = SHIPPED.types[ProjectType.AREA]
+    return replace(SHIPPED, types={**SHIPPED.types, ProjectType.AREA: replace(area, tool_roles=tool_roles)})
+
+
+@pytest.mark.parametrize("tool_roles, message", [
+    ({"catalogue": frozenset({"chronology"})}, "'catalogue' is a general record tool"),
+    ({"area_record": frozenset({"catalogue"})}, "the catalogue tool writes 'catalogue'"),
+    ({"area_record": frozenset({"words"})}, "tool writes 'words' already"),
+], ids=["a general tool's name", "a general tool's role", "a role another type's tool writes"])
+def test_a_type_tool_that_clashes_is_refused(tool_roles, message):
+    from src.domain.project_template import RegistryRole, TemplateError
+    roles = {tool: frozenset(RegistryRole(r) for r in rs) for tool, rs in tool_roles.items()}
+    packages = _with_area_tools(roles)
+    with pytest.raises(TemplateError, match=message):
+        packages.type_tool_roles()
+    with pytest.raises(TemplateError, match=message):
+        packages.compose("demo", ProjectType.GOAL, [])
+
+
+@pytest.mark.parametrize("raw, message", [
+    ([], "a mapping of a record tool's name"),
+    ({"Bad-Name": ["words"]}, "a tool's name in lower-case letters"),
+    ({"toy_record": []}, "a list of the registry roles"),
+    ({"toy_record": "words"}, "a list of the registry roles"),
+    ({"toy_record": ["sentences"]}, "roles are"),
+])
+def test_a_tools_declaration_that_does_not_parse_is_refused_naming_the_field(raw, message):
+    from src.domain.project_packages import parse_tool_roles
+    from src.domain.project_template import TemplateError
+    with pytest.raises(TemplateError, match=f"pack.tools.*{message}"):
+        parse_tool_roles(raw)
+    assert parse_tool_roles(None) == {}
