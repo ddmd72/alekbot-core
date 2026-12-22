@@ -128,7 +128,7 @@ def smart_rig(
     project_management: Optional[Any] = None,
     playbook_pilot: Optional[Any] = None,
     project_awaiting_answers: Optional[Any] = None,
-    tutor_binding: Optional[Any] = None,
+    project_run_hooks: Optional[Any] = None,
 ) -> SmartResponseAgent:
     """A real Smart over `llm`; see the module docstring for what each None means."""
     ctx = execution_context if execution_context is not None else _execution_context(llm, "smart")
@@ -162,7 +162,7 @@ def smart_rig(
         project_management=project_management,
         playbook_pilot=playbook_pilot,
         project_awaiting_answers=project_awaiting_answers,
-        tutor_binding=tutor_binding,
+        **({"project_run_hooks": project_run_hooks} if project_run_hooks is not None else {}),
     )
 
 

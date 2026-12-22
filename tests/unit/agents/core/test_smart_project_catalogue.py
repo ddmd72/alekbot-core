@@ -14,6 +14,8 @@ from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_registry_guard import ProjectRegistryGuard
 from src.services.project_session_service import ProjectSessionService
 from src.services.workspace_service import WorkspaceService
+from src.services.coaching_types.learning.words_ledger_service import WordsLedgerService
+from src.composition.coaching_setup import learning_run_hooks
 from tests.support.firestore_eval import EvalDb
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
 from tests.unit.agents.core.test_smart_project_cache_prefix import (
@@ -38,6 +40,8 @@ class _World:
         guard = ProjectRegistryGuard(self.store, packages)
         self.service = WorkspaceService(self.workspace, registry_ledger=guard.ledger_for,
                                         registry_template=guard.catalogues)
+        # learner_record's own service and Learning's hooks 1 and 2, as composition wires them (P8)
+        self.words = WordsLedgerService(self.workspace, guard.catalogues)
         self.reader = ProjectHistoryReader(HistorySessions([]), self.sessions)
 
     async def run(self, message, *steps):
@@ -53,7 +57,7 @@ def smart_rig_for(world: _World, llm):
     from tests.support.tool_e2e import smart_rig
     return smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
                      user_timezone=ZONE, project_prompts=world.prompts, workspace_service=world.service,
-                     turn_key_source=lambda: KEY)
+                     turn_key_source=lambda: KEY, project_run_hooks=learning_run_hooks(world.words, None))
 
 
 async def _world(*modules: AttachedModule) -> _World:
