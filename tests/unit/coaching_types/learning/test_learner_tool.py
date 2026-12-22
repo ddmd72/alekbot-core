@@ -6,6 +6,7 @@ import pytest
 
 from src.domain.llm import ToolCall
 from src.domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
+from src.infrastructure.coaching_types.learning.learner_tool import build_learner_record_declaration
 from src.infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
 from src.infrastructure.workspace_tools import WorkspaceSession
 from tests.unit.infrastructure.test_project_catalogue_tools import TEMPLATE
@@ -21,10 +22,17 @@ def _learning_registries():
     return load_project_packages(PROJECT_PACKAGES_ROOT).compose("vokabeln", ProjectType.LEARNING, []).registries()
 
 
+def _declarations(registries):
+    """A project's record tools as Smart declares them: the general ones, then `learner_record` (P7 cut it from
+    `record_tool_declarations` into Learning's tool module; COACHING_PLATFORM_RFC §6.2 row 18)."""
+    learner = build_learner_record_declaration(registries)
+    return [*record_tool_declarations(registries), *([learner] if learner else [])]
+
+
 def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_a_clock_field():
     from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_TOOL
     from src.domain.coaching_types.learning.word_schedule import WORD_CODE_FIELDS
-    decls = record_tool_declarations(_learning_registries())
+    decls = _declarations(_learning_registries())
     assert [d["name"] for d in decls] == [LEARNER_RECORD_TOOL]
     props = decls[0]["parameters"]["properties"]
     # no session kind and no open or close: the session record left (COACHING_PLATFORM_RFC §6.3 P5b1)
@@ -50,7 +58,7 @@ def test_the_learner_tool_takes_the_kinds_meaning_fields_and_a_result_and_never_
     assert props["records"]["type"] == "array" and item["type"] == "object" and item["required"] == ["op"]
     assert item["properties"] == {name: prop for name, prop in props.items() if name != "records"}
     assert not set(WORD_CODE_FIELDS) & set(item["properties"]) and "date" not in item["properties"]
-    assert [d["name"] for d in record_tool_declarations(TEMPLATE.registries())] == [CATALOGUE_TOOL, LEARNING_TOOL]
+    assert [d["name"] for d in _declarations(TEMPLATE.registries())] == [CATALOGUE_TOOL, LEARNING_TOOL]
 
 
 async def test_bind_tutor_goes_to_the_binding_and_every_other_op_to_the_records():
@@ -98,7 +106,7 @@ async def test_bind_tutor_without_the_learner_or_with_a_failing_store_is_refused
 # --- learner_record's records: a turn's records in one call --------------------------------------------------------
 
 def test_records_takes_items_with_the_single_calls_parameters_and_neither_shape_is_required():
-    decl = record_tool_declarations(_learning_registries())[0]
+    decl = _declarations(_learning_registries())[0]
     props = decl["parameters"]["properties"]
     records = props["records"]
     single = {name: prop for name, prop in props.items() if name != "records"}
@@ -263,7 +271,7 @@ async def test_a_spoken_turn_refuses_a_words_result_sent_as_an_item_of_records_a
 
 
 def test_the_learner_tool_takes_blocks_topic_map_and_asked_for_more_and_never_the_words_origin():
-    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    props = _declarations(_learning_registries())[0]["parameters"]["properties"]
     assert "block" in props["kind"]["enum"] and "topic_map" in props["op"]["enum"]
     assert {"block", "topic", "name"} <= set(props) and props["plan"]["enum"] == ["open", "complete", "dropped"]
     assert props["asked_for_more"]["type"] == "boolean" and "origin" not in props
@@ -290,7 +298,7 @@ async def test_topic_map_is_a_call_of_its_own_never_an_item_of_records():
 # --- send_sheet: an item of records that reads the items before it, its file carried out on the tool result ----------
 
 def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
-    props = record_tool_declarations(_learning_registries())[0]["parameters"]["properties"]
+    props = _declarations(_learning_registries())[0]["parameters"]["properties"]
     assert "send_sheet" in props["op"]["enum"]
     assert props["scope"]["enum"] == ["lesson", "block", "topic", "ids"]
     assert props["ids"]["type"] == "array" and props["ids"]["items"] == {"type": "string"}
@@ -301,7 +309,7 @@ def test_the_learner_tool_takes_send_sheet_with_its_scope_and_ids():
 def test_without_a_words_file_the_learner_tool_offers_no_sheet_scope_since_a_sheet_is_drawn_from_the_words():
     from src.domain.project_registry import RegistryRole
     files = [f for f in _learning_registries() if f.role is not RegistryRole.WORDS]
-    props = record_tool_declarations(files)[0]["parameters"]["properties"]
+    props = _declarations(files)[0]["parameters"]["properties"]
     assert "asked_for_more" in props
     assert "scope" not in props and "ids" not in props
 

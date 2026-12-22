@@ -329,7 +329,8 @@ def test_a_clean_synthetic_tree_passes_every_rule(tmp_path, rule):
     ("src/domain/coaching/merge.py",
      "import importlib\nM = importlib.import_module('src.domain.coaching_types.learning.word_schedule')\n"),
     ("src/domain/coaching/merge.py", "M = __import__('src.domain.coaching_types.toy')\n"),
-    ("src/services/coaching/day_task.py", "from src.services.tutor_call_service import TutorCallService\n"),
+    ("src/services/coaching/day_task.py",
+     "from src.services.coaching_types.learning.tutor_call_service import TutorCallService\n"),
     ("src/infrastructure/coaching/coaching_tool.py",
      "from src.domain.coaching_types.learning.course_map import CourseMap\n"),
     ("src/ports/coaching_store_port.py",
@@ -358,10 +359,19 @@ def test_rule1_ignores_files_outside_the_kernel(tmp_path):
     assert rule1(root) == []
 
 
-# Rule 1's Learning-list branch, through a module still on the list (a P7 service), by every import form and kernel
-# place the moved domain modules exercised it through before P6. The reason is asserted, so each case hits that branch.
+# Rule 1's Learning-list branch, through a module on a synthetic list (P7 emptied the real one, the RFC keeps the list in
+# rules 1 and 3), by every import form and kernel place the moved domain modules exercised it through before P6. The
+# reason is asserted, so each case hits that branch.
 LISTED = {"src/services/tutor_call_service.py": "class TutorCallService: ...\n"}
 ON_THE_LIST = "(a module on the Learning list)"
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    import tests.support.coaching_wall as wall
+    monkeypatch.setattr(wall, "LEARNING_MODULES", ("src.services.lesson_call_item_type",
+                                                   "src.services.tutor_binding_service",
+                                                   "src.services.tutor_call_service"))
 
 
 @pytest.mark.parametrize("rel,text", [
@@ -374,12 +384,12 @@ ON_THE_LIST = "(a module on the Learning list)"
     ("src/ports/coaching_store_port.py", "from src.services.lesson_call_item_type import LessonCallItem\n"),
     ("src/domain/coaching_hooks.py", "from src.services import tutor_call_service\n"),
 ])
-def test_rule1_fails_when_the_kernel_imports_a_module_on_the_learning_list(tmp_path, rel, text):
+def test_rule1_fails_when_the_kernel_imports_a_module_on_the_learning_list(tmp_path, listed, rel, text):
     found = rule1(_with(tmp_path, {**LISTED, rel: text}))
     assert len(found) == 1 and found[0].startswith(f"  {rel}:") and found[0].endswith(ON_THE_LIST)
 
 
-def test_rule1_skips_a_type_checking_import_of_the_learning_list_and_reads_its_else(tmp_path):
+def test_rule1_skips_a_type_checking_import_of_the_learning_list_and_reads_its_else(tmp_path, listed):
     guarded = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.services import tutor_call_service\n"
     assert rule1(_with(tmp_path, {**LISTED, "src/domain/coaching/merge.py": guarded})) == []
     with_else = guarded + "else:\n    from src.services.tutor_binding_service import TutorBinder\n"
@@ -387,7 +397,7 @@ def test_rule1_skips_a_type_checking_import_of_the_learning_list_and_reads_its_e
     assert len(found) == 1 and found[0].endswith(ON_THE_LIST)
 
 
-def test_rule1_ignores_learning_list_imports_outside_the_kernel(tmp_path):
+def test_rule1_ignores_learning_list_imports_outside_the_kernel(tmp_path, listed):
     root = _with(tmp_path, {**LISTED,
                             "src/domain/coaching_extra.py": "from src.services import tutor_call_service\n",
                             "src/services/coaching_types/toy/words.py":
