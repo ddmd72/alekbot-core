@@ -76,16 +76,26 @@ def test_fallback_tier_is_the_primary_tier_when_the_strategy_names_none(monkeypa
     assert ctx.fallback_model_name == GeminiAdapter.MODEL_TIERS[ctx.tier]
 
 
-def test_only_the_drive_agents_and_the_inbox_secretary_name_a_fallback_tier():
+def test_only_the_drive_agents_the_inbox_secretary_and_tasks_name_a_fallback_tier():
     # reviewer edit, inbox secretary (owner decision 2026-12-16, decisions/inbox_secretary.md): it no longer resolves
     # like the drive reader. Gemini Flash is its primary and OpenAI at ECO (gpt-6-luna) its fallback, so it still names
     # a fallback tier; its entry is pinned exactly, every key and value
+    # reviewer edit, tasks (owner decision 2026-12-22): Claude Haiku 5.5 at ECO becomes its primary and Gemini stays its
+    # fallback on gemini-3.8-flash, the model it ran on before; Gemini at ECO is flash-lite, so it names BALANCED as its
+    # fallback tier; its entry is pinned exactly, every key and value
     named = {name for name, s in AgentProviderStrategy.STRATEGIES.items() if "fallback_tier" in s}
-    assert named == set(AGENTS) | {"drive", "inbox_secretary"}
+    assert named == set(AGENTS) | {"drive", "inbox_secretary", "tasks"}
     assert AgentProviderStrategy.get_strategy("inbox_secretary") == {
         "default_provider": "gemini",
         "allowed_providers": ["gemini", "openai", "claude"],
         "required_capabilities": ["vision"],
         "fallback": "openai",
         "fallback_tier": PerformanceTier.ECO,
+    }
+    assert AgentProviderStrategy.get_strategy("tasks") == {
+        "default_provider": "claude",
+        "allowed_providers": ["gemini", "claude"],
+        "required_capabilities": ["native_tools"],
+        "fallback": "gemini",
+        "fallback_tier": PerformanceTier.BALANCED,
     }

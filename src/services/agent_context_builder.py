@@ -159,11 +159,15 @@ class AgentProviderStrategy:
             "required_capabilities": ["native_tools"],
             "fallback": None
         },
+        # Claude Haiku 5.5 (ECO) with thinking "low" (owner decision 2026-12-22, measured on invented task lists
+        # against Gemini 3.8 Flash). The Gemini fallback is resolved by `fallback_tier` at BALANCED (gemini-3.8-flash), not at the
+        # agent's ECO tier, which on Gemini is flash-lite.
         "tasks": {
-            "default_provider": "gemini",
+            "default_provider": "claude",
             "allowed_providers": ["gemini", "claude"],
             "required_capabilities": ["native_tools"],
-            "fallback": "gemini"
+            "fallback": "gemini",
+            "fallback_tier": PerformanceTier.BALANCED,
         },
         # The drive specialist (DRIVE_SPECIALIST_RFC §5.1): Claude BALANCED (claude-sonnet-5-5), adaptive thinking at
         # medium. The fallback is OpenAI at PERFORMANCE (gpt-6.2-sol; OpenAI's BALANCED is luna). It covers provider

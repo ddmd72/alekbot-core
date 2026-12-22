@@ -989,3 +989,34 @@ class TestFactsAnswerOfALongList:
         text = TasksAgent._facts_answer(messages, "why")
 
         assert "tasks_left_out" not in text and "cut_note" not in text
+
+
+class TestThinkingLevel:
+
+    async def test_every_request_carries_thinking_low_the_final_answer_round_included(self):
+        agent, provider, indexing = _make_agent()
+        provider.list_tasks.return_value = []
+        requests = []
+
+        async def fake_call(request, turn):
+            requests.append(request)
+            if request.tools:
+                tool_resp = MagicMock(spec=LLMResponse)
+                tool_resp.tool_calls = [ToolCall(name="list_tasks", args={}, id="tc-1")]
+                tool_resp.text = ""
+                tool_resp.raw_content = None
+                tool_resp.finish_reason = None
+                return tool_resp
+            text_resp = MagicMock(spec=LLMResponse)
+            text_resp.tool_calls = []
+            text_resp.text = "Nothing open."
+            text_resp.raw_content = None
+            text_resp.finish_reason = None
+            return text_resp
+
+        with patch.object(agent, "_call_llm", side_effect=fake_call):
+            await agent._final_answer("system prompt", [], None, turn=1)
+            await agent.execute(_make_message("list tasks"))
+
+        assert any(not r.tools for r in requests) and any(r.tools for r in requests)
+        assert [r.thinking for r in requests] == ["low"] * len(requests)
