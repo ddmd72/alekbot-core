@@ -20,6 +20,7 @@ says so, so the checker can tell an empty record from an input nobody gave it.
 
 Public interface:
     CheckerFacts(...)                                        what the task read
+    SECTION_TITLES, NONE_IN_FORCE                            what the prompt token names
     input_attributes(descriptor, milestones) -> tuple of attribute keys
     plan_step(plan) -> str                                   the step whose text made the plan
     render_checker_input(facts, descriptor) -> str
@@ -39,6 +40,11 @@ from .records import PlanRecord, ValueRecord
 from .value_words import quoted, value_words
 
 NONE_IN_FORCE = "no value in force"
+# The section headers, which the prompt token explains by name.
+SECTION_TITLES = (_THE_PLAN, _PROGRAMME, _CONTENT, _FRAME, _MADE_BY, _BREAKS, _RECORD, _CHECKS) = (
+    "the plan to check", "the programme plan it stands in", "the content it must cover", "frame and setting in force",
+    "the text it was made by", "open breaks", "what the record holds about the client",
+    "the checks so far and the last re-plan")
 
 
 @dataclass(frozen=True)
@@ -118,24 +124,24 @@ def render_checker_input(read: CheckerFacts, descriptor: TypeDescriptor) -> str:
     """The checker's one user message (module docstring)."""
     facts, milestones = read.facts, held_milestones(read.pending)
     sections: List[Tuple[str, List[str]]] = [
-        ("the plan to check", [f"saved at: {', '.join(milestones)}", *_plan_lines(read.plan)])]
+        (_THE_PLAN, [f"saved at: {', '.join(milestones)}", *_plan_lines(read.plan)])]
     if read.programme is not None:
-        sections.append(("the programme plan it stands in", _plan_lines(read.programme)))
+        sections.append((_PROGRAMME, _plan_lines(read.programme)))
     part = _pack_part(descriptor, read.frame, facts)
     if part is not None:
-        sections.append(("the content it must cover", [part]))
-    sections.append(("frame and setting in force", [
+        sections.append((_CONTENT, [part]))
+    sections.append((_FRAME, [
         f"frame: {_words(read.frame) if read.frame else NONE_IN_FORCE}",
         *_value_lines(SETTING, facts.values.get(SETTING, ()), descriptor)]))
-    sections.append(("the text it was made by", [
+    sections.append((_MADE_BY, [
         read.made_by if read.made_by is not None else f"the step {plan_step(read.plan)} has no text of its own"]))
-    sections.append(("open breaks", _spans(facts)))
+    sections.append((_BREAKS, _spans(facts)))
     rows = [line for attribute in input_attributes(descriptor, milestones) if attribute not in (FRAME, SETTING)
             for line in _value_lines(attribute, read.values.get(attribute, ()), descriptor)]
     if rows:
-        sections.append(("what the record holds about the client", rows))
+        sections.append((_RECORD, rows))
     if PLATEAU_OPTION in milestones:
-        sections.append(("the checks so far and the last re-plan", [
+        sections.append((_CHECKS, [
             *_value_lines(CHECK_PROGRESS, read.progress, descriptor),
             *_value_lines(LAST_REPLAN, facts.values.get(LAST_REPLAN, ()), descriptor)]))
     return "\n\n".join("\n".join([f"## {title}", *lines]) for title, lines in sections)
