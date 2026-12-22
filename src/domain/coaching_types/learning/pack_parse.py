@@ -232,23 +232,22 @@ def _named(text: str, known: Iterable[str]) -> Tuple[str, ...]:
 
 def _order(text: str, half: str, known: Iterable[str]) -> List[OrderStep]:
     """A level file's order (module docstring)."""
-    steps: List[List[str]] = []
+    steps: List[Tuple[int, List[str]]] = []
     inside = False
     for raw in map(str.strip, _rows(text)):
         if raw.startswith("#"):
             inside = _ORDER_HEADING.fullmatch(raw) is not None
-        elif inside and _STEP.fullmatch(raw):
-            steps.append([raw])
+        elif inside and (found := _STEP.fullmatch(raw)):
+            steps.append((int(found.group(1) or 0), [found.group(2)]))
         elif inside and steps and raw:
-            steps[-1].append(raw)
+            steps[-1][1].append(raw)
     out: List[OrderStep] = []
-    for lines in steps:
-        found = _STEP.fullmatch(" ".join(lines))
-        assert found is not None        # each step starts as one
-        words, reason = [*_REASON.split(found.group(2), maxsplit=1), ""][:2]
+    for number, lines in steps:
+        words, reason = [*_REASON.split(" ".join(lines), maxsplit=1), ""][:2]
         ids = _named(words, known)
-        out.append(OrderStep(f"ST{HALVES.index(half) + 1}{int(found.group(1) or 0):02d}", half, words.strip(" ·"), tuple(i for i in ids if _kind(i) != "CD"),
-                             tuple(i for i in ids if _kind(i) == "CD"), reason.strip()))
+        out.append(OrderStep(f"ST{HALVES.index(half) + 1}{number:02d}", half, words.strip(" ·"),
+                             tuple(i for i in ids if _kind(i) != "CD"), tuple(i for i in ids if _kind(i) == "CD"),
+                             reason.strip()))
     return out
 
 
