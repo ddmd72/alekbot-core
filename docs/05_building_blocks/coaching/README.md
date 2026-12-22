@@ -7,11 +7,13 @@ about:
 # Coaching platform
 
 **Status: being built, not used yet.** The design is accepted and the work is planned as a sequence of pull requests;
-this page says what the platform is for and why its boundary is where it is. The first part of the kernel is in place:
-the names everything will be stored under and the shape of every record, with a list of those names that a test keeps
-from changing by accident. Nothing stores anything under them yet; no project uses them until the switch that turns the
-new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks are
-now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
+this page says what the platform is for and why its boundary is where it is. The kernel's rules are in place as plain
+rules with no storage behind them: the names everything will be stored under and the shape of every record (a test
+keeps those names from changing by accident), what a type must declare and the checks that refuse a type declared
+wrong, and the pure rules for a programme's status, its pauses, the silence ladder, sittings and the one daily
+message. Only the tests run them, on a toy type made for the tests; no project uses them until the switch that turns
+the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
+are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
 read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;
 and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own
 code (its record tool, the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a
@@ -96,4 +98,4 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
   `tests/unit/architecture/test_arch_coaching_no_type_literal.py`, `tests/unit/architecture/test_arch_no_import_cycles.py`;
   where the kernel and the types live, and the Learning list: `tests/support/coaching_wall.py`.
 - The kernel's code, what lives where: [its engineering map](ENGINEERING.md).
-- The stored-names file: `tests/unit/coaching/stored_names.golden`.
+- The stored-names file: `tests/unit/coaching/stored_names.golden`; the toy type: `tests/fixtures/coaching_types/toy/`.
