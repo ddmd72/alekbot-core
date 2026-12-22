@@ -27,6 +27,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 
 from ....domain.coaching_types.learning.learner_record_texts import (
     ASKED_FOR_MORE_PARAM,
+    CORRECTION_PARAM,
     IDS_PARAM,
     LEARNER_OPS,
     LEARNER_PARAMS,
@@ -75,9 +76,9 @@ def _string(description: str, enum: Optional[Sequence[str]] = None) -> Dict[str,
 
 def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Optional[Dict[str, Any]]:
     """The `learner_record` tool for a Learning project's words and topic blocks; None when it has none. Its
-    parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result
-    and until, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's scope and ids;
-    never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result,
+    until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's
+    scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither."""
     files = learner_registries(registries)
     if not files:
@@ -100,6 +101,7 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile]) -> Option
     if any(f.role is RegistryRole.WORDS for f in files):
         props["result"] = _string(LEARNER_PARAMS["result"], ["pass", "fail"])
         props["until"] = _string(LEARNER_PARAMS["until"])
+        props[CORRECTION_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[CORRECTION_PARAM]}
     if any(f.role is RegistryRole.BLOCKS for f in files):
         props[ASKED_FOR_MORE_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[ASKED_FOR_MORE_PARAM]}
         if any(f.role is RegistryRole.WORDS for f in files):

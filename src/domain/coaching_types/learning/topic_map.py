@@ -28,6 +28,7 @@ one-public-class rule.
 Public interface:
     LESSON_NEW_PHRASES, HELD_STEP, BlockStatus, Block, Phrase, BlockState, Lesson
     read_blocks(ledger, text) -> tuple[Block, ...], read_phrases(ledger, text) -> tuple[Phrase, ...]
+    phrase_of(record_id, fields) -> Optional[Phrase]
     block_id_of(value) -> str
     name_key(text) -> str
     is_held(clock) -> bool
@@ -41,7 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Final, Optional, Sequence, Tuple
+from typing import Final, Mapping, Optional, Sequence, Tuple
 
 from ...project_registry import read_registry
 from ...project_template import BLOCK_NAME_FIELD, BLOCK_PLAN_FIELD, BLOCK_TOPIC_FIELD, LedgerFile, canonical_id
@@ -134,12 +135,17 @@ def read_blocks(ledger: LedgerFile, text: str) -> Tuple[Block, ...]:
     return tuple(sorted(blocks, key=lambda b: _id_number(b.record_id)))
 
 
+def phrase_of(record_id: str, fields: Mapping[str, str]) -> Optional[Phrase]:
+    """The word of one line of words.md, None when its clock does not read."""
+    clock = clock_from_fields(fields)
+    return None if clock is None else Phrase(record_id, fields.get(_WORD_FIELD, ""),
+                                             block_id_of(fields.get(BLOCK_FIELD, "")), clock, fields.get(ORIGIN, ""))
+
+
 def read_phrases(ledger: LedgerFile, text: str) -> Tuple[Phrase, ...]:
     """The words of words.md whose clock reads, each with its block id, in id order."""
-    phrases = [Phrase(r.record_id, r.fields.get(_WORD_FIELD, ""), block_id_of(r.fields.get(BLOCK_FIELD, "")), clock,
-                      r.fields.get(ORIGIN, ""))
-               for r in read_registry(text, ledger)
-               if r.fields is not None and (clock := clock_from_fields(r.fields)) is not None]
+    phrases = [phrase for r in read_registry(text, ledger)
+               if r.fields is not None and (phrase := phrase_of(r.record_id, r.fields)) is not None]
     return tuple(sorted(phrases, key=lambda p: _id_number(p.record_id)))
 
 

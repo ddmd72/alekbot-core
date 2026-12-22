@@ -1,0 +1,174 @@
+"""A Learning course's own pages under `client/` (COACHING_PLATFORM_RFC §5.3.3, §5.6.1): what the tutor opens to plan
+and to judge, and the summary never carries. Pure.
+
+| Page | What it holds | Read when it is opened, beside the facts |
+|---|---|---|
+| `levels.md` | the level of each skill, the skills with none yet, the certified level, the stage | nothing |
+| `words.md` | the learner's phrases by list: learnt, under review (`word_lists.py` defines both), then the dropped ones and the lines whose clock does not read | the words ledger |
+| `can-dos.md` | every can-do of the course with what the learner does with it | the can-dos' values; the copy's seven can-do parts |
+| `programme-items/<part>.md` | one part of the pack copy, each record whole; a course item with what the learner does with it in each skill | that part; for the course items the items' labels |
+
+The texts are the programme's own copy's, never the loaded pack's. A programme with no copy (a language no pack covers)
+gets the pages with a line that says so. **The day beside a label or a can-do is the day it was last checked**, not when
+it became so: a write that only sets the next check renews it (how old a label is, the log tells). A retired record is
+shown, and says so: it may stand in what was recorded.
+
+There is a page for every part a copy may hold, so that no text the tutor plans or judges by is out of its reach: the
+part's name has the half-level, and `errors-<layer>-<half>` the first-language layer.
+
+Public interface:
+    LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_LEDGER
+    pages(layers) -> tuple[Page, ...]                layers: the names of the packs' first-language layers
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, Final, Iterable, List, Mapping, Tuple
+
+from ...coaching.api import Facts, Page, PageExtra, PageRead, PageSource, ValueRecord, page_lines, type_page
+from .item_clock import on_hold
+from .pack import HALVES, PACK_PARTS, half_slug
+from .topic_map import Phrase, phrase_of
+from .vocabulary import CAN_DO, ITEM_LABEL, LEVEL, LEVEL_CERTIFIED, SKILLS, STAGE
+from .word_lists import learnt, under_review
+
+LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER = "levels.md", "words.md", "can-dos.md", "programme-items/"
+NO_COPY: Final[str] = "(the course has no copy of a pack, or its copy holds no such part)"
+WORDS_LEDGER: Final[str] = "words"                                  # the ledger the type's services read
+_CAN_DO_PARTS: Final = tuple(f"cando-{half_slug(half)}" for half in HALVES)
+_LABELLED: Final = ("grammar", "sounds", "phrases")                 # the parts that hold course items
+_HEAD: Final = ("id", "part", "half", "text")                       # said first in a record's line, by position
+
+
+def _said(value: Any) -> str:
+    """A stored field in words: a map by its names, a list by commas, a can-do's prompts as its file writes them."""
+    if isinstance(value, Mapping):
+        return "; ".join(f"{k}: {v}" for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        if any(isinstance(v, Mapping) for v in value):
+            return "; ".join(" ".join(map(str, v.values())) for v in value)
+        return ", ".join(map(str, value))
+    return str(value)
+
+
+def _judged(value: ValueRecord) -> str:
+    """A label or a can-do as it stands, with the day it was last checked and the next check when one is set."""
+    fields = value.fields
+    parts = [str(fields.get("value") or "not judged"), f"checked {value.envelope.on.isoformat()}"]
+    if fields.get("excused"):
+        parts.append("excused")
+    if fields.get("next_check"):
+        parts.append(f"next check {fields['next_check']}")
+    if fields.get("check"):
+        parts.append(f"how: {fields['check']}")
+    return ", ".join(parts)
+
+
+def _levels(facts: Facts, extra: PageExtra) -> str:
+    lines: List[str] = []
+    for attribute in (LEVEL, LEVEL_CERTIFIED, STAGE):
+        for value in facts.values.get(attribute, ()):
+            named = f"{attribute}:{value.key}" if value.key else attribute
+            said = ", ".join(f"{k} {_said(v)}" for k, v in value.fields.items())
+            lines += page_lines(value.envelope.id, value.envelope.kind, " · ".join(
+                [named, said, *([f"standing {value.standing}"] if value.standing else []),
+                 f"by {value.envelope.by} on {value.envelope.on.isoformat()}"]))
+    none = [skill for skill in SKILLS if facts.value(LEVEL, skill) is None]
+    return type_page(LEVELS_PAGE, "the level of each skill, the certified level and the stage.",
+                     [*lines, *([f"(no level yet: {', '.join(none)})"] if none else [])])
+
+
+def _phrase(phrase: Phrase, meaning: str) -> List[str]:
+    clock = phrase.clock
+    parts = [phrase.word, meaning, f"step {clock.step}", f"added {clock.added.isoformat()}"]
+    if clock.dropped is not None:
+        parts.append(f"dropped {clock.dropped.isoformat()}")
+    else:
+        parts.append(f"due {clock.due.isoformat()}")
+        if clock.parked_until is not None:
+            parts.append(f"parked until {clock.parked_until.isoformat()}")
+        if clock.corrected is not None and on_hold(clock):
+            parts.append(f"corrected {clock.corrected.isoformat()}, not said in a call since")
+    return page_lines(phrase.record_id, "word", " · ".join(p for p in parts if p))
+
+
+def _words(facts: Facts, extra: PageExtra) -> str:
+    rows = {str(row["id"]): row for row in extra.ledgers.get(WORDS_LEDGER, ())}
+    read = {id_: phrase_of(id_, row) for id_, row in rows.items()}
+    phrases = [p for p in read.values() if p is not None]
+    lines: List[str] = []
+    for title, found in (("learnt", learnt(phrases)), ("under review", under_review(phrases)),
+                         ("dropped", [p for p in phrases if p.clock.dropped is not None])):
+        lines += ["", f"## {title}: {len(found)}"]
+        for phrase in found:
+            lines += _phrase(phrase, str(rows[phrase.record_id].get("meaning") or ""))
+    broken = [id_ for id_, phrase in read.items() if phrase is None]
+    if broken:
+        lines += ["", f"(in no list, their schedule does not read: {', '.join(broken)})"]
+    return type_page(WORDS_PAGE, "the phrases by how they stand now.", lines)
+
+
+def _by_item(values: Iterable[ValueRecord]) -> Dict[str, List[str]]:
+    """What is held of each item, a skill at a time: the key is `<item>:<skill>`."""
+    out: Dict[str, List[str]] = {}
+    for value in values:
+        item, _, skill = (value.key or "").partition(":")
+        out.setdefault(item, []).append(f"{skill}: {_judged(value)}")
+    return out
+
+
+def _can_dos(facts: Facts, extra: PageExtra) -> str:
+    held = {value.key: value for value in extra.values.get(CAN_DO, ())}
+    lines: List[str] = []
+    for record in (r for part in _CAN_DO_PARTS for r in extra.parts.get(part, ())):
+        value = held.pop(record["id"], None)
+        lines += page_lines(record["id"], "can_do", " · ".join(
+            [record["half"], record["skill"], record["text"], *(["retired"] if record.get("retired") else []),
+             *([_judged(value)] if value is not None else [])]))
+    if not extra.parts:
+        lines.append(NO_COPY)
+    for key, value in held.items():                     # a can-do the copy in force does not hold
+        lines += page_lines(str(key), "can_do", _judged(value))
+    return type_page(CAN_DOS_PAGE, "the course's can-dos and what the learner does with each.", lines)
+
+
+@dataclass(frozen=True)
+class _PartPage:
+    """The page of one part, compared by its name so that two descriptors of one package are equal."""
+
+    part: str
+
+    def __call__(self, facts: Facts, extra: PageExtra) -> str:
+        labels = _by_item(extra.values.get(ITEM_LABEL, ()))
+        kind = self.part.partition("-")[0]
+        lines: List[str] = []
+        for record in extra.parts.get(self.part, ()):
+            rest = [f"{name}: {_said(value)}" for name, value in record.items() if name not in _HEAD]
+            lines += page_lines(record["id"], str(record.get("part") or kind), " · ".join(
+                [*([record["half"]] if record.get("half") else []), record["text"], *rest,
+                 *labels.get(record["id"], [])]))
+        return type_page(f"{ITEMS_FOLDER}{self.part}.md", "one part of the course's own copy of its pack.",
+                         lines or [NO_COPY])
+
+
+def _parts(layers: Iterable[str]) -> List[str]:
+    """Every part a copy may hold, by the shapes of `PACK_PARTS`."""
+    names: List[str] = []
+    for shape in PACK_PARTS:
+        named = [shape.replace("<layer>", layer) for layer in layers] if "<layer>" in shape else [shape]
+        names += [name.replace("<half>", half_slug(half)) for name in named
+                  for half in (HALVES if "<half>" in name else HALVES[:1])]
+    return names
+
+
+def pages(layers: Iterable[str]) -> Tuple[Page, ...]:
+    """The pages (module docstring)."""
+    labels = PageRead(PageSource.ATTRIBUTE, ITEM_LABEL)
+    parts = tuple(Page(f"{ITEMS_FOLDER}{part}.md", _PartPage(part), (
+        PageRead(PageSource.PACK_PART, part), *([labels] if part.partition("-")[0] in _LABELLED else [])))
+        for part in _parts(tuple(layers)))
+    return (Page(LEVELS_PAGE, _levels),
+            Page(WORDS_PAGE, _words, (PageRead(PageSource.LEDGER, WORDS_LEDGER),)),
+            Page(CAN_DOS_PAGE, _can_dos, (PageRead(PageSource.ATTRIBUTE, CAN_DO),
+                                          *(PageRead(PageSource.PACK_PART, part) for part in _CAN_DO_PARTS))),
+            *parts)

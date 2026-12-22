@@ -156,6 +156,7 @@ KINDS = {
     "line.items": "ids", "line.can_dos": "ids", "line.check_tasks": "ids",
     "learning:lesson.items": "ids", "learning:lesson.can_dos": "ids", "learning:lesson.words": "ids",
     "fact.content_due": "flag", "fact.words_due": "number", "fact.word_ids_due": "ids", "fact.words_stuck": "ids",
+    "fact.intake_complete": "flag",
 }
 
 
@@ -279,7 +280,7 @@ def test_what_each_box_may_record():
 def test_the_parts_a_pack_is_copied_in():
     assert LEARNING.pack.parts == PACK_PARTS == (
         "grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>", "checks", "lists-<half>",
-        "registers")
+        "registers", "order-<half>")
 
 
 # A repeat in two namespaces is one meaning, never a chance: a call sent to the course is both the box that takes it and
@@ -300,4 +301,4 @@ def test_a_name_in_two_namespaces_has_one_meaning():
 def test_the_milestones_and_what_each_checks():
     assert {m.id: m.checks for m in LEARNING.steps.milestones} == {
         steps.NEXT_LEVEL: "programme_plan", steps.RE_AIM: "unit_plan"}
-    assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete is None
+    assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete == "intake_complete"

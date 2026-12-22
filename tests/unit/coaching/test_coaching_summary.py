@@ -133,6 +133,15 @@ async def test_a_reminders_and_a_call_reviews_rows_are_short_and_carry_no_progre
     assert len(reminder.text) < len(render_summary(await _input(world), RunKind.CHAT).text)
 
 
+async def test_a_call_review_carries_the_types_sections_within_their_budgets(world):
+    await world.write("intake", item("add", attribute="toy:kit", fields={"item": "toy pad"}))
+    review = render_summary(await _input(world), RunKind.CALL_REVIEW)
+    assert review.text.split("\n")[-1].endswith("kit toy pad") and review.cut == ()
+    for n in range(40):
+        await world.write("intake", item("add", attribute="toy:kit", fields={"item": f"toy item {n:02d} " + "x" * 20}))
+    assert render_summary(await _input(world), RunKind.CALL_REVIEW).cut == ("toy:gear",)
+
+
 async def test_a_type_section_over_its_budget_is_cut_and_named(world):
     for n in range(40):
         await world.write("intake", item("add", attribute="toy:kit", fields={"item": f"toy item {n:02d} " + "x" * 20}))

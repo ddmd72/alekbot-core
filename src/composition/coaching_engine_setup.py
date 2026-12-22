@@ -38,6 +38,7 @@ from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.day_tick_task import Dispatch
 from ..services.coaching.engine_reader import EngineReader
+from ..services.coaching.mode_mirror import ModeMirror
 from ..services.coaching.plan_check_queue import PlanCheckQueue
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
@@ -68,7 +69,8 @@ class CoachingReads(NamedTuple):
 
 def build_coaching_reads(basis: ProjectBasis, workspace_store: Optional[WorkspaceStorePort]) -> CoachingReads:
     """The types' services from the host ports, then the reader (module docstring); nothing is read."""
-    services = build_coaching_services(ServicesDeps(basis.store, workspace_store, basis.registry_guard))
+    services = build_coaching_services(ServicesDeps(basis.store, workspace_store, basis.registry_guard,
+                                                    ModeMirror(basis.store, basis.coaching_store).mirror))
     return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services))
 
 

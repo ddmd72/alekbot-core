@@ -14,18 +14,19 @@ the word (a reset, a reworded word or meaning, a part split off: each goes with 
 
 Public interface:
     known_words(records) -> list[DueWord]                   the words whose clock reads
+    stuck_finding(record, day) -> Optional[LeechFinding]     whether this one word keeps failing
     find_signals(records, day) -> list[CodeSignal]          every pending signal, each with its subject
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Final, List, Sequence
+from typing import Final, List, Optional, Sequence
 
 from .learner_record_write import MEASURE_FIELD, WORD_FIELD, last_measure_on
 from .learning_signal import MAX_FACTS_PER_KIND, CodeSignal, SignalKind, in_card_order
 from .learning_signal_texts import leech_fact
 from ...project_registry import RegistryRecord
-from .word_leech import leech_finding
+from .word_leech import LeechFinding, leech_finding
 from .word_schedule import DueWord, clock_from_fields, out_of_rounds
 
 _WORD: Final[str] = WORD_FIELD
@@ -41,19 +42,24 @@ def known_words(records: Sequence[RegistryRecord]) -> List[DueWord]:
     return known
 
 
+def stuck_finding(record: RegistryRecord, day: date) -> Optional[LeechFinding]:
+    """The leech threshold this line's word crosses on `day`, None when it crosses none, is out of rounds (parked
+    until later, dropped) or its clock does not read."""
+    fields = record.fields
+    clock = clock_from_fields(fields) if fields is not None else None
+    if fields is None or clock is None or out_of_rounds(clock, day):
+        return None
+    return leech_finding(clock.added, clock.history, last_measure_on=last_measure_on(fields.get(MEASURE_FIELD, ""), day))
+
+
 def _leech_signals(records: Sequence[RegistryRecord], day: date) -> List[CodeSignal]:
     found: List[CodeSignal] = []
     for record in records:
-        fields = record.fields
-        clock = clock_from_fields(fields) if fields is not None else None
-        if fields is None or clock is None or out_of_rounds(clock, day):
-            continue
-        handled = last_measure_on(fields.get(MEASURE_FIELD, ""), day)
-        finding = leech_finding(clock.added, clock.history, last_measure_on=handled)
+        finding = stuck_finding(record, day)
         if finding is not None:
+            word = (record.fields or {}).get(_WORD, "")
             found.append(CodeSignal(SignalKind.WORD_LEECH,
-                                    leech_fact(record.record_id, fields.get(_WORD, ""), finding.reason,
-                                               finding.fails),
+                                    leech_fact(record.record_id, word, finding.reason, finding.fails),
                                     subject=record.record_id))
         if len(found) == MAX_FACTS_PER_KIND:
             break

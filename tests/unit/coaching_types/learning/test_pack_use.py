@@ -40,6 +40,13 @@ def facts(language="tt", first="uk", **levels) -> Facts:
     return Facts(day=date(2027, 3, 8), values=values)
 
 
+def content(spec, frame, held):
+    """The content a plan is checked against, over the parts the plan's check reads of a copy of the course's pack."""
+    code = spec.select(held)
+    copy = spec.copy(code).parts if code else {}
+    return spec.part_for(frame, held, {name: copy[name] for name in spec.part_reads(frame, held, tuple(copy))})
+
+
 def sections(text) -> dict:
     """The content by its section: the ids of its lines."""
     out, title = {}, ""
@@ -64,7 +71,7 @@ def test_the_pack_is_the_one_of_the_courses_language():
 def test_a_pack_of_the_first_layout_is_neither_chosen_nor_copied():
     old = pack_spec(parse_packs(OLD, load_yaml_text))
     assert old.select(facts(language="es")) is None and old.copy("es") is None
-    assert old.part_for("A1", facts(language="es")) is None
+    assert content(old, "A1", facts(language="es")) is None
     assert old == pack_spec(()) and SPEC == pack_spec([PACK]) and SPEC != old and SPEC != PackSpec()
 
 
@@ -156,7 +163,7 @@ def test_every_id_a_shipped_record_points_at_is_in_its_pack():
 
 
 def test_each_skill_brings_its_half_level_and_the_next_and_the_items_the_union():
-    text = SPEC.part_for("A2", facts(listening="A1", speaking="A1", reading="A1", writing="A1+"))
+    text = content(SPEC, "A2", facts(listening="A1", speaking="A1", reading="A1", writing="A1+"))
     assert sections(text) == {
         "listening, can-dos at A1 and A1+": ["CD001"], "speaking, can-dos at A1 and A1+": ["CD003"],
         "reading, can-dos at A1 and A1+": ["CD002"], "writing, can-dos at A1+ and A2": ["CD004"],
@@ -168,14 +175,14 @@ def test_each_skill_brings_its_half_level_and_the_next_and_the_items_the_union()
 
 
 def test_a_skill_with_no_level_is_taken_at_the_half_level_the_frame_starts_at():
-    assert sections(SPEC.part_for("B1", facts())) == {
+    assert sections(content(SPEC, "B1", facts())) == {
         "listening, can-dos at B1 and B1+": ["CD006"],                   # CD005 is retired
         "phrases": ["F01", "F02"], "typical errors (uk)": ["XL003"]}
 
 
 @pytest.mark.parametrize("level, can_dos", [("pre_A1", ["CD001"]), ("B2", None), ("beyond", None)])
 def test_the_ends_of_the_scale(level, can_dos):
-    text = SPEC.part_for("B2", facts(**{skill: level for skill in SKILLS}))
+    text = content(SPEC, "B2", facts(**{skill: level for skill in SKILLS}))
     found = sections(text or "")
     assert next((ids for title, ids in found.items() if title.startswith("listening")), None) == can_dos
 
@@ -183,7 +190,7 @@ def test_the_ends_of_the_scale(level, can_dos):
 def test_the_errors_are_those_of_the_learners_first_language_and_none_when_no_layer_serves_it():
     def errors(first):
         levels = {skill: "A1" for skill in SKILLS}
-        return [ids for title, ids in sections(SPEC.part_for("A1", facts(first=first, **levels))).items()
+        return [ids for title, ids in sections(content(SPEC, "A1", facts(first=first, **levels))).items()
                 if title.startswith("typical")]
 
     assert errors("uk") == [["XL001", "XL002", "XL004"]] and errors("ru") == [["XL001", "XL004"]]
@@ -192,15 +199,28 @@ def test_the_errors_are_those_of_the_learners_first_language_and_none_when_no_la
 
 def test_an_error_says_from_which_level_it_is_corrected_and_a_retired_one_is_left_out():
     levels = {skill: "A1" for skill in SKILLS}
-    lines = SPEC.part_for("A1", facts(**levels)).splitlines()
+    lines = content(SPEC, "A1", facts(**levels)).splitlines()
     assert "- XL001 · A1 · toy error one · corrected from A1" in lines and "- XL004 · A1+ · toy error four" in lines
     gone = pack_files({"l1/uk_ru.md": FILES["l1/uk_ru.md"].replace("counts from: never", "retired: 2027-01-05")})
-    text = pack_spec(parse_packs(under(gone), load_yaml_text)).part_for("A1", facts(**levels))
+    text = content(pack_spec(parse_packs(under(gone), load_yaml_text)), "A1", facts(**levels))
     assert "XL001" in text and "XL004" not in text
 
 
+def test_a_plans_check_reads_the_parts_of_its_half_levels_and_the_content_is_the_copys_own():
+    levels = facts(listening="A1", speaking="A1", reading="A1", writing="A1")
+    copy = dict(SPEC.copy("tt").parts)
+    assert set(SPEC.part_reads("A2", levels, tuple(copy))) == {
+        "sounds", "phrases", "grammar-a1", "grammar-a1plus", "cando-a1", "cando-a1plus", "errors-uk_ru-a1",
+        "errors-uk_ru-a1plus"}
+    assert SPEC.part_reads("A2", facts(**{skill: "beyond" for skill in SKILLS}), tuple(copy)) == ()
+    copy["grammar-a1"] = ({**copy["grammar-a1"][0], "text": "toy item as it was copied"},)
+    text = SPEC.part_for("A2", levels, copy)
+    assert "- G01 · A1 · toy item as it was copied · corrected from A1" in text.splitlines()
+    assert text == content(SPEC, "A2", levels).replace("toy item one", "toy item as it was copied")
+
+
 def test_a_course_with_no_pack_brings_no_content():
-    assert SPEC.part_for("A1", facts(language=None)) is None and SPEC.part_for("A1", facts(language="other")) is None
+    assert content(SPEC, "A1", facts(language=None)) is None and content(SPEC, "A1", facts(language="other")) is None
 
 
 # --- the descriptor over a package's packs ---------------------------------------------------------------------------

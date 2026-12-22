@@ -18,9 +18,10 @@ from src.domain.coaching.store_calls import CommitNames, CommitWrites
 from src.domain.coaching.validation import TypeAssets, descriptor_problems, services_problems
 from src.domain.coaching_hooks import ProjectRun, ProjectView
 from src.domain.project_template import TemplateError
+from src.domain.exceptions import WorkspaceRefused
 from src.services.coaching import client_pages, page_reads
 from src.services.coaching.client_pages import ClientPagesService
-from src.services.coaching.page_reads import read_page_extra
+from src.services.coaching.page_reads import Once, read_page_extra
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, drill, env, value
@@ -153,8 +154,8 @@ async def test_a_failed_read_fails_the_page(world):
         await _open(world)
     facts = (await ProgrammeReader(world.store, REGISTRY).read(USER, SLUG, toy.PACKAGE, DAY, DAY)).facts
     with pytest.raises(ValueError, match="no services read the ledger 'log'"):
-        await read_page_extra(world.store, None, COURSE, toy.SIDES_PAGE.reads, facts, DAY)
-    assert await read_page_extra(world.store, None, COURSE, (), facts, DAY) == PageExtra()
+        await read_page_extra(world.store, None, COURSE, toy.SIDES_PAGE.reads, facts, DAY, Once())
+    assert await read_page_extra(world.store, None, COURSE, (), facts, DAY, Once()) == PageExtra()
 
 
 # ----------------------------------------------------------------------------- the declaration
@@ -188,3 +189,16 @@ def test_the_toys_page_is_clean_and_its_ledger_is_one_its_services_name():
     assert problem == "a page reads the ledger 'log', which the services do not name"
     with pytest.raises(TemplateError, match="toy: its pages read log and it brings no services"):
         coaching_kernel(REGISTRY, store=None)
+
+
+async def test_a_types_pages_in_a_folder_are_listed_in_it_and_the_root_names_the_folder_once(world):
+    pages = tuple(Page(name, lambda facts, extra: "") for name in ("sides.md", "toy-parts/one.md", "toy-parts/two.md"))
+    paged = replace(PAGED, views=replace(PAGED.views, pages=pages))
+    registry = CoachingRegistry.build([TypeRegistration(paged, assets=ASSETS)])
+    served = ClientPagesService(ProgrammeReader(world.store, registry, {toy.PACKAGE: world.services}), world.store,
+                                clock=lambda: MORNING)
+    top = await served.listing(USER, SLUG, "")
+    assert [name for name in top if name.startswith(("sides", "toy-"))] == ["sides.md", "toy-parts/"]
+    assert await served.listing(USER, SLUG, "toy-parts/") == ("toy-parts/one.md", "toy-parts/two.md")
+    with pytest.raises(WorkspaceRefused):
+        await served.listing(USER, SLUG, "toy-others/")

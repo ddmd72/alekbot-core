@@ -60,7 +60,7 @@ Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until
 `build_coaching_kernel`, which hands each type's factory its package's text, validates the descriptor against the skills
 the host serves the type (the shipped system skills scoped to it or to `coaching`; `type_assets`) and refuses startup on
 any problem. With no type registered it reads nothing. `build_coaching_services` builds each type's I/O half once from `ServicesDeps`
-(the project store, the workspace store, the registry guard); `coaching_engine_setup.build_coaching_reads` puts that mapping
+(the project store, the workspace store, the registry guard, the mode mirror's call); `coaching_engine_setup.build_coaching_reads` puts that mapping
 and the one `ProgrammeReader` over it together (`CoachingReads`), after the service container and before the `client/` root, and
 `build_coaching_wiring` hands the same mapping to the kernel and the `EngineReader`. No reader holds a copy of it. `coaching_kernel` refuses startup when a type's services do not
 fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ledger a page reads and they do not name, a type
@@ -120,6 +120,7 @@ Rules the store keeps:
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
 | `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
 | `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
+| `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type), and the handler |
@@ -188,15 +189,15 @@ P12's (below).
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
 | `src/services/coaching/programme_reader.py` | one per graph (`CoachingReads.reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings, the sittings of the last two weeks, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence |
-| `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
-| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), a part of the pack copy in force; a page cut at the limit says so. A run's start performs none |
+| `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `texts` (every page a path names, for one search: what the pages share, the root, the facts, the copy, the values and the plans, is read once for the call, `page_reads.Once`), `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
+| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs none |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
 `visible_skill_names` over the neutralised history; a project turn's `Tool result: [Skill "x" vN]` line counts) and
 `ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
-when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, listing, history). Smart
+when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
 adds `client/` only when the registry holds a type, so both stay dark.
 
@@ -208,7 +209,7 @@ the header, the re-run note, the position, the next line (while a unit is in pro
 section per step at work, with the client (open coaching wishes, direction, engagement), coming up (dated entries from
 today on), today, the ids in force, the policies in force (the `reader: text` switches; none exists yet, so the
 section is empty in production), the records this version cannot show, the type's sections. A reminder's run gets
-the header, the status and the next line's `what`; a call review the header and today. A failed read is the one
+the header, the status and the next line's `what`; a call review the header, today and the type's sections. A failed read is the one
 "record not read" line, and every write of the run is refused.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
@@ -216,7 +217,7 @@ on one line, backticks and angle brackets escaped, wrapped at 1,000 characters):
 grep forms), `now.md` (the summary uncut, no anchor lines), `for-client.md` (givens, goals, situations and the type's
 beliefs, no standing, no engagement, no notes), `about.md` and `programme.md` (the attributes whose `page` names
 them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `sittings/<yyyy-mm>.md`,
-`evidence/<yyyy-mm>.md`, the type's pages, and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
+`evidence/<yyyy-mm>.md`, the type's pages (those in a folder are listed in it, and a search of `client/` does not open them), and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
 the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
 window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of
 its records. `history client/<page> pattern=<text>` lists every value of the page's attributes, an attribute and key
@@ -353,7 +354,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | Where | Holds |
 |---|---|
 | `src/domain/coaching/check_run.py` | the rules of one check's run: `due` (the status record a task may act on), `superseded`, `overdue`, `retry_target`, the writes of a result and of a failure, their dates (`Stamps`), the end of an `unchecked` mark |
-| `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only; its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
+| `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only (the content a plan must cover comes from the programme's own pack copy: `PackSpec.part_reads` names the parts, the task reads them, `part_for` words them); its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
 | `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses counted over a lineage's attempts |
 | `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |

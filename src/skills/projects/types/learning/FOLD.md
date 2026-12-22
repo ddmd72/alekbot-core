@@ -20,8 +20,8 @@ in them is repair.
   learner, while fields you made up would schedule things nobody recorded.
 - Every other row stays out of records, even one you are sure is wrong. Put what you noticed in Handoff instead, naming
   the row and what looks wrong, so that the next session can settle it with the learner.
-- The added, step, due, recheck, lapses, history, parked_until, dropped and origin fields of words.md are code's. Code
-  computed them when each result or measure was written; at the fold it checks them against the schedule and never
+- The added, step, due, recheck, lapses, history, parked_until, dropped, origin, corrected and said_in_call fields of
+  words.md are code's. Code computed them when each result or measure was written; at the fold it checks them against the schedule and never
   computes them again, and it refuses an edit that writes them. A failing check on one of these fields is a defect of
   the system, not of the session: write nothing to that row, and name it in Handoff as a defect of the schedule.
 - When the session shows an answer the learner gave to a word, or a result of a call with Lelik the learner sent to

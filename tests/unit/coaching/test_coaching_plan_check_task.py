@@ -23,7 +23,7 @@ from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.adapters.firestore_user_repo import FirestoreUserRepository
 from src.composition.coaching_checker_setup import build_plan_checker
 from src.domain.coaching import coaching_tool_texts as texts
-from src.domain.coaching.api import ChecklistItem, ChecklistKind, Milestone, PackSpec, StepUse
+from src.domain.coaching.api import ChecklistItem, ChecklistKind, Milestone, PackContent, PackSpec, StepUse
 from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.names import COMMON_TEXT
 from src.domain.coaching.store_calls import CommitNames, CommitWrites
@@ -647,7 +647,7 @@ async def test_a_plan_made_on_the_kernels_common_text_is_checked_and_no_skill_is
 
 async def test_a_programme_plan_is_read_with_its_own_frames_content_and_its_steps_skill(world, monkeypatch):
     entry = REGISTRY.entry(toy.PACKAGE)
-    pack = PackSpec(part_for=lambda frame, facts: {"content of": frame})
+    pack = PackSpec(part_for=lambda frame, facts, parts: {"content of": frame})
     monkeypatch.setitem(REGISTRY._entries, toy.PACKAGE,
                         replace(entry, descriptor=replace(entry.descriptor, pack=pack)))
     await world.write("plan", programme_item(FRAME_A))
@@ -657,6 +657,26 @@ async def test_a_programme_plan_is_read_with_its_own_frames_content_and_its_step
     assert json.dumps({"content of": FRAME_A}) in given
     assert "## the text it was made by\nToy text the plan was made by." in given
     assert "## the programme plan it stands in" not in given
+
+
+async def test_the_content_comes_from_the_programmes_own_copy_and_only_its_chosen_parts_are_read(world, monkeypatch):
+    entry = REGISTRY.entry(toy.PACKAGE)
+
+    def shipped(version):
+        parts = {f"drills-{side}": ({"id": f"{side} {version}"},) for side in ("left", "right")}
+        pack = PackSpec(select=lambda facts: "toy", copy=lambda code: PackContent(version, parts), copy_points=("frame",),
+                        parts=("drills-<side>",), part_reads=lambda frame, facts, held: held[1:],
+                        part_for=lambda frame, facts, parts: {"for": frame, **parts})
+        monkeypatch.setitem(REGISTRY._entries, toy.PACKAGE,
+                            replace(entry, descriptor=replace(entry.descriptor, pack=pack)))
+
+    shipped(1)
+    await world.write("plan", programme_item(FRAME_A))
+    shipped(2)                          # a newer pack ships while the frame runs on its copy
+    world.script(answer())
+    await world.deliver()
+    given = world.requests()[0].messages[0].parts[0].text
+    assert json.dumps({"for": FRAME_A, "drills-right": [{"id": "right 1"}]}) in given
 
 
 async def test_at_the_plateaus_option_the_checker_reads_the_log_of_checks_and_the_last_replan(world):

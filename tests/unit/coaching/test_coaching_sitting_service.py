@@ -12,6 +12,7 @@ from src.domain.coaching.records import SittingLine
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.store_calls import SittingChange
 from src.domain.coaching.validation import TypeAssets
+from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.sitting_service import SittingService
 from src.services.coaching.write_service import CoachingWriteService
 from tests.fixtures.coaching_types import toy
@@ -535,3 +536,26 @@ async def test_an_openers_line_is_looked_up_once_and_after_what_the_programme_sa
     asked.clear()
     assert (await cover.open(line=TRIAL_LINE)).opened
     assert len(asked) == 0                                                  # the trial is of no plan
+
+
+async def test_the_day_of_the_last_sitting_is_known_however_it_was_closed_and_never_goes_back(cover):
+    """`Facts.last_sitting_on`: an open sitting is none yet; one a pause closed counts by its own day; an addition to
+    it and a report of an earlier day told of later leave the day as it is."""
+    reader = ProgrammeReader(cover.store, COVER, {toy.PACKAGE: cover.services})
+
+    async def last(days):
+        day = DAY + timedelta(days=days)
+        return (await reader.read(USER, SLUG, toy.PACKAGE, day, DAY)).facts.last_sitting_on
+
+    assert await last(0) is None
+    cover.clock.day(3)
+    await cover.open(days=3)
+    assert await last(3) is None
+    fields = {"start": str(DAY + timedelta(days=3)), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+    paused = await cover.write("start", item("add", attribute="pauses", fields=fields), run=cover.run(days=3))
+    assert not paused.failed, paused.text
+    assert await last(3) == await last(60) == DAY + timedelta(days=3)
+    cover.clock.day(1)
+    assert not isinstance(await cover.report(1, YES, days=4), str)
+    assert not isinstance(await cover.report(3, YES, days=4, turn="t-later"), str)
+    assert await last(60) == DAY + timedelta(days=3)

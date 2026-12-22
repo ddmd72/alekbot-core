@@ -20,8 +20,11 @@ read. Pure: stdlib and domain.
   that could open a code span or a tag escaped (stored names, ids and words stay greppable as written), and wrapped at `WRAP` characters (each piece under the same id), so no id is lost to the view's
   2,000-character line cut.
 
+A type's own page is written with the same two rules through `page_lines` and `type_page` (exported by `api.py`).
+
 Public interface:
     WRAP, OTHER_PAGE_VALUE
+    page_lines(id, kind, body) -> List[str], type_page(path, what, lines) -> str
     record_lines(record, descriptor, gate=False) -> List[str]
     index_page, about_page, for_client_page, programme_page, notes_page, sittings_page, evidence_page
     UnitAttempt(unit, attempt, since, until, conclusion), unit_attempts(units, results) -> tuple
@@ -60,6 +63,17 @@ def _plain(text: Any) -> str:
 def _wrapped(head: str, body: str) -> List[str]:
     """A record's physical lines; `body` is never empty (it starts with the record's attribute, kind or name)."""
     return [f"{head} {body[i:i + WRAP]}" for i in range(0, len(body), WRAP)]
+
+
+def page_lines(id_: str, kind: str, body: str) -> List[str]:
+    """One record of a type's page as its physical lines: each starts with the record's id and kind, the text on one
+    line, escaped and wrapped (module docstring)."""
+    return _wrapped(f"{id_} {kind}", _plain(body) or "-")
+
+
+def type_page(path: str, what: str, lines: Iterable[str]) -> str:
+    """A type's page: the header every page has, `what` being one sentence on what it holds, then its lines."""
+    return "\n".join([texts.page_header(path, what), *lines]) + "\n"
 
 
 def _fields(values: Mapping[str, Any]) -> str:

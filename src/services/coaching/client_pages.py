@@ -13,6 +13,9 @@ run's summary does (§5.4.1).
   `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
   a plan version `plans/<kind>-<for>-v<n>.md` (its kind's value in force, and the findings naming it with the answer
   in force to each), a type page, with what it declares it reads beside the facts (`page_reads.py`), read only here);
+- `texts(user_id, slug, path)`: every page a path names, for one search: the page, or the pages of a folder (`""`: the
+  root; a folder inside it is not opened). The root, the facts, the copy in force, the values and the saved plans the
+  pages share are read once for the whole call (`page_reads.Once`);
 - `listing(user_id, slug, folder)`: the pages of `""` (the root), `plans/` (every saved version), `sittings/`,
   `evidence/` (the months and the unit attempts' folders) or one attempt's folder (its windows);
 - `history(user_id, slug, path, pattern)`: for a page, every value of the attributes it shows (`Attribute.page`), each
@@ -20,9 +23,10 @@ run's summary does (§5.4.1).
 
 Public interface:
     ClientPagesService(reader, store, clock)
-    read, listing, history
+    read, texts, listing, history
 """
 from datetime import date, datetime, timezone
+from functools import partial
 from typing import Callable, Dict, List, Optional, Tuple
 
 from ...domain.coaching import summary_texts as texts
@@ -42,7 +46,7 @@ from ...domain.exceptions import WorkspaceRefused
 from ...domain.run_project import current_run_zone
 from ...domain.workspace import VIEW_MAX_BYTES
 from ...ports.coaching_store_port import CoachingStorePort
-from .page_reads import read_page_extra
+from .page_reads import Once, read_page_extra
 from .programme_reader import ProgrammeReader
 
 _TOP = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "notes.md")
@@ -60,11 +64,23 @@ class ClientPagesService:
         self._clock = clock
 
     async def read(self, user_id: str, slug: str, path: str) -> str:
-        root, day = await self._root(user_id, slug)
+        return await self._read(user_id, slug, path, Once())
+
+    async def texts(self, user_id: str, slug: str, path: str) -> Tuple[Tuple[str, str], ...]:
+        once = Once()
+        names = await self._listing(user_id, slug, path, once) if path == "" or path.endswith("/") else (path,)
+        return tuple([(name, await self._read(user_id, slug, name, once)) for name in names if not name.endswith("/")])
+
+    async def listing(self, user_id: str, slug: str, folder: str) -> Tuple[str, ...]:
+        return await self._listing(user_id, slug, folder, Once())
+
+    async def _read(self, user_id: str, slug: str, path: str, once: Once) -> str:
+        root, day = await self._root(user_id, slug, once)
         d = self._reader.descriptor(root.package)
         type_pages = {p.name: p for p in d.views.pages}
         if path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
-            inp = await self._reader.read(user_id, slug, root.package, day, root.start_on)
+            inp = await once(("programme",), partial(
+                self._reader.read, user_id, slug, root.package, day, root.start_on))
             if path == "now.md":
                 return render_summary(inp, RunKind.CHAT, uncut=True).text + "\n"
             if path == "for-client.md":
@@ -74,7 +90,8 @@ class ClientPagesService:
             if path == "programme.md":
                 marks = (await self._store.records_on(user_id, slug, RecordKind.RETURN_MARK, root.start_on)).records
                 return programme_page(inp.facts.values, d, [m for m in marks if isinstance(m, ReturnMark)])
-            return await self._type_page(ProgrammeRef(user_id, slug), root, type_pages[path], inp.facts)
+            return await self._type_page(ProgrammeRef(user_id, slug), root, type_pages[path], inp.facts,
+                                         once)
         if path == "index.md":
             return index_page(d, tuple(type_pages))
         if path == "notes.md":
@@ -87,24 +104,25 @@ class ClientPagesService:
             first = date.fromisoformat(f"{month}-01")
             return evidence_page(month, (await self._store.evidence_since(user_id, slug, first)).records, d)
         if path.startswith("plans/") and path.count("/") == 1:
-            plan = next((p for p in (await self._store.plan_versions(user_id, slug)).records
+            plan = next((p for p in await self._plans(user_id, slug, once)
                          if f"plans/{plan_page_name(p)}" == path), None)
             if plan is not None:
-                return await self._plan_page(user_id, slug, root, plan)
+                return await self._plan_page(user_id, slug, root, plan, once)
         if path.startswith("evidence/unit-") and path.count("/") == 2:
             folder, name = path.split("/")[1:]
-            pages = await self._windows(user_id, slug, root, folder)
+            pages = await self._windows(user_id, slug, root, folder, once)
             if pages is not None and f"{folder}/{name}" in pages:
                 return pages[f"{folder}/{name}"]
         raise WorkspaceRefused(texts.not_a_page(f"client/{path}"), reason="not_found")
 
-    async def listing(self, user_id: str, slug: str, folder: str) -> Tuple[str, ...]:
-        root, day = await self._root(user_id, slug)
+    async def _listing(self, user_id: str, slug: str, folder: str, once: Once) -> Tuple[str, ...]:
+        root, day = await self._root(user_id, slug, once)
         d = self._reader.descriptor(root.package)
         if folder == "":
-            return (*_TOP, *(p.name for p in d.views.pages), "plans/", "sittings/", "evidence/")
+            named = dict.fromkeys(p.name[:p.name.find("/") + 1] or p.name for p in d.views.pages)
+            return (*_TOP, *named, "plans/", "sittings/", "evidence/")
         if folder == "plans/":
-            return tuple(f"plans/{plan_page_name(p)}" for p in (await self._store.plan_versions(user_id, slug)).records)
+            return tuple(f"plans/{plan_page_name(p)}" for p in await self._plans(user_id, slug, once))
         if folder == "sittings/":
             return tuple(f"sittings/{m}.md" for m in months(root.start_on, day))
         if folder == "evidence/":
@@ -112,13 +130,16 @@ class ClientPagesService:
             return (*(f"evidence/{m}.md" for m in months(root.start_on, day)),
                     *(f"evidence/{a.folder}/" for a in attempts))
         if folder.startswith("evidence/unit-") and folder.count("/") == 2:
-            pages = await self._windows(user_id, slug, root, folder.split("/")[1])
+            pages = await self._windows(user_id, slug, root, folder.split("/")[1], once)
             if pages is not None:
                 return tuple(f"evidence/{p}" for p in sorted(pages))
+        held = tuple(p.name for p in d.views.pages if p.name.startswith(folder))
+        if held and folder.endswith("/"):
+            return held
         raise WorkspaceRefused(texts.not_a_page(f"client/{folder}"), reason="not_found")
 
     async def history(self, user_id: str, slug: str, path: str, pattern: str) -> str:
-        root, _ = await self._root(user_id, slug)
+        root, _ = await self._root(user_id, slug, Once())
         d = self._reader.descriptor(root.package)
         names = [a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes if a.page == path]
         if not names:
@@ -143,8 +164,8 @@ class ClientPagesService:
 
     # ------------------------------------------------------------------------- the parts
 
-    async def _root(self, user_id: str, slug: str) -> Tuple[ProgrammeRoot, date]:
-        root = await self._store.read_root(user_id, slug)
+    async def _root(self, user_id: str, slug: str, once: Once) -> Tuple[ProgrammeRoot, date]:
+        root = await once(("root",), partial(self._store.read_root, user_id, slug))
         if root is None:
             raise WorkspaceRefused(texts.NO_CLIENT_ROOT, reason="not_found")
         cutoff = self._reader.switches(root.package).day_cutoff_hour
@@ -163,16 +184,22 @@ class ClientPagesService:
         results = (await self._store.history(user_id, slug, UNIT_RESULT)).records
         return unit_attempts(units, results)
 
-    async def _type_page(self, programme: ProgrammeRef, root: ProgrammeRoot, page: Page, facts: Facts) -> str:
+    async def _plans(self, user_id: str, slug: str, once: Once) -> Tuple[PlanRecord, ...]:
+        return (await once(("plans",), partial(self._store.plan_versions, user_id, slug))).records
+
+    async def _type_page(self, programme: ProgrammeRef, root: ProgrammeRoot, page: Page, facts: Facts,
+                         once: Once) -> str:
         """The type's render over the facts and its declared reads, with the kernel's line under a page cut short."""
         extra = await read_page_extra(self._store, self._reader.services(root.package), programme, page.reads, facts,
-                                      root.start_on)
+                                      root.start_on, once)
         text = page.render(facts, extra)
         return f"{text}\n{texts.page_cut(extra.cut, PAGE_READ_LIMIT)}\n" if extra.cut else text
 
-    async def _plan_page(self, user_id: str, slug: str, root: ProgrammeRoot, plan: PlanRecord) -> str:
+    async def _plan_page(self, user_id: str, slug: str, root: ProgrammeRoot, plan: PlanRecord,
+                         once: Once) -> str:
         d = self._reader.descriptor(root.package)
-        found = (await self._store.records_on(user_id, slug, RecordKind.PLAN_FINDING, root.start_on)).records
+        found = (await once(("findings",), partial(
+            self._store.records_on, user_id, slug, RecordKind.PLAN_FINDING, root.start_on))).records
         findings = tuple(f for f in found if isinstance(f, PlanFinding) and f.plan == plan.envelope.id)
         ids = tuple(f.envelope.id for f in findings)
         read = await self._store.read_projection(user_id, slug, (plan.plan_kind, FINDING),
@@ -186,8 +213,12 @@ class ClientPagesService:
                 answers[i] = value
         return plan_page(plan, kind_doc.value() if kind_doc is not None else None, findings, answers, d)
 
-    async def _windows(self, user_id: str, slug: str, root: ProgrammeRoot,
-                       folder: str) -> Optional[Dict[str, str]]:
+    async def _windows(self, user_id: str, slug: str, root: ProgrammeRoot, folder: str,
+                       once: Once) -> Optional[Dict[str, str]]:
+        return await once(("windows", folder), partial(self._read_windows, user_id, slug, root, folder))
+
+    async def _read_windows(self, user_id: str, slug: str, root: ProgrammeRoot,
+                            folder: str) -> Optional[Dict[str, str]]:
         attempt = next((a for a in await self._attempts(user_id, slug) if a.folder == folder), None)
         if attempt is None:
             return None

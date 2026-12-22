@@ -465,9 +465,7 @@ class WorkspaceService:
                     pattern, regex=parse_flag(args.get("regex")), ignore_case=parse_flag(args.get("ignore_case")))
             except InvalidPattern as e:
                 raise WorkspaceRefused(str(e), reason="pattern") from e
-            names = ((await pages.listing(call.user_id, room, rel)) if rel == "" or rel.endswith("/") else (rel,))
-            files = [(f"{CLIENT_ROOT}{name}", await pages.read(call.user_id, room, name))
-                     for name in names if not name.endswith("/")]
+            files = [(f"{CLIENT_ROOT}{name}", text) for name, text in await pages.texts(call.user_id, room, rel)]
             text, matches = render_grep(pattern, f"{CLIENT_ROOT}{rel}", files, matcher,
                                         context=parse_context(args.get("context")),
                                         files_only=parse_flag(args.get("files_only")))

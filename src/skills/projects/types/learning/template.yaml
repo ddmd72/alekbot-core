@@ -26,14 +26,17 @@ status_values: [active, paused, stopped]
 close_statuses: [stopped]        # what the owner's close of a Learning project records
 log_tags: [round, measure, call]
 ledgers:
-  # The words: code owns added, step, due, recheck, lapses, history, parked_until and dropped (the words line's rules,
+  # The words: code owns added, step, due, recheck, lapses, history, parked_until, dropped, corrected and said_in_call
+  # (the words line's rules,
   # `rules: words`: src/domain/coaching_types/learning/ledger_rules.py; the clock,
   # src/domain/coaching_types/learning/word_schedule.py);
   # the model gives the word, its meaning, whether the learner must say it or only recognise it, the measures taken
   # on it (code dates each entry of `measure`) and, for a phrase taught in a lesson, its block (a B id of topics.md, which
   # code checks). `origin` is code's too: set on the add from the run that added the word (lesson: a chat turn; call:
-  # the voice tutor's call review). `block` and `origin` are last: a line written before they existed reads them as
-  # empty, and a word without an origin counts as a lesson's. Only the record tool writes it (`writer: tool`): a text
+  # the voice tutor's call review). `corrected` is the day the phrase was last a correction of the learner's own words,
+  # `said_in_call` the day it was last said right in a call: the clock holds a corrected phrase at its 25-day step until
+  # it is said in a call (item_clock.py). A new field goes last: a line written before it existed reads it as empty,
+  # and a word without an origin counts as a lesson's. Only the record tool writes it (`writer: tool`): a text
   # write of the workspace tool is refused.
   - path: words.md
     id_prefix: W
@@ -41,7 +44,8 @@ ledgers:
     writer: tool
     rules: words
     fields: ["word!", meaning, "use:say|recognise", measure, "added:date", "step:int", "due:date", "recheck:date",
-             "lapses:int", history, "parked_until:date", "dropped:date", block, "origin:lesson|call"]
+             "lapses:int", history, "parked_until:date", "dropped:date", block, "origin:lesson|call",
+             "corrected:date", "said_in_call:date"]
   # The topic map: one line per block of a topic, in the order the blocks are worked. The model gives the topic, the
   # block's name and its plan; the block's status is computed by code from words.md
   # (src/domain/coaching_types/learning/topic_map.py).

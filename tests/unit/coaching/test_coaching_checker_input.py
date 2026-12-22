@@ -53,7 +53,7 @@ def test_a_programme_plan_is_shown_whole_with_what_it_was_made_from():
 
 def test_the_content_to_cover_is_the_types_part_for_the_frame():
     def given(part):
-        d = replace(D, pack=PackSpec(part_for=lambda frame, facts: part))
+        d = replace(D, pack=PackSpec(part_for=lambda frame, facts, parts: part))
         return render_checker_input(read(frame="toy:first_stand"), d)
     assert "## the content it must cover\ntoy content as text" in given("toy content as text")
     assert '## the content it must cover\n{"drills": 4}' in given({"drills": 4})

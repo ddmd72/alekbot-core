@@ -1,0 +1,70 @@
+"""The lists code computes from a course's words (`domain/coaching_types/learning/word_lists.py`): the learner's three
+lists, kept apart, and today's words."""
+from datetime import timedelta
+
+import pytest
+
+from src.domain.coaching_types.learning.topic_map import read_phrases
+from src.domain.coaching_types.learning.word_lists import NextUp, WordsToday, learnt, next_up, under_review, words_today
+from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
+from src.domain.project_registry import read_registry
+from tests.support.learning_kit import DAY, WORDS, word, words_file
+
+FAIL, PASS = WordResult.FAIL, WordResult.PASS
+
+
+def _ago(days):
+    return DAY - timedelta(days=days)
+
+
+def _phrases(*lines):
+    return read_phrases(WORDS, words_file(*lines))
+
+
+def _ids(phrases):
+    return [p.record_id for p in phrases]
+
+
+def _today(*lines):
+    return words_today(read_registry(words_file(*lines), WORDS), DAY)
+
+
+def test_a_phrase_is_learnt_once_it_holds_and_every_other_kept_phrase_is_under_review():
+    phrases = _phrases(word("W1", 3), word("W2", 2), word("W3", 6), word("W4", 0),
+                       word("W5", 4, recheck=DAY),                                      # held once, failed since
+                       word("W6", 1, _ago(-9), parked_until=_ago(-9)),
+                       word("W7", 5, dropped=_ago(1)), word("W8", 1, dropped=_ago(1)))
+    assert _ids(learnt(phrases)) == ["W1", "W3"]
+    assert _ids(under_review(phrases)) == ["W2", "W4", "W5", "W6"]
+
+
+@pytest.mark.parametrize("items, up", [
+    (("F02", "G01", "F01"), NextUp(phrases=("toy two", "toy one"))),                      # the line's order, phrases only
+    (("G01",), NextUp(about="toy subject")),
+    ((), NextUp(about="toy subject")),
+    (("F03",), NextUp(about="toy subject")),                                             # a record with no words
+])
+def test_next_is_the_next_lines_phrases_or_in_words_what_it_is_about(items, up):
+    records = [{"id": "F01", "text": "toy one"}, {"id": "F02", "text": "toy two"}, {"id": "F03"}]
+    assert next_up(items, " toy\n subject ", records) == up
+
+
+def test_todays_words_are_the_due_ones_the_most_overdue_first():
+    got = _today(word("W1", due=DAY), word("W2", due=_ago(5)), word("W3", due=_ago(-1)), word("W4", due=_ago(2)),
+                 word("W5", due=_ago(9), dropped=_ago(3)), word("W6", due=_ago(9), parked_until=_ago(-3)),
+                 word("W7", due=DAY, history=(HistoryEntry(DAY, PASS),)), "W8 · toy unreadable")
+    assert got == WordsToday(due=3, round_ids=("W2", "W4", "W1"), smaller_ids=("W2", "W4", "W1"))
+
+
+def test_the_round_holds_twenty_the_lighter_one_fifteen_and_the_count_says_all():
+    got = _today(*(word(f"W{n}", due=_ago(n)) for n in range(1, 31)))
+    assert got.due == 30 and got.round_ids == tuple(f"W{n}" for n in range(30, 10, -1))
+    assert got.smaller_ids == got.round_ids[:15]
+
+
+def test_a_word_that_keeps_failing_is_stuck_until_it_is_handled_or_leaves_the_rounds():
+    failing = tuple(HistoryEntry(_ago(d), r) for d, r in ((40, PASS), (30, FAIL), (20, FAIL), (10, FAIL)))
+    got = _today(word("W1", due=_ago(-5), history=failing),
+                 word("W2", history=failing, measure=f"{_ago(5).isoformat()} toy measure"),
+                 word("W3", history=failing, dropped=_ago(1)), word("W4"))
+    assert got.stuck_ids == ("W1",)

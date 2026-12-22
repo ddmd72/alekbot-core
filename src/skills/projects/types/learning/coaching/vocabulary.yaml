@@ -4,7 +4,8 @@
 #
 # Every name and value here is stored: `tests/unit/coaching/stored_names.golden` lists each one, and from the switch
 # (P18) a line there may be added, never changed or removed. A name carries the package's prefix, but for the type
-# facts, which are computed on every read and never stored. `page` is a kernel page until Learning's own pages land.
+# facts, which are computed on every read and never stored. `page` is where the value is shown and its history asked for;
+# the items' labels stand on a page per part, so their history is asked for on the programme's own.
 
 attributes:
   # The level of each skill, held apart. A conclusion of the early check is confirmed, one of the skill check or the
@@ -22,7 +23,7 @@ attributes:
       epoch_steps: [intake]
       override_steps: ["learning:level_change"]
     concluders: ["learning:early_check", "learning:skill_check", "learning:level_change"]
-    page: programme.md
+    page: levels.md
   # The full level aimed at (`not_done`) or reached (`done`). It is not the frame: a frame may move on while speaking
   # is held back, and the level is certified later.
   - key: "learning:level_certified"
@@ -32,13 +33,13 @@ attributes:
       - {name: status, kind: enum, values: [done, not_done]}
     anchor_values:
       - [status, done]
-    page: programme.md
+    page: levels.md
   # The host's mode of the project, by the same names; the mirror writes it there.
   - key: "learning:stage"
     layer: process
     fields:
       - {name: value, kind: enum, values: [learning-words, learning-sentences, learning-grammar, learning-independent]}
-    page: programme.md
+    page: levels.md
   # What the learner does with one pack item in one skill; the key is `<item>:<skill>`. A value is not required: a
   # check can be set, or an item excused, before anything is known.
   - key: "learning:item_label"
@@ -57,7 +58,7 @@ attributes:
     fields:
       - {name: value, kind: enum, values: [alone, with_help, not_done]}
       - {name: excused, kind: flag}
-    page: programme.md
+    page: can-dos.md
   # `rules` are the rules for homework alone; the course's own rules are the kernel's `ground_rules`.
   - key: "learning:homework"
     layer: process
@@ -188,3 +189,4 @@ type_facts:
   - {name: words_due, kind: number}
   - {name: word_ids_due, kind: ids}
   - {name: words_stuck, kind: ids}
+  - {name: intake_complete, kind: flag}      # the intake's trial lesson was held

@@ -1,9 +1,9 @@
 """Learning's descriptor (COACHING_PLATFORM_RFC §5.5.1, §5.6.1): the one value the kernel runs a Learning course by,
-built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`, `boxes.py`). Composition registers it
+built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`, `boxes.py`, `views.py`). Composition registers it
 at the switch (P18); until then nothing calls it outside the tests.
 
-What is declared here and not filled yet, each with the change that brings it: the dues and cards, the pages and
-summary sections, and the lesson's rule. `POLICY_OVERRIDES` is empty: every switch of the kernel has the value a course
+What is declared here and not filled yet, each with the change that brings it: the dues and cards, and the lesson's
+rule. `POLICY_OVERRIDES` is empty: every switch of the kernel has the value a course
 needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take
 are those the packs' first-language layers serve, and `other`: a language with no value could never be told and a value
 with no layer would never show an error, so a difference is refused (packs of the first layout have no layers to compare).
@@ -16,12 +16,13 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Tuple
 
-from ...coaching.api import DuesSpec, TypeData, TypeDescriptor, Views, Vocabulary
+from ...coaching.api import DuesSpec, TypeData, TypeDescriptor, Vocabulary
 from .boxes import BOXES
 from .course_pack import AnyPack, parse_packs
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
+from .views import views
 from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
 POLICY_OVERRIDES: Mapping[str, Any] = {}
@@ -42,5 +43,5 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     packs = parse_packs(data.packs, data.load)
     _check_first_languages(vocabulary, packs)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=BOXES,
-                          views=Views(page_by="skill"), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+                          views=views(dict.fromkeys(layer.name for pack in packs if isinstance(pack, Pack) for layer in pack.layers)), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES)

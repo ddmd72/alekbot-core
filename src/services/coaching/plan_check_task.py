@@ -7,7 +7,8 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
    of). All of it is read before the model is called, so none of these costs anything.
 2. **The input** (`checker_input.py`), read now: the checked plan, the facts of the client day (`EngineReader`), the
    programme plan beside a unit plan, the values of every milestone's input, the text the plan was made by
-   (`read_text`, the step's skill; none for a step on the kernel's common text), the log of the checks at the plateau.
+   (`read_text`, the step's skill; none for a step on the kernel's common text), the log of the checks at the plateau,
+   the parts of the programme's own pack copy the type's content comes from (`pack_reads.py`).
 3. **The call** (`run_checker`, composition's): the project's execution setting as stored now goes with it, so a
    changed setting changes the next check.
 4. **The result**: findings, then `findings_in`, in one transaction whose reads are compared with the log the rules
@@ -35,6 +36,7 @@ from ...domain.cloud_task_delivery import CloudTaskDelivery
 from ...domain.coaching.check_run import CheckFinding, Stamps, due, failed_writes, result_writes, status_of
 from ...domain.coaching.checker_input import CheckerFacts, input_attributes, plan_step, render_checker_input
 from ...domain.coaching.client_day import client_day
+from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
@@ -52,6 +54,7 @@ from ...ports.user_repository import UserRepository
 from ...utils.logger import logger
 from .check_log_read import oldest_first, read_check_log
 from .engine_reader import EngineReader
+from .pack_reads import read_copy_parts
 
 # Deliveries that may each pay for a check; the last one writes `failed` instead of asking for another (the fold's
 # number, `project_fold_task_keys.MAX_FOLD_DELIVERIES`).
@@ -201,7 +204,9 @@ class PlanCheckTask:
         use = d.steps.use(plan_step(plan))
         skill = use.skill if use is not None and use.skill != COMMON_TEXT else ""
         made_by = await self._checker.read_text(check.user_id, skill) if skill else None
-        return CheckerFacts(check.pending, plan, facts, frame or "", programme, values, made_by, progress)
+        parts = await read_copy_parts(self._store, ProgrammeRef(check.user_id, check.slug), frame,
+                                      lambda held: d.pack.part_reads(frame or "", facts, held))
+        return CheckerFacts(check.pending, plan, facts, frame or "", programme, values, made_by, progress, parts)
 
     async def _values(self, check: _Check, named: Tuple[str, ...],
                       read: Mapping[str, Tuple[ValueRecord, ...]]) -> Dict[str, Tuple[ValueRecord, ...]]:

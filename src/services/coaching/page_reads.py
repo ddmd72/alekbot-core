@@ -6,29 +6,51 @@ A page that declares nothing reads nothing. A limited read asks one more than it
 known without counting it. The page's evidence kinds share one query, at the longest of their windows and never
 before the programme's first day, and each kind keeps its own window. A failed read raises, as every read of a page.
 
+**One call may open many pages** (a search of a folder). What its pages share is read once: they are given one `Once`,
+which keeps each read's answer until the call ends; a page opened alone has a `Once` of its own. Nothing is kept from
+one call to the next, so a page always shows what is stored now.
+
 Public interface:
-    read_page_extra(store, services, programme, reads, facts, start_on) -> PageExtra
+    Once()                                       `await once(name, read)`: the answer of `read`, asked for once
+    read_page_extra(store, services, programme, reads, facts, start_on, once) -> PageExtra
 """
 from datetime import date, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from functools import partial
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple, TypeVar
 
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.views import PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import FRAME, RecordKind
-from ...domain.coaching.pack_copies import copy_in_force
-from ...domain.coaching.records import EvidenceRecord, PackCopy, ValueRecord
+from ...domain.coaching.names import FRAME
+from ...domain.coaching.records import EvidenceRecord, ValueRecord
 from ...ports.coaching_store_port import CoachingStorePort
+from .pack_reads import read_copy, read_parts
+
+T = TypeVar("T")
+
+
+class Once:
+    """The reads the pages of one call share (module docstring). For one call's own use, page after page; a read that
+    failed is not kept."""
+
+    def __init__(self) -> None:
+        self._held: Dict[Tuple[str, ...], Any] = {}
+
+    async def __call__(self, name: Tuple[str, ...], read: Callable[[], Awaitable[T]]) -> T:
+        if name not in self._held:
+            self._held[name] = await read()
+        return self._held[name]
 
 
 async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServices], programme: ProgrammeRef,
-                          reads: Tuple[PageRead, ...], facts: Facts, start_on: date) -> PageExtra:
+                          reads: Tuple[PageRead, ...], facts: Facts, start_on: date, once: Once) -> PageExtra:
     """The reads of one page (module docstring)."""
     values: Dict[str, Tuple[ValueRecord, ...]] = {}
     ledgers: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
     cut: List[str] = []
     for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE):
-        found = await store.values_by_key(programme.user_id, programme.slug, name, PAGE_READ_LIMIT + 1)
+        found = await once(("values", name), partial(
+            store.values_by_key, programme.user_id, programme.slug, name, PAGE_READ_LIMIT + 1))
         values[name] = found.records[:PAGE_READ_LIMIT]
         if len(found.records) + found.skipped > PAGE_READ_LIMIT:
             cut.append(name)
@@ -43,7 +65,7 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     windows = {r.name: r.days for r in reads if r.source is PageSource.EVIDENCE}
     return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut),
                      evidence=await _evidence(store, programme, windows, facts.day, start_on) if windows else {},
-                     parts=await _parts(store, programme, parts, facts) if parts else {})
+                     parts=await _parts(store, programme, parts, facts, once) if parts else {})
 
 
 async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: Mapping[str, int], day: date,
@@ -55,15 +77,9 @@ async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: 
 
 
 async def _parts(store: CoachingStorePort, programme: ProgrammeRef, names: Tuple[str, ...],
-                 facts: Facts) -> Dict[str, Tuple[Mapping[str, Any], ...]]:
+                 facts: Facts, once: Once) -> Dict[str, Tuple[Mapping[str, Any], ...]]:
     """The parts the copy in force holds; one it does not hold is left out."""
-    copies = (await store.records_on(programme.user_id, programme.slug, RecordKind.PACK_COPY, date.min)).records
     frame = facts.value(FRAME)
-    copy = copy_in_force(tuple(c for c in copies if isinstance(c, PackCopy)),
-                         str(frame.fields.get("value")) if frame is not None else None)
-    parts: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
-    for name in names if copy is not None else ():
-        part = await store.read_pack_part(programme.user_id, programme.slug, copy.envelope.id, name)
-        if part is not None:
-            parts[name] = part.records
-    return parts
+    copy = await once(("copy",), partial(
+        read_copy, store, programme, str(frame.fields.get("value")) if frame is not None else None))
+    return await read_parts(store, programme, copy, names) if copy is not None else {}

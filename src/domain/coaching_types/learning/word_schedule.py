@@ -15,7 +15,8 @@ The rule:
   (a fail at 60 days continues from 10); a word not yet passed stays at 0. The recheck passed, the word continues from
   that step (due after its interval); the recheck failed, it is checked again the next day, the step unchanged;
 - `lapses` counts the fails; `history` holds every result, one per day: "one first answer per contact" is code's (the
-  record tool refuses a second result of the same word on the same day, `answered_on`).
+  record tool refuses a second result of the same word on the same day, `answered_on`; a call's pass then moves nothing
+  here and is kept as the day the word was said in a call, `item_clock.said_after_the_round`).
 
 - the measures of a problem word (method P5) are code's too, asked for through the record tool: `park` takes the word
   out of rounds until a day the model names (`parked_until`; the word's `due` is that day, so it comes back on it),
@@ -28,6 +29,9 @@ stay due and come up on a later day. Each word carries the direction it is asked
 to its meaning; a word the learner must say is asked from its meaning (or a situation) to the word from the first ask,
 because recognising a word is not yet being able to say it; a word the learner only recognises stays from the word to its
 meaning.
+
+A corrected phrase is held at the 25-day step until it is said in a call: that rule, over this ladder, is
+`item_clock`'s, and what records a result goes through it, never through `apply_result` alone.
 
 The words line's format (its fields, its code fields, the history format, the step bound, a new line's values and the
 clock check) is Learning's ledger rules (`coaching_types/learning/ledger_rules.py`, COACHING_PLATFORM_RFC §6.2 row 11),
@@ -58,6 +62,7 @@ from typing import Dict, Final, Mapping, Optional, Sequence, Tuple
 
 from .ledger_rules import (
     ADDED,
+    CORRECTED,
     DROPPED,
     DUE,
     HISTORY,
@@ -66,6 +71,7 @@ from .ledger_rules import (
     ORIGIN,
     PARKED_UNTIL,
     RECHECK,
+    SAID_IN_CALL,
     STEP,
     WORD_CODE_FIELDS,
     HistoryEntry,
@@ -78,7 +84,7 @@ from .ledger_rules import (
 __all__ = [
     "STEP_DAYS", "NEW_STEP", "FIRST_STEP", "LAST_STEP", "STEPS_DOWN_ON_FAIL", "ROUND_CAP",
     "ADDED", "STEP", "DUE", "RECHECK", "LAPSES", "HISTORY", "PARKED_UNTIL", "DROPPED", "ORIGIN", "ORIGIN_LESSON",
-    "ORIGIN_CALL", "WORD_CODE_FIELDS", "USE_SAY",
+    "ORIGIN_CALL", "CORRECTED", "SAID_IN_CALL", "WORD_CODE_FIELDS", "USE_SAY",
     "Direction", "WordResult", "HistoryEntry", "WordClock", "DueWord",
     "parse_history", "render_history", "step_days", "new_word", "apply_result", "park", "drop", "reset",
     "out_of_rounds", "direction_for", "clock_problem", "clock_from_fields", "due_today",
@@ -113,7 +119,7 @@ def step_days(step: int) -> int:
 class WordClock:
     """A word's schedule: the day it was added, its step, the day it is due, the pending recheck day (None when none),
     its fails and its results; the day it is parked until (None: not parked) and the day it was dropped (None: still
-    in review)."""
+    in review); the day it was last corrected and the day it was last said right in a call (None: never)."""
 
     added: date
     step: int
@@ -123,6 +129,8 @@ class WordClock:
     history: Tuple[HistoryEntry, ...]
     parked_until: Optional[date] = None
     dropped: Optional[date] = None
+    corrected: Optional[date] = None
+    said_in_call: Optional[date] = None
 
     def answered_on(self, day: date) -> bool:
         """Whether a result of `day` is already recorded."""
@@ -134,7 +142,9 @@ class WordClock:
                 RECHECK: self.recheck.isoformat() if self.recheck else "", LAPSES: str(self.lapses),
                 HISTORY: render_history(self.history),
                 PARKED_UNTIL: self.parked_until.isoformat() if self.parked_until else "",
-                DROPPED: self.dropped.isoformat() if self.dropped else ""}
+                DROPPED: self.dropped.isoformat() if self.dropped else "",
+                CORRECTED: self.corrected.isoformat() if self.corrected else "",
+                SAID_IN_CALL: self.said_in_call.isoformat() if self.said_in_call else ""}
 
     def in_rounds(self, today: date) -> bool:
         """Whether the word may come into a round on `today`: not dropped, not parked until a later day."""
@@ -211,12 +221,16 @@ def clock_from_fields(fields: Mapping[str, str]) -> Optional[WordClock]:
     """The clock a word record's code fields hold, or None when they are no clock state (`clock_problem`)."""
     if clock_problem(fields) is not None:
         return None
-    recheck, parked, dropped = fields.get(RECHECK, ""), fields.get(PARKED_UNTIL, ""), fields.get(DROPPED, "")
+
+    def day(name: str) -> Optional[date]:
+        text = fields.get(name, "")
+        return date.fromisoformat(text) if text else None
+
     return WordClock(added=date.fromisoformat(fields[ADDED]), step=int(fields[STEP]),
-                     due=date.fromisoformat(fields[DUE]), recheck=date.fromisoformat(recheck) if recheck else None,
+                     due=date.fromisoformat(fields[DUE]), recheck=day(RECHECK),
                      lapses=int(fields[LAPSES]), history=parse_history(fields.get(HISTORY, "")) or (),
-                     parked_until=date.fromisoformat(parked) if parked else None,
-                     dropped=date.fromisoformat(dropped) if dropped else None)
+                     parked_until=day(PARKED_UNTIL), dropped=day(DROPPED), corrected=day(CORRECTED),
+                     said_in_call=day(SAID_IN_CALL))
 
 
 @dataclass(frozen=True)

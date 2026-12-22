@@ -349,9 +349,10 @@ def test_a_learning_project_holds_its_words_and_topics_and_no_due():
         ("words.md", RegistryRole.WORDS), ("topics.md", RegistryRole.BLOCKS)]
     words, topics = template.registries()
     # code owns the clock and the measures' effect (parked_until, dropped); the model sets only `measure` itself;
-    # a word's origin (lesson or call) is code's too, set from the run that adds it
+    # a word's origin (lesson or call) is code's too, set from the run that adds it, and so are the two days of the
+    # hold on a corrected phrase
     assert words.code_fields == ("added", "step", "due", "recheck", "lapses", "history", "parked_until", "dropped",
-                                 "origin") \
+                                 "origin", "corrected", "said_in_call") \
         and not words.append_only
     # a block's status is computed from the words, never stored: the model writes topic, name and plan only
     assert topics.code_fields == () and not topics.append_only

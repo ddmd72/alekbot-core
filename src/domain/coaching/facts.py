@@ -19,9 +19,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Mapping, Optional, Tuple
 
-from .anchors import Anchors
+from .anchors import Anchors, exit_anchor
 from .breaks import PauseSpan
 from .extension.vocabulary import TypeFactKind, Vocabulary
+from .names import SITTING
 from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
 
 # The fixed reader's look-back (§5.2.5 `facts.sittings_lookback`): the longest clock, 12 weeks, plus one review period
@@ -65,6 +66,13 @@ class Facts:
 
     def value(self, attribute: str, key: Optional[str] = None) -> Optional[ValueRecord]:
         return next((v for v in self.values.get(attribute, ()) if v.key == key), None)
+
+    @property
+    def last_sitting_on(self) -> Optional[date]:
+        """The client day of the newest closed sitting, however long ago, of whatever box makes sittings; None when none
+        was ever closed. From the sitting's own anchor, which every run's projection read brings: no read of its own."""
+        anchor = exit_anchor(self.anchors, SITTING)
+        return anchor.on if anchor is not None else None
 
 
 def _of_kind(value: Any, kind: TypeFactKind) -> bool:

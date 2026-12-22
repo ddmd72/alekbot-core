@@ -5,7 +5,8 @@ import pytest
 
 from src.adapters.filesystem_project_template_loader import load_yaml_text
 from src.domain.coaching_types.learning.course_pack import CoursePack, parse_packs
-from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, Pack, PackItem
+from src.domain.coaching_types.learning.pack_parse import _named
+from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, OrderStep, Pack, PackItem, parts_of
 from src.domain.project_template import TemplateError
 from tests.support.invented_pack import FILES, MANIFEST, pack_files, replaced, under
 
@@ -55,6 +56,49 @@ def test_no_segment_of_a_line_is_lost():
 def test_the_words_right_after_the_id_are_the_text_though_they_look_like_a_field():
     items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", "- F02 · from toy to toy")).items)
     assert items["F02"].text == "from toy to toy" and items["F02"].fields == {"source": "toy book"}
+
+
+ORDER = """## 9. Order inside the half-level
+1. **Toy step one.** G01 (its toy form), F01–F02, FN001; H01 again. Builds
+   toward CD002, CD001. Reason: toy one comes
+   before CD004.
+
+2. Toy step two: S01, G77 → CD001 · reason: a toy reason
+3. Toy step three, G02
+- All along: G03 as it comes.
+## 10. Toy notes
+4. G04 is no step
+"""
+
+
+def test_the_order_inside_a_half_level_is_its_steps_with_what_each_teaches_and_why():
+    assert PACK.order == ()                                             # a pack whose files hold no such list
+    files = pack_files({"levels/a1plus.md": FILES["levels/a1plus.md"] + ORDER})
+    assert parsed(files).order == (
+        OrderStep("ST201", "A1+", "**Toy step one.** G01 (its toy form), F01–F02, FN001; H01 again. Builds toward CD002, "
+                                  "CD001.", ("G01", "F01", "F02", "FN001", "H01"), ("CD002", "CD001"),
+                  "toy one comes before CD004."),
+        OrderStep("ST202", "A1+", "Toy step two: S01, G77 → CD001", ("S01",), ("CD001",), "a toy reason"),
+        OrderStep("ST203", "A1+", "Toy step three, G02", ("G02",)),
+        OrderStep("ST200", "A1+", "All along: G03 as it comes.", ("G03",)))
+    assert [r["id"] for r in parts_of(parsed(files))["order-a1plus"]] == ["ST201", "ST202", "ST203", "ST200"]
+
+
+def test_an_item_a_step_names_twice_is_taught_once():
+    files = pack_files({"levels/a1plus.md": FILES["levels/a1plus.md"] + "## 9. Order inside the half-level\n"
+                        "1. F02, G01, then F01–F02 and G01 again → CD002, CD001, CD002\n"})
+    step, = parsed(files).order
+    assert (step.items, step.can_dos) == (("F02", "G01", "F01"), ("CD002", "CD001"))
+
+
+def test_a_range_goes_by_the_ids_numbers_and_never_by_their_spelling():
+    known = {"G1", "G09", "G10", "G11", "G104", "G105", "G105a", "G106", "G110", "G111", "H105", "FG1"}
+    assert _named("G104–G110", known) == ("G104", "G105", "G105a", "G106", "G110")
+    assert _named("G09-G11, then G105a–G106", known) == ("G09", "G10", "G11", "G105a", "G106")
+
+
+def test_a_range_across_a_change_of_length_comes_in_the_order_of_the_numbers():
+    assert _named("G98-G101", {"G101", "G100", "G99", "G98", "G9", "G10"}) == ("G98", "G99", "G100", "G101")
 
 
 def test_line_ends_blanks_and_an_indented_line_change_nothing():

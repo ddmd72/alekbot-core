@@ -95,7 +95,7 @@ class TestTheTopicMap:
         from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
         call = await self._record(learner, {"kind": "word", "op": "add", "word": "phrase 6", "block": "B1"},
                                   origin=TUTOR_CALL_RUN_ORIGIN)
-        assert not call.failed and call.text.endswith(" · B1 · call")
+        assert not call.failed and call.text.endswith(" · B1 · call · - · -")
         versions = len(learner.store.versions_of(USER, WORDS_FILE))
         answer = await self._record(learner, {"op": "topic_map"})
         assert not answer.failed and answer.text.splitlines() == [
