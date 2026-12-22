@@ -18,9 +18,9 @@ This module holds the call shapes of one concept, the store's port, waiving the 
 Public interface:
     CoachingRecord                                    every record kind the store keeps (a Union)
     MirrorMark(mode, generation, day)                 `_mirror`: the stage mirror's last write
-    PointerMark(line)                                 a write of `_pointer`: the next line, or None for none
-    CommitNames(docs, counters, open_sittings, pointer, mirror)
-    CommitReads(docs, open_sittings, pointer, mirror, counters) with .doc(name) and .allocate(counter)
+    PointerMark(line, plan, version, attempt)         `_pointer`: the next line (None: none is left) and its plan
+    CommitNames(docs, counters, open_sittings, pointer, mirror, sittings_on)
+    CommitReads(docs, counters, open_sittings, pointer, mirror, day_sittings) with .doc(name) and .allocate(counter)
     CommitWrites(records, sittings, pointer, mirror, answer, pack_parts)
     Committed(written, answer)
     ProjectionRead(docs, exits, latest_evidence, pointer, mirror, skipped)
@@ -29,11 +29,12 @@ Public interface:
     SittingChange(record, pointer)                    a sitting transition, and the pointer it moves
     allowed_claim_move(expected, state) -> bool       the day claim's forward-only transitions (§5.4.1)
     sitting_change_problem(old, new) -> Optional[str]  a sitting changes only by code transitions and additions
+    new_sitting_problem(new) -> Optional[str]         a commit's new sitting: open, or a late report closed whole
     stored_data(record) -> dict                       a record as stored names, for the data export
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from datetime import date
 from enum import Enum
 from typing import Any, Dict, Generic, Mapping, Optional, Tuple, TypeVar, Union
@@ -64,37 +65,45 @@ class MirrorMark:
 
 @dataclass(frozen=True)
 class PointerMark:
-    """A write of `coaching_current/_pointer`: the next line of the unit plan in force, or None when none is next."""
+    """`coaching_current/_pointer`: the next line of the unit plan in force, stamped with the plan, its version and
+    the unit's attempt (a bare line id repeats across versions), or None when no line is left. The stamp stays when
+    the line is cleared, so a later sitting of the same plan can still name a line to take."""
 
     line: Optional[str]
+    plan: str = ""
+    version: int = 0
+    attempt: int = 0
 
 
 @dataclass(frozen=True)
 class CommitNames:
     """What a commit reads before `apply`: projection documents, id counters (a record kind's value, or a list
     attribute's key for its entry ids), and optionally the open sittings (a pause span closes them in its own
-    transaction, §5.3.2), the pointer and the mirror."""
+    transaction, §5.3.2), the pointer, the mirror and every sitting performed on one client day (`sittings_on`: a
+    commit that writes a new sitting of that day takes its sequence number from them)."""
 
     docs: Tuple[DocName, ...] = ()
     counters: Tuple[str, ...] = ()
     open_sittings: bool = False
     pointer: bool = False
     mirror: bool = False
+    sittings_on: Optional[date] = None
 
 
 class CommitReads:
-    """What `apply` sees: the named documents (an absent one is empty), the open sittings, the pointer and the mirror
-    when named, and the named counters, through `allocate`, which hands out the next number of a counter in this
-    attempt (counted from 1)."""
+    """What `apply` sees: the named documents (an absent one is empty), the open sittings, the pointer, the mirror and
+    the day's sittings when named, and the named counters, through `allocate`, which hands out the next number of a
+    counter in this attempt (counted from 1)."""
 
     def __init__(self, docs: Mapping[DocName, ProjectionDoc], counters: Mapping[str, int],
-                 open_sittings: Tuple[SittingRecord, ...] = (), pointer: Optional[str] = None,
-                 mirror: Optional[MirrorMark] = None) -> None:
+                 open_sittings: Tuple[SittingRecord, ...] = (), pointer: Optional[PointerMark] = None,
+                 mirror: Optional[MirrorMark] = None, day_sittings: Tuple[SittingRecord, ...] = ()) -> None:
         self._docs = dict(docs)
         self._next = dict(counters)
         self.open_sittings = open_sittings
         self.pointer = pointer
         self.mirror = mirror
+        self.day_sittings = day_sittings
 
     def doc(self, name: DocName) -> ProjectionDoc:
         """The named document as read; ValueError for a document the commit did not name."""
@@ -118,8 +127,9 @@ class CommitReads:
 
 @dataclass(frozen=True)
 class CommitWrites:
-    """What `apply` writes: log records (`COMMIT_KINDS`), sittings it closes among the open ones it read, the pointer,
-    the mirror, and its own answer, handed back by the commit unchanged (a refusal writes nothing and says why)."""
+    """What `apply` writes: log records (`COMMIT_KINDS`), sittings (one it closes among the open ones it read, or a new
+    one of the day it named), the pointer, the mirror, and its own answer, handed back by the commit unchanged (a refusal writes
+    nothing and says why)."""
 
     records: Tuple[CoachingRecord, ...] = ()
     sittings: Tuple[SittingRecord, ...] = ()
@@ -138,7 +148,7 @@ class Committed:
 @dataclass(frozen=True)
 class ProjectionRead:
     """One read of the projection (§5.2.5): the documents asked for (keyed by `DocName`; an absent one is empty), the
-    record-kind exits' anchors (`plan`, `sitting`), the newest evidence per kind, the pointer, the mirror, and how
+    record-kind exits' anchors (`plan`, `sitting`), the newest evidence per kind, the pointer's line, the mirror, and how
     many stored values this version cannot show (skipped, §5.2.8: "n records this version cannot show")."""
 
     docs: Mapping[DocName, ProjectionDoc]
@@ -194,6 +204,18 @@ def allowed_claim_move(expected: ClaimState, state: ClaimState) -> bool:
 
 _FIXED_AT_OPEN = ("envelope", "box", "seq", "line", "origin", "performed_on", "recorded_on", "opened_at")
 _SET_AT_CLOSE = ("closed_at", "closed_by", "outcome")
+_KEPT_AFTER_CLOSE = ("closed_at", "closed_by", "closed_turn")
+
+
+def _missing_at_close(record: SittingRecord) -> Optional[str]:
+    missing = [name for name in _SET_AT_CLOSE if getattr(record, name) is None]
+    return f"a close sets {', '.join(missing)}" if missing else None
+
+
+def _opened_as(record: SittingRecord) -> Tuple[Any, ...]:
+    """What a sitting keeps from its opening. Its envelope's flags are apart: a close and an amendment judge it, and a
+    verdict may flag it."""
+    return (replace(record.envelope, flags=()),) + tuple(getattr(record, name) for name in _FIXED_AT_OPEN[1:])
 
 
 def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> Optional[str]:
@@ -206,23 +228,30 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
         return None
     if new.envelope.id != old.envelope.id:
         return "a sitting keeps its key"
-    changed = [name for name in _FIXED_AT_OPEN if getattr(new, name) != getattr(old, name)]
+    changed = [name for name, a, b in zip(_FIXED_AT_OPEN, _opened_as(new), _opened_as(old)) if a != b]
     if changed:
         return f"a sitting keeps what it was opened with: {', '.join(changed)} changed"
     if old.status is SittingStatus.CLOSED:
         if new.status is not SittingStatus.CLOSED:
             return "a closed sitting never reopens"
-        if any(getattr(new, name) != getattr(old, name) for name in ("closed_at", "closed_by")):
+        if any(getattr(new, name) != getattr(old, name) for name in _KEPT_AFTER_CLOSE):
             return "a closed sitting keeps its close"
         if new.amendments[:len(old.amendments)] != old.amendments or len(new.amendments) <= len(old.amendments):
             return "a closed sitting changes only by an added amendment"
         return None
     if new.status is SittingStatus.CLOSED:
-        missing = [name for name in _SET_AT_CLOSE if getattr(new, name) is None]
-        return f"a close sets {', '.join(missing)}" if missing else None
+        return _missing_at_close(new)
     if new.amendments:
         return "an open sitting is fed, not amended"
     return None
+
+
+def new_sitting_problem(new: SittingRecord) -> Optional[str]:
+    """Why a commit may not write `new` as a sitting of its day, or None: it is opened open, or it is a late report of
+    a day that had none, opened and closed in one write, so nothing ever sees it open."""
+    if new.status is SittingStatus.CLOSED and not new.amendments:
+        return _missing_at_close(new)
+    return sitting_change_problem(None, new)
 
 
 def _plain(value: Any) -> Any:

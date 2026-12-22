@@ -2,11 +2,12 @@
 the kernel only this module, and only the names in `__all__`. It imports nothing outside the kernel.
 
 What a type needs to build its descriptor (the data composition hands its factory, the eight extension points' shapes,
-and the parser of its vocabulary's data), to read the facts its due kinds, cards, boxes and views receive, and the
-kernel's stored names it may refer to.
+and the parser of its vocabulary's data), to read the facts its due kinds, cards, boxes and views receive, to open and
+close its sittings (`SittingInterface`, for the `CoachingRun` its handler is bound to), and the kernel's stored names it
+may refer to.
 """
 from .descriptor import TypeDescriptor
-from .extension.boxes import Box, Opener, SittingRule
+from .extension.boxes import NEXT_LINE_FIELD, Box, Opener, SittingEvidence, SittingRule, SittingView, Verdict
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
 from .extension.pack import PackContent, PackSpec
 from .extension.services import TypeServices
@@ -17,17 +18,21 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
 from .facts import Facts, TypeFacts
-from .names import COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, CheckProgress, Outcome, Practice
+from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, TRIAL_LINE, CheckProgress, Flag, Outcome,
+                    Practice)
 from .records import SittingLine, SittingRecord, ValueRecord
+from .run import CoachingRun
+from .sitting_interface import SittingAnswer, SittingInterface
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
 
 __all__ = [
     "Attribute", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress", "ChecklistItem", "ChecklistKind",
-    "ClientWait", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "ExitWrite", "Facts",
-    "FeedRender", "FieldKind", "FieldSpec", "KeyKind", "Layer", "MergeRule", "Milestone", "Opener", "Origin",
-    "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent", "PackSpec", "Page", "PlanFields", "Practice", "RankedCard", "SittingLine", "SittingRecord",
-    "SittingRule", "StandingScheme", "StepUse", "StepsSpec", "SummarySection", "TypeData", "TypeDescriptor", "TypeFact",
-    "TypeFactKind", "TypeFacts", "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Views", "Vocabulary",
-    "parse_vocabulary",
+    "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EvidenceKind", "ExitWrite",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
+    "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PackContent",
+    "PackSpec", "Page", "PlanFields", "Practice", "RankedCard", "SittingAnswer", "SittingEvidence", "SittingInterface",
+    "SittingLine", "SittingRecord", "SittingRule", "SittingView", "StandingScheme", "StepUse", "StepsSpec",
+    "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
+    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "parse_vocabulary",
 ]

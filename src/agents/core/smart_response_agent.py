@@ -15,7 +15,7 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
@@ -694,6 +694,7 @@ class SmartResponseAgent(BaseAgent):
             # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
             # and its own tools, from its template alone (one tool list per generation).
             type_tools: Tuple[Dict[str, Any], ...] = ()
+            loaded_now: Set[str] = set()        # the skills this execution loads, as `use_skill` loads them
             if project is not None:
                 view = ProjectView(slug=project.slug, project_type=project.project_type,
                                    registries=tuple(project.registries))
@@ -703,7 +704,7 @@ class SmartResponseAgent(BaseAgent):
                     context=message.context, record=record_binding, zone=self._user_timezone or "UTC",
                     run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session),
                     skill_names=tuple(sorted(visible_skill_names(clean_history))),
-                    seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0)))
+                    seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0), skills_loaded=lambda: tuple(loaded_now)))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
@@ -872,7 +873,7 @@ class SmartResponseAgent(BaseAgent):
                 tools.append(build_use_skill_tool_declaration())
                 # Built per execution attempt: provider rotation re-enters _run with a fresh transcript.
                 local_tools = {
-                    USE_SKILL_TOOL: make_use_skill_handler(skills, visible_skill_names(clean_history)),
+                    USE_SKILL_TOOL: make_use_skill_handler(skills, visible_skill_names(clean_history), loaded_now),
                 }
                 if self.skill_service and (owner_present or project_tools):
                     tools.append(build_draft_skill_tool_declaration())

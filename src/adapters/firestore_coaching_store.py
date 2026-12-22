@@ -54,6 +54,7 @@ from enum import Enum
 from typing import Any, AsyncIterator, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 from typing import get_args, get_origin, get_type_hints
 
+from google.api_core.exceptions import Aborted
 from google.cloud import firestore
 from google.cloud.firestore import FieldFilter
 
@@ -71,8 +72,8 @@ from ..domain.coaching.records import (ContactIn, DayClaim, EpochRecord, Evidenc
                                        PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark, SittingRecord,
                                        ValueRecord)
 from ..domain.coaching.store_calls import (COMMIT_KINDS, Appended, CoachingRecord, CommitNames, CommitReads,
-                                           CommitWrites, Committed, MirrorMark, Page, ProjectionRead,
-                                           allowed_claim_move, sitting_change_problem)
+                                           CommitWrites, Committed, MirrorMark, Page, PointerMark, ProjectionRead,
+                                           allowed_claim_move, new_sitting_problem, sitting_change_problem)
 from ..domain.coaching.store_schema import StoreSchema
 from ..domain.project import project_record_id
 from ..ports.coaching_store_port import Apply, Change, CoachingStorePort
@@ -410,6 +411,20 @@ def _projection_doc(doc: ProjectionDoc, schema: StoreSchema) -> Dict[str, Any]:
             "anchors": _anchors_doc(doc.anchors)}
 
 
+def _pointer(raw: Optional[Mapping[str, Any]]) -> Optional[PointerMark]:
+    """The stored pointer. A stamp this version cannot read reads as no pointer: nothing moves one it cannot place."""
+    if raw is None:
+        return None
+    try:
+        line = raw.get("line")
+        return PointerMark(line=_from_store(line, str) if line is not None else None,
+                           plan=_from_store(raw.get("plan"), str), version=_from_store(raw.get("version"), int),
+                           attempt=_from_store(raw.get("attempt"), int))
+    except Unreadable as exc:
+        logger.warning("[CoachingStore] the pointer does not read: %s", exc)
+        return None
+
+
 def _mirror(raw: Optional[Mapping[str, Any]]) -> Optional[MirrorMark]:
     if raw is None:
         return None
@@ -552,10 +567,16 @@ class FirestoreCoachingStore(CoachingStorePort):
                 open_raw = {raw.get("id", ""): raw for raw in await self._query(self._open_query(base), transaction)}
                 found, _ = self._decoded(open_raw.values())
                 open_now = tuple(r for r in found if isinstance(r, SittingRecord))
+            that_day: Tuple[SittingRecord, ...] = ()
+            if names.sittings_on is not None:
+                query = self._log(base, RecordKind.SITTING).where(
+                    filter=FieldFilter("performed_on", "==", names.sittings_on.isoformat()))
+                found, _ = self._decoded(await self._query(query, transaction))
+                that_day = tuple(r for r in found if isinstance(r, SittingRecord))
             reads = CommitReads(docs, {c: int((counters.get(c) or {}).get("next", 1)) for c in names.counters},
-                                open_now, (small.get(POINTER) or {}).get("line"), _mirror(small.get(MIRROR)))
+                                open_now, _pointer(small.get(POINTER)), _mirror(small.get(MIRROR)), that_day)
             writes = apply(reads)
-            values = self._checked(writes.records, writes.sittings, open_now)
+            values = self._checked(writes.records, writes.sittings, open_now, names.sittings_on, that_day)
             copy_id = self._copy_of(writes)
             # Read what the writes touch that `apply` did not ask for: reads end before the first write.
             wanted = {doc_name(self._schema.attributes[v.attribute], v) for v in values} - set(docs)
@@ -570,6 +591,8 @@ class FirestoreCoachingStore(CoachingStorePort):
                 (RecordKind.PLAN, plans), (RecordKind.SITTING, closes), (RecordKind.NOTE, notes))
             exits = await self._get_many([current.document(EXIT_DOCUMENTS[k]) for k, rs in anchored if rs],
                                          transaction)
+            opened = [s.envelope.id for s in writes.sittings if s.envelope.id not in open_raw]
+            await self._free(base, opened, transaction)
             package = await self._package(base) if plans and any(p.outline for p in plans) else ""
 
             for record in writes.records:
@@ -595,10 +618,14 @@ class FirestoreCoachingStore(CoachingStorePort):
                 if records:
                     self._write_exit(transaction, current, exits.get(EXIT_DOCUMENTS[kind]), kind, records)
             for sitting in writes.sittings:     # a later version's keys of the stored sitting are kept
-                transaction.set(self._log(base, RecordKind.SITTING).document(sitting.envelope.id),
-                                {**open_raw.get(sitting.envelope.id, {}), **_record_doc(sitting, self._schema)})
+                ref, doc = (self._log(base, RecordKind.SITTING).document(sitting.envelope.id),
+                            _record_doc(sitting, self._schema))
+                if sitting.envelope.id in open_raw:
+                    transaction.set(ref, {**open_raw[sitting.envelope.id], **doc})
+                else:                           # a new one of the day read: create-only
+                    transaction.create(ref, doc)
             if writes.pointer is not None:
-                transaction.set(current.document(POINTER), {"line": writes.pointer.line})
+                transaction.set(current.document(POINTER), _to_store(writes.pointer))
             if writes.mirror is not None:
                 transaction.set(current.document(MIRROR), _to_store(writes.mirror))
             return Committed(written=writes.records, answer=writes.answer)
@@ -609,8 +636,19 @@ class FirestoreCoachingStore(CoachingStorePort):
                         ", ".join(r.envelope.id for r in result.written))
         return result
 
+    async def _free(self, base: Any, keys: List[str], transaction: Any) -> None:
+        """The keys of new sittings, read so that the transaction holds them: a query locks what it found, not the
+        document another opener creates meanwhile. One taken since the day's sittings were read is contention: the
+        commit runs again over the day as it is now, and its opener is answered with the sitting that is open."""
+        if keys:
+            log = self._log(base, RecordKind.SITTING)
+            taken = await self._get_many([log.document(k) for k in keys], transaction)
+            if any(raw is not None for raw in taken.values()):
+                raise Aborted("the day's sittings changed after they were read")
+
     def _checked(self, records: Tuple[CoachingRecord, ...], sittings: Tuple[SittingRecord, ...],
-                 open_now: Tuple[SittingRecord, ...]) -> List[ValueRecord]:
+                 open_now: Tuple[SittingRecord, ...], day: Optional[date],
+                 that_day: Tuple[SittingRecord, ...]) -> List[ValueRecord]:
         """The commit's records and sittings checked before anything is written; its value records."""
         ids = [r.envelope.id for r in records]
         if len(set(ids)) != len(ids) or not all(ids):
@@ -621,11 +659,13 @@ class FirestoreCoachingStore(CoachingStorePort):
             if isinstance(record, ValueRecord) and record.attribute not in self._schema.attributes:
                 raise ValueError(f"{record.envelope.id}: the attribute {record.attribute!r} is not in the schema")
         read = {s.envelope.id: s for s in open_now}
+        taken = {s.envelope.id for s in that_day}
         for sitting in sittings:
             old = read.get(sitting.envelope.id)
-            if old is None:
-                raise ValueError(f"a commit changes only the open sittings it read: {sitting.envelope.id}")
-            problem = sitting_change_problem(old, sitting)
+            if old is None and (sitting.performed_on != day or sitting.envelope.id in taken):
+                raise ValueError("a commit changes only the open sittings it read, or adds one of the day it read: "
+                                 f"{sitting.envelope.id}")
+            problem = new_sitting_problem(sitting) if old is None else sitting_change_problem(old, sitting)
             if problem:
                 raise ValueError(f"{sitting.envelope.id}: {problem}")
         return [r for r in records if isinstance(r, ValueRecord)]
@@ -819,7 +859,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                 stored = decoded
             if (stored.status if stored is not None else None) != expected:
                 return None
-            answer = change(stored, (small.get(POINTER) or {}).get("line"))
+            answer = change(stored, _pointer(small.get(POINTER)))
             if answer is None:
                 return None
             new = answer.record
@@ -835,7 +875,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             if closing:
                 self._write_exit(transaction, current, exit_raw, RecordKind.SITTING, [new])
             if answer.pointer is not None:
-                transaction.set(current.document(POINTER), {"line": answer.pointer.line})
+                transaction.set(current.document(POINTER), _to_store(answer.pointer))
             return new
 
         result: Optional[SittingRecord] = await run_transaction(self._db, _change, what="coaching sitting conditional")

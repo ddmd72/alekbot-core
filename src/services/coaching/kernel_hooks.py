@@ -25,6 +25,9 @@ return (P19, P21).
   reminder's. Its anchor lines read the skill names the host saw in this
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
+- **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
+  history the run opened with nor what the run has loaded so far (`ProjectRun.skills_loaded`) is answered with a
+  `Tool note:` naming the skill, once per step in a run; the write stands.
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
   package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
   it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
@@ -48,13 +51,13 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
-from ...domain.coaching.names import Modality
+from ...domain.coaching.names import COMMON_TEXT, Modality
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
@@ -185,17 +188,33 @@ class KernelRunHooks:
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded), kind)
         tally = _Tally()
+        noted: Set[str] = set()         # the steps this run was told of
 
         async def write(args: Mapping[str, Any]) -> WriteAnswer:
             answer = await self._write(coaching, args)
             tally.add(answer)
-            return answer
+            step = str(args.get("step") or "").strip()
+            note = self._unread_step(package, run, step) if answer.written and step not in noted else ""
+            if not note:
+                return answer
+            noted.add(step)
+            return replace(answer, text=f"{answer.text}\n{note}")
 
         async def finish(end: RunEnd) -> None:
             self._run_line(run, package, kind, summary, inp.skipped, tally, end)
 
         return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish)
+
+    def _unread_step(self, package: str, run: ProjectRun, step: str) -> str:
+        """The note on a write by a step whose skill's text is not in this generation (§5.3.7 item 4): neither in the
+        history the run opened with nor loaded by the run so far. A step on the kernel's common text names no skill."""
+        use = self._registry.entry(package).descriptor.steps.use(step)
+        if use is None or not use.skill or use.skill == COMMON_TEXT:
+            return ""
+        if use.skill in run.skill_names or use.skill in tuple(run.skills_loaded()):
+            return ""
+        return texts.skill_not_loaded(step, use.skill)
 
     async def _contact_in(self, run: ProjectRun, coaching: CoachingRun, kind: RunKind, day: date) -> None:
         """The run's inbound contact, when the client's own contact started it (module docstring)."""

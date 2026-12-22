@@ -17,6 +17,8 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 - **references by name** (`cites`, `about`; `references.py`): the projection of the attributes named, the client
   day's sittings for `sitting:today`, and for a plan line the programme plan and unit plan in force, the unit and the
   frame, and the saved versions; a name that resolves to nothing is counted (`unresolved`);
+- **the day's open sittings** (a write of `pauses` whose span may start today: its `start` is today's or not given):
+  the open sittings, and when one is of today what it is judged over (`sitting_read.py`), since the pause closes it;
 - **the units** (a unit `plan` with `in_force`): the log of `unit`, which numbers the attempt it opens
   (`unit_end.opened_attempt`);
 - **the gate windows** (a `set unit_result`): the unit attempt in force, from the log of `unit` and `unit_result`, and
@@ -28,7 +30,7 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 A failed read raises: the write service answers the item as a store failure.
 
 Public interface:
-    WriteReads(store)
+    WriteReads(store, registry)
     read(run, item, descriptor, day) -> Tuple[PreRead, int]     the pre-read and its unresolved names
 """
 from datetime import date
@@ -38,21 +40,24 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import (FINDING, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT, UNIT_PLAN_ATTR,
-                                      UNIT_RESULT, PlanKind, RecordKind)
+from ...domain.coaching.names import (FINDING, FRAME, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
+                                      UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind, RecordKind)
 from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PackCopy, PlanFinding, PlanRecord, ValueRecord
 from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
+from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
+from ...domain.coaching.sittings import SittingRead
 from ...domain.coaching.unit_end import lineage_attempts
 from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .check_log_read import oldest_first, read_check_log
+from .sitting_read import read_sittings
 
 
 def _named(plans: Tuple[PlanRecord, ...], args: Mapping[str, Any]) -> Optional[PlanRecord]:
@@ -76,8 +81,9 @@ def _names(raw: Any) -> Tuple[str, ...]:
 
 
 class WriteReads:
-    def __init__(self, store: CoachingStorePort) -> None:
+    def __init__(self, store: CoachingStorePort, registry: CoachingRegistry) -> None:
         self._store = store
+        self._registry = registry
 
     async def read(self, run: CoachingRun, item: WriteItem, descriptor: TypeDescriptor,
                    day: date) -> Tuple[PreRead, int]:
@@ -113,6 +119,8 @@ class WriteReads:
             if observed is not None and names_version(observed):
                 page = await self._store.records_on(run.user_id, run.slug, RecordKind.PACK_COPY, date.min)
                 found["copies"] = tuple(r for r in page.records if isinstance(r, PackCopy))
+        if attribute == PAUSES and item.op in (Op.SET, Op.ADD):
+            found["sittings"] = await self._sittings(run, args, day)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -162,6 +170,16 @@ class WriteReads:
                              run.user_id[:8], run.slug, milestone.id, type(e).__name__, e)
                 holding.append(milestone.id)
         return tuple(holding)
+
+    async def _sittings(self, run: CoachingRun, args: Mapping[str, Any],
+                        day: date) -> Mapping[str, SittingRead]:
+        fields = args.get("fields")
+        start = fields.get("start") if isinstance(fields, dict) else None
+        if start is not None and str(start).strip() != day.isoformat():
+            return {}
+        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
+        return await read_sittings(self._store, run.user_id, run.slug, self._registry.entry(run.package),
+                                   (s for s in open_now if s.performed_on == day))
 
     async def _units(self, run: CoachingRun) -> Tuple[ValueRecord, ...]:
         """The log of `unit`, oldest first: every attempt of every unit."""

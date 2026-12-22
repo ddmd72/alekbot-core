@@ -325,3 +325,46 @@ async def test_a_day_message_run_has_its_own_rows_and_its_tool_writes_nothing(ki
     handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}), day_run)
     result = await handler(_call(item("note", topic="footing", text="toy note")))
     assert result.failed and result.result_str == DAY_RUN_REFUSED and kit.raw("coaching_notes") == {}
+
+
+# ----------------------------------------------------------------------------- the note on an unread step (§5.3.7)
+
+
+async def test_a_write_by_a_step_whose_skill_is_not_in_the_generation_is_noted_and_stands(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    loaded: List[str] = []
+    run = replace(_run(), skills_loaded=lambda: tuple(loaded))
+    handler = await _handler(coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()}), run)
+    unread = await handler(_call(item("note", topic="footing", text="toy note one")))
+    assert not unread.failed and unread.result_str.endswith(texts.skill_not_loaded("intake", "toy-intake"))
+    assert texts.skill_not_loaded("intake", "toy-intake").startswith("Tool note:")
+    refused = await handler(_call(item("note", topic="footing")))
+    assert refused.failed and "is worked by the skill" not in refused.result_str        # nothing was written
+    loaded.append("toy-intake")
+    read = await handler(_call(item("note", topic="footing", text="toy note two")))
+    assert not read.failed and "is worked by the skill" not in read.result_str
+    assert set(kit.raw("coaching_notes")) == {"note-1", "note-2"}
+
+
+async def test_the_note_comes_once_per_step_in_a_run_and_again_in_the_next_run(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    handler = await _handler(hooks, _run())
+    refused = await handler(_call(item("note", topic="footing")))
+    assert refused.failed                                           # nothing written: the note is still to come
+    texts_of = [(await handler(_call(item("note", topic="footing", text=f"toy note {n}")))).result_str for n in range(3)]
+    assert ["is worked by the skill" in t for t in texts_of] == [True, False, False]
+    other = await handler(_call(item("note", topic="footing", text="toy note of the retest"), step="toy:retest_check"))
+    assert other.result_str.endswith(texts.skill_not_loaded("toy:retest_check", "toy-retest"))      # its own step
+    later = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "slack:ev-9"}))
+    assert "is worked by the skill" in (await later(_call(item("note", topic="footing", text="toy note 9")))).result_str
+
+
+async def test_no_note_when_the_history_shows_the_skill_or_the_step_has_none(kit):
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    shown = await _handler(hooks, replace(_run(), skill_names=("toy-intake",)))
+    assert "is worked by the skill" not in (await shown(_call(item("note", topic="footing", text="toy note one")))).result_str
+    plain = await _handler(hooks, _run(**{TURN_ID_CONTEXT_KEY: "slack:ev-2"}))
+    said = await plain(_call(item("note", topic="footing", text="toy note two"), step="start"))
+    assert not said.failed and "is worked by the skill" not in said.result_str

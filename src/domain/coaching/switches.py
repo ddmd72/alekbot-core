@@ -6,8 +6,9 @@ a text never holds a number that can drift). A type's overrides are a Python map
 (`POLICY_OVERRIDES`), applied once at startup by `resolve`, which refuses an unknown name (`dataclasses.replace`).
 
 A switch lands with its reader. The ones here are read by the kernel's pure rules today; the concept's others
-(PP-1 to PP-7 for the return, `review.due`, PP-27, PP-31, ...) land with the PRs that read them, with the concept's
-defaults (P19, P21, P22); PP-13's count landed with the day plan's scheduling question (P13). `contacts.limit_one`
+(PP-1 and PP-3 to PP-7 for the return, `review.due`, PP-27, PP-31, ...) land with the PRs that read them, with the concept's
+defaults (P19, P21, P22); PP-13's count landed with the day plan's scheduling question (P13), PP-2's days with
+the sitting rule (P16c). `contacts.limit_one`
 (PP-33) is a text switch: it lands with the kernel text that names it; the day plan's re-ask under a limit of one is
 code's own and reads the client's limit, not a switch.
 """
@@ -33,6 +34,9 @@ class Switches:
     pause_open_message_days: int = _switch(30, "pause.open_message", CODE)  # PP-9's note, start + 30 days
     # PP-13: the scheduling question after this many agreed sitting days missed in a row, once per gap (§5.4.6).
     sittings_missed_question: int = _switch(2, "sittings.missed_question", CODE)
+    # PP-2: from this many days away on, a conclusion waits for new evidence, and a line begun before is gone over
+    # again (§5.3.2). Below it a line in progress is taken up as it was left.
+    return_line_only_below: int = _switch(29, "return.line_only_below", CODE)
 
 
 def resolve(overrides: Mapping[str, Any]) -> Switches:

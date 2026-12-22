@@ -1747,7 +1747,9 @@ host call site since P8:
   run writes no record (no registries, no workspace). Since P11 it also carries the user's `zone`, the `run_origin`, the
   project's `generation` and `serial`, the host's binding of any handler to the run's workspace session
   (`workspace_tools.serialized`: the session's lock taken first, the call shielded), which the kernel's `coaching` tool
-  is bound through, so its items land in the order the model wrote them among the workspace commands. The declarations of hook 2 are added on every run of the project, right
+  is bound through, so its items land in the order the model wrote them among the workspace commands. `skills_loaded`
+  answers, when asked, the skills the run itself has loaded so far with `use_skill` (one set per execution, shared with
+  that tool's handler), so the kernel can note a write by a step whose text is in neither place. The declarations of hook 2 are added on every run of the project, right
   after `catalogue` and `learning`, and the host filters none (RFC §5.7 row 2: from the type and template only; one
   tool list per generation; Learning's part gives none without the words ledger's writer), each answered by hook 1's
   handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a

@@ -269,7 +269,7 @@ not per programme: `coaching_client_days` (§5.4.7).
 | `coaching_plans/{plan-N}` | plan versions, immutable | the write service | plan pages, the checker |
 | `coaching_sittings/{yyyy-mm-dd}:{box}:{seq}` | sitting records (open → closed, fields only added), keyed by client day, box and a sequence number per box per day (ruling 12) | the sitting service | counts, pages, the engine |
 | `coaching_current/{attribute}` and `…/{attribute}/keys/{key}` | the projection (§5.2.6): what is in force, plus the attribute's **anchors** | the write service, in each write's transaction | the summary, pages, facts |
-| `coaching_current/_latest_evidence`, `_pointer`, `_claims` | the newest evidence per kind; the next line pointer; `last_claimed_on` (three documents, so `observe`, `advance` and the claim never contend, AR F27) | the write, sitting and day services | the fixed reader |
+| `coaching_current/_latest_evidence`, `_pointer`, `_claims` | the newest evidence per kind; the next line pointer, stamped with its plan, version and attempt (§5.3.2); `last_claimed_on` (three documents, so `observe`, `advance` and the claim never contend, AR F27) | the write, sitting and day services | the fixed reader |
 | `coaching_current/_ids/{kind}` | the id counter of one kind (the awaiting-answers `meta/ids` pattern) | the write of that kind | — |
 | `coaching_current/_mirror` | the mode the stage mirror last wrote, with the generation and day (ruling 22) | the stage mirror | `settle`'s replay |
 | `coaching_code_findings/{find-N}` | plan findings (`plan_finding`) | the plan check task | the coach, I7 |
@@ -315,9 +315,10 @@ fields), `text`. A plan is never "in force" by itself: coming into force is a va
 `programme_plan` or `unit_plan`, where I7 is applied (§5.3.6).
 **Sitting** (`kind: sitting`): `box`, `seq`, `line` (`plan`, `version`, `unit`, `attempt`, `line`, or `trial`),
 `origin` (`chat` · `call` · `intake` · `fallback` · a type's registered origin), `performed_on`, `recorded_on`,
-`opened_at`, `status` (`open` · `closed`), `closed_at`, `closed_by` (a type closer id, `day_end` or `pause`), `outcome`
-(`done` · `partial` · `unknown`), `record` (the type's "what was done" fields), `amendments` (later additions, each
-dated).
+`opened_at`, `status` (`open` · `closed`), `closed_at`, `closed_by` (a type closer id, `day_end` or `pause`),
+`closed_turn` (the turn whose write closed it, empty for the day's end), `outcome` (`done` · `partial` · `unknown`;
+`done`: the line was gone through with the client, never that the client has learnt it), `record` (the type's "what was
+done" fields), `amendments` (later additions, each dated and with its `turn`).
 **Code kinds:** `plan_finding` (`plan`, `version`, `milestone`, `part`, `criterion`, `text`), `pack_copy` (`pack`,
 `pack_version`, `serves`: `start` or a frame value, `parts`), `epoch` (`opened_by`), `day_claim` (`day`, `state`,
 `attempt`, `task`), `return_mark` (`entry`, `days_away`, `band`), `contact_in` (`day`, `origin`, `turn_id`).
@@ -446,7 +447,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
 
 | Op | Arguments | Code adds |
 |---|---|---|
-| `set` | `attribute`, `key` or part, typed fields or `value`, `standing`, `why`, `cites`; `null` clears a field | envelope; field merge onto the current value; M3; the epoch; anchors; I7 for `programme_plan`/`unit_plan`; a span's end calls the return service |
+| `set` | `attribute`, `key` or part, typed fields or `value`, `standing`, `why`, `cites`; `null` clears a field | envelope; field merge onto the current value; M3; the epoch; anchors; I7 for `programme_plan`/`unit_plan`; `status: ended` on a list entry ends it (not a pause, which ends by its `resumes_on`); a `last_replan` marks the open re-plan triggers it names in `triggers` `taken`; a span's end calls the return service |
 | `add` | `attribute` (a list), its fields, `why` | the entry id |
 | `observe` | `kind` (an evidence kind), its typed fields, `about`, `note`, `why`, optional `quote` | the turn pair or the quoted span, the source and modality |
 | `note` | `topic`, `text`, optional `about` | the id |
@@ -489,20 +490,48 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
 
 The kernel tool opens no sitting. A type's tool or service raises an opener through `SittingService` (injected into
 the type's services by composition; its protocol `SittingInterface` is in `src/domain/coaching/api.py`):
-- `open(box, origin, line, performed_on)` → the box's open record if one is open (a second opener while it is open
-  feeds it); otherwise a new record with the next **sequence number of that box on that client day** (ruling 12: the
+- `open(run, box, origin, line, performed_on)` → the box's open record if one is open (a second opener while it is
+  open feeds it); otherwise a new record with the next **sequence number of that box on that client day** (ruling 12: the
   intake's trial and the first lesson on one evening are two records, `…:lesson:1` and `…:lesson:2`). Refused while
-  the status is not active, computed after the batch's earlier items. One record open per box at a time;
-- `close(box, closer, record_fields)` → the box's `outcome(line, records)` decides `done` · `partial` · `unknown`, and
-  `record(line, records)` writes "what was done", in the same transaction;
-- a pause span starting today closes the day's open sittings with outcome `partial`, in the span's transaction;
+  the status is not active, computed after the batch's earlier items, and for a line whose plan, version or attempt is
+  not the pointer's, read in the same transaction: a lesson on a replaced line could move nothing, and the client would
+  be taught it again. The refusal names the line to send. A line the plan does not hold (the coach writes the id)
+  is refused with the lines it holds, here and for a day's late record; the plan's versions are read before the
+  transaction, since a saved one never changes. With no pointer, or no plan found, nothing is refused, and `report` is
+  not held to the pointer: it tells what was run then. One record open per box at a time: one left open by an ended day is closed
+  first, by that day's end. Two openers at once make one record;
+- `close(run, box, closer, record_fields)` → the box's `judge(view)` answers a verdict: `done` · `partial` ·
+  `unknown`, "what was done", and flags. The verdict is merged onto what was reported, in the same transaction. The
+  answer hands the view back, so a type's tool can say what is still missing;
+- **what the rule sees** (`SittingView`): the line and its fields, the unit's lines in order, the evidence that is the
+  sitting's own (of the box's kinds and its client day, written from its opening to its close, or in the turn that
+  opened, closed or amended it), what was reported, the closer, and the **earlier sittings of the same line**;
+- **a line may be finished over several evenings**: the earlier sittings handed to the rule are the closed `partial`
+  ones of the same box, plan, version, unit, attempt and line, within the look-back, back to the line's last `done` (a
+  line run again starts anew) or to a gap of `return.line_only_below` days (PP-2, 29) or more between two sittings of
+  the box. A shorter break changes nothing, the evening a pause closed included: a lesson in progress is taken up as it
+  was left. After one that long, declared a pause or not, the line is gone over again. What the sittings add up to is
+  the box's rule's. The intake's trial has none and never adds up;
+- a pause span starting today closes the day's open sittings in the span's transaction: each is judged over what it
+  holds, so nothing recorded is lost, its outcome is `partial` and the pointer stays;
 - **`settle(day)`**, one of the two writers run before a read (with the inbound contact, §5.4.5): closes every sitting
   still open from a client day that ended, with the box's outcome rule, and replays the types' after-write mirrors
   (§5.5.8);
-- **a late report** (a call review after the call's day ended) appends an `amendment` to that day's latest record of
-  the box, or opens and closes a new record with the next sequence number when there is none;
-- the pointer moves only by the box's `advance(pointer, outcome, record)`, per record, which may name a line of the
-  unit plan in force and no other.
+- **a late report**, `report(run, box, closer, performed_on, record_fields, why, origin, line)` (a call review after
+  the call's day ended), appends an `amendment` to that day's latest record of the box, which is judged again with what
+  it adds; closes that record when it is still open; or writes a new record, already closed, with the next sequence
+  number when there is none;
+- **the pointer** is the next line of the unit plan in force, stamped `plan`, `version`, `attempt`. A sitting moves it
+  only when its own line carries the same stamp, and only in two cases: the line was gone through (`done`) and the
+  pointer stands on it, and then to the next line, or to none after the unit's last; or the report names the line to
+  take next (`next_line`, a line of that plan), unless a later day of the box has run. `advance(view, verdict)` names
+  the line, and the kernel holds it to this rule. A `partial` or `unknown` outcome, a pause and the trial leave it. An
+  amendment moves it only by turning the outcome into `done`, and never back, so it cannot undo a later sitting's move.
+
+**As built (P16c):** the whole rule is one table, step by step, in the docstring of `src/domain/coaching/sittings.py`,
+with its invariants; a walk of short step sequences checks them against its own books
+(`tests/unit/coaching/test_coaching_sitting_sequences.py`). The interface takes the run first, since the day, the turn
+and the actor are the run's. No type raises an opener yet: P16d hands the interface to a type's services.
 
 `sittings_run` and a type's hour clock count records, so two lessons in one day count two.
 
@@ -571,7 +600,10 @@ code reads, never a gate's evidence, never the only home of a wish, date, goal o
    is written, by the revision's `derived_from`. A unit plan at a type's unit-plan milestone otherwise comes into force
    only past its check, or on the coach's write marked unchecked when the checker failed; the check is retried at the
    next run. The switch's rehearsal runs this case (P18).
-6. A unit plan put in force opens the unit (lineage from the outline, attempt counted by code) and sets the pointer.
+6. A unit plan put in force opens the unit (lineage from the outline, attempt counted by code) and sets the pointer to
+   its first line, stamped with the plan, version and attempt. A revision of the unit already running goes on in the
+   same attempt; the answer names the next line and says that a line listed again is offered again, since code cannot
+   tell which of the new lines an earlier version already ran.
 
 #### 5.3.7 The step at work: what reaches the model on every turn (d4.3)
 
@@ -608,7 +640,7 @@ whether its text is in front of the model; the model never has to remember any o
    above: act by it." or "… `coach-intake` is NOT in this conversation: call `use_skill coach-intake` before you
    answer." An open sitting of a box declared `held` (Learning's lesson) gets the same line for its box skill, first.
    Only the chat run kind carries these lines. A write by a step whose skill is not in this generation is answered
-   with a `Tool note:` naming the skill.
+   with a `Tool note:` naming the skill, once per step in a run.
    *Host fix in the same PR:* `visible_skill_names` (`src/domain/skill.py`) matches the skill marker only at a line's
    start, and a project's stored line starts with `Tool result: `, so in a project `use_skill` never answers "already
    in your context" and every reload stores another copy; the match is fixed and tested.
@@ -866,8 +898,8 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 `Box(id, texts, held, slice, evidence_kinds, makes_sittings, activity, presence, origins, closers, record_fields, rule,
 compose)`; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
 values of a sitting's `closed_by`, beside the kernel's (`day_end`, `pause`). The sitting rule:
-`opens_on` (the openers the type's services raise, each with its origin), `outcome(line, records)`, `record(line,
-records)`, `advance(pointer, outcome, record)`. `compose(facts, row) -> lines` writes
+`opens_on` (the openers the type's services raise, each with its origin), `judge(view) -> Verdict(outcome, record,
+flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2. `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included).
 
 `Views`: page renderers under `client/`, the summary's type sections with their byte budgets, `page_by` (the field gate
@@ -1859,11 +1891,11 @@ the order shown.
 | P15 Plan checker and unit end | the checker agent (`src/agents/coaching_plan_checker_agent.py`, per `docs/how_to/NEW_AGENT_PLAYBOOK.md`), its queue, the failed line, the unit end. **Note from P14:** the checker writes its findings first, then `findings_in`, by `engine`, carrying `plan`, `version` and `milestone`; a late result for an older version never replaces the current check; `status=retry`; an `unchecked` flag on the `unit_plan` value after `failed` (concept §3.5, §4.5); the checker inputs of every milestone that held (`milestone` and `held` on the pending record) are combined; the checker's findings and status are never dated before their check's pending record (after a time-zone move west a status would sort first and the check would stay pending). **As built:** the rules of one check's run in `check_run.py` (which status record may be acted on, a check a newer one took the place of, the result's writes and their dates, the coach's re-queue), what the checker reads in `checker_input.py`, how its answer is read in `checker_answer.py`, the unit's end in `unit_end.py`; `plan_check_queue.py` enqueues `coaching_plan_check` after the commit that wrote `pending` or `retry`, `plan_check_task.py` runs it. **The model** is the project's execution setting, resolved by `project_execution_override`, now the one function of the project turn, the fold, the keep-alive and the check; no other model serves a check, neither another provider's nor the Claude adapter's sibling step (`LLMRequest.no_model_fallback`), and an unavailable model takes the failure path. A record is due only while it is the latest status of an open check no newer check replaced, asked before the call and again in the commit: a redelivery and a late result write nothing. Findings and `findings_in` land in one transaction, dated never before the check's latest record. Three failed deliveries write `failed` with `failures`, counted over every round; the summary's failed line (from the projection; on the agenda with P19) says so, and `set attribute=plan_check fields={status: retry}` queues the newest failed check again, or one with no result since an earlier client day (a lost task). `unchecked: true` is code's mark on a unit plan put in force while its check is `failed`; it is not a pass, and ends when the check's findings are answered or when there are none. **The unit end:** `unit_result` is of the unit attempt in force; `not_met` and `unscored` name the part or are refused; a unit's attempt is counted per unit id over the log of `unit`, so an id and an attempt name one stretch of work; its lineage is the one its outline entry names (`lineage`, else the id), within the frame the programme plan is `for` (§5.2.3, §5.3.6 item 6), which the `unit` value cites; code counts the misses of the lineage from the log, in the order its attempts ran, and the answer states PP-28's next step (plan again with the part, `review`, a `replan_trigger`, once more when unscored), storing nothing. **The cost** is also the project's spend, of the kind `plan_check` | P14 | 300 + 320 (built 1,420 + tests) | **its prompt and output-format tokens, blueprint and profile uploaded** (before the switch: a check with no prompt fails); no model knob (§14 item 1, the owner's decision of 2026-12-22) | dark | ENGINEERING; SCHEDULERS (task map); the agent roster |
 | P16 Learning type | **in seven PRs and the pack's landing**, the rows below; Learning's own suite with each; **not registered**. Where a note above says P16, the row that takes it names it. The size column of these rows is an estimate of all non-test lines | P8, P12, P13, P14 | 6,250 | — | dark | Learning's map |
 | P16a Names and declarations | Learning's descriptor, vocabulary, steps with exit writes and checklists, milestones with their checker inputs, waits, boxes with their record fields and no rule yet, policies; in the kernel the factory's `TypeData`, host-computed `TypeAssets` (from P9's note), the startup half of the type-facts check (P9, P11), the golden file over a type's whole descriptor, box closers, pack part names, field bounds; the unused `last_sitting` and `unit_complete` dropped. **As built:** every stored name of §5.6.1's rows is in the golden file; the descriptor's problems are exactly the eight step texts P17 owes, listed in a test whose list may only shrink; the dues, pages, pack functions and lesson rule are empty until their PRs; `Milestone.checker_input` names the goals, the dates and the availability (P15's note) | P15 | 900 (built ≈ 730) | — | dark; the boot reads one more package file and parses it only for a registered type | both ENGINEERING maps |
-| P16b Pack | the pack's records and parse in both layouts (§5.6.4), the refusals, `ids.lock`, `select`, `part_for`, the copy with its parts and when it is made (`CoachingStorePort` gains the part write and read, `coaching_code_pack_copies/{pc-N}/parts/{part}`, key shape `pack_copy_part`, from P10), `pack_version` filled by code; the id-collision test. **As built:** §5.5.7 and §5.6.4 as amended there; `CommitWrites.pack_parts` and `read_pack_part`; the live pack's parse result is pinned by its digest; `part_for` gives text, each skill's can-dos at its half-level and the next, the items and typical errors at the union of those; `with_item_state` and the state lines deleted. **For P16c:** a report's evidence takes its version through `pack_copies.version_in_force`. **For the pack's landing:** the errors with neither an item nor `appears` need a level | P16a | 1,050 (built ≈ 965) | — | the boot's pack parser changes | Learning's map |
-| P16c Sittings in the kernel | the sitting interface's `open`, `close` and `report` with the `SittingInterface` protocol (from P11), what a rule sees and answers at a close, the pointer stamped with plan, version, attempt and line and cleared after a unit's last line, the answer to a plan revised mid-unit, the write-time `Tool note:` for a step whose text is not loaded (from P12). On the toy alone | P16a | 1,000 | — | dark | the kernel's map |
+| P16b Pack | the pack's records and parse in both layouts (§5.6.4), the refusals, `ids.lock`, `select`, `part_for`, the copy with its parts and when it is made (`CoachingStorePort` gains the part write and read, `coaching_code_pack_copies/{pc-N}/parts/{part}`, key shape `pack_copy_part`, from P10), `pack_version` filled by code; the id-collision test. **As built:** §5.5.7 and §5.6.4 as amended there; `CommitWrites.pack_parts` and `read_pack_part`; the live pack's parse result is pinned by its digest; `part_for` gives text, each skill's can-dos at its half-level and the next, the items and typical errors at the union of those; `with_item_state` and the state lines deleted. **For P16f:** the evidence a lesson op writes takes its version through `pack_copies.version_in_force` (a sitting's `report` writes none of its own). **For the pack's landing:** the errors with neither an item nor `appears` need a level | P16a | 1,050 (built ≈ 965) | — | the boot's pack parser changes | Learning's map |
+| P16c Sittings in the kernel | the sitting interface's `open`, `close` and `report` with the `SittingInterface` protocol (from P11), what a rule sees and answers at a close, the pointer stamped with plan, version, attempt and line and cleared after a unit's last line, the answer to a plan revised mid-unit, the write-time `Tool note:` for a step whose text is not loaded (from P12). On the toy alone. **As built:** also a line finished over several evenings, a pause's close that keeps the record, an amendment that moves the pointer by turning a line `done`, a list entry's end and the re-plan triggers a `last_replan` takes (§5.3.1); `ProjectRun.skills_loaded` tells the kernel what the run has loaded so far | P16a | 1,000 | — | dark | the kernel's map |
 | P16d Kernel rules a type needs | which programme a type's services are asked about, one services mapping given to the reader, the pages, the kernel and the engine (`services(deps)` joins `TypeEntry`), `not_shown` for the steps that open an epoch, sources by skill (`sources_by`), a checklist's evidence matched by the kind's `page_by` field, the recent sittings in the facts, the text on ending an open pause. On the toy alone | P16a, merged after P16c | 800 | — | dark | the kernel's map |
 | P16e Facts, clock, views | the fact provider, the item clock with the corrected-phrase hold, the practice box's content, the stage mirror, the pages `levels`, `words`, `programme-items`, `can-dos`, the summary's sections. **Note from P16a:** the intake-complete fact (§5.3.7), a type fact computed from the trial sitting and named in the descriptor. **Note from P16b:** `part_for` moves from the loaded pack to the programme's copy (§5.5.7: a running frame keeps its version), over the same reader of the copy's parts the pages need | P16b, P16d | 1,050 | — | dark; the words ledger's code changes | Learning's map |
-| P16f The lesson | the lesson box's rule, the lesson ops of `learner_record`, the sheet and the phrase add as fallback openers, the spoken-turn note, `writer: tool` on `topics.md` (from P7) | P16c, P16e | 750 | — | dark; `learner_record` and `template.yaml` change | Learning's map |
+| P16f The lesson | the lesson box's rule, the lesson ops of `learner_record` (their evidence takes its pack version through `pack_copies.version_in_force`, as `observe` does), the sheet and the phrase add as fallback openers, the spoken-turn note, `writer: tool` on `topics.md` (from P7). **Note from P16c:** a side recorded in the closing turn after the close counts only once that evening is amended, so the lesson op's answer to a close names the missing items and says to record them and then `report` today's lesson | P16c, P16e | 750 | — | dark; `learner_record` and `template.yaml` change | Learning's map |
 | P16g Calls | the call review's opener, the call feed from the course, the call's task, "learnt" and "next" phrases | P16d, P16f | 700 | — | the call setup and the call review change | Learning's map |
 | P16 pack landing | the pack's content in §5.6.4's shape, about 1,000 lines | P16b | content | — | the boot reads it | — |
 | P17 Texts | the common coaching `SKILL.md`, step texts, box skills, rewritten cards, PP-50 and PP-21 amended, the persona per language (~1,200 lines of text). The step texts can start after P16a, the lesson's after P16f, the call's after P16g. **Note from P12:** the kernel's common text gains the sentence that a grep of the project folder never searches `client/` (the pages are read by path; held in P12) | P16 | 150 + 250 | **tokens `VOICE_PERSONA_LESSON_<LANG>` uploaded**; the pack's can-do lists written (the pack session) | dark | — |

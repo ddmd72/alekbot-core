@@ -294,7 +294,7 @@ async def test_a_unit_plan_in_force_opens_its_unit_by_unit_plan_and_points_at_it
     assert (unit.envelope.by, unit.envelope.actor, dict(unit.fields)) == ("unit_plan", "code",
                                                                           {"id": "u1", "lineage": "u1", "attempt": 1})
     assert (await world.current("unit_plan")).fields == {"plan": "plan-1", "version": 1}
-    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1"}
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-1", "version": 1, "attempt": 1}
     assert world.raw("coaching_notes")["note-1"]["about"] == ["plan-1"]
 
 
@@ -1377,3 +1377,135 @@ async def test_the_log_of_units_is_read_for_a_units_plan_and_its_result_only(wor
     assert not kept.failed and "unit" not in read                       # a version not in force opens no unit
     await _ran(world, "u1", "met", 1)
     assert read.count("unit") == 2
+
+
+# ----------------------------------------------------------------------------- an entry's end, a trigger taken (§5.3.1)
+
+SPAN_TODAY = {"start": "2027-03-08", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+
+
+@pytest.mark.parametrize("attribute, prefix, fields", [
+    ("how_coached", "wish", {"text": "toy wish one"}),
+    ("agreed_dates", "date", {"moved_from": "2027-03-10", "moved_to": "2027-03-11"}),
+])
+async def test_a_list_entry_is_ended_by_its_status_and_keeps_its_fields(world, attribute, prefix, fields):
+    key = f"{prefix}-1"
+    added = await world.write("start", item("add", attribute=attribute, fields=fields))
+    assert not added.failed, added.text
+    ended = await world.write("start", item("set", attribute=attribute, key=key, fields={"status": "ended"},
+                                            why="correction: they took it back"), run=world.run("t-2"))
+    assert not ended.failed and texts.ENTRY_ENDED in ended.text
+    record = world.values()["val-2"]
+    assert (record["status"], record["key"], record["fields"]) == ("ended", key, world.values()["val-1"]["fields"])
+    again = await world.write("start", item("set", attribute=attribute, key=key, fields={"status": "ended"},
+                                            why="correction: once more"), run=world.run("t-3"))
+    assert again.failed and texts.entry_closed(attribute, key, "ended") in again.text and len(world.values()) == 2
+
+
+async def test_a_status_the_coach_may_not_set_is_refused(world):
+    await world.write("start", item("add", attribute="replan_trigger", fields={"text": "toy trigger one"}))
+    await world.write("start", item("add", attribute="pauses", fields=SPAN_TODAY))
+    before = world.values()
+    taken = await world.write("start", item("set", attribute="replan_trigger", key="trig-1", fields={"status": "taken"}),
+                              run=world.run("t-2"))
+    assert taken.failed and texts.entry_status("replan_trigger") in taken.text and "last_replan" in taken.text
+    pause = await world.write("start", item("set", attribute="pauses", key="brk-1", fields={"status": "ended"}),
+                              run=world.run("t-3"))
+    assert pause.failed and texts.PAUSE_ENDS_BY_DAY in pause.text and world.values() == before
+
+
+async def test_a_replan_marks_the_triggers_it_names_taken_in_its_transaction(world):
+    added = await world.write("start", *(item("add", attribute="replan_trigger", fields={"text": f"toy trigger {n}"})
+                                         for n in (1, 2, 3)))
+    assert not added.failed, added.text
+    unknown = await world.write("review", item("set", attribute="last_replan", fields={
+        "mode": "review", "triggers": ["trig-1", "trig-9"]}), run=world.run("t-2"))
+    assert unknown.failed and texts.entry_unknown("replan_trigger", "trig-9") in unknown.text
+    done = await world.write("review", item("add", attribute="replan_trigger", fields={"text": "toy trigger 4"}, as_="new"),
+                             item("set", attribute="last_replan", fields={
+                                 "mode": "review", "triggers": ["trig-1", "trig-1", "$new"]}), run=world.run("t-3"))
+    assert not done.failed and texts.triggers_taken(("trig-1", "trig-4")) in done.text
+    held = {k: (await world.current("replan_trigger", k)) for k in ("trig-1", "trig-2", "trig-3", "trig-4")}
+    assert [held[k].status for k in held] == ["taken", "open", "open", "taken"]
+    replan = await world.current("last_replan")
+    assert replan.fields["triggers"] == ("trig-1", "trig-4") and held["trig-1"].cites == (replan.envelope.id,)
+    assert (held["trig-1"].envelope.by, held["trig-1"].envelope.actor, held["trig-1"].fields["text"]) == (
+        "engine", "code", "toy trigger 1")
+    count = len(world.values())
+    world.clock.day(1)
+    later = await world.write("review", item("set", attribute="last_replan", fields={
+        "mode": "review", "triggers": ["trig-1", "trig-2"]}), run=world.run("t-4", days=1))
+    assert texts.triggers_taken(("trig-2",)) in later.text and len(world.values()) == count + 2     # taken once
+
+
+async def test_a_revision_says_its_lines_are_offered_again_and_a_first_plan_does_not(world):
+    first = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True,
+                                                outline=[{"drill": "stand"}, {"drill": "hop"}]))
+    assert "offered again" not in first.text
+    second = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True,
+                                                 outline=[{"drill": "hop"}], why="correction: one line is left"),
+                               run=world.run("t-2"))
+    assert "next line u1:l1" in second.text and "is offered again" in second.text
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 1}
+
+
+async def test_a_pause_reads_again_when_a_sitting_opens_after_its_read(world, monkeypatch):
+    read, opened = world.store.open_sittings, sitting(1, on=DAY)
+
+    async def nothing_yet(user_id, slug):
+        page = await read(user_id, slug)
+        if not world.raw("coaching_sittings"):
+            await world.kit.open(opened)
+        return page
+
+    monkeypatch.setattr(world.store, "open_sittings", nothing_yet)
+    answer = await world.write("start", item("add", attribute="pauses", fields=SPAN_TODAY))
+    assert not answer.failed and opened.envelope.id in answer.text and len(world.values()) == 1
+    assert world.raw("coaching_sittings")[opened.envelope.id]["closed_by"] == "pause"
+
+
+async def test_a_pause_whose_open_sittings_change_under_every_read_is_answered_send_again(world, monkeypatch):
+    from src.domain.coaching.store_calls import Page
+    await world.kit.open(sitting(1, on=DAY))
+
+    async def never(user_id, slug):
+        return Page(())
+
+    monkeypatch.setattr(world.store, "open_sittings", never)
+    answer = await world.write("start", item("add", attribute="pauses", fields=SPAN_TODAY))
+    assert answer.failed and texts.SITTING_CHANGED in answer.text and world.values() == {}
+    later = await world.write("start", item("add", attribute="pauses", fields={**SPAN_TODAY, "start": "2027-03-10"}),
+                              run=world.run("t-2"))
+    assert not later.failed                                     # a pause of a later day closes no sitting
+
+
+async def test_a_new_attempt_stamps_its_pointer_and_offers_nothing_again(world):
+    outline = [{"drill": "stand"}, {"drill": "hop"}]
+    await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True, outline=outline))
+    ended = await world.write("unit_end", item("set", attribute="unit_result", fields={
+        "result": "not_met", "part": "hold"}), run=world.run("t-2"))
+    assert not ended.failed, ended.text
+    world.clock.day(1)
+    again = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True, outline=outline,
+                                                why="once more"), run=world.run("t-3", days=1))
+    assert "attempt 2" in again.text and "offered again" not in again.text
+    assert world.raw("coaching_current")["_pointer"] == {"line": "u1:l1", "plan": "plan-2", "version": 2, "attempt": 2}
+
+
+async def test_a_pause_is_not_held_up_by_a_sitting_of_a_box_with_no_rule(world):
+    opened = await world.kit.open(sitting(1, on=DAY, box=toy.CHECKIN))
+    answer = await world.write("start", item("add", attribute="pauses", fields=SPAN_TODAY))
+    assert not answer.failed, answer.text
+    assert world.raw("coaching_sittings")[opened.envelope.id]["outcome"] == "partial"
+
+
+async def test_an_entry_is_ended_in_the_turn_that_changed_it_too(world):
+    await world.write("start", item("add", attribute="how_coached", fields={"text": "toy wish one"}))
+    fields, run = {"text": "toy wish two"}, world.run("t-2")
+    both = await world.write("start", item("set", attribute="how_coached", key="wish-1", fields=fields,
+                                           why="correction: in their words"),
+                             item("set", attribute="how_coached", key="wish-1", fields={**fields, "status": "ended"},
+                                  why="correction: they took it back"), run=run)
+    assert not both.failed, both.text
+    held = await world.current("how_coached", "wish-1")
+    assert (held.status, held.fields["text"]) == ("ended", "toy wish two")

@@ -127,7 +127,7 @@ MIRROR_FIELDS: Tuple[str, ...] = ("mode", "generation", "day")            # _mir
 
 # The store's own documents (P10, §5.2.5, §5.2.6). The log collection of each record kind; a projection document's
 # fields (one per attribute, or per key of a `keyed: open` attribute under `keys/`), its anchors, and the small
-# documents' fields: the newest evidence per kind, the pointer's line, an id counter's next number. The record-kind
+# documents' fields: the newest evidence per kind, the pointer, an id counter's next number. The record-kind
 # exits (the plan record, a sitting's close, `EXIT_WRITES`) keep their anchors in a document each, so a plan write and a
 # sitting's close never contend. An id counter is `_ids/counters/{counter}`: a record kind's value, a list
 # attribute's key for its entry ids, or a plan's kind and `for` for its versions (P11).
@@ -153,7 +153,8 @@ ANCHOR_FIELDS: Tuple[str, ...] = ("id", "on", "at")                      # one a
 ANCHOR_VALUE_FIELDS: Tuple[str, ...] = ("field", "value", "id", "on", "at")   # one entry of `by_value`
 EXIT_FIELDS: Tuple[str, ...] = ("anchors",)
 LATEST_EVIDENCE_FIELDS: Tuple[str, ...] = ("by_kind",)                   # _latest_evidence: kind -> evidence record
-POINTER_FIELDS: Tuple[str, ...] = ("line",)                              # _pointer: the next line, or null
+# _pointer: the next line (null: none is left) with the unit plan, version and attempt it is a line of (P16c)
+POINTER_FIELDS: Tuple[str, ...] = ("line", "plan", "version", "attempt")
 COUNTER_FIELDS: Tuple[str, ...] = ("next",)                              # an id counter: the number the next id gets
 
 # How each stored key is shaped (§5.2.2, §5.2.3, §5.4.6), for the golden file; `ids.py` makes them.

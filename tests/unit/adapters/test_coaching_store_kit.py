@@ -240,7 +240,7 @@ async def test_the_newest_evidence_per_kind_pointer_mirror_and_counters(kit):
 
     assert (await kit.store.commit(USER, SLUG, names, apply)).answer == (1, 2, 1)
     second = await kit.store.commit(USER, SLUG, names, lambda reads: CommitWrites(
-        answer=(reads.allocate("value"), reads.pointer, reads.mirror)))
+        answer=(reads.allocate("value"), reads.pointer.line, reads.mirror)))
     assert second.answer == (3, "u1:l2", MirrorMark("stage", 3, DAY))
     assert kit.raw("coaching_current/_ids/counters") == {"value": {"next": 4}, "goal": {"next": 2}}
     read = await kit.store.read_projection(USER, SLUG, ())
@@ -563,3 +563,91 @@ async def test_two_copies_at_once_are_two_whole_copies(kit):
     assert sorted(attempts) == [1, 1, 2] and set(kit.raw("coaching_code_pack_copies")) == {"pc-1", "pc-2"}
     for id_ in ("pc-1", "pc-2"):
         assert set(kit.raw(f"coaching_code_pack_copies/{id_}/parts")) == {"drills-left", "drills-right"}
+
+
+# ----------------------------------------------------------------------------- the stamped pointer, a day's new sitting
+
+STAMPED = PointerMark("u1:l2", "plan-1", 2, 1)
+
+
+async def test_the_pointer_is_stored_with_its_plan_and_read_back_whole(kit):
+    await kit.store.commit(USER, SLUG, CommitNames(), lambda reads: CommitWrites(pointer=STAMPED))
+    assert kit.raw("coaching_current")["_pointer"] == {"line": "u1:l2", "plan": "plan-1", "version": 2, "attempt": 1}
+    seen = []
+    record = sitting(1)
+    await kit.store.sitting_conditional(USER, SLUG, record.envelope.id, None, lambda s, p: (
+        seen.append(p), SittingChange(record, replace(p, line=None)))[1])
+    again = await kit.store.commit(USER, SLUG, CommitNames(pointer=True), lambda reads: CommitWrites(answer=reads.pointer))
+    assert seen == [STAMPED] and again.answer == replace(STAMPED, line=None)
+
+
+async def test_a_pointer_that_does_not_read_is_no_pointer_and_is_logged(kit, caplog):
+    await kit.db.collection(f"eval_projects/{USER}:{SLUG}/coaching_current").document("_pointer").set(
+        {"line": "u1:l2", "plan": 7, "version": "two", "attempt": 1})
+    read = await kit.store.commit(USER, SLUG, CommitNames(pointer=True), lambda reads: CommitWrites(answer=reads.pointer))
+    assert read.answer is None and "the pointer does not read" in caplog.text
+
+
+async def test_a_commit_reads_the_days_sittings_and_adds_one_of_that_day_only(kit):
+    first, other_day = sitting(1), sitting(1, on=DAY + timedelta(days=1))
+    await kit.open(first)
+    shut = await kit.close(first)
+    await kit.open(other_day)
+    told = closed(sitting(2))
+    names = CommitNames(sittings_on=DAY)
+    done = await kit.store.commit(USER, SLUG, names, lambda reads: CommitWrites(sittings=(told,),
+                                                                               answer=reads.day_sittings))
+    assert done.answer == (shut,) and set(kit.raw("coaching_sittings")) == {
+        first.envelope.id, told.envelope.id, other_day.envelope.id}
+    for wrong, why in ((sitting(1), "adds one of the day it read"), (sitting(3, on=DAY + timedelta(days=2)), "of the day"),
+                       (replace(told, envelope=sitting(4).envelope, closed_at=None), "a close sets closed_at"),
+                       (replace(closed(sitting(5)), amendments=(Amendment(DAY, at(DAY), "code", {"drills": 1}),)), "open")):
+        with pytest.raises(ValueError, match=why):
+            await kit.store.commit(USER, SLUG, names, lambda reads: CommitWrites(sittings=(wrong,)))
+    with pytest.raises(ValueError, match="of the day it read"):
+        await kit.store.commit(USER, SLUG, CommitNames(), lambda reads: CommitWrites(sittings=(sitting(6),)))
+
+
+async def test_a_sittings_flags_may_change_when_it_is_judged_and_nothing_else_of_its_opening(kit):
+    opened = sitting(1)
+    await kit.open(opened)
+    flagged = replace(opened.envelope, flags=("yes_kept_partial",))
+    shut = await kit.store.sitting_conditional(USER, SLUG, opened.envelope.id, SittingStatus.OPEN, lambda s, p: (
+        SittingChange(replace(closed(s), envelope=flagged, closed_turn="t-9"))))
+    assert shut.envelope.flags == ("yes_kept_partial",)
+    added = Amendment(DAY, at(DAY, 90), "code", {"drills": 4}, turn="t-10")
+    for wrong in (replace(shut, closed_turn="t-11", amendments=(added,)),
+                  replace(shut, envelope=replace(flagged, why="other"), amendments=(added,))):
+        with pytest.raises(ValueError):
+            await kit.store.sitting_conditional(USER, SLUG, opened.envelope.id, SittingStatus.CLOSED,
+                                                lambda s, p: SittingChange(wrong))
+    kept = await kit.store.sitting_conditional(USER, SLUG, opened.envelope.id, SittingStatus.CLOSED, lambda s, p: (
+        SittingChange(replace(shut, envelope=opened.envelope, amendments=(added,)))))
+    assert kept.envelope.flags == () and kept.amendments[0].turn == "t-10"
+
+
+async def test_a_sitting_written_since_the_days_were_read_runs_the_commit_again_over_it(kit):
+    seen = []
+    raw = {}
+    await kit.open(sitting(1))
+    raw.update(kit.raw("coaching_sittings").pop(sitting(1).envelope.id))
+
+    def apply(reads):
+        seen.append(tuple(s.envelope.id for s in reads.day_sittings))
+        if len(seen) == 1:                  # another opener's sitting lands after the query found none
+            kit.raw("coaching_sittings")[sitting(1).envelope.id] = raw
+            return CommitWrites(sittings=(sitting(1),))
+        return CommitWrites(answer="fed")
+
+    done = await kit.store.commit(USER, SLUG, CommitNames(sittings_on=DAY), apply)
+    assert done.answer == "fed" and seen == [(), (sitting(1).envelope.id,)]
+
+
+async def test_a_sitting_closed_in_a_commit_keeps_the_keys_a_later_version_wrote(kit):
+    opened = sitting(1)
+    await kit.open(opened)
+    kit.raw("coaching_sittings")[opened.envelope.id]["toy_later"] = "kept"
+    await kit.store.commit(USER, SLUG, CommitNames(open_sittings=True), lambda reads: CommitWrites(
+        sittings=(closed(reads.open_sittings[0]),)))
+    stored = kit.raw("coaching_sittings")[opened.envelope.id]
+    assert (stored["status"], stored["toy_later"]) == ("closed", "kept")

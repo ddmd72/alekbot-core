@@ -191,6 +191,26 @@ async def test_hook_1_is_told_the_skills_the_history_shows_and_the_next_seq_and_
     assert [end.skills_loaded for end in part.ends] == [()]
 
 
+async def test_hook_1_can_ask_at_any_moment_which_skills_the_run_has_loaded(world):
+    from src.domain.skill import Skill
+
+    class _OneSkill:
+        async def list_skills(self, user_id, project_type=None):
+            return [Skill(name="toy-intake", description="Use for the toy.", body="1. Toy step one.", version=1)]
+
+    part = _Recording()
+    llm = ScriptedLLM([tools(("use_skill", {"name": "toy-intake"})),
+                       tools(("deliver_response", {"response": "Roof first."}))])
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, turn_key_source=lambda: KEY,
+                      project_run_hooks=part.hooks(), skill_service=_OneSkill())
+    response = await agent.execute(smart_message(OWN[1], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    assert response.status == AgentStatus.SUCCESS
+    [run] = part.runs
+    assert run.skill_names == () and tuple(run.skills_loaded()) == ("toy-intake",)
+
+
 async def test_the_thread_note_stays_shown_before_the_coaching_summary(world):
     await _stored_turn(world, "", note=ReplyNote(**NOTE))
     llm = await _noted_run(world, _Recording())

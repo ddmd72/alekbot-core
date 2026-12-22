@@ -262,3 +262,8 @@ def line_ids(for_: str, outline: Sequence[Mapping[str, Any]]) -> Tuple[str, ...]
     """A unit plan's line ids, numbered in outline order: `<unit>:l1`, `<unit>:l2`, ..."""
     return tuple(f"{for_}:l{n}" for n in range(1, len(outline) + 1))
 
+
+def line_unit(line: str) -> str:
+    """The unit a line id of `line_ids` names."""
+    return line.rpartition(":l")[0]
+

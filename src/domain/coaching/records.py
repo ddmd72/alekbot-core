@@ -102,20 +102,24 @@ class SittingLine:
 class Amendment:
     """A later addition to a sitting's "what was done" (§5.2.3, §5.3.2): the client day and instant it was added (the
     instant orders a sitting's amendments), who added it (`actor`: the coach's re-runs the box's outcome rule, which
-    ends a `sitting_outcome_unknown` due), the reason (required of the coach, I10), and the fields, in the box's record
-    fields (checked against the box in the engine's sittings module, P9b)."""
+    ends a `sitting_outcome_unknown` due), the reason (required of the coach, I10), the fields, in the box's record
+    fields (`sittings.amendment_problems`), and the id of the turn it was made in (empty: no turn's): what the client
+    reports in that turn is recorded as evidence of the sitting, and a later amendment judges it again."""
 
     on: date
     at: datetime
     actor: Actor
     record: Mapping[str, Any]
     why: str = ""
+    turn: str = ""
 
 
 @dataclass(frozen=True)
 class SittingRecord:
     """One sitting of one box (key `<day>:<box>:<seq>`, the envelope's id). `record` holds the type's "what was
-    done", in its box's record fields; `amendments` the later additions, each dated."""
+    done", in its box's record fields; `amendments` the later additions, each dated. `closed_turn` is the id of the turn
+    that closed it (empty when no turn did: the day's end), since the evidence that turn writes after its close is
+    still the sitting's when a later amendment judges it again."""
 
     envelope: Envelope
     box: str
@@ -131,6 +135,7 @@ class SittingRecord:
     outcome: Optional[Outcome] = None
     record: Mapping[str, Any] = field(default_factory=dict)
     amendments: Tuple[Amendment, ...] = ()
+    closed_turn: str = ""
 
 
 @dataclass(frozen=True)

@@ -1,44 +1,96 @@
-"""The sitting rule, applied (COACHING_PLATFORM_RFC §5.3.2; ruling 12; kernel concept §4.4). Pure: stdlib and domain.
+"""The sitting rule, applied (COACHING_PLATFORM_RFC §5.3.2, §5.5.5; ruling 12; kernel concept §4.4). Pure: stdlib and
+domain.
 
-The kernel's tool opens no sitting: a type's opener reaches the sitting interface (P11), which decides here.
-- **Open.** The box's open record is fed by a second opener while it is open; otherwise a new record with the next
-  sequence number of that box on that client day (an intake's trial and a first lesson on one evening are
-  `<day>:<box>:1` and `<day>:<box>:2`). Refused while the programme is not active. One record open per box.
-- **Close.** The box's `outcome(line, written)` decides the outcome and `record(line, written)` what was done.
-- **A pause starting today** closes the day's open sittings with outcome `partial`.
-- **Settle** closes every sitting still open from a client day that ended, with the box's outcome rule (`day_end`).
-- **A late report** amends that day's latest record of the box, or opens and closes a new one when there is none. An
-  amendment (`Amendment(on, at, actor, record, why)`) is checked against its box's record fields, and the coach's
-  needs a reason (I10); the coach's re-runs the box's outcome rule over what the sitting now holds (which ends a
-  `sitting_outcome_unknown` due), code's keeps the outcome.
-- **The pointer** moves only by the box's `advance(pointer, outcome, record)`, and only to a line of the unit plan in
-  force.
+A sitting runs one line of a unit plan (or an intake's trial, which has none). The kernel's tool opens none: a type's
+opener reaches the sitting interface (`sitting_interface.py`), whose service reads what a step needs and lets this
+module decide. A box's rule judges a sitting (`judge`) and names the line after it (`advance`); everything else about
+the open sitting, the pointer and the line is decided here, once. `done` says that a line was gone through with the
+client, never that the client has learnt it: what they can do is what the evidence and the type's beliefs say, and a
+weak item comes back by its own check, not by holding the line.
+
+**What each step does.** The pointer is the next line of the unit plan in force, stamped with its plan, version and
+attempt; "its own line" is the line a sitting runs, and the pointer "stands on" it when all four agree.
+
+| Step | The open sitting | The pointer | The line |
+|---|---|---|---|
+| open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
+| a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
+| record (evidence) | nothing is written in it; the evidence is its own while it is open and in the turns that open and close it | stays | same |
+| close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
+| the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
+| the same, the report naming `next_line` | as its outcome says | from any line of the plan in force to the line named, unless a later day of the box has run | as its outcome says |
+| the day ends | closed `day_end`, judged with no report | as a close by its outcome, and no line is named | as judged |
+| a pause starts that day | closed `pause`, judged, the outcome kept `partial` | stays | begun: what was done is kept, and counts |
+| resume | none open | stays | as it was: evenings before the break count, unless `return.line_only_below` days or more lie between two sittings of the box; then the line is gone over again |
+| a line run again after `done` | as any other | goes back only to a line the coach names, then as a close | starts anew: nothing up to its last `done` counts |
+| a late report, the day's latest record closed | that record amended | see the amendment | see the amendment |
+| a late report, the day's latest record open | that record closed with the report | as a close | as a close |
+| a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
+| an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
+| an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
+| an amendment by code | what it adds, the outcome as it was | stays | same |
+| the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version | the new version's lines are begun by nothing: a revision lists only what is still to run |
+| the unit's last line done | closed | none left; the stamp stays | done: the unit's end comes due |
+| a new unit, a new attempt | the open one stays open, and its close moves nothing | the first line of the plan that came into force | nothing of another attempt counts |
+| the trial | as any other | never moves | none |
+
+**What always holds** (`test_coaching_sitting_sequences.py` walks short sequences of these steps):
+1. One box has at most one open sitting.
+2. The pointer never moves back and passes no line that is not `done`, except to a line the coach names; it is empty
+   once the last line is done.
+3. A line is `done` only on what sittings of that line, in that plan, version and attempt, hold.
+4. An amendment and a late report never undo the move of a later sitting.
+5. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
+
+**Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written from its
+opening to its close, or in the turn that opened it (a turn's records are written in the order the coach sends them,
+so some of a lesson's come before its opening). What the turns that closed and amended it write is its own too,
+whatever the day it carries: a late report is told on a later day than its sitting's. The record keeps those turns'
+ids, so a later amendment still counts it.
+
+**Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
+version, unit, attempt and line, before this one, back to the first of two bounds. One is the line's last `done`: a line
+run again starts anew. The other is a gap of `return.line_only_below` days (PP-2) or more between two neighbouring
+sittings of the box, of whatever line: after a break that long a conclusion waits for new evidence, and after a
+shorter one the line is taken up as it was left. The gap is counted between the sittings, so it makes no difference
+whether the client declared a pause. What the sittings add up to is the box's rule's. A trial has none.
+
+This module holds the decisions and small shapes of one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     Feed(key), NewSitting(key, seq), Amend(key)
+    SittingRead(evidence, plan, sittings, line_only_below)   what was read for one sitting before its transaction
+    Act(closer, at, turn, report)                     who closes or amends, when, in which turn, with what report
+    Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
-    closed(record, rule, closer, written, at) -> SittingRecord
-    settle(sittings, today, rules, at, written=None) -> tuple of closed records
-    close_for_pause(sittings, day, at) -> tuple of closed records
     late_report(sittings, box, performed_on) -> Amend | NewSitting
+    closed(record, box, act, read) -> Judged
+    settle(sittings, today, boxes, at, reads) -> tuple of Judged
+    close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
-    amended(record, box, amendment, written) -> SittingRecord | tuple of problems
-    advance(rule, pointer, outcome, record, lines_in_force) -> Optional[str]
+    amended(record, box, amendment, act, read) -> Judged | tuple of problems
+    line_problem(line, plan) -> str
+    next_line_problem(report, line, read) -> str
+    advance(rule, pointer, judged, was, sittings) -> Optional[PointerMark]
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
 
-from .extension.boxes import Box, SittingRule, Written
+from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
 from .merge import merge_fields
-from .names import Actor, KernelCloser, Outcome, SittingStatus
-from .records import Amendment, SittingRecord
+from .names import Actor, Flag, KernelCloser, Outcome, SittingStatus
+from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
+from .store_calls import PointerMark
+from .switches import Switches
+from .write_rules import line_ids
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
+_KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
 
 
 @dataclass(frozen=True)
@@ -57,6 +109,45 @@ class Amend:
     key: str
 
 
+@dataclass(frozen=True)
+class SittingRead:
+    """What was read for one sitting before the transaction that closes or amends it: the evidence from its client day
+    on, the plan version its line is of, the sittings of the read window, and the days between two sittings from which on
+    the earlier ones no longer count (the type's `return.line_only_below`)."""
+
+    evidence: Tuple[EvidenceRecord, ...] = ()
+    plan: Optional[PlanRecord] = None
+    sittings: Tuple[SittingRecord, ...] = ()
+    line_only_below: int = Switches.return_line_only_below
+
+
+@dataclass(frozen=True)
+class Act:
+    """One close or amendment: its closer (None: an amendment), its instant, the id of its turn (empty: none), and what
+    the coach reported in it."""
+
+    closer: Optional[str]
+    at: datetime
+    turn: str = ""
+    report: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Judged:
+    """A sitting closed or amended, with the view its rule judged and the verdict (what the outcome rests on)."""
+
+    record: SittingRecord
+    view: SittingView
+    verdict: Verdict
+
+
+def other_day_open(key: str) -> str:
+    return f"the sitting {key}, of another client day, is still open; close it first"
+
+
+# ----------------------------------------------------------------------------- where an opener and a report land
+
+
 def _of(sittings: Iterable[SittingRecord], box: str, day: date) -> Tuple[SittingRecord, ...]:
     return tuple(s for s in sittings if s.box == box and s.performed_on == day)
 
@@ -68,32 +159,16 @@ def _new(sittings: Iterable[SittingRecord], box: str, day: date) -> NewSitting:
 
 def open_decision(sittings: Tuple[SittingRecord, ...], box: str, performed_on: date,
                   active: bool) -> Union[Feed, NewSitting, str]:
+    """What an opener gets, from the open sittings and those of `performed_on`. An open sitting of another day is not
+    fed: this day's evidence would be no part of it."""
     if not active:
         return NOT_ACTIVE
     open_now = next((s for s in sittings if s.box == box and s.status is SittingStatus.OPEN), None)
-    if open_now is not None:
-        return Feed(open_now.envelope.id)
-    return _new(sittings, box, performed_on)
-
-
-def closed(record: SittingRecord, rule: SittingRule, closer: str, written: Written, at: datetime) -> SittingRecord:
-    return replace(record, status=SittingStatus.CLOSED, closed_at=at, closed_by=closer,
-                   outcome=rule.outcome(record.line, written), record=rule.record(record.line, written))
-
-
-def settle(sittings: Tuple[SittingRecord, ...], today: date, rules: Mapping[str, SittingRule], at: datetime,
-           written: Optional[Mapping[str, Written]] = None) -> Tuple[SittingRecord, ...]:
-    """The records `settle(today)` closes: every sitting still open from a client day before `today`."""
-    written = written or {}
-    return tuple(closed(s, rules[s.box], KernelCloser.DAY_END.value, written.get(s.envelope.id, ()), at)
-                 for s in sittings if s.status is SittingStatus.OPEN and s.performed_on < today)
-
-
-def close_for_pause(sittings: Tuple[SittingRecord, ...], day: date, at: datetime) -> Tuple[SittingRecord, ...]:
-    """The day's open sittings, closed `partial` by a pause span starting that day (in the span's transaction)."""
-    return tuple(replace(s, status=SittingStatus.CLOSED, closed_at=at, closed_by=KernelCloser.PAUSE.value,
-                         outcome=Outcome.PARTIAL)
-                 for s in sittings if s.status is SittingStatus.OPEN and s.performed_on == day)
+    if open_now is None:
+        return _new(sittings, box, performed_on)
+    if open_now.performed_on != performed_on:
+        return other_day_open(open_now.envelope.id)
+    return Feed(open_now.envelope.id)
 
 
 def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: date) -> Union[Amend, NewSitting]:
@@ -102,6 +177,107 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
     if day_records:
         return Amend(max(day_records, key=lambda s: s.seq).envelope.id)
     return _new(sittings, box, performed_on)
+
+
+# ----------------------------------------------------------------------------- what a rule sees
+
+
+def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> Tuple[SittingEvidence, ...]:
+    """The sitting's evidence (module docstring), in written order. For a record not closed yet the close is `act`."""
+    opened = record.envelope.turn.id if record.envelope.turn is not None else ""
+    until = record.closed_at if record.closed_at is not None else act.at
+    told = {act.turn, record.closed_turn, *(a.turn for a in record.amendments)}
+
+    def belongs(e: EvidenceRecord) -> bool:
+        turn = e.envelope.turn.id if e.envelope.turn is not None else ""
+        if turn and turn in told:
+            return True
+        started = e.envelope.at >= record.opened_at or bool(turn and turn == opened)
+        return e.envelope.on == record.performed_on and started and e.envelope.at <= until
+
+    found = [e for e in read.evidence if e.evidence_kind in box.evidence_kinds and belongs(e)]
+    found.sort(key=lambda e: (e.envelope.at, e.envelope.id))
+    return tuple(SittingEvidence(e.envelope.id, e.evidence_kind, e.fields, e.about, e.envelope.at) for e in found)
+
+
+def _when(s: SittingRecord) -> Tuple[date, datetime]:
+    return s.performed_on, s.opened_at
+
+
+def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, ...]:
+    """The sittings that count toward the record's line (module docstring), oldest first."""
+    if not isinstance(record.line, SittingLine):
+        return ()
+    before = sorted((s for s in read.sittings if s.box == record.box and s.status is SittingStatus.CLOSED
+                     and _when(s) < _when(record)), key=_when, reverse=True)
+    found: List[SittingRecord] = []
+    later = record
+    for s in before:
+        if (later.performed_on - s.performed_on).days >= read.line_only_below:
+            break
+        later = s
+        if s.line != record.line:
+            continue
+        if s.outcome is Outcome.DONE:
+            break
+        if s.outcome is Outcome.PARTIAL:
+            found.append(s)
+    return tuple(reversed(found))
+
+
+def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
+    lines: Tuple[str, ...] = ()
+    fields: Mapping[str, Any] = {}
+    if read.plan is not None and isinstance(record.line, SittingLine):
+        lines = line_ids(read.plan.for_, read.plan.outline)
+        if record.line.line in lines:
+            fields = read.plan.outline[lines.index(record.line.line)]
+    return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
+                       line_fields=fields, lines=lines, evidence=_evidence(record, box, act, read),
+                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
+
+
+def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
+    """The sitting's flags with the verdict's: a flag an earlier verdict set goes with it."""
+    kept = [f for f in record.envelope.flags if f != Flag.YES_KEPT_PARTIAL.value]
+    return tuple(kept + [f.value for f in verdict.flags if f.value not in kept])
+
+
+# ----------------------------------------------------------------------------- closes
+
+
+def closed(record: SittingRecord, box: Box, act: Act, read: SittingRead = SittingRead()) -> Judged:
+    """`record` closed by `act`: judged by the box's rule over everything it holds, the report included. A pause keeps
+    the outcome `partial` whatever the rule says, and a box with no rule leaves nothing decided."""
+    held = merge_fields(record.record, act.report)
+    view = _view(record, box, act, read, held)
+    verdict = box.rule.judge(view) if box.rule is not None else Verdict(Outcome.UNKNOWN)
+    if act.closer == KernelCloser.PAUSE.value:
+        verdict = replace(verdict, outcome=Outcome.PARTIAL)
+    return Judged(replace(record, envelope=replace(record.envelope, flags=_flags(record, verdict)),
+                          status=SittingStatus.CLOSED, closed_at=act.at, closed_by=act.closer, closed_turn=act.turn,
+                          outcome=verdict.outcome, record=merge_fields(held, verdict.record)), view, verdict)
+
+
+def settle(sittings: Tuple[SittingRecord, ...], today: date, boxes: Mapping[str, Box], at: datetime,
+           reads: Optional[Mapping[str, SittingRead]] = None) -> Tuple[Judged, ...]:
+    """The sittings `settle(today)` closes: every one still open from a client day before `today`."""
+    reads = reads or {}
+    act = Act(KernelCloser.DAY_END.value, at)
+    return tuple(closed(s, boxes[s.box], act, reads.get(s.envelope.id, SittingRead()))
+                 for s in sittings if s.status is SittingStatus.OPEN and s.performed_on < today)
+
+
+def close_for_pause(sittings: Tuple[SittingRecord, ...], day: date, boxes: Mapping[str, Box], act: Act,
+                    reads: Mapping[str, SittingRead]) -> Tuple[SittingRecord, ...]:
+    """The day's open sittings, closed by a pause span starting that day (in the span's transaction); one of a box the
+    type no longer declares closes with nothing judged, so a pause is never refused for it."""
+    return tuple(closed(s, boxes.get(s.box) or Box(s.box, (), activity=False, presence=False), act,
+                        reads.get(s.envelope.id, SittingRead())).record
+                 for s in sittings if s.status is SittingStatus.OPEN and s.performed_on == day)
+
+
+# ----------------------------------------------------------------------------- amendments
 
 
 def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
@@ -114,24 +290,66 @@ def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
     return tuple(problems)
 
 
-def amended(record: SittingRecord, box: Box, amendment: Amendment,
-            written: Written) -> Union[SittingRecord, Tuple[str, ...]]:
-    """`record` with `amendment` added, or why it is refused. `written` is everything the sitting holds now, the late
-    report's items included: a coach amendment's outcome is the box's rule over it."""
+def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
+            read: SittingRead = SittingRead()) -> Union[Judged, Tuple[str, ...]]:
+    """`record` with `amendment` added, or why it is refused. The coach's is judged again over what the sitting holds
+    now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
     problems = amendment_problems(amendment, box)
     if problems:
         return problems
-    outcome = record.outcome
-    if amendment.actor is Actor.COACH_TURN and box.rule is not None:
-        outcome = box.rule.outcome(record.line, written)
-    return replace(record, record=merge_fields(record.record, amendment.record), outcome=outcome,
-                   amendments=record.amendments + (amendment,))
+    held = merge_fields(record.record, amendment.record)
+    view = _view(record, box, act, read, held)
+    added = replace(record, amendments=record.amendments + (amendment,))
+    if amendment.actor is not Actor.COACH_TURN or box.rule is None:
+        return Judged(replace(added, record=held), view, Verdict(record.outcome or Outcome.UNKNOWN))
+    verdict = box.rule.judge(view)
+    return Judged(replace(added, envelope=replace(record.envelope, flags=_flags(record, verdict)),
+                          outcome=verdict.outcome, record=merge_fields(held, verdict.record)), view, verdict)
 
 
-def advance(rule: SittingRule, pointer: Optional[str], outcome: Outcome, record: Mapping[str, object],
-            lines_in_force: Tuple[str, ...]) -> Optional[str]:
-    """The next line: the box's choice when it is a line of the unit plan in force, else the pointer unmoved."""
-    proposed = rule.advance(pointer, outcome, dict(record))
-    return proposed if proposed in lines_in_force else pointer
+# ----------------------------------------------------------------------------- the pointer
+
+
+def line_problem(line: Union[SittingLine, str], plan: Optional[PlanRecord]) -> str:
+    """Why a new sitting may not run `line`: the plan it names holds no such line, so the sitting would count for
+    nothing. "" when it does, for the trial, and when the plan was not found."""
+    if not isinstance(line, SittingLine) or plan is None:
+        return ""
+    lines = line_ids(plan.for_, plan.outline)
+    return "" if line.line in lines else (f"the plan {line.plan}, version {line.version}, has no line {line.line}; "
+                                          f"send one of its lines: {', '.join(lines)}")
+
+
+def next_line_problem(report: Mapping[str, Any], line: Union[SittingLine, str], read: SittingRead) -> str:
+    """Why the line a report names to take next is refused: no line of the plan the sitting runs. "" when it is one,
+    or nothing is named."""
+    named = report.get(NEXT_LINE_FIELD)
+    if named is None or not isinstance(line, SittingLine) or read.plan is None:
+        return ""
+    lines = line_ids(read.plan.for_, read.plan.outline)
+    return "" if named in lines else f"{NEXT_LINE_FIELD} names a line of the unit plan: {', '.join(lines)}"
+
+
+def advance(rule: Optional[SittingRule], pointer: Optional[PointerMark], judged: Judged, was: Optional[Outcome],
+            sittings: Iterable[SittingRecord] = ()) -> Optional[PointerMark]:
+    """The one place the pointer moves by a sitting: where it goes, or None when it stays (the table above). `was` is
+    the outcome before an amendment, None for a close; `sittings` the read window's, for a later day of the box."""
+    record, view = judged.record, judged.view
+    line = record.line
+    if rule is None or pointer is None or not isinstance(line, SittingLine) or line.line not in view.lines:
+        return None                                     # no line of a plan: a trial, or a plan that was not read
+    if (pointer.plan, pointer.version, pointer.attempt) != (line.plan, line.version, line.attempt):
+        return None                                     # the plan was revised, or another unit or attempt runs
+    proposed = rule.advance(view, judged.verdict)
+    named = proposed is not None and proposed in view.lines and proposed == record.record.get(NEXT_LINE_FIELD)
+    taught = judged.verdict.outcome is Outcome.DONE and was is not Outcome.DONE
+    later = any(s.box == record.box and s.performed_on > record.performed_on for s in sittings)
+    by_the_coach = view.closer is not None and view.closer not in _KERNEL_CLOSERS and not later
+    if not (named and by_the_coach) and not (taught and pointer.line == line.line):
+        return None
+    following = view.lines[view.lines.index(line.line) + 1:][:1]
+    if proposed is not None and not named and proposed not in following:
+        return None                                     # no line of the plan, or one that passes another
+    return replace(pointer, line=proposed) if proposed != pointer.line else None

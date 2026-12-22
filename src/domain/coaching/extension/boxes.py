@@ -6,26 +6,36 @@ whether it makes sitting records, its `activity` and `presence` flags (an origin
 its closers (what may close its sitting beside the kernel's `day_end` and `pause`, stored as `closed_by`), its record
 fields (the "what was done" a close and an amendment write), and its sitting rule and day content:
 - `opens_on`: the openers the type's services raise, each with its origin;
-- `outcome(line, records)` decides `done` · `partial` · `unknown` (also at the day-end close);
-- `record(line, records)` writes "what was done";
-- `advance(pointer, outcome, record)` names the next line, only a line of the unit plan in force;
+- `judge(view)` decides `done` · `partial` · `unknown`, writes "what was done" and may flag it (`Verdict`); it runs at
+  every close (the type's closer, the day's end, a pause, whose outcome code keeps `partial`) and at a late report's
+  amendment. `done` says that the line was gone through, never that the client has learnt it: what they can do is what
+  the evidence and the type's own beliefs say;
+- `advance(view, verdict)` names the line to take next: an id of `view.lines`, or None when none is left. When the
+  pointer moves at all, and where it may move to, is `sittings.py`'s (its table);
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
+
+**The view** (`SittingView`) is everything the rule sees, built by code, so a rule reads nothing itself: the box, the
+origin and the client day; the line the sitting runs with its fields and the ids of its plan's lines, in order; the
+evidence that belongs to the sitting; what the closing call reported and what the record holds so far, the report
+included; the earlier sittings of the same line that count toward it; and who closes it (None: an amendment).
+`NEXT_LINE_FIELD` is the one record field the kernel reads: the line the coach names to take next.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional, Tuple, Union
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any, Callable, Final, Mapping, Optional, Tuple, Union
 
 from ..day_plan import DayPlan
 from ..facts import Facts
 from .vocabulary import FieldSpec
-from ..names import Outcome
-from ..records import SittingLine
+from ..names import Flag, Outcome
+from ..records import SittingLine, SittingRecord
 
 Line = Union[SittingLine, str]
-Written = Tuple[Mapping[str, Any], ...]
+NEXT_LINE_FIELD: Final[str] = "next_line"
 
 
 @dataclass(frozen=True)
@@ -35,11 +45,47 @@ class Opener:
 
 
 @dataclass(frozen=True)
+class SittingEvidence:
+    """One piece of evidence that belongs to a sitting, as its rule sees it."""
+
+    id: str
+    kind: str
+    fields: Mapping[str, Any]
+    about: Tuple[str, ...]
+    at: datetime
+
+
+@dataclass(frozen=True)
+class SittingView:
+    """What a sitting rule judges (module docstring)."""
+
+    box: str
+    origin: str
+    performed_on: date
+    line: Line                                                  # a SittingLine, or TRIAL_LINE
+    line_fields: Mapping[str, Any] = field(default_factory=dict)
+    lines: Tuple[str, ...] = ()
+    evidence: Tuple[SittingEvidence, ...] = ()
+    report: Mapping[str, Any] = field(default_factory=dict)
+    record: Mapping[str, Any] = field(default_factory=dict)
+    earlier: Tuple[SittingRecord, ...] = ()
+    closer: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What a rule says of a view: the outcome, "what was done" (merged onto what the record holds) and its flags."""
+
+    outcome: Outcome
+    record: Mapping[str, Any] = field(default_factory=dict)
+    flags: Tuple[Flag, ...] = ()
+
+
+@dataclass(frozen=True)
 class SittingRule:
     opens_on: Tuple[Opener, ...]
-    outcome: Callable[[Line, Written], Outcome]
-    record: Callable[[Line, Written], Mapping[str, Any]]
-    advance: Callable[[Optional[str], Outcome, Mapping[str, Any]], Optional[str]]
+    judge: Callable[[SittingView], Verdict]
+    advance: Callable[[SittingView, Verdict], Optional[str]]
 
 
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:

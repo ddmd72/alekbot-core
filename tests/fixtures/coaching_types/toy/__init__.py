@@ -17,20 +17,23 @@ What it declares (the RFC's list):
   (`toy:close`) and one pack part (`drills-<side>`);
 - a fact provider with one typed fact (`toy:due_count`) and a `return_sign`; one `after_write` (`toy:level`); one
   client wait (`intake`, `toy:drill`); one policy override (`day_ladder`); one kernel milestone turned off
-  (`setting_change`).
+  (`setting_change`);
+- a second rule for the held box (`COVER_RULE`, on `cover_descriptor()`): a line finished over several sittings, the
+  line the coach names to take next, a yes below the floor, and nothing left after the last line.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any, List, Mapping, Optional, Tuple
 
 import yaml
 
-from src.domain.coaching.api import (COMMON_TEXT, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
-    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Milestone,
-    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, StepUse, StepsSpec, SummarySection,
-    TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Views, parse_vocabulary)
+from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
+    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
+    Opener, Outcome, PackSpec, Page, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
 PACKAGE = "toy"
 SESSION, CHECKIN = "toy:session", "toy:checkin"
@@ -81,21 +84,17 @@ def _return_sign(facts: Facts) -> bool:
     return bool(facts.type_facts.typed.get("toy:due_count", 0))
 
 
-def _outcome(line: Any, written: Tuple[Mapping[str, Any], ...]) -> Outcome:
+def _judge(view: SittingView) -> Verdict:
     """Done with two drills or more, partial with one, unknown with none (values unlike Learning's)."""
-    drills = sum(1 for w in written if w.get("kind") == "toy:drill")
-    return Outcome.DONE if drills >= 2 else Outcome.PARTIAL if drills == 1 else Outcome.UNKNOWN
+    drills = sum(1 for e in view.evidence if e.kind == "toy:drill")
+    outcome = Outcome.DONE if drills >= 2 else Outcome.PARTIAL if drills == 1 else Outcome.UNKNOWN
+    return Verdict(outcome, {"drills": drills})
 
 
-def _record(line: Any, written: Tuple[Mapping[str, Any], ...]) -> Mapping[str, Any]:
-    return {"drills": sum(1 for w in written if w.get("kind") == "toy:drill")}
-
-
-def _advance(pointer: Optional[str], outcome: Outcome, record: Mapping[str, Any]) -> Optional[str]:
-    """Always moves one line on, whatever the outcome; past the last line it names one that is not in force."""
-    if pointer is None:
-        return LINES[0]
-    index = LINES.index(pointer) if pointer in LINES else len(LINES)
+def _advance(view: SittingView, verdict: Verdict) -> Optional[str]:
+    """Always names one line on, whatever the outcome; past the last line it names one that is not in force."""
+    line = getattr(view.line, "line", view.line)
+    index = LINES.index(line) if line in LINES else len(LINES)
     return LINES[index + 1] if index + 1 < len(LINES) else "u1:l9"
 
 
@@ -106,8 +105,7 @@ def _compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     return (f"{plan.row.value.capitalize()}: one balance drill",)
 
 
-RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),),
-                   outcome=_outcome, record=_record, advance=_advance)
+RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),), judge=_judge, advance=_advance)
 
 BOXES = (
     Box(SESSION, texts=("toy-session",), activity=True, presence=True, held=True, makes_sittings=True,
@@ -116,6 +114,48 @@ BOXES = (
         compose=_compose),
     Box(CHECKIN, texts=("toy-checkin",), activity=True, presence=False, compose=_compose),
 )
+
+
+# A second rule for the session box, with a line's coverage over several evenings; `cover_descriptor()` is the toy with
+# it. A line is run on both sides: done needs the client's yes (`ran`), one side at least shown in this sitting, and
+# both sides shown by it and the earlier ones that count toward the line. A yes below that stays `partial`, flagged.
+SIDES = ("left", "right")
+
+
+def shown(view: SittingView) -> frozenset:
+    """The sides this sitting's evidence and record hold."""
+    return frozenset(e.fields.get("side") for e in view.evidence if e.kind == "toy:drill") & frozenset(SIDES) | frozenset(
+        view.record.get("sides") or ())
+
+
+def missing(view: SittingView) -> Tuple[str, ...]:
+    """The sides no sitting of the line that counts has shown."""
+    earlier = {side for s in view.earlier for side in s.record.get("sides") or ()}
+    return tuple(side for side in SIDES if side not in shown(view) | earlier)
+
+
+def _judge_cover(view: SittingView) -> Verdict:
+    here, yes = shown(view), view.record.get("ran") == "yes"
+    record = {"sides": sorted(here)}
+    if yes and here and not missing(view):
+        return Verdict(Outcome.DONE, record)
+    if yes:
+        return Verdict(Outcome.PARTIAL, record, flags=(Flag.YES_KEPT_PARTIAL,))
+    return Verdict(Outcome.PARTIAL if here or view.report else Outcome.UNKNOWN, record)
+
+
+def _advance_cover(view: SittingView, verdict: Verdict) -> Optional[str]:
+    """The line the coach names, else the next in order; None after the last."""
+    if view.report.get(NEXT_LINE_FIELD):
+        return view.report[NEXT_LINE_FIELD]
+    after = view.lines[view.lines.index(getattr(view.line, "line", "")) + 1:]
+    return after[0] if after else None
+
+
+COVER_RULE = SittingRule(opens_on=(Opener("toy:start_slip", "chat"),), judge=_judge_cover, advance=_advance_cover)
+COVER_BOX = replace(BOXES[0], rule=COVER_RULE, record_fields=BOXES[0].record_fields + (
+    FieldSpec("sides", FieldKind.IDS), FieldSpec("ran", FieldKind.ENUM, ("yes", "cut_short")),
+    FieldSpec(NEXT_LINE_FIELD)))
 
 
 def _page(facts: Facts) -> str:
@@ -137,6 +177,10 @@ def descriptor() -> TypeDescriptor:
                                         return_sign=_return_sign),
                           boxes=BOXES, views=VIEWS, policies=POLICY_OVERRIDES,
                           pack=PackSpec(parts=("drills-<side>",)), predicates={"toy.shifted": _shifted})
+
+
+def cover_descriptor() -> TypeDescriptor:
+    return replace(descriptor(), boxes=(COVER_BOX, BOXES[1]))
 
 
 class ToyServices:

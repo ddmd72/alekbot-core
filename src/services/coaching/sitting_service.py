@@ -1,40 +1,89 @@
-"""The kernel's sittings over the store (COACHING_PLATFORM_RFC §5.3.2): `settle`, which closes the ended days.
+"""The kernel's sittings over the store (COACHING_PLATFORM_RFC §5.3.2): the sitting interface a type's openers call,
+and `settle`, which closes the ended days. What each call does to the open sitting, the pointer and the line is the
+table of `domain/coaching/sittings.py`; this service reads what the decision needs and writes what it answers.
 
-`settle` closes the sittings left open from a client day that ended (`day_end`) by their box's rule over what each
-holds (the evidence of the box's kinds written on its day since it opened), each in one `sitting_conditional`
-transaction on its key, so a close never overwrites a close; the pointer moves by the box's `advance`, only to a line
-of the unit plan in force (its outline's lines, `<unit>:l<n>`). Then it replays the type's after-write mirrors
-(§5.5.8). A failed close is logged and the next is tried; it never raises past a failed read. Hook 1 runs it at every
-run start (`kernel_hooks.py`).
+- **open** closes a sitting of the box left open from an earlier client day by that day's end first, then decides and
+  writes in one transaction over the open sittings, the day's sittings, the breaks and the pointer, so two openers at
+  once make one sitting: the second is answered with the first one's. A line whose plan, version or attempt is not the
+  pointer's is refused, since a sitting of it could move nothing and the client would be taught the line again; the
+  refusal names the line to send. A line its plan does not hold is refused too, with the lines it holds: the plan's
+  version is read before the transaction, since a saved one never changes. With no pointer to compare with, or no plan
+  found, nothing is refused. A report of a day with no record may be of an older plan, since it tells what was run
+  then; it is held to its own plan's lines, and in the pointer's plan to that plan's version, attempt and unit.
+- **close** and an amendment read the evidence, the plan version and the earlier sittings
+  (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
+  and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
+- **report** (a client day told of later) amends that day's latest record of the box, closes it when it is still open,
+  or, when the day has none, writes one already closed, in one transaction with its sequence number and the pointer's
+  move, so no run ever sees it open.
+- **settle** closes every sitting left open from a client day that ended (`day_end`), then replays the type's
+  after-write mirrors (§5.5.8). A failed close is logged and the next is tried; it never raises past a failed read.
+  Hook 1 runs it at every run start (`kernel_hooks.py`).
 
-The rest of the sitting interface (`open`, `close`, `report`, with sequence numbers per box and client day, and its
-protocol in `api.py`) lands in P16c, before the type's openers call it; the domain rules it will run are
-`domain/coaching/sittings.py`'s.
+A refusal is an answer, a sentence the type's tool passes on; a failed read or write raises, logged.
 
 Public interface:
     SittingService(store, registry, replay, clock)
+    open(run, box, origin, line, performed_on), close(run, box, closer, record_fields),
+    report(run, box, closer, performed_on, record_fields, why, origin, line) -> SittingAnswer | str
     settle(run) -> the sittings closed
 """
-from datetime import datetime, timezone
-from typing import Awaitable, Callable, Mapping, Optional, Tuple
+from datetime import date, datetime, timezone
+from typing import Any, Awaitable, Callable, List, Mapping, Optional, Tuple, Union
 
-from ...domain.coaching.extension.boxes import Box, Written
-from ...domain.coaching.names import UNIT, UNIT_PLAN_ATTR, PlanKind, SittingStatus
+from ...domain.coaching.breaks import registered_break_kinds, spans_of
+from ...domain.coaching.envelope import FORM_VERSION, Envelope
+from ...domain.coaching.extension.boxes import Box
+from ...domain.coaching.extension.vocabulary import field_problems
+from ...domain.coaching.names import (PAUSES, SITTING, TRIAL_LINE, Actor, KernelCloser, RecordKind,
+                                      SittingStatus)
 from ...domain.coaching.projection import DocName
-from ...domain.coaching.records import SittingRecord
+from ...domain.coaching.records import Amendment, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
-from ...domain.coaching.sittings import advance, settle
-from ...domain.coaching.store_calls import PointerMark, SittingChange
-from ...domain.coaching.write_rules import line_ids
+from ...domain.coaching.sitting_interface import SittingAnswer
+from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, late_report,
+                                         line_problem, next_line_problem, open_decision)
+from ...domain.coaching.status import ProgrammeStatus, programme_status
+from ...domain.coaching.store_calls import (CommitNames, CommitReads, CommitWrites, PointerMark, SittingChange)
+from ...domain.coaching.write_rules import line_unit
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .sitting_read import read_plan, read_sittings
 
 Replay = Callable[[str, str, str], Awaitable[None]]
+Line = Union[SittingLine, str]
+Judge = Callable[[SittingRecord], Union[Judged, Tuple[str, ...]]]
+
+NO_BOX = "there is no box {box!r}"
+NO_SITTINGS = "the box {box!r} makes no sittings"
+ORIGIN_REFUSED = "the box {box!r} opens from {known}, not from {origin!r}"
+CLOSER_REFUSED = "a sitting of the box {box!r} is closed by {known}, not by {closer!r}"
+LINE_REFUSED = "a sitting runs a line of a unit plan, or the trial"
+LINE_REPLACED = ("the line {line} (plan {plan}, version {version}, attempt {attempt}) is not of the unit plan in force, so a "
+                 "sitting of it would move nothing; send {now}, with its plan {now_plan}, version {now_version}, attempt "
+                 "{now_attempt}")
+NEXT_LINE = "{line}, the next line of the plan in force"
+NO_LINE_LEFT = "a line of the plan in force to run again (none of its lines is left to run)"
+DAY_AHEAD = "{day} has not come yet; a sitting is of today or of a day before it"
+NONE_OPEN = "no sitting of the box {box!r} is open"
+MOVED = "the sitting {key} changed while this was written; read it again and send what is still missing"
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _replaced(line: Line, pointer: Optional[PointerMark]) -> str:
+    """Why `line` may not be opened: it is not of the plan, version and attempt the pointer stands in, or names a unit
+    that plan is not of. Empty when it is, for the trial, and with no pointer to compare with."""
+    if not isinstance(line, SittingLine) or pointer is None or (
+            (line.plan, line.version, line.attempt) == (pointer.plan, pointer.version, pointer.attempt)
+            and (pointer.line is None or line_unit(pointer.line) == line.unit)):
+        return ""
+    now = NEXT_LINE.format(line=pointer.line) if pointer.line else NO_LINE_LEFT
+    return LINE_REPLACED.format(line=line.line, plan=line.plan, version=line.version, attempt=line.attempt, now=now,
+                                now_plan=pointer.plan, now_version=pointer.version, now_attempt=pointer.attempt)
 
 
 class SittingService:
@@ -45,78 +94,221 @@ class SittingService:
         self._replay = replay
         self._clock = clock
 
-    # ------------------------------------------------------------------------- settle
+    # ------------------------------------------------------------------------- the interface
+
+    async def open(self, run: CoachingRun, box: str, origin: str, line: Line,
+                   performed_on: date) -> Union[SittingAnswer, str]:
+        spec = self._box(run, box)
+        if isinstance(spec, str):
+            return spec
+        problem = self._opening_problem(run, spec, origin, line, performed_on)
+        if problem:
+            return problem
+        await self._end_days(run, performed_on, (spec,))
+        kinds = registered_break_kinds(self._registry.entry(run.package).descriptor.vocabulary)
+        plan = await read_plan(self._store, run.user_id, run.slug, line)
+        at = self._clock()
+
+        def apply(reads: CommitReads) -> CommitWrites:
+            spans = spans_of(reads.doc(DocName(PAUSES)).values, kinds)
+            known = {s.envelope.id: s for s in reads.open_sittings + reads.day_sittings}
+            decision = open_decision(tuple(known.values()), box, performed_on,
+                                     programme_status(spans, performed_on) is ProgrammeStatus.ACTIVE)
+            if isinstance(decision, str):
+                return CommitWrites(answer=decision)
+            if isinstance(decision, Feed):
+                return CommitWrites(answer=SittingAnswer(known[decision.key]))
+            refused = _replaced(line, reads.pointer) or line_problem(line, plan)
+            if refused:
+                return CommitWrites(answer=refused)
+            record = self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at)
+            return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
+
+        names = CommitNames(docs=(DocName(PAUSES),), open_sittings=True, pointer=True, sittings_on=performed_on)
+        return await self._commit(run, f"{box} of {performed_on}", names, apply)
+
+    async def close(self, run: CoachingRun, box: str, closer: str,
+                    record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
+        spec = self._box(run, box)
+        if isinstance(spec, str):
+            return spec
+        problem = self._report_problem(spec, closer, record_fields)
+        if problem:
+            return problem
+        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
+        record = next((s for s in open_now if s.box == box), None)
+        if record is None:
+            return NONE_OPEN.format(box=box)
+        return await self._close(run, spec, record, self._act(run, closer, record_fields))
+
+    async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
+                     record_fields: Mapping[str, Any], why: str, origin: str,
+                     line: Line) -> Union[SittingAnswer, str]:
+        spec = self._box(run, box)
+        if isinstance(spec, str):
+            return spec
+        problem = self._report_problem(spec, closer, record_fields) or self._opening_problem(
+            run, spec, origin, line, performed_on)
+        if problem:
+            return problem
+        since = (await self._store.sittings_since(run.user_id, run.slug, performed_on)).records
+        landing = late_report(since, box, performed_on)
+        act = self._act(run, closer, record_fields)
+        if not isinstance(landing, Amend):
+            return await self._late(run, spec, line, origin, performed_on, act)
+        stored = next(s for s in since if s.envelope.id == landing.key)
+        if stored.status is SittingStatus.OPEN:
+            return await self._close(run, spec, stored, act)
+        return await self._amend(run, spec, stored, act, why)
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:
-        entry = self._registry.entry(run.package)
-        today = run.day(entry.switches.day_cutoff_hour)
-        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
-        rules = {b.id: b.rule for b in entry.descriptor.boxes if b.rule is not None}
-        ended = tuple(s for s in open_now if s.performed_on < today and s.box in rules)
-        done = []
-        if ended:
-            written = await self._written(ended, run)
-            lines = await self._lines(run)
-            for record in settle(ended, today, rules, self._clock(), written):
-                try:
-                    stored = await self._conditional(run, record.envelope.id, SittingStatus.OPEN,
-                                                     self._closing(entry.descriptor.box(record.box), record, lines))
-                except Exception:
-                    continue        # logged; the next settle closes it
-                if stored is not None:
-                    done.append(stored)
+        done = await self._end_days(run, self._today(run), self._registry.entry(run.package).descriptor.boxes)
         await self._replay(run.user_id, run.slug, run.package)
+        return done
+
+    # ------------------------------------------------------------------------- what is refused before a read
+
+    def _box(self, run: CoachingRun, box: str) -> Union[Box, str]:
+        spec = next((b for b in self._registry.entry(run.package).descriptor.boxes if b.id == box), None)
+        if spec is None:
+            return NO_BOX.format(box=box)
+        return spec if spec.rule is not None else NO_SITTINGS.format(box=box)
+
+    def _opening_problem(self, run: CoachingRun, spec: Box, origin: str, line: Line, day: date) -> str:
+        if origin not in spec.origins:
+            return ORIGIN_REFUSED.format(box=spec.id, known=", ".join(spec.origins) or "nothing", origin=origin)
+        if not isinstance(line, SittingLine) and line != TRIAL_LINE:
+            return LINE_REFUSED
+        return DAY_AHEAD.format(day=day.isoformat()) if day > self._today(run) else ""
+
+    @staticmethod
+    def _report_problem(spec: Box, closer: str, record_fields: Mapping[str, Any]) -> str:
+        if closer not in spec.closers:
+            return CLOSER_REFUSED.format(box=spec.id, known=", ".join(spec.closers) or "code alone", closer=closer)
+        return "; ".join(field_problems(spec.record_fields, record_fields))
+
+    # ------------------------------------------------------------------------- the steps
+
+    async def _end_days(self, run: CoachingRun, day: date, of: Tuple[Box, ...]) -> Tuple[SittingRecord, ...]:
+        """The sittings of the boxes `of` left open from a client day before `day`, closed by that day's end."""
+        boxes = {b.id: b for b in of if b.rule is not None}
+        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
+        ended = tuple(s for s in open_now if s.performed_on < day and s.box in boxes)
+        if not ended:
+            return ()
+        entry = self._registry.entry(run.package)
+        reads = await read_sittings(self._store, run.user_id, run.slug, entry, ended)
+        act = Act(KernelCloser.DAY_END.value, self._clock())
+        done: List[SittingRecord] = []
+        for record in ended:
+            spec, read = boxes[record.box], reads[record.envelope.id]
+            try:                # the lambda runs inside this call, so it sees this turn of the loop
+                answer = await self._change(run, spec, record, read, lambda s: closed(s, spec, act, read))
+            except Exception:
+                continue        # logged; the next settle closes it
+            if isinstance(answer, SittingAnswer):
+                done.append(answer.record)
         return tuple(done)
+
+    async def _close(self, run: CoachingRun, spec: Box, record: SittingRecord,
+                     act: Act) -> Union[SittingAnswer, str]:
+        read = await self._read(run, record)
+        problem = next_line_problem(act.report, record.line, read)
+        if problem:
+            return problem
+        return await self._change(run, spec, record, read, lambda s: closed(s, spec, act, read))
+
+    async def _amend(self, run: CoachingRun, spec: Box, record: SittingRecord, act: Act,
+                     why: str) -> Union[SittingAnswer, str]:
+        read = await self._read(run, record)
+        problem = next_line_problem(act.report, record.line, read)
+        if problem:
+            return problem
+        amendment = Amendment(on=self._today(run), at=act.at, actor=Actor(run.actor.partition(":")[0]),
+                              record=dict(act.report), why=why, turn=act.turn)
+        by_report = Act(None, act.at, act.turn, act.report)
+        return await self._change(run, spec, record, read, lambda s: amended(s, spec, amendment, by_report, read))
+
+    async def _late(self, run: CoachingRun, spec: Box, line: Line, origin: str, performed_on: date,
+                    act: Act) -> Union[SittingAnswer, str]:
+        """A day's first record, told of later: written closed, with the pointer's move, in one transaction."""
+        draft = self._new(run, spec, "", 0, line, origin, performed_on, act.at)
+        read = await self._read(run, draft)
+        problem = line_problem(line, read.plan) or next_line_problem(act.report, line, read)
+        if problem:
+            return problem
+
+        def apply(reads: CommitReads) -> CommitWrites:
+            landing = late_report(reads.day_sittings, spec.id, performed_on)
+            if isinstance(landing, Amend):      # another report of the day came first
+                return CommitWrites(answer=MOVED.format(key=landing.key))
+            pointer = reads.pointer     # an older plan's line may be told of; a line of this plan must be its own
+            if isinstance(line, SittingLine) and pointer is not None and line.plan == pointer.plan and (
+                    refused := _replaced(line, pointer)):
+                return CommitWrites(answer=refused)
+            record = self._new(run, spec, landing.key, landing.seq, line, origin, performed_on, act.at)
+            judged = closed(record, spec, act, read)
+            moved = advance(spec.rule, reads.pointer, judged, None, read.sittings)
+            return CommitWrites(sittings=(judged.record,), pointer=moved,
+                                answer=SittingAnswer(judged.record, True, judged.view, moved))
+
+        names = CommitNames(pointer=True, sittings_on=performed_on)
+        return await self._commit(run, f"{spec.id} of {performed_on}", names, apply)
+
+    async def _change(self, run: CoachingRun, spec: Box, record: SittingRecord, read: SittingRead,
+                      judge: Judge) -> Union[SittingAnswer, str]:
+        """`judge` over the stored sitting in one transaction, with the pointer's move (`sittings.advance`)."""
+        key = record.envelope.id
+        changed = MOVED.format(key=key)
+        answer: Union[SittingAnswer, str] = changed
+
+        def change(stored: Optional[SittingRecord], pointer: Optional[PointerMark]) -> Optional[SittingChange]:
+            nonlocal answer
+            judged = judge(stored) if stored is not None else (changed,)
+            if isinstance(judged, tuple):
+                answer = "; ".join(judged)
+                return None
+            was = stored.outcome if stored is not None else None
+            moved = advance(spec.rule, pointer, judged, was, read.sittings)
+            answer = SittingAnswer(judged.record, view=judged.view, pointer=moved)
+            return SittingChange(judged.record, moved)
+
+        try:
+            stored = await self._store.sitting_conditional(run.user_id, run.slug, key, record.status, change)
+        except Exception as e:
+            self._not_written(run, key, e)
+            raise
+        return answer if stored is not None or isinstance(answer, str) else changed
 
     # ------------------------------------------------------------------------- the parts
 
-    async def _written(self, records: Tuple[SittingRecord, ...], run: CoachingRun) -> Mapping[str, Written]:
-        """What each sitting holds: the evidence of its box's kinds written on its day since it opened."""
-        descriptor = self._registry.entry(run.package).descriptor
-        kinds = tuple(sorted({k for r in records for k in descriptor.box(r.box).evidence_kinds}))
-        evidence = ((await self._store.evidence_since(run.user_id, run.slug, min(r.performed_on for r in records),
-                                                      kinds)).records if kinds else ())
-        out = {}
-        for record in records:
-            box_kinds = descriptor.box(record.box).evidence_kinds
-            out[record.envelope.id] = tuple({"kind": e.evidence_kind, **e.fields} for e in evidence
-                                            if e.evidence_kind in box_kinds and e.envelope.on == record.performed_on
-                                            and e.envelope.at >= record.opened_at)
-        return out
+    def _today(self, run: CoachingRun) -> date:
+        return run.day(self._registry.entry(run.package).switches.day_cutoff_hour)
 
-    async def _lines(self, run: CoachingRun) -> Tuple[str, ...]:
-        """The lines of the unit plan in force (its outline's), or none."""
-        read = await self._store.read_projection(run.user_id, run.slug, (UNIT_PLAN_ATTR, UNIT))
-        in_force = read.docs.get(DocName(UNIT_PLAN_ATTR))
-        unit = read.docs.get(DocName(UNIT))
-        value, current = (in_force.value() if in_force else None), (unit.value() if unit else None)
-        if value is None or current is None:
-            return ()
-        unit_id = str(current.fields.get("id") or "")
-        versions = (await self._store.plans(run.user_id, run.slug, PlanKind.UNIT_PLAN, unit_id)).records
-        plan = next((p for p in versions if p.envelope.id == value.fields.get("plan")), None)
-        return line_ids(unit_id, plan.outline) if plan is not None else ()
+    def _act(self, run: CoachingRun, closer: str, report: Mapping[str, Any]) -> Act:
+        return Act(closer, self._clock(), run.turn.id if run.turn is not None else "", dict(report))
 
-    def _closing(self, spec: Box, record: SittingRecord,
-                 lines: Tuple[str, ...]) -> Callable[[Optional[SittingRecord], Optional[str]], Optional[SittingChange]]:
-        """The change that writes `record` (already closed by its rule) and moves the pointer by the box's advance."""
-        rule = spec.rule
+    async def _read(self, run: CoachingRun, record: SittingRecord) -> SittingRead:
+        entry = self._registry.entry(run.package)
+        return (await read_sittings(self._store, run.user_id, run.slug, entry, (record,)))[record.envelope.id]
 
-        def change(stored: Optional[SittingRecord], pointer: Optional[str]) -> Optional[SittingChange]:
-            if stored is None or rule is None or record.outcome is None:
-                return None
-            moved = advance(rule, pointer, record.outcome, record.record, lines)
-            return SittingChange(record, PointerMark(moved) if moved != pointer else None)
+    def _new(self, run: CoachingRun, spec: Box, key: str, seq: int, line: Line, origin: str, performed_on: date,
+             at: datetime) -> SittingRecord:
+        envelope = Envelope(id=key, kind=RecordKind.SITTING.value, form_version=FORM_VERSION, on=performed_on, at=at,
+                            by=SITTING, actor=Actor.CODE.value, turn=run.turn)
+        return SittingRecord(envelope=envelope, box=spec.id, seq=seq, line=line, origin=origin,
+                             performed_on=performed_on, recorded_on=self._today(run), opened_at=at)
 
-        return change
-
-    async def _conditional(self, run: CoachingRun, key: str, expected: Optional[SittingStatus],
-                           change: Callable[[Optional[SittingRecord], Optional[str]], Optional[SittingChange]]
-                           ) -> Optional[SittingRecord]:
+    async def _commit(self, run: CoachingRun, what: str, names: CommitNames,
+                      apply: Callable[[CommitReads], CommitWrites]) -> Union[SittingAnswer, str]:
         try:
-            return await self._store.sitting_conditional(run.user_id, run.slug, key, expected, change)
+            answer: Union[SittingAnswer, str] = (await self._store.commit(run.user_id, run.slug, names, apply)).answer
         except Exception as e:
-            logger.error("[CoachingSitting] %s:%s sitting %s not changed: %s: %s", run.user_id[:8], run.slug, key,
-                         type(e).__name__, e, exc_info=True)
+            self._not_written(run, what, e)
             raise
+        return answer
 
+    @staticmethod
+    def _not_written(run: CoachingRun, what: str, e: Exception) -> None:
+        logger.error("[CoachingSitting] %s:%s sitting %s not written: %s: %s", run.user_id[:8], run.slug, what,
+                     type(e).__name__, e, exc_info=True)

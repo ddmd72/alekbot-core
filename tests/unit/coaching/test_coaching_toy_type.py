@@ -10,15 +10,35 @@ from src.domain.coaching.day_plan import DayRow, SittingDay, plan_day
 from src.domain.coaching.extension.dues import DueLine, RankedCard
 from src.domain.coaching.facts import Facts, TypeFacts, type_facts_problems
 from src.domain.coaching.names import Outcome, SittingStatus
+from src.domain.coaching.records import EvidenceRecord, EvidenceSource, PlanRecord, SittingLine
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
-from src.domain.coaching.sittings import NewSitting, advance, closed, open_decision, settle
+from src.domain.coaching.sittings import Act, NewSitting, SittingRead, advance, closed, open_decision, settle
+from src.domain.coaching.store_calls import PointerMark
 from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets
 from tests.fixtures.coaching_types import toy
 
-from .kit import DAY, NOON, sitting, value
+from .kit import DAY, NOON, env, sitting, value
 
-DRILL = {"kind": "toy:drill"}
+UNIT_PLAN = PlanRecord(env("plan-1", "plan"), "unit_plan", "u1", 1, outline=({}, {}, {}))
+
+
+def _holding(drills):
+    """What was read for a sitting of the day that holds `drills` drills."""
+    return SittingRead(evidence=tuple(EvidenceRecord(
+        env(f"ev-{n + 1}", "evidence"), "toy:drill", {}, EvidenceSource("turn")) for n in range(drills)),
+        plan=UNIT_PLAN)
+
+
+def _moved(rule, pointer, judged):
+    """The pointer's line after the sitting `judged`, moved from its line of the toy's unit plan."""
+    mark = PointerMark(pointer, "plan-1", 1, 1) if pointer else None
+    after = advance(rule, mark, judged, None) or mark
+    return after.line if after is not None else None
+
+
+def _line(id):
+    return SittingLine("plan-1", 1, "u1", 1, id)
 
 
 def _registered():
@@ -36,18 +56,24 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     # Two sittings of the session box on one client day: the second gets the next sequence number.
     first = open_decision((), session.id, DAY, active=True)
     assert isinstance(first, NewSitting) and first.seq == 1
-    one = closed(sitting(session.id, 1), session.rule, "toy:close", (DRILL, DRILL), NOON)
+    ended = closed(sitting(session.id, 1, line=_line("u1:l1")), session, Act("toy:close", NOON), _holding(2))
+    one = ended.record
     second = open_decision((one,), session.id, DAY, active=True)
     assert isinstance(second, NewSitting) and second.seq == 2
-    two = sitting(session.id, 2)
+    two = sitting(session.id, 2, line=_line("u1:l1"))
 
     # The next day's settle closes the second one by the box's rule; the pointer moves by the box's advance.
-    shut = settle((one, two), DAY + timedelta(days=1), {session.id: session.rule}, NOON, {two.envelope.id: (DRILL,)})
+    settled = settle((one, two), DAY + timedelta(days=1), {session.id: session}, NOON,
+                     {two.envelope.id: _holding(1)})
+    shut = [j.record for j in settled]
     assert [(s.seq, s.outcome, s.status) for s in shut] == [(2, Outcome.PARTIAL, SittingStatus.CLOSED)]
-    pointer = advance(session.rule, None, one.outcome, one.record, toy.LINES)
-    assert advance(session.rule, pointer, shut[0].outcome, shut[0].record, toy.LINES) == "u1:l2"
-    # After two sittings a line of the unit plan is still ahead: the unit ends by its lines alone (§5.4.3).
-    assert advance(session.rule, "u1:l2", shut[0].outcome, shut[0].record, toy.LINES) == toy.LINES[-1]
+    # The first one, done, leaves its line; the second one, partial, and of a line left already, leaves the pointer.
+    pointer = _moved(session.rule, "u1:l1", ended)
+    assert pointer == "u1:l2" and _moved(session.rule, pointer, settled[0]) == "u1:l2"
+    assert _moved(session.rule, "u1:l1", settled[0]) == "u1:l1"
+    # After two lines gone through one of the unit plan is still ahead: the unit ends by its lines alone (§5.4.3).
+    third = closed(sitting(session.id, 3, line=_line("u1:l2")), session, Act("toy:close", NOON), _holding(2))
+    assert _moved(session.rule, pointer, third) == toy.LINES[-1]
 
     # The facts: a flat check result anchors the type's due kind; the provider's typed fact feeds its card.
     flat = value("val-4", "toy:check_result", {"result": "flat"}, by="toy:retest_check")
