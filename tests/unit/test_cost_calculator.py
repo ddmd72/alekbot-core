@@ -34,19 +34,15 @@ def test_calculate_cost_grok_input_output():
     # grok-4.6 undercuts Sonnet 5 on output ($6 vs $10) at the same $2 input.
     assert calculate_cost("grok-4.6", prompt_tokens=1_000_000, completion_tokens=0) == 2.00
     assert calculate_cost("grok-4.6", prompt_tokens=0, completion_tokens=1_000_000) == 6.00
-    assert calculate_cost("grok-4.5", prompt_tokens=1_000_000, completion_tokens=0) == 2.00
-    assert calculate_cost("grok-4.5", prompt_tokens=0, completion_tokens=1_000_000) == 6.00
     assert calculate_cost("grok-4.3", prompt_tokens=1_000_000, completion_tokens=0) == 1.25
     assert calculate_cost("grok-4.3", prompt_tokens=0, completion_tokens=1_000_000) == 2.50
 
 
 def test_calculate_cost_grok_cache_read():
     # xAI caches automatically; cache_read is the cached-input price as a multiplier
-    # of input — 4.6: 0.50/2.00, 4.5: 0.30/2.00, 4.3: 0.20/1.25.
+    # of input — 4.6: 0.50/2.00, 4.3: 0.20/1.25.
     assert calculate_cost("grok-4.6", prompt_tokens=0, completion_tokens=0,
                           cache_read_tokens=1_000_000) == 0.50
-    assert calculate_cost("grok-4.5", prompt_tokens=0, completion_tokens=0,
-                          cache_read_tokens=1_000_000) == 0.30
     assert round(calculate_cost("grok-4.3", prompt_tokens=0, completion_tokens=0,
                                 cache_read_tokens=1_000_000), 4) == 0.20
 
@@ -55,20 +51,6 @@ def test_calculate_cost_grok_charges_nothing_for_cache_writes():
     """Unlike GPT-5.6 (1.25x input), xAI does not bill cache creation."""
     assert calculate_cost("grok-4.6", prompt_tokens=0, completion_tokens=0,
                           cache_creation_tokens=1_000_000) == 0.0
-
-
-def test_retired_grok_ids_priced_far_below_what_actually_runs():
-    """grok-4-1-fast-* are retired: absent from GET /v1/models, yet they still answer
-    HTTP 200 while xAI serves grok-4.3. Requesting one does not fail, it MIS-BILLS —
-    which is why MODEL_TIERS must only carry IDs the models endpoint lists. These
-    entries are kept solely so historical rows still price."""
-    retired = calculate_cost("grok-4-1-fast-non-reasoning",
-                             prompt_tokens=1_000_000, completion_tokens=1_000_000)
-    actually_served = calculate_cost("grok-4.3",
-                                     prompt_tokens=1_000_000, completion_tokens=1_000_000)
-    assert retired == 0.70
-    assert actually_served == 3.75
-    assert actually_served > retired * 5
 
 
 # ============================================================================
@@ -137,9 +119,9 @@ def test_gemini_current_generation_cache_read_is_10_percent_of_input():
     assert calculate_cost("gemini-3.5-flash-lite", 0, 0, cache_read_tokens=1_000_000) == 0.03
 
 
-def test_gemini_flash_latest_holds_the_post_promo_price():
-    # gemini-3.8-flash is $0.75/$3.75 until 2026-12-31; we hold the $1.50/$7.50 that follows.
-    assert calculate_cost("gemini-flash-latest", 1_000_000, 1_000_000) == 9.0
+def test_gemini_pro_latest_cache_read_is_ten_percent():
+    # gemini-pro-latest (3.1 Pro; PERFORMANCE and ULTRA on Gemini) lists cached input at $0.20 on $2.00 input (10%).
+    assert calculate_cost("gemini-pro-latest", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
 
 
 def test_gpt_5_6_sol_holds_the_standard_price_through_its_promo():
@@ -153,7 +135,7 @@ def test_calculate_cost_grok_4_7():
 
 def test_calculate_cost_gpt6_family():
     assert calculate_cost("gpt-6-luna", 1_000_000, 1_000_000) == 0.60
-    assert calculate_cost("gpt-6-sol", 1_000_000, 1_000_000) == 12.0
+    assert calculate_cost("gpt-6.1-sol", 1_000_000, 1_000_000) == 12.0
     assert calculate_cost("gpt-6-astra", 1_000_000, 1_000_000) == 60.0
     # 6.1-sol reads cache at 5% of input.
     assert calculate_cost("gpt-6.1-sol", 0, 0, cache_read_tokens=1_000_000) == 0.10
@@ -169,13 +151,6 @@ def test_calculate_cost_gpt_6_2_sol_every_leg():
 def test_calculate_cost_fable_5_1_and_gemini_3_8_pin():
     assert calculate_cost("claude-fable-5-1", 1_000_000, 1_000_000) == 60.0
     assert calculate_cost("claude-fable-5-1", 0, 0, cache_read_tokens=1_000_000) == 0.25
-    # The explicit BALANCED pin is priced like the alias that resolved to it (post-promo hold).
-    assert calculate_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == calculate_cost(
-        "gemini-flash-latest", 1_000_000, 1_000_000)
+    # The BALANCED pin holds the post-promo $1.50/$7.50, not the $0.75/$3.75 promo (HOLD_FINAL_PRICE).
+    assert calculate_cost("gemini-3.8-flash", 1_000_000, 1_000_000) == 9.0
 
-
-def test_calculate_cost_gemini3_pro_and_deep_research_cache_read_is_ten_percent():
-    # 3.1 Pro lists cached input at $0.20 on $2.00 input (10%); the legacy 0.25 multiplier is gone.
-    # 1M cache-read tokens: models/gemini-3-pro-preview = $0.20, deep-research = $0.125.
-    assert calculate_cost("models/gemini-3-pro-preview", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.20)
-    assert calculate_cost("deep-research-pro-preview-12-2025", 0, 0, cache_read_tokens=1_000_000) == pytest.approx(0.125)

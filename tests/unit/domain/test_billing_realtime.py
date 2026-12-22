@@ -80,22 +80,6 @@ def test_calculate_realtime_cost_matches_flattened_real_openai_shape():
     assert round(cost, 6) == 0.013696
 
 
-def test_calculate_realtime_cost_prices_xai_billable_audio_seconds_per_minute():
-    # $0.08 / min of billable audio (docs.x.ai rate card, 2026-09-29)
-    assert calculate_realtime_cost("grok-voice-think-fast-2.0", {"billable_audio_seconds": 60}) == 0.08
-
-
-def test_calculate_realtime_cost_prices_xai_text_input_and_ignores_token_legs_it_does_not_bill():
-    usage = {
-        "billable_audio_seconds": 30,
-        "text_input_tokens": 1_000_000,
-        "audio_input_tokens": 1_000_000,
-        "audio_output_tokens": 1_000_000,
-        "text_output_tokens": 1_000_000,
-    }
-    assert calculate_realtime_cost("grok-voice-think-fast-2.0", usage) == round(0.04 + 0.004, 6)
-
-
 def test_realtime_token_count_sums_token_legs_and_ignores_billed_seconds():
     from src.domain.billing import realtime_token_count
     usage = {
@@ -112,7 +96,7 @@ def test_realtime_token_count_includes_openai_cached_leg():
 
 
 def test_calculate_realtime_cost_prices_xai_grok_voice_3_billable_audio_seconds_per_minute():
-    # Same rate card as 2.0: $0.08 / min (docs.x.ai/developers/models, 2026-10-20)
+    # $0.08 / min of billable audio (docs.x.ai/developers/models, 2026-10-20)
     assert calculate_realtime_cost("grok-voice-3.0", {"billable_audio_seconds": 60}) == 0.08
 
 

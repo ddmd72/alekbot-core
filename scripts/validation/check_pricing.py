@@ -303,14 +303,7 @@ def _get_expected_cache(key: str) -> dict[str, float] | None:
 _BILLING_TO_OR: dict[str, str] = {
     # Gemini aliases → resolved via generate call (model_version field)
     "gemini-flash-lite-latest":          "google/gemini-2.5-flash-lite",
-    "gemini-flash-latest":               "google/gemini-3.8-flash",  # live alias → gemini-3.8-flash
     "gemini-pro-latest":                 "google/gemini-3.1-pro-preview",
-    "gemini-3-flash-preview":            "google/gemini-3-flash-preview",
-    "models/gemini-3-pro-preview":       "google/gemini-3.1-pro-preview",
-    "deep-research-pro-preview-12-2025": "google/gemini-2.5-pro",  # approx
-    # Grok (not on OpenRouter, skip)
-    "grok-4-1-fast-non-reasoning":       "",
-    "grok-4-1-fast-reasoning":           "",
 }
 
 

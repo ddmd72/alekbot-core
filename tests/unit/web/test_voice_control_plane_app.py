@@ -423,7 +423,7 @@ async def test_submit_transcript_xai_usage_records_tokens_without_seconds_and_pr
     client = app.test_client()
     payload = {
         "call_id": "c1", "user_id": "u1", "account_id": "a1", "transcript_text": "hi", "turns": [],
-        "usage_by_model": {"grok-voice-think-fast-2.0": {
+        "usage_by_model": {"grok-voice-3.0": {
             "audio_input_tokens": 300, "audio_output_tokens": 400,
             "text_input_tokens": 20, "text_output_tokens": 30, "billable_audio_seconds": 240,
         }},
@@ -432,7 +432,7 @@ async def test_submit_transcript_xai_usage_records_tokens_without_seconds_and_pr
 
     assert response.status_code == 200
     account_id, model, tokens, cost = quota_service.record_usage.await_args.args
-    assert (account_id, model, tokens) == ("a1", "grok-voice-think-fast-2.0", 750)
+    assert (account_id, model, tokens) == ("a1", "grok-voice-3.0", 750)
     assert cost > 0  # priced by the seconds leg, not by the token count
 
 
