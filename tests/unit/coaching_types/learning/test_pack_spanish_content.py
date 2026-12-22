@@ -27,7 +27,7 @@ ROOMY = 40 * 1024      # by the same measure as the bound of 48 KB (test_pack_us
 
 
 def test_the_pack_holds_this_many_records_of_each_kind():
-    assert (SPANISH.code, SPANISH.version) == ("es", 1)
+    assert (SPANISH.code, SPANISH.version) == ("es", 2)
     assert Counter(item.part for item in SPANISH.items) == {
         "grammar": 165, "sound_produce": 21, "sound_recognise": 10, "phrase": 102}
     assert Counter(can_do.half for can_do in SPANISH.can_dos) == {
@@ -80,12 +80,12 @@ def test_the_pack_sends_the_tutor_to_no_file_a_project_no_longer_has():
 
 
 def test_the_order_of_each_half_level_is_read_whole_and_teaches_every_item_of_it():
-    """The lesson takes its grammar from the order, so an item no step teaches would never be taught. The exceptions are
-    the shipped text's own, for its next version."""
+    """The lesson takes its grammar from the order, so an item no step of its own half-level teaches would be taught late
+    or never. A step of another half-level may name it too: an earlier one as a phrase or in passing, a later one again."""
     assert Counter(step.half for step in SPANISH.order) == {
         "A1": 7, "A1+": 9, "A2": 10, "A2+": 10, "B1": 10, "B1+": 7, "B2": 6}
-    taught = {item for step in SPANISH.order for item in step.items}
-    assert {item.id for item in SPANISH.items if not item.retired} - taught == {"F26", "F67"}
+    taught = {(step.half, item) for step in SPANISH.order for item in step.items}
+    assert [item.id for item in SPANISH.items if not item.retired and (item.half, item.id) not in taught] == []
     assert [step.id for step in SPANISH.order if not step.items] == []
     place = {record.id: HALVES.index(record.half) for record in (*SPANISH.items, *SPANISH.can_dos)}
     assert [(step.id, can_do) for step in SPANISH.order for can_do in step.can_dos
@@ -102,9 +102,22 @@ def test_the_orders_steps_are_numbered_from_one_without_a_gap_or_a_repeat():
         assert ids == [f"ST{position}{n:02d}" for n in range(1, steps + 1)] + along, half
 
 
-def test_the_can_dos_no_step_builds_toward_are_these_and_no_other():
-    """A can-do no step names is still planned from the half-level's can-dos; the list is the shipped text's own, for
-    its next version."""
-    placed = {can_do for step in SPANISH.order for can_do in step.can_dos}
-    assert {c.id for c in SPANISH.can_dos if not c.retired} - placed == {
-        "CD013", "CD201", "CD233", "CD245", "CD246", "CD247", "CD259", "CD303", "CD308", "CD310", "CD322"}
+def test_every_can_do_is_built_toward_by_a_step_of_its_half_level():
+    placed = {(step.half, can_do) for step in SPANISH.order for can_do in step.can_dos}
+    assert [c.id for c in SPANISH.can_dos if not c.retired and (c.half, c.id) not in placed] == []
+
+
+@pytest.mark.parametrize("id_, step", [
+    ("F45", "ST102"), ("CD013", "ST102"), ("F48", "ST103"),
+    ("CD201", "ST504"), ("F67", "ST506"),
+    ("F26", "ST602"), ("CD259", "ST602"), ("CD245", "ST603"), ("CD246", "ST604"), ("CD247", "ST604"), ("CD233", "ST606"),
+    ("CD310", "ST703"), ("CD322", "ST704"), ("CD303", "ST706"), ("CD308", "ST706")])
+def test_a_record_version_2_placed_first_stands_where_what_it_uses_is_taught(id_, step):
+    """Version 2 gave these a step. A can-do's step is no earlier than the first step of each item it uses."""
+    first = {}
+    for place, each in enumerate(SPANISH.order):
+        for named in (*each.items, *each.can_dos):
+            first.setdefault(named, place)
+    assert SPANISH.order[first[id_]].id == step
+    uses = next((c.uses for c in SPANISH.can_dos if c.id == id_), ())
+    assert [used for used in uses if first[used] > first[id_]] == []
