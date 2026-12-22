@@ -2,8 +2,9 @@
 object of the right type)."""
 import pytest
 
-from src.domain.coaching_hooks import run_every_reminder
 from src.services.billing_daily_summary_task import BillingDailySummaryTask
+from src.services.coaching.day_tick_task import DayTickTask
+from src.services.coaching.reminder_gate import ReminderGate
 from src.services.daily_email_review_task import DailyEmailReviewTask
 from src.services.deep_research_failed_task import DeepResearchFailedTask
 from src.services.execute_reminder_task import ExecuteReminderTask
@@ -28,7 +29,15 @@ async def test_the_reminder_runner_is_built_from_the_graphs_note_store_users_age
     assert runner._ensure_agents == app.agent_factory.ensure_agents_for_user
     assert runner._notification is app.notification_service
     assert runner._effective_config == app.container.config_service.effective_for    # S4: the graph's one resolver
-    assert runner._reminder_fire is run_every_reminder               # coaching P3: the gate, the no-op default
+    # COACHING_PLATFORM_RFC §5.4.7 (P13): hook 4 is the kernel's reminders gate, built over the graph's project store,
+    # users and the engine's store and registry (the ones the day tick holds); dark, no type is registered, so it
+    # answers RUN for every fire before any read, as the P3 no-op default did.
+    gate = runner._reminder_fire.__self__
+    tick = app.worker_handler._tasks["coaching_day_tick"]
+    assert runner._reminder_fire.__func__ is ReminderGate.decide and type(gate) is ReminderGate
+    assert type(tick) is DayTickTask and gate._users is app.user_repo
+    assert gate._projects is tick._projects and gate._projects is not None
+    assert gate._store is tick._store and gate._registry is tick._registry and not gate._registry.descriptors()
     assert vars(runner).keys() == {"_notes_port", "_user_repo", "_effective_config", "_ensure_agents", "_notification",
                                   "_reminder_fire"}
 
