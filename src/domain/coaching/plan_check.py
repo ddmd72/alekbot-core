@@ -12,8 +12,8 @@ on every run's path, reads no log (§5.2.5) and has a simpler rule of its own (t
 | when C opens | W is saved and a milestone holds (`milestones_at_save`): code writes `plan_check` pending in W's transaction (`plan`, `version`, `milestone` M, `held`: the other milestones that held) |
 | which version it belongs to | W alone; a later record of W's plan (P15's `findings_in`, `answered`, `failed`) is C's status |
 | its scope | K and F when M is `first_plan`; K alone otherwise |
-| what it holds back | a version V of its scope that has no check of its own, while C is the newest check holding V (`holding`: open, in V's scope, not released): V comes into force only as W or derived from W, past I7 on C's findings |
-| an abandoned version | C is released for V once a newer check whose scope covers V was passed, when V was saved after that newer check's pending record (a `first_plan` check only by a check on a plan of its own frame; `released`, given V's own instant): it then holds V back no more, and blocks no type milestone of V's save; a version saved before that check stays held, since no check saw it; C's findings stay answerable, and a version that descends from W stays gated by C (the parent's check) |
+| what it holds back | a version V of its scope that has no check of its own, while C is the newest check holding V (`holding`: open, in V's scope, not released): V comes into force only as W or derived from W, past I7 on C's findings. Accepted limit, one pass per milestone: a V saved while C was open is no milestone version, so once C itself passed, V comes into force on the coach's write though no check saw it; a newer check's pass is not C's pass (next row) |
+| an abandoned version | C is released for V once a newer check whose scope covers V was passed, when V was saved after that newer check's pending record (a `first_plan` check only by a check on a plan of its own frame; `released`, given V's own instant): it then holds V back no more, and blocks no type milestone of V's save; a version saved before that check stays held, since no check saw it; C's findings stay answerable, and a version that descends from W stays gated by C (the parent's check). Known limit, only after a derivation across frames: a version of frame G derived from another frame's checked plan can come into force through that plan's check while G's own `first_plan` check stays open; G's next plain revision is then held by it, until its findings are answered and its version, or one derived from it, comes in, or a later check on a plan of G passes |
 | what closes it | W, or a version derived from W, comes into force after C's pending record (`CheckLog.passed_by`, over the history of K's value in force); nothing else: another plan in force passes no check |
 | a second frame | a `first_plan` check of frame G is another scope: it holds back G's versions only, F's plan in force closes it not |
 | a unit-plan milestone | a check of kind `unit_plan`, scope the kind; none fires while the frame in force has no programme plan in force and an open programme check of its scope: the first unit then runs `under_check` of that check (PP-34) |
@@ -26,8 +26,8 @@ a revision of a settled plan in force comes into force, names no gate):
 1. No milestone version comes into force without its own finding set answered (C's findings in, each answered, the
    accepted ones cited).
 2. No version is held back by a check that is neither its own nor its scope's (the parent's: the nearest version it
-   descends from through its kind that has a check, only when not passed), nor by a check of an abandoned version (released), and every check that holds one back closes
-   when its own version, or one derived from it, comes in.
+   descends from through its kind that has a check, only when not passed), nor by a check of an abandoned version
+   (released), and every check that holds one back closes when its own version, or one derived from it, comes in.
 
 **The milestones at a save** (`milestones_at_save`): every one that holds, in this order, the first naming the check:
 - `first_plan`: the programme plan's version 1 for its `for` (versions count per kind and `for`, §5.2.3);
@@ -47,7 +47,8 @@ the version is kept, not in force, and the answer says why.
 **`under_check`** (item 5; `frame_check`): the frame in force is the `frame` value, else the frame of the programme
 plan in force (`frame_in_force`). While it has no programme plan in force (with no frame known: while none is), a
 unit plan outside any check comes into force marked `under_check: <version>` of the newest programme check holding
-the frame's versions (released or not as for a version saved at the unit plan's instant), citing that plan, and no second unit comes into force until it binds (`second_unit_problem`).
+the frame's versions (released or not as for a version saved at the unit plan's instant), citing that plan, and no
+second unit comes into force until it binds (`second_unit_problem`).
 A programme plan of the checked plan's frame coming into force ends the mark: the checked version or one derived from
 it lets the unit continue; any other also gets a `replan_trigger` (`mark_end`). Another frame's plan leaves the mark.
 
