@@ -118,14 +118,16 @@ Rules the write path keeps:
   before the commit writes.
 - **`by` is the call's step**; the coach's actor; the instant moves on by at least a microsecond per item, so same-day
   order is written order. A code-opened `unit` is written `by: unit_plan`, actor `code`; an epoch is opened when
-  `bound_for` is set to a step of the standing schemes' `epoch_steps` (the kernel's `intake` when none names one),
-  `opened_by` that step and written by the step that sets it.
+  `bound_for` changes to `intake` or to a step a standing scheme names in `epoch_steps` (a type's list adds to intake,
+  never replaces it), `opened_by` that step and written by the step that sets it; the binding in force written again
+  (intake's interim stay) opens none.
 - **I2** holds for list entries too (an entry is a key) and for a plan's in-force value (`programme_plan`,
   `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
   and then supersedes the first.
-- **Ids are taken last:** `apply` makes every check before it allocates, so a refused item moves no counter.
+- **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
+  allocates, so a refused item moves no counter.
 - **The re-run ledger** is in-process (Smart re-runs a turn in the same process), per turn id, the latest 256 turns.
-  In a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
+  An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
 - **Sittings** change only through `sitting_conditional`; what a sitting holds at `settle` is the evidence of its box's
   kinds on its day since it opened. Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
