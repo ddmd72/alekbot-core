@@ -65,3 +65,25 @@ def test_a_non_string_value_of_its_kind_passes_unchanged():
     specs = (FieldSpec("n", FieldKind.NUMBER), FieldSpec("b", FieldKind.FLAG), FieldSpec("i", FieldKind.INTEGER))
     values, problems = coerce_fields(specs, {"n": 1.5, "b": False, "i": 3.0}, {})
     assert problems == () and values == {"n": 1.5, "b": False, "i": 3}
+
+
+# ----------------------------------------------------------------------------- the steps that open an epoch
+
+
+def _with_epoch_steps(*steps: str):
+    from dataclasses import replace
+
+    from tests.fixtures.coaching_types import toy
+
+    descriptor = toy.descriptor()
+    attributes = tuple(replace(a, standing=replace(a.standing, epoch_steps=steps)) if a.standing is not None else a
+                       for a in descriptor.vocabulary.attributes)
+    return replace(descriptor, vocabulary=replace(descriptor.vocabulary, attributes=attributes))
+
+
+def test_the_steps_that_open_an_epoch_are_intake_then_the_standing_schemes_steps():
+    from src.domain.coaching.write_rules import epoch_steps
+
+    assert epoch_steps(_with_epoch_steps("intake")) == ("intake",)
+    assert epoch_steps(_with_epoch_steps("toy:retest_check", "intake")) == ("intake", "toy:retest_check")
+    assert epoch_steps(_with_epoch_steps()) == ("intake",)

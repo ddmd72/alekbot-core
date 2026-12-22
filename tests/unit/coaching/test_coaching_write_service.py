@@ -465,3 +465,27 @@ async def test_a_refused_span_uses_up_no_entry_id(world):
         **span, "start": "2027-03-20", "resumes_on": "2027-03-22"}), run=world.run("t-3"))
     assert not later.failed and "pauses entry brk-2 written as val-2" in later.text
     assert sorted(v["key"] for v in world.values().values()) == ["brk-1", "brk-2"]
+
+
+async def test_binding_for_a_step_the_type_names_as_opening_an_epoch_opens_one_opened_by_that_step(kit_db):
+    from dataclasses import replace
+
+    from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+    from src.domain.coaching.validation import TypeAssets
+    from src.services.coaching.write_service import CoachingWriteService
+
+    descriptor = toy.descriptor()
+    attributes = tuple(replace(a, standing=replace(a.standing, epoch_steps=("toy:retest_check",)))
+                       if a.standing is not None else a for a in descriptor.vocabulary.attributes)
+    retest = replace(descriptor, vocabulary=replace(descriptor.vocabulary, attributes=attributes))
+    registry = CoachingRegistry.build([TypeRegistration(retest, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    world = World(kit_db)
+    world.writes = CoachingWriteService(world.store, registry, world.dispatch.dispatch, clock=world.clock)
+    await _bound_for(world, "toy:retest_check", step="review", days=1)
+    [epoch] = world.raw("coaching_code_epochs").values()
+    assert (epoch["opened_by"], epoch["by"], epoch["actor"]) == ("toy:retest_check", "review", "code")
+
+
+async def test_binding_for_a_step_that_opens_no_epoch_opens_none(world):
+    await _bound_for(world, "goals")
+    assert world.raw("coaching_code_epochs") == {}

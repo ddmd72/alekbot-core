@@ -10,10 +10,11 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
 
 - **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
   provisional and a weaker standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
-  supersedes the same-day value it corrects (I2). `bound_for` set to `intake` opens a new epoch (`EpochRecord`, by the
-  writing step). A `unit_result` is stamped with the unit in force and its attempt. A span (`pauses`) is parsed with
-  the type's break kinds, refused when it overlaps another, and closes the day's open sittings `partial` when it
-  starts today, in the same transaction.
+  supersedes the same-day value it corrects (I2). `bound_for` set to a step that opens an epoch
+  (`write_rules.epoch_steps`) opens a new one (`EpochRecord`, `opened_by` that step, written by the binding step). A
+  `unit_result` is stamped with the unit in force and its attempt. A span (`pauses`) is parsed with the type's break
+  kinds, refused when it overlaps another, and closes the day's open sittings `partial` when it starts today, in the
+  same transaction.
 - **add** writes a new entry of a list attribute under the next entry id of that attribute (`<prefix>-<n>`).
 - **observe** writes evidence of a registered kind from the client's words of this turn: the whole turn, or the span a
   `quote` matches (`quote.py`); its source and modality are the run's, checked against the kind's.
@@ -55,7 +56,7 @@ from .run import CoachingRun
 from .sittings import close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
-from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, is_code_read,
+from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps, is_code_read,
                           is_correction, line_ids, normalised, placed_beliefs, registered_sets, same_day_record,
                           topic_slug, unit_attempt, unplaced)
 
@@ -63,7 +64,7 @@ _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, R
                                                             RecordKind.PLAN, RecordKind.EPOCH))
 _TURN, _TURN_QUOTE = "turn", "turn_quote"
 UNIT_OPENED_WHY = "the unit plan came into force"
-EPOCH_OPENED_WHY = "the programme was bound for intake"
+EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epoch"
 
 
 @dataclass(frozen=True)
@@ -246,6 +247,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     if name == UNIT_RESULT:
         docs += (DocName(UNIT),)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
+    opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
     names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES)
     exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites)
     loose = (Op.ADD.value, name, normalised(values)) if adding else None     # §5.3.1: turn, attribute, value
@@ -291,10 +293,11 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         record = ValueRecord(envelope=_env(ctx, rid, _VALUE, why), attribute=name, fields=fields, key=entry,
                              standing=kept, status=status, epoch=epoch, supersedes=supersedes, cites=cites)
         records: List[Any] = [record]
-        if name == BOUND_FOR and fields.get("value") == INTAKE:
+        bound = fields.get("value") if name == BOUND_FOR else None
+        if isinstance(bound, str) and bound in opens_epoch:
             eid = record_id(RecordKind.EPOCH, reads.allocate(_EPOCH))
-            records.append(EpochRecord(envelope=_code_env(ctx, eid, _EPOCH, ctx.step, EPOCH_OPENED_WHY),
-                                       opened_by=ctx.step))
+            records.append(EpochRecord(envelope=_code_env(ctx, eid, _EPOCH, ctx.step,
+                                                          EPOCH_OPENED_WHY.format(step=bound)), opened_by=bound))
         closed = close_for_pause(reads.open_sittings, ctx.day, ctx.at) if span and span.start == ctx.day else ()
         what = texts.entry_what(name, entry or "") if adding else texts.set_what(name, key or "")
         text = texts.written_as(what, rid)

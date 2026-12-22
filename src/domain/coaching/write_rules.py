@@ -11,6 +11,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   declared kind before `field_problems` checks it: a string as a number (`2`, `2.5`; finite only), a whole number
   (`2`, `2.0`), a flag (`true` or `false`, any case), a list of ids (a JSON array, or ids separated by commas), a date,
   a time. A value that does not parse is refused with its field's kind (§5.3.1: an unparsable typed field).
+- **Epochs** (§5.2.3, M3): `bound_for` set to a step of `epoch_steps` (the steps the standing schemes name as opening
+  an epoch; the kernel's `intake` when none names one) opens a new epoch, opened by that step.
 - **What the coach never writes** (§5.3.1): the unit a unit plan opens and the last sitting are code's; a plan comes
   into force through `plan … in_force`; a span's end day and a unit result's stamped unit and attempt are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
@@ -27,7 +29,7 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
 
 Public interface:
     CODE_WRITTEN, IN_FORCE_BY_PLAN, CODE_FIELDS
-    steps_run(descriptor), registered_sets(descriptor)
+    steps_run(descriptor), epoch_steps(descriptor), registered_sets(descriptor)
     coerce_fields(specs, raw, registered) -> (values, problems)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
@@ -47,6 +49,7 @@ from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
+from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import INTAKE, KERNEL_STEPS, LAST_SITTING, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT
 from .projection import ProjectionDoc
 from .records import ValueRecord
@@ -63,6 +66,17 @@ _FLAGS = {"true": True, "false": False}
 def steps_run(descriptor: TypeDescriptor) -> Tuple[str, ...]:
     """Every step a programme of this type may name: the kernel's, then the type's own."""
     return KERNEL_STEPS + tuple(step.id for step in descriptor.steps.type_steps)
+
+
+def epoch_steps(descriptor: TypeDescriptor) -> Tuple[str, ...]:
+    """The steps whose binding opens an epoch: every standing scheme's `epoch_steps`, the kernel's and the type's, in
+    declaration order; the kernel's `intake` when none declares any."""
+    steps: List[str] = []
+    for attribute in KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes:
+        for step in attribute.standing.epoch_steps if attribute.standing is not None else ():
+            if step not in steps:
+                steps.append(step)
+    return tuple(steps) or (INTAKE,)
 
 
 def registered_sets(descriptor: TypeDescriptor) -> Mapping[str, Tuple[str, ...]]:
