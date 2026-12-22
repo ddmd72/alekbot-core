@@ -29,6 +29,8 @@ def _by_id(records):
 def test_the_manifest_gives_the_version_the_names_and_the_layers():
     assert (PACK.code, PACK.version, PACK.names) == ("tt", 3, ("testish", "testisch"))
     assert PACK.layers == (Layer("uk_ru", ("uk", "ru"), "l1/uk_ru.md"),)
+    twice = parsed(replaced("pack.yaml", "[testish, Testisch]", "[testish, Testish]"))
+    assert twice.names == ("testish",)
 
 
 def test_an_item_takes_its_full_line_from_the_map_and_its_half_level_from_where_it_is_placed():
@@ -48,6 +50,17 @@ def test_no_segment_of_a_line_is_lost():
     assert items["G04"].retired == "2027-01-05 · merged into G02"
     twice = parsed(replaced("course_map.md", "source: toy book\n- G02", "source: toy book · source: toy page\n- G02"))
     assert _by_id(twice.items)["G01"].fields["source"] == "toy book · toy page"
+
+
+def test_the_words_right_after_the_id_are_the_text_though_they_look_like_a_field():
+    items = _by_id(parsed(replaced("course_map.md", "- F02 · toy phrases two", "- F02 · from toy to toy")).items)
+    assert items["F02"].text == "from toy to toy" and items["F02"].fields == {"source": "toy book"}
+
+
+def test_line_ends_blanks_and_an_indented_line_change_nothing():
+    assert parsed({n: t.replace("\n", "\r\n") for n, t in FILES.items()}) == PACK
+    assert parsed({n: t.replace("\n", "  \n") for n, t in FILES.items()}) == PACK
+    assert parsed({n: t.replace("- G0", "  - G0") for n, t in FILES.items()}) == PACK
 
 
 def test_a_can_do_takes_its_prompts_apart_by_kind():

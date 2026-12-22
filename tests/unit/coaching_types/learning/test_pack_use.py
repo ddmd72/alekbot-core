@@ -145,6 +145,8 @@ def test_every_id_a_shipped_record_points_at_is_in_its_pack():
         used = {(c.id, id_) for c in pack.can_dos for id_ in c.uses + c.genres} | {
             (c.id, id_) for c in pack.checks for id_ in c.covers}
         assert {pair for pair in used if pair[1] not in known} == set()
+        registered = {entry.id for entry in pack.lists if entry.half is None}
+        assert {entry.id for entry in pack.lists} - registered == set()         # what a half-level takes from the lists
         served = {layer.name: set(layer.languages) for layer in pack.layers}
         assert [e.id for e in pack.errors if not set(e.languages) <= served[e.layer]] == []     # shown to no learner
 
@@ -185,6 +187,15 @@ def test_the_errors_are_those_of_the_learners_first_language_and_none_when_no_la
 
     assert errors("uk") == [["XL001", "XL002", "XL004"]] and errors("ru") == [["XL001", "XL004"]]
     assert errors("other") == [] and errors(None) == []
+
+
+def test_an_error_says_from_which_level_it_is_corrected_and_a_retired_one_is_left_out():
+    levels = {skill: "A1" for skill in SKILLS}
+    lines = SPEC.part_for("A1", facts(**levels)).splitlines()
+    assert "- XL001 · A1 · toy error one · corrected from A1" in lines and "- XL004 · A1+ · toy error four" in lines
+    gone = pack_files({"l1/uk_ru.md": FILES["l1/uk_ru.md"].replace("counts from: never", "retired: 2027-01-05")})
+    text = pack_spec(parse_packs(under(gone), load_yaml_text)).part_for("A1", facts(**levels))
+    assert "XL001" in text and "XL004" not in text
 
 
 def test_a_course_with_no_pack_brings_no_content():
