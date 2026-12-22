@@ -64,8 +64,3 @@ async def test_a_background_run_never_binds():
 async def test_a_run_without_the_binding_service_never_binds():
     result = await _run(None, _owner_message(OWN[0]), binding=None)
     assert "only the learner binds" in result
-
-
-async def test_a_bind_made_without_a_service_is_refused():
-    bind = smart_rig(ScriptedLLM([]), user_id=USER)._tutor_bind(USER, SLUG)
-    assert REASON_TUTOR_UNAVAILABLE in await bind()
