@@ -5,8 +5,8 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 - **the plan check** (a `plan`, a `set programme_plan`, a `set finding`): the `plan_check` document (its value's id
   goes with the read: the commit answers `stale` when it, or a plan in force, changed in between, and the service
   reads again), the history of `plan_check`, every saved plan version and the history of both kinds' value in force
-  (`CheckLog`), and the findings of client days from the first pending on (`records_on(plan_finding)`; a finding
-  carries the checker's day, not its check's) naming a candidate's plan and version: every open check, and the checks of the version named and the one it derives
+  (`CheckLog`), and the findings of client days from the oldest candidate's pending on (`records_on(plan_finding)`)
+  naming a candidate's plan and version: every open check, and the checks of the version named and the one it derives
   from;
 - **the setting's change** (a programme `plan`): the history of `setting`, the latest record whose value differs from
   the one before it;
@@ -116,7 +116,7 @@ class WriteReads:
         candidates = _candidates(log, named)
         if not candidates:
             return {"checks": log, "check_id": check_id}
-        since = log.pendings()[0].envelope.on       # findings are few; any check's day bounds none of them
+        since = min(r.envelope.on for r in log.pendings() if r.fields.get("plan") in candidates)
         page = await self._store.records_on(run.user_id, run.slug, RecordKind.PLAN_FINDING, since)
         versions = set(candidates.items())
         findings = tuple(r for r in page.records if isinstance(r, PlanFinding) and (r.plan, r.version) in versions)

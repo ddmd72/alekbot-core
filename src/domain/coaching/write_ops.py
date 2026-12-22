@@ -644,7 +644,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                           outline=outline, text=text, derived_from=derived_from, cites=cites)
         records: List[Any] = [plan]
         tail = ""
-        held = milestones_at_save(log, kind, version, lambda a: reads.doc(DocName(a)), ctx.pre.holding,
+        held = milestones_at_save(log, kind, for_, version, lambda a: reads.doc(DocName(a)), ctx.pre.holding,
                                   ctx.pre.triggers, _frame(reads, log))
         pending: Optional[ValueRecord] = None
         if held:                # code's record, written beside the plan by the call's step

@@ -8,10 +8,9 @@ from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
 of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
 section, the evidence of the checklists' kinds since the earliest window of a step at work; while a plan check is in
-force and not passed (P14; whether a version in force since its start passed it is `plan_check.passing_value` over
-the kind's history of values in force and the saved plans, read only when one came into force since), its findings
-(`records_on(plan_finding)` from its cycle's start) and their answer documents, and plan_check's exit computed over
-them (once passed, the value that passed it is the exit) (`plan_check.answered_exit`, handed in under `every_entry_path(finding)`).
+force (P14) and its checked plan not in force since, its findings (`records_on(plan_finding)` from the check's own
+day) and their answer documents, and plan_check's exit computed over them (once the checked plan is in force since
+the check, that value is the exit; no log is read, §5.2.5).
 Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
 
 Public interface:
@@ -31,9 +30,8 @@ from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.anchors import Anchors, every_entry_path
-from ...domain.coaching.names import (BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, PlanKind,
-                                      RecordKind)
-from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind, passing_value
+from ...domain.coaching.names import BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, RecordKind
+from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind
 from ...domain.coaching.projection import DocName, ProjectionDoc
 from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
@@ -128,20 +126,16 @@ class ProgrammeReader:
     async def _check(self, user_id: str, slug: str, doc: ProjectionDoc, d: TypeDescriptor,
                      facts: Facts) -> Tuple[Optional[CheckState], Optional[ValueRecord]]:
         """The plan check in force with its findings and their answers (None while no check was written), and the
-        value in force that passed it; once passed (`plan_check.passing_value`, the write path's rule), the check
-        alone: its exit is that value."""
+        value in force that passed it. The reader's rule (`plan_check`'s table): the checked plan in force since the
+        check passed it; otherwise its findings and their answers give the exit. No log is read (§5.2.5)."""
         bare = check_state(doc)         # an absent document is empty
         if bare.value is None or bare.since is None:
             return None, None
         kind = milestone_kind(d, bare.milestone)
         in_force = facts.value(kind) if kind else None
-        if kind and in_force is not None and (in_force.envelope.on, in_force.envelope.at) > bare.since:
-            values = (await self._store.history(user_id, slug, kind)).records
-            plans = (await self._store.plan_versions(user_id, slug, PlanKind(kind))).records
-            passed = passing_value(bare.plan, bare.since, (v for v in values if isinstance(v, ValueRecord)),
-                                   {p.envelope.id: p for p in plans})
-            if passed is not None:
-                return bare, passed
+        if (in_force is not None and in_force.fields.get("plan") == bare.plan
+                and (in_force.envelope.on, in_force.envelope.at) > bare.since):
+            return bare, in_force
         page = await self._store.records_on(user_id, slug, RecordKind.PLAN_FINDING, bare.since[0])
         findings = tuple(f for f in page.records if isinstance(f, PlanFinding)
                          and f.plan == bare.plan and f.version == bare.version)
