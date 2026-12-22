@@ -392,6 +392,16 @@ class FactWriteConflict(Exception):
         self.fact_id = fact_id
 
 
+class StoreContentionError(Exception):
+    """A store's transaction kept losing to concurrent transactions on the same documents until its retry bound ran
+    out. Nothing was written: an aborted transaction commits nothing. A definite failure, never a success; the caller
+    maps it as any other store error."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"transaction {what} aborted by contention")
+        self.what = what
+
+
 class InPlaceFieldRefused(Exception):
     """An in-place fact write named a field outside IN_PLACE_FIELDS. A programming error, not invalid input, so not a
     ValueError."""

@@ -11,6 +11,9 @@ UTC). Neither code is stored, only its keyed digest. No TTL: a record lives unti
   default), decides with `FactsPinPolicy.decide`, then writes the counter and, for a locking outcome, `is_active`,
   `inactive_reason` and `updated_at` on the user document. A concurrent attempt changes the record, so the loser's
   transaction re-runs against the new count.
+- Every transaction here runs through `run_transaction` (`src/utils/firestore_transaction.py`): an aborted read or
+  commit re-runs it, within a bound; past it the call raises `StoreContentionError`, so an attempt that cannot be
+  recorded never passes.
 - `operator_unlock` is one transaction over the same two documents: it reads both, then writes `is_active`,
   `inactive_reason` and `updated_at` on the user document and, when the counter is not 0, `wrong_in_row` and
   `updated_at` on the record.
@@ -25,12 +28,11 @@ Never logs a digest: only the user's id prefix and the outcome.
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from google.cloud import firestore
-
 from ..domain.facts_pin import FactsPin
 from ..domain.facts_pin_policy import FactsPinPolicy, PinOutcome
 from ..ports.facts_pin_repository import FactsPinRepository
 from ..utils.logger import logger
+from ..utils.firestore_transaction import run_transaction
 
 _TIME_FIELDS = ("reset_requested_at", "reset_due_at", "updated_at")
 
@@ -79,7 +81,6 @@ class FirestoreFactsPinRepository(FactsPinRepository):
         ref = self._col.document(user_id)
         record = FactsPin(user_id=user_id, pin_digest=pin_digest, duress_digest=duress_digest, updated_at=now)
 
-        @firestore.async_transactional
         async def _set(transaction: Any) -> bool:
             snap = await ref.get(transaction=transaction)
             if snap.exists != replace or (replace and self._owned(snap) is None):
@@ -87,21 +88,20 @@ class FirestoreFactsPinRepository(FactsPinRepository):
             transaction.set(ref, dict(record))
             return True
 
-        written: bool = await _set(self._db.transaction())
+        written: bool = await run_transaction(self._db, _set, what="facts PIN set")
         logger.info(f"🔢 Facts PIN {'changed' if replace else 'set'}: user={user_id[:8]} written={written}")
         return written
 
     async def clear(self, user_id: str) -> bool:
         ref = self._col.document(user_id)
 
-        @firestore.async_transactional
         async def _clear(transaction: Any) -> bool:
             if self._owned(await ref.get(transaction=transaction)) is None:
                 return False
             transaction.delete(ref)
             return True
 
-        cleared: bool = await _clear(self._db.transaction())
+        cleared: bool = await run_transaction(self._db, _clear, what="facts PIN clear")
         logger.info(f"🔢 Facts PIN removed: user={user_id[:8]} cleared={cleared}")
         return cleared
 
@@ -109,7 +109,6 @@ class FirestoreFactsPinRepository(FactsPinRepository):
         ref = self._col.document(user_id)
         user_ref = self._users.document(user_id)
 
-        @firestore.async_transactional
         async def _check(transaction: Any) -> PinOutcome:
             data = self._owned(await ref.get(transaction=transaction))
             user = await user_ref.get(transaction=transaction)
@@ -127,7 +126,7 @@ class FirestoreFactsPinRepository(FactsPinRepository):
                                               "updated_at": now})
             return outcome
 
-        outcome: PinOutcome = await _check(self._db.transaction())
+        outcome: PinOutcome = await run_transaction(self._db, _check, what="facts PIN check")
         reason = outcome.lock_reason
         if reason is not None:
             logger.warning(f"🔒 Account locked by the facts PIN: user={user_id[:8]} reason={reason.value}")
@@ -136,7 +135,6 @@ class FirestoreFactsPinRepository(FactsPinRepository):
     async def request_reset(self, user_id: str, now: datetime) -> bool:
         ref = self._col.document(user_id)
 
-        @firestore.async_transactional
         async def _request(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or data.get("reset_requested_at") is not None:
@@ -145,14 +143,13 @@ class FirestoreFactsPinRepository(FactsPinRepository):
                                      "updated_at": now})
             return True
 
-        started: bool = await _request(self._db.transaction())
+        started: bool = await run_transaction(self._db, _request, what="facts PIN reset request")
         logger.info(f"🔢 Facts PIN reset requested: user={user_id[:8]} started={started}")
         return started
 
     async def cancel_reset(self, user_id: str, now: datetime) -> bool:
         ref = self._col.document(user_id)
 
-        @firestore.async_transactional
         async def _cancel(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or data.get("reset_requested_at") is None:
@@ -160,14 +157,13 @@ class FirestoreFactsPinRepository(FactsPinRepository):
             transaction.update(ref, {"reset_requested_at": None, "reset_due_at": None, "updated_at": now})
             return True
 
-        cancelled: bool = await _cancel(self._db.transaction())
+        cancelled: bool = await run_transaction(self._db, _cancel, what="facts PIN reset cancel")
         logger.info(f"🔢 Facts PIN reset cancelled: user={user_id[:8]} cancelled={cancelled}")
         return cancelled
 
     async def apply_reset(self, user_id: str, now: datetime) -> bool:
         ref = self._col.document(user_id)
 
-        @firestore.async_transactional
         async def _apply(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             if data is None or not FactsPinPolicy.reset_is_due(_from_doc(data), now):
@@ -175,7 +171,7 @@ class FirestoreFactsPinRepository(FactsPinRepository):
             transaction.delete(ref)
             return True
 
-        applied: bool = await _apply(self._db.transaction())
+        applied: bool = await run_transaction(self._db, _apply, what="facts PIN reset apply")
         if applied:
             logger.info(f"🔢 Facts PIN reset applied, the PIN is gone: user={user_id[:8]}")
         return applied
@@ -184,7 +180,6 @@ class FirestoreFactsPinRepository(FactsPinRepository):
         ref = self._col.document(user_id)
         user_ref = self._users.document(user_id)
 
-        @firestore.async_transactional
         async def _unlock(transaction: Any) -> bool:
             data = self._owned(await ref.get(transaction=transaction))
             user = await user_ref.get(transaction=transaction)
@@ -195,6 +190,6 @@ class FirestoreFactsPinRepository(FactsPinRepository):
                 transaction.update(ref, {"wrong_in_row": 0, "updated_at": now})
             return True
 
-        unlocked: bool = await _unlock(self._db.transaction())
+        unlocked: bool = await run_transaction(self._db, _unlock, what="facts PIN unlock")
         logger.warning(f"🔓 Account unlock by the system owner: user={user_id[:8]} unlocked={unlocked}")
         return unlocked
