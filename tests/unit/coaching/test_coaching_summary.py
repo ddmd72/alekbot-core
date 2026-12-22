@@ -152,3 +152,18 @@ async def test_a_filled_toy_programme_stays_under_the_summary_budget(world):
         await world.write("intake", one)
     summary = render_summary(await _input(world, open_sittings=(sitting(),), recorded=("val-1",)), RunKind.CHAT)
     assert len(summary.text) <= 6000
+
+
+async def test_a_re_intake_starts_open_though_the_last_intake_placed_the_belief(world):
+    """Review (P12, §5.3.7 item 5, §7.7): intake's window is the current epoch, so a standing belief placed in the
+    earlier intake shows `open` in a re-intake, never `done`."""
+    await _bound_to_intake(world)
+    placed = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="stated"))
+    assert not placed.failed
+    assert "- toy:level: done" in render_summary(await _input(world), RunKind.CHAT).text
+    for days, step, bound in ((1, "intake", "toy:retest_check"), (2, "toy:retest_check", "intake")):
+        world.clock.day(1)
+        answer = await world.write(step, item("set", attribute="bound_for", value=bound), run=world.run(days=days))
+        assert not answer.failed
+    text = render_summary(await _input(world), RunKind.CHAT).text
+    assert "- toy:level: open" in text and "- toy:level: done" not in text
