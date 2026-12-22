@@ -1,5 +1,6 @@
-"""The type descriptor (COACHING_PLATFORM_RFC §5.5.1): the one value a type's domain package builds (`descriptor()`)
-with its first seven extension points; point 8, `services`, is the type's I/O half, registered beside it. Pure.
+"""The type descriptor (COACHING_PLATFORM_RFC §5.5.1): the one value a type's domain package builds
+(`descriptor(data)`, over the package's own data files: `type_data.py`) with its first seven extension points; point
+8, `services`, is the type's I/O half, registered beside it. Pure.
 
 `package` is the package id, the `type:` of the type's `template.yaml`; the kernel maps it to `ProjectType` only at
 the host edge, so a test-only type is no enum member. A predicate or rule that data names (a milestone's `when`) is a

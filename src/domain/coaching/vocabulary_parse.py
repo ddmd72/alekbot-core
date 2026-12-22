@@ -4,10 +4,11 @@ imports no YAML library.
 
 The mapping mirrors the shapes of `extension/vocabulary.py`, key for key: `attributes`, `evidence_kinds`,
 `plan_fields`, `frame_values`, `setting_values`, `sources`, `origins`, `break_kinds`, `type_facts`. A field is
-`{name, kind, values}` (`kind` defaults to text); an enumeration is written by its value (`layer: belief`,
-`key_kind: keyed_open`, `merge: standing`, `practice: none`); a pair (`anchor_values`) is a two-item list; a standing
-scheme is `{levels, epoch_steps, override_steps}`; `part_fields` maps a part to its fields. An unknown key, a missing
-required key or a value no enumeration holds raises `ValueError` naming where, so a type's data fails at startup.
+`{name, kind, values}` (`kind` defaults to text; a number may add `minimum` and `maximum`, a text `maximum`); an
+enumeration is written by its value (`layer: belief`, `key_kind: keyed_open`, `merge: standing`, `practice: none`); a
+pair (`anchor_values`) is a two-item list; a standing scheme is `{levels, epoch_steps, override_steps}`; `part_fields`
+maps a part to its fields. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`
+naming where, so a type's data fails at startup.
 
 Public interface:
     parse_vocabulary(data) -> Vocabulary
@@ -73,8 +74,15 @@ def _build(cls: Type[T], data: Any, where: str, parsers: Mapping[str, Callable[[
     return cls(**values)
 
 
+def _number(value: Any, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{where}: a number, got {value!r}")
+    return value
+
+
 def _field(data: Any, where: str) -> FieldSpec:
-    return _build(FieldSpec, data, where, {"kind": _enum(FieldKind), "values": _strings})
+    return _build(FieldSpec, data, where, {"kind": _enum(FieldKind), "values": _strings, "minimum": _number,
+                                           "maximum": _number})
 
 
 def _fields(data: Any, where: str) -> Tuple[FieldSpec, ...]:

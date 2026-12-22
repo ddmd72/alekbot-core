@@ -10,12 +10,16 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
   origins, sources, break kinds);
 - every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
   or gives a checker input to is one the kernel has;
-- the intake-complete fact is a declared type fact (the runtime half, a returned name not declared, is
-  `facts.type_facts_problems`);
+- the intake-complete fact is a declared type fact;
 - every named predicate has a function;
-- every box origin (and every opener's) is registered;
+- every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
+- a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id);
 - no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
 An unknown policy override fails when the registry resolves the switches (`registry.py`).
+
+`services_problems` is the same for the type's I/O half, once composition has built it (§5.5.10: "every type fact the
+provider may return is declared"): a fact name the vocabulary does not declare, and a subscribed `after_write` kind
+that is no attribute. The runtime half, a returned name not declared, is `facts.type_facts_problems`.
 
 What a type's assets hold comes in as `TypeAssets`: the names of the system skills the catalog scopes to the type, and
 the names of its texts (its resources and box skills).
@@ -26,15 +30,17 @@ from dataclasses import dataclass
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
+from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import Attribute, KeyKind, Vocabulary
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS,
-                    SOURCE_KINDS, UNIT_PLAN_ATTR, Modality, RecordKind)
+                    SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser, Modality, RecordKind)
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
+_KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
 
 
 @dataclass(frozen=True)
@@ -77,6 +83,10 @@ def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
     yield from (("origin", o.id) for o in v.origins)
     yield from (("source", src) for src in v.sources)
     yield from (("break kind", k.id) for k in v.break_kinds)
+
+
+def _repeated(names: Tuple[str, ...]) -> Tuple[str, ...]:
+    return tuple(sorted({name for name in names if names.count(name) > 1}))
 
 
 _KERNEL_NAMES = {
@@ -129,6 +139,16 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
         for kind_id in b.evidence_kinds:
             if kind_id not in evidence:
                 say(f"box {b.id}: undeclared evidence kind {kind_id!r}")
+        for closer in sorted(set(b.closers) & _KERNEL_CLOSERS):
+            say(f"box {b.id}: closer {closer!r} is the kernel's")
+        for closer in _repeated(b.closers):
+            say(f"box {b.id}: closer {closer!r} is named twice")
+    if d.pack.copy_points and not d.pack.parts:
+        say("pack: a pack that is copied names the parts of a copy")
+    for part in sorted({p for p in d.pack.parts if "/" in p or not p}):
+        say(f"pack: part {part!r} is no document id")
+    for part in _repeated(d.pack.parts):
+        say(f"pack: part {part!r} is named twice")
     for use in s.uses:
         if use.step not in steps:
             say(f"step use {use.step!r}: the type runs no such step")
@@ -186,3 +206,13 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     for name, value in sorted(duplicated):
         say(f"{name} {value!r} is declared twice")
     return tuple(found)
+
+
+def services_problems(d: TypeDescriptor, services: TypeServices) -> Tuple[str, ...]:
+    """Why a type's I/O half does not fit its descriptor (module docstring)."""
+    facts = {fact.name for fact in d.vocabulary.type_facts}
+    attributes = {a.key for a in _attributes(d.vocabulary)}
+    return (tuple(f"type fact {name!r} is not declared in the vocabulary" for name in services.fact_names
+                  if name not in facts)
+            + tuple(f"after_write: {kind!r} is no declared attribute" for kind in services.after_write_kinds
+                    if kind not in attributes))
