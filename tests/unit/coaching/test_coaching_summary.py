@@ -229,7 +229,7 @@ async def test_the_next_line_is_quoted_whole_and_other_values_keep_the_cap(world
     assert line == f'{texts.NEXT_LINE} u1:l1 · what: "{long.strip()}" · n: 3'
     reminder = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", {"what": long})),
                               RunKind.REMINDER)
-    assert f'"{long.strip()}"' in reminder.text
+    assert f'{texts.NEXT_LINE} "{long.strip()[:80]}"' in reminder.text.split("\n")      # the reminder's is capped
     await world.write("intake", item("set", attribute="direction", value=long))
     capped = render_summary(await _input(world), RunKind.CHAT).text
     assert f'- direction: "{long.strip()[:80]}"' in capped
