@@ -72,6 +72,7 @@ def _unit_plan(n, attempt=1, on=DAY):
 
 async def test_the_services_fit_the_descriptor(course):
     assert services_problems(LEARNING, course.services) == ()
+    assert course.services.after_write_kinds == ("unit_plan",)      # each kind more is a mirror's reads after its write
 
 
 async def test_the_stage_becomes_the_projects_mode_when_a_unit_plan_comes_into_force_and_once(course):

@@ -90,3 +90,21 @@ def test_the_order_of_each_half_level_is_read_whole_and_teaches_every_item_of_it
     place = {record.id: HALVES.index(record.half) for record in (*SPANISH.items, *SPANISH.can_dos)}
     assert [(step.id, can_do) for step in SPANISH.order for can_do in step.can_dos
             if place[can_do] != HALVES.index(step.half)] == []
+
+
+def test_the_orders_steps_are_numbered_from_one_without_a_gap_or_a_repeat():
+    """The parser refuses no fault of this prose, since a refusal would stop the bot's start: a step whose number is
+    mistyped, or whose line is no longer read as a step, is caught here and nowhere else."""
+    for position, half in enumerate(HALVES, 1):
+        ids = [step.id for step in SPANISH.order if step.half == half]
+        along = [f"ST{position}00"] if half in ("A2", "A2+") else []           # what goes on along every step, said last
+        steps = len(ids) - len(along)
+        assert ids == [f"ST{position}{n:02d}" for n in range(1, steps + 1)] + along, half
+
+
+def test_the_can_dos_no_step_builds_toward_are_these_and_no_other():
+    """A can-do no step names is still planned from the half-level's can-dos; the list is the shipped text's own, for
+    its next version."""
+    placed = {can_do for step in SPANISH.order for can_do in step.can_dos}
+    assert {c.id for c in SPANISH.can_dos if not c.retired} - placed == {
+        "CD013", "CD201", "CD233", "CD245", "CD246", "CD247", "CD259", "CD303", "CD308", "CD310", "CD322"}

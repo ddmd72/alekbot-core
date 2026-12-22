@@ -2,6 +2,7 @@
 row of the module's table, and the same rule as `learner_record` applies it to a line of words.md."""
 from dataclasses import replace
 from datetime import date, timedelta
+from itertools import product
 
 import pytest
 
@@ -107,6 +108,33 @@ def test_measures_keep_the_two_days_and_a_dropped_phrase_takes_no_correction():
 def test_a_break_of_months_changes_no_clock_and_the_first_answer_after_it_moves_one_step():
     late = answered(corrected(_at(2), DAY), PASS, _on(300))
     assert (late.step, late.due) == (3, _on(310))
+
+
+def _missed_and_corrected(clock: WordClock, day: date) -> WordClock:
+    return corrected(answered(clock, FAIL, day), day)
+
+
+_EVENTS = {
+    "pass": lambda c, day: answered(c, PASS, day), "fail": lambda c, day: answered(c, FAIL, day),
+    "corrected": corrected, "missed and corrected": _missed_and_corrected, "reset": reset,
+    "said in a call": lambda c, day: answered(c, PASS, day, in_call=True),
+}
+
+
+@pytest.mark.parametrize("step, due", [(0, 0), (4, 0), (5, 40), (6, 100)])
+@pytest.mark.parametrize("pause", [1, 30, None])             # None: the day the phrase is due
+def test_whatever_happens_a_phrase_on_hold_comes_back_within_25_days_and_the_hold_is_the_two_days_alone(
+        step, due, pause):
+    """Every run of three events, the hold followed by a count of its own: a correction puts it on, a call's pass of a
+    later day takes it off, nothing else touches it."""
+    for events in product(_EVENTS, repeat=3):
+        clock, day, held = _at(step, _on(due)), DAY, False
+        for event in events:
+            day = max(clock.due, day + timedelta(days=1)) if pause is None else day + timedelta(days=pause)
+            clock = _EVENTS[event](clock, day)
+            held = event in ("corrected", "missed and corrected") or (held and event != "said in a call")
+            assert on_hold(clock) is held, events
+            assert not held or (clock.step <= HOLD_STEP and (clock.due - day).days <= 25), events
 
 
 # --- on a line of words.md, through learner_record ---------------------------------------------------------------------

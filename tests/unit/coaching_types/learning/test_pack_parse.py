@@ -83,6 +83,13 @@ def test_the_order_inside_a_half_level_is_its_steps_with_what_each_teaches_and_w
     assert [r["id"] for r in parts_of(parsed(files))["order-a1plus"]] == ["ST201", "ST202", "ST203", "ST200"]
 
 
+def test_an_item_a_step_names_twice_is_taught_once():
+    files = pack_files({"levels/a1plus.md": FILES["levels/a1plus.md"] + "## 9. Order inside the half-level\n"
+                        "1. F02, G01, then F01–F02 and G01 again → CD002, CD001, CD002\n"})
+    step, = parsed(files).order
+    assert (step.items, step.can_dos) == (("F02", "G01", "F01"), ("CD002", "CD001"))
+
+
 def test_line_ends_blanks_and_an_indented_line_change_nothing():
     assert parsed({n: t.replace("\n", "\r\n") for n, t in FILES.items()}) == PACK
     assert parsed({n: t.replace("\n", "  \n") for n, t in FILES.items()}) == PACK

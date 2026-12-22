@@ -65,6 +65,20 @@ async def test_a_unit_opening_brings_the_value_into_the_projects_mode_once(world
     assert (mark.mode, mark.generation, mark.day) == (NEXT, 0, DAY)
 
 
+async def test_a_run_start_with_nothing_to_carry_never_reads_the_units_log(world, monkeypatch):
+    """The replay runs at every run's start, and the log grows with the programme."""
+    async def refused(*args, **kwargs):
+        raise AssertionError("the unit's log was read")
+
+    monkeypatch.setattr(world.store, "history", refused)
+    await world.start()
+    await world.said(FIRST)
+    await world.unit()
+    assert not await world.carry()                                                  # the project is in that mode already
+    await world.said(NEXT, minute=20)
+    assert not await world.carry()                                                  # newer than the newest unit record
+
+
 async def test_a_value_recorded_inside_a_unit_waits_for_the_next_one(world):
     await world.start()
     await world.unit()

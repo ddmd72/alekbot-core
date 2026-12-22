@@ -76,3 +76,14 @@ def test_the_last_two_lessons_are_the_two_closed_last_whatever_their_outcome():
     still_open = replace(lesson(DAY), status=SittingStatus.OPEN, closed_at=None)
     held = facts(sittings=(OLD, NEW, second, sitting(1, DAY), still_open))
     assert last_lessons(held) == (second, NEW)
+
+
+def test_a_closed_sitting_of_another_box_is_no_lesson():
+    round_ = replace(lesson(DAY, phrases="toy round"), box="learning:practice")
+    assert last_lessons(facts(sittings=(OLD, round_))) == (OLD,)
+    assert _said(DayRow.PRACTICE, OLD, round_) == (practice.NONE_DUE_LINE, OLD_LINE)
+
+
+def test_a_lessons_long_phrases_are_cut_on_the_days_line():
+    [_, line] = _said(DayRow.PRACTICE, lesson(_ago(1), phrases="toy " * 500))
+    assert 300 < len(line) < 500

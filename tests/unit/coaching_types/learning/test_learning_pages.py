@@ -106,6 +106,14 @@ async def test_the_words_page_holds_each_phrase_in_one_list(course):
     assert by_id["W6"].endswith("corrected 2027-03-02, not said in a call since") and "corrected" not in by_id["W1"]
 
 
+async def test_a_corrected_phrase_said_in_a_call_since_carries_no_note_of_the_correction(course):
+    course.files.seed(USER, f"projects/{SLUG}/words.md", words_file(
+        word("W1", step=4, corrected=date(2027, 3, 2), said_in_call=date(2027, 3, 3)),
+        word("W2", step=4, corrected=date(2027, 3, 2), said_in_call=date(2027, 3, 2))))
+    by_id = {line.split(" ")[0]: line for line in await course.lines("words.md") if line.startswith("W")}
+    assert "corrected" not in by_id["W1"] and by_id["W2"].endswith("corrected 2027-03-02, not said in a call since")
+
+
 async def test_the_can_dos_page_says_what_the_learner_does_with_each(course):
     await course.append(value("val-901", "learning:can_do", {"value": "with_help"}, DAY, key="CD001"),
                         value("val-902", "learning:can_do", {"excused": True}, DAY, 1, key="CD003"),
@@ -132,6 +140,9 @@ async def test_an_items_page_has_its_whole_record_and_its_label_in_each_skill(co
     assert "writing: shaky, checked 2027-03-08, next check 2027-03-20, how: say it" in line
     assert await course.lines("programme-items/order-b1plus.md") == [
         "ST601 order B1+ · Toy step: F02 → CD006. · items: F02 · can_dos: CD006 · reason: a toy reason"]
+    await course.append(value("val-904", "learning:item_label", {"value": "shaky"}, DAY, 3, key="S01:listening"))
+    sound = next(line for line in await course.lines("programme-items/sounds.md") if line.startswith("S01 "))
+    assert sound.endswith("listening: shaky, checked 2027-03-08")
     cando = (await course.lines("programme-items/cando-a1.md"))[0]
     assert "prompts: p1 a toy till; p2 a toy note" in cando
 
