@@ -782,6 +782,13 @@ class FirestoreCoachingStore(CoachingStorePort):
         listing = self._keys(self._base(user_id, slug), attribute)
         return await self._in_force(attribute, listing.limit(limit))        # by document id, which is the key
 
+    async def values_of(self, user_id: str, slug: str, attribute: str, keys: Tuple[str, ...]) -> Page[ValueRecord]:
+        base = self._base(user_id, slug)
+        self._keys(base, attribute)                                 # refuses an attribute with no open keys
+        names = [DocName(attribute, key) for key in dict.fromkeys(keys)]
+        found, unread = await self._docs(base, names)
+        return Page(tuple(v for name in names for v in found[name].values), unread)
+
     async def values_due(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
         spec = self._schema.attribute(attribute)
         if spec is None or not spec.due_field:

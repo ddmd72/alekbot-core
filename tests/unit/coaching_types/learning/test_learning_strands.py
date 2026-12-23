@@ -15,7 +15,7 @@ from src.domain.coaching_types.learning.views import SECTIONS
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from src.domain.project_registry import read_registry
 from tests.support.coaching_store_kit import DAY as KIT_DAY
-from tests.support.coaching_store_kit import at, drill, plan, sitting, value
+from tests.support.coaching_store_kit import SLUG, USER, at, drill, plan, sitting, value
 from tests.support.learning_kit import DAY, WORDS, facts, lesson, word, words_file
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
@@ -216,6 +216,32 @@ async def test_a_check_long_overdue_is_still_due_after_a_break(kit_db):
     world.night(43)
     note = (await world.turn()).note
     assert "checks due, 1: G01 (writing) shaky, since Sat 2027-03-13 · next check: G02 (writing)" in note
+
+
+async def test_a_check_due_on_the_open_line_shows_however_many_were_due_before_it(kit_db):
+    """After a long break more checks are overdue than the chat reads, and the open lesson is where one of them can run."""
+    world = await LessonWorld(kit_db).begin()
+    for first in (10, 24, 38):
+        await world.wrote((await world.turn()).coaching("sitting", *(
+            _check_set(f"G{n}:writing", KIT_DAY + timedelta(days=1)) for n in range(first, first + 14))))
+    await world.wrote((await world.turn()).coaching("sitting", _check_set("G02:speaking", KIT_DAY + timedelta(days=9))))
+    world.night(43)
+    assert "checks due, 30 or more" in (await world.turn()).note
+    await world.wrote((await world.turn()).lesson("open"))
+    note = (await world.turn()).note
+    assert "THIS SITTING" in note and "check due on this line: G02 (speaking) shaky, due since Wed 2027-03-17" in note
+
+
+async def test_an_excused_item_does_not_fall_due(kit_db):
+    """Excused items keep their old check dates; read, they would take the place of the checks that wait."""
+    world = await LessonWorld(kit_db).begin()
+    excused = item("set", attribute="learning:item_label", key="G01:writing",
+                   fields={"value": "shaky", "next_check": str(KIT_DAY + timedelta(days=1)), "excused": True})
+    await world.wrote((await world.turn()).coaching("sitting", excused, _check_set("G02:writing", KIT_DAY + timedelta(days=2))))
+    due = await world.store.values_due(USER, SLUG, "learning:item_label", 9)
+    assert [v.key for v in due.records] == ["G02:writing"]
+    world.night(3)
+    assert "checks due, 1: G02 (writing)" in (await world.turn()).note
 
 
 async def test_a_line_begun_before_the_plan_was_revised_is_still_begun_and_named_by_its_words(kit_db):

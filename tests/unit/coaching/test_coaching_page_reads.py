@@ -231,6 +231,9 @@ async def test_a_read_of_what_falls_due_stops_at_its_limit_and_says_so(world, mo
 @pytest.mark.parametrize("read, problem", [
     (PageRead(PageSource.DUE_VALUES, "toy:check_result"), "'toy:check_result' declares no date its values fall due on"),
     (PageRead(PageSource.DUE_VALUES, "toy:skill_label", days=14), "'toy:skill_label': a window of days is for evidence alone"),
+    *((read, "'toy:skill_label': the keys of a line are for a read of what falls due, and made by the kernel") for read in (
+        PageRead(PageSource.ATTRIBUTE, "toy:skill_label", line_keys=lambda line: ()),
+        PageRead(PageSource.DUE_VALUES, "toy:skill_label", keys=("one-leg",)))),
 ])
 def test_startup_refuses_a_read_of_what_never_falls_due(read, problem):
     assert descriptor_problems(_reading(read), ASSETS) == (f"page sides.md: reads: {problem}",)

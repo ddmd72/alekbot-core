@@ -180,6 +180,17 @@ async def test_the_values_of_an_open_keyed_attribute_are_read_by_key_to_a_limit(
         await kit.store.values_by_key(USER, SLUG, "toy:level", 5)
 
 
+async def test_the_values_of_given_keys_are_read_and_no_other(kit):
+    await kit.append(*(value(f"val-{n}", "toy:skill_label", {"label": "new"}, minute=n, key=key)
+                       for n, key in enumerate(("heel-walk", "one-leg", "side-step"), 1)))
+    kit.meter.take()
+    found = await kit.store.values_of(USER, SLUG, "toy:skill_label", ("side-step", "absent", "heel-walk", "side-step"))
+    assert [v.key for v in found.records] == ["side-step", "heel-walk"] and kit.meter.take() == 3
+    assert (await kit.store.values_of(USER, SLUG, "toy:skill_label", ())).records == () and kit.meter.take() == 0
+    with pytest.raises(ValueError, match="'toy:level' is no keyed attribute of the schema"):
+        await kit.store.values_of(USER, SLUG, "toy:level", ("one-leg",))
+
+
 async def test_the_values_that_fall_due_come_the_earliest_first_until_they_are_moved_or_rested(kit):
     again = {"heel-walk": 9, "one-leg": 2, "side-step": 4}
     await kit.append(*(value(f"val-{n}", "toy:skill_label", {"label": "new", "again": DAY + timedelta(days=days)},

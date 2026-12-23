@@ -132,13 +132,16 @@ def _named_things(d: TypeDescriptor) -> NamedThings:
     return next((b.named for b in d.boxes if b.makes_sittings), NamedThings())
 
 
-def state_reads(d: TypeDescriptor, back: int = 0) -> Tuple[PageRead, ...]:
+def state_reads(d: TypeDescriptor, back: int = 0, open_line: Optional[Fields] = None) -> Tuple[PageRead, ...]:
     """What a chat reads of the type's own beside the facts: its sections' reads, and the evidence that answers a named
-    thing, each kind once; that evidence at least `back` days back, to the day the line at hand was begun."""
+    thing, each kind once; that evidence at least `back` days back, to the day the line at hand was begun. With a sitting
+    open, `open_line` is its line's fields ({}: none), and a read with `line_keys` is of the line's own keys."""
     own = {r.name for r in d.views.state.reads if r.source is PageSource.EVIDENCE}
     answers = {a.kind for a in _named_things(d).answers}
-    asked = (*d.views.state.reads, *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
-                                     for a in _named_things(d).answers if a.kind not in own))
+    asked = (*(r if open_line is None or r.line_keys is None else
+               replace(r, source=PageSource.ATTRIBUTE, keys=r.line_keys(open_line)) for r in d.views.state.reads),
+             *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
+               for a in _named_things(d).answers if a.kind not in own))
     return tuple(replace(r, days=max(r.days, back)) if r.source is PageSource.EVIDENCE and r.name in answers else r
                  for r in asked)
 
@@ -303,7 +306,8 @@ def _line_of(held: SittingRecord, standing: Optional[Standing], uncut: bool) -> 
     if now is not None and standing.line is not None and now == standing.id_now(standing.line):
         return now
     return " ".join(p for p in (now or "", _name(words, uncut) if words else "",
-                                "" if now else "(not in the plan in force)") if p)
+                                "" if now else "(more than one line has these words)" if standing.held_now(held.line)
+                                else "(not in the plan in force)") if p)
 
 
 def last_sittings(d: TypeDescriptor, facts: Facts, uncut: bool) -> Tuple[Strand, ...]:

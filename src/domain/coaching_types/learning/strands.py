@@ -28,7 +28,7 @@ Public interface:
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Dict, Final, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ...code_signal import signal_value
 from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource, SittingLine, ValueRecord
@@ -42,8 +42,15 @@ from .word_schedule import DueWord
 
 EVIDENCE_DAYS: Final[int] = RECENT_DAYS     # the kernel's window for the answers: one read serves both
 _WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
+
+
+def _labels_of(line: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The keys of the labels of a line's items, in every skill (`vocabulary.yaml`)."""
+    return tuple(f"{item}:{skill}" for item in line.get("items") or () for skill in SKILLS)
+
+
 READS: Final[Tuple[PageRead, ...]] = (
-    PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL),
+    PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of),
     *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in _WORKED))
 
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
@@ -135,7 +142,8 @@ def words(facts: Facts) -> str:
 
 def _checks(facts: Facts) -> Optional[Tuple[List[ValueRecord], List[ValueRecord]]]:
     """The checks set for a form, however long ago: those due by today and those to come, the earliest first; None when
-    not read. Beyond the read's limit the later ones are left out."""
+    not read. With a lesson open these are its line's, all of them; else beyond the read's limit the later ones are left
+    out."""
     extra = _extra(facts, ITEM_LABEL)
     if extra is None:
         return None

@@ -346,6 +346,7 @@ project's `(user_id, slug)`, except the client-day methods, which take the user.
 | `commit(apply)` | one transaction: `apply(reads) -> writes` reads the projection documents it names and appends log records; the only write path of the five ops; anchors are updated in the same transaction |
 | `read_projection(attributes, keys=None)` | the current documents with their anchors; a `keyed: open` attribute's key documents only when asked; unknown keys kept |
 | `values_by_key(attribute, limit)` | the values in force of a `keyed: open` attribute, by key, to a limit: a page's read (§5.3.3), never a run's (P16d) |
+| `values_of(attribute, keys)` | the values in force of these keys of a `keyed: open` attribute, in one round: a chat's read of the open sitting's line (§5.3.4) |
 | `values_due(attribute, limit)` | the values in force of a `keyed: open` attribute that fall due (`due_field` in the vocabulary, but for those its `due_unless` flag rests), the earliest first, to a limit: a chat's read (§5.3.4), so what is overdue shows however long ago it was set |
 | `history(attribute, key=None, since=None)` | the log of one attribute, newest first (pages, `rebuild_projection`) |
 | `evidence_since(day, kinds=None, page_by=None)`, `notes_since(day)`, `plans(kind, for_)` | page reads |
@@ -636,7 +637,9 @@ thing stands, right or missed; an evidence kind with no rule of success says "an
 record names and no evidence shows is said to be answered with its result not read, never to be right.
 
 **A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
-moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. In a unit
+moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
+of a version share tell neither: such a sitting is told by the words alone, and no line is called passed over that may be
+the one done. In a unit
 longer than the look-back, what was done before it was not read, so no line is called passed over there. (The rule that
 closes a sitting, §5.5.5, still counts the earlier sittings of the same id and version alone.)
 
@@ -644,7 +647,8 @@ closes a sitting, §5.5.5, still counts the earlier sittings of the same id and 
 running unit back to its first plan, at most the 140 days of the look-back (§5.4.2), in the one sittings query; the
 unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
 kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
-declare (`views.state`). So the cost grows with the unit, never with the course. These reads run at the same time as the
+declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
+stands on (`line_keys`) is of those keys instead: nothing due on the line is lost to the limit. So the cost grows with the unit, never with the course. These reads run at the same time as the
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
 fails alone: "not computed" stands in its place and the rest of the summary is whole.
 

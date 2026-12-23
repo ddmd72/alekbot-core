@@ -54,7 +54,9 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     values: Dict[str, Tuple[ValueRecord, ...]] = {}
     ledgers: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
     cut: List[str] = []
-    for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE):
+    for read in (r for r in reads if r.keys is not None):       # a line's own: it cannot be cut
+        values[read.name] = (await store.values_of(programme.user_id, programme.slug, read.name, read.keys or ())).records
+    for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE and r.keys is None):
         found = await once(("values", name), partial(
             store.values_by_key, programme.user_id, programme.slug, name, PAGE_READ_LIMIT + 1))
         values[name] = found.records[:PAGE_READ_LIMIT]

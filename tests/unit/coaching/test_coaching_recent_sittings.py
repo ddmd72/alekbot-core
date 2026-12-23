@@ -164,6 +164,25 @@ async def test_a_line_begun_long_ago_brings_the_answers_of_that_day(world):
     assert _days(held.begun) == [20] and [e.envelope.id for e in held.extra.evidence["toy:swing"]] == ["ev-901"]
 
 
+async def test_with_a_sitting_open_its_lines_own_keys_are_read_in_place_of_what_falls_due_first(world, monkeypatch):
+    """After a long break more is overdue than one read gives, and what the open line stands on must not be lost."""
+    monkeypatch.setattr("src.services.coaching.page_reads.DUE_READ_LIMIT", 1)
+    await _unit(world.kit)
+    await world.kit.append(*(value(f"val-9{n}", "toy:skill_label", {"label": "new", "again": DAY - timedelta(days=9 - n)},
+                                   minute=n, key=key) for n, key in enumerate(("heel-walk", "left", "side-step"))))
+    due = PageRead(PageSource.DUE_VALUES, "toy:skill_label", line_keys=lambda line: tuple(line.get("sides") or ()))
+    asked = replace(toy.named_descriptor(), views=replace(toy.VIEWS, state=StateView(reads=(due,))))
+    registry = CoachingRegistry.build([TypeRegistration(asked, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+
+    async def labels():
+        extra = (await _standing(world, registry)).standing.extra
+        return [v.key for v in extra.values["toy:skill_label"]], extra.cut
+
+    assert await labels() == (["heel-walk"], ("toy:skill_label",))
+    await world.kit.open(replace(sitting(5, DAY), line=SittingLine("plan-92", 2, "u1", 1, "u1:l2")))
+    assert await labels() == (["left"], ())
+
+
 async def test_a_chat_waits_no_round_longer_than_another_run_when_the_facts_bring_the_ledger(world, monkeypatch):
     """The client waits for every one of these reads, so they may not stand in a row."""
     await _unit(world.kit)

@@ -11,7 +11,7 @@ opened, never at a run's start, and hands it to the renderer as `PageExtra`:
 | `PageSource` | `name` | What the page gets | Its bound |
 |---|---|---|---|
 | `attribute` | an attribute of open keys | the value in force of each of its keys | `PAGE_READ_LIMIT` keys |
-| `due_values` | an attribute of open keys with a `due_field` | the values in force that fall due, the earliest first: what is overdue, however long ago it was set, then what comes | `DUE_READ_LIMIT` keys |
+| `due_values` | an attribute of open keys with a `due_field` | the values in force that fall due, the earliest first: what is overdue, however long ago it was set, then what comes | `DUE_READ_LIMIT` keys; in a chat with a sitting open, the keys `line_keys` makes of its line, read instead |
 | `evidence` | an evidence kind | its records of the last `days` client days and today, oldest first | `days`, at most the facts' look-back |
 | `pack_part` | a part a pack copy may hold | the part's records, from the copy in force (none: no copy, or not in it) | one part |
 | `ledger` | a ledger the type's services name | its rows (`TypeServices.ledger`) | `PAGE_READ_LIMIT` rows |
@@ -52,11 +52,15 @@ class PageSource(str, Enum):
 
 @dataclass(frozen=True)
 class PageRead:
-    """One read of a page beside the facts (module docstring); `days` is the window of `evidence`."""
+    """One read of a page beside the facts (module docstring); `days` is the window of `evidence`. `line_keys`, of a
+    chat's `due_values` alone: the attribute's keys that the open sitting's line (its fields) stands on, so nothing due
+    on it is lost to the limit. `keys` is what the kernel made of it, never declared."""
 
     source: PageSource
     name: str
     days: int = 0
+    line_keys: Optional[Callable[[Mapping[str, Any]], Tuple[str, ...]]] = None
+    keys: Optional[Tuple[str, ...]] = None
 
 
 @dataclass(frozen=True)

@@ -137,6 +137,8 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
 
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
+    if read.keys is not None or (read.line_keys is not None and read.source is not PageSource.DUE_VALUES):
+        return f"{read.name!r}: the keys of a line are for a read of what falls due, and made by the kernel"
     if read.source is PageSource.EVIDENCE:
         if v.evidence_kind(read.name) is None:
             return f"undeclared evidence kind {read.name!r}"

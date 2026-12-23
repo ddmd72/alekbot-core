@@ -68,3 +68,25 @@ def test_with_the_units_first_weeks_beyond_the_look_back_no_line_is_called_passe
     assert now.whole and len(now.passed_over) == 2
     later = replace(now, since=DAY + timedelta(days=1))
     assert not later.whole and later.passed_over == ()
+
+
+def test_a_line_whose_words_another_line_has_is_not_guessed_after_a_revision():
+    twice = ("Toy review", "toy two", "Toy review")
+    first, second = unit_plan("plan-1", 1, *twice), unit_plan("plan-2", 2, *twice, "toy four")
+    old, new = held("u1:l3", outcome=Outcome.PARTIAL), held("u1:l3", 2, days=1, outcome=Outcome.PARTIAL)
+    now = standing(old, new, line="u1:l1", plans=(first, second))
+    assert now.id_now(old.line) is None and now.held_now(old.line)
+    assert now.begun_in(old.box, DAY + timedelta(days=2), 30) == ()                 # the third was begun, not the first
+    assert now.id_now(new.line) == "u1:l3" and now.id_now(held("u1:l2").line) == "u1:l2"
+    parted = standing(held("u1:l3"), plans=(first, unit_plan("plan-2", 2, "toy extra", "Toy review", "toy four")))
+    assert parted.id_now(parted.sittings[0].line) is None                           # one is left, and which is not said
+
+
+def test_lines_with_the_same_words_are_done_each_for_itself():
+    plans = (unit_plan("plan-1", 1, "Toy review", "toy two", "Toy review", "toy four"),)
+    now = replace(standing(held("u1:l3"), plans=plans), line=SittingLine("plan-1", 1, "u1", 1, "u1:l4"))
+    assert now.done == ("Toy review",) and [i for i, _ in now.passed_over] == ["u1:l1", "u1:l2"]
+    both = replace(now, sittings=(held("u1:l1"), held("u1:l3", days=1)))
+    assert both.done == ("Toy review", "Toy review") and [i for i, _ in both.passed_over] == ["u1:l2"]
+    revised = standing(held("u1:l1"), line="u1:l4", plans=(plans[0], replace(plans[0], envelope=SECOND.envelope, version=2)))
+    assert [i for i, _ in revised.passed_over] == ["u1:l2"]                         # one of the two was done: none is accused

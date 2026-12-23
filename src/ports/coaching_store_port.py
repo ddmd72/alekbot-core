@@ -74,6 +74,11 @@ class CoachingStorePort(ABC):
         them (§5.3.3): no run reads them to build its facts. ValueError for any other attribute."""
 
     @abstractmethod
+    async def values_of(self, user_id: str, slug: str, attribute: str, keys: Tuple[str, ...]) -> Page[ValueRecord]:
+        """The values in force of these keys of the `keyed: open` attribute, in the order given, in one round; a key with
+        none is left out. ValueError for any other attribute."""
+
+    @abstractmethod
     async def values_due(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
         """The values in force of the `keyed: open` attribute that fall due (`Attribute.due_field`), the earliest first,
         of at most `limit` keys: what is overdue however long ago it was set, then what comes. ValueError for an

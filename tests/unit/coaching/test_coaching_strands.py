@@ -181,6 +181,16 @@ def test_after_a_revision_a_sitting_keeps_its_line_by_words_with_the_id_the_line
     assert ' · u1:l3 · partial' in text and ' · u1:l2 "toy stand" · done' in text      # the line at hand by its id alone
 
 
+def test_a_sitting_whose_line_shares_its_words_with_another_is_told_by_the_words_alone():
+    """The third line was begun; the summary must not say that the first was."""
+    twice = tuple({"what": what} for what in ("Toy review", "toy walk", "Toy review"))
+    before, now = replace(PLAN, outline=twice), replace(plan("plan-2", 2), plan_kind="unit_plan", for_="u1", outline=twice)
+    begun = replace(ONCE, line=replace(AT, line="u1:l3"))
+    text = _chat(_whole(sittings=(begun,), plan=now, versions=(before, now), begun=(),
+                        line=SittingLine("plan-2", 2, "u1", 1, "u1:l1")))
+    assert ' · "Toy review" (more than one line has these words) · partial' in text
+
+
 def test_a_records_text_keeps_two_hundred_and_forty_characters():
     said = " ".join(f"toy{n}" for n in range(60))
     noted = replace(NAMED.boxes[0], record_fields=(FieldSpec("task"),))
