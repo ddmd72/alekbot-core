@@ -60,13 +60,12 @@ async def test_from_the_third_day_on_it_says_what_is_open_to_the_next_plan_as_a_
     await world.planned(HOP, REST)
     for day in range(2):
         await world.evening("left", "right", days=day, missed=["right"])
-    assert "Open to the next plan" not in await world.strand(1)
+    assert "For the next plan" not in await world.strand(1)
     await world.evening("left", "right", days=2, missed=["right"])
     text = await world.strand(2)
     assert "  right: tried without success, carried 3 times, " in text and text.endswith(
-        "\n  carried three times or more: right · left: the same plan has not brought it. Open to the next plan are a part of "
-        "its own, taken another way; a place in the unit's closing line; or letting go, by `let_go` with the reason, though "
-        "not for right, which a line ahead needs")
+        "\n  three days or more without success: right · left. For the next plan: another way, the unit's closing line, or "
+        "`let_go` with the reason (not right: a line ahead needs it)")
 
 
 async def test_one_of_an_earlier_unit_is_told_too_and_one_no_plan_took_up_apart(world):
@@ -77,8 +76,8 @@ async def test_one_of_an_earlier_unit_is_told_too_and_one_no_plan_took_up_apart(
     await world.planned(line("toy turn", "turn"), unit="u2", days=3)
     text = await world.strand(3)
     assert text.startswith(
-        HEAD + "this unit none · unit u1: 4\n  carried three times or more: left: the same plan has not brought it; in the line "
-        "on three days or more and in no sitting's plan: hop. Open to the next plan") and "\n  left:" not in text
+        HEAD + "this unit none · unit u1: 4\n  three days or more without success: left; three days or more "
+        "in the line but in no sitting's plan: hop. For the next plan: another way, ") and "\n  left:" not in text
 
 
 async def test_the_points_of_earlier_units_are_a_count_but_for_what_a_line_ahead_needs(world):
@@ -123,7 +122,7 @@ async def test_inside_a_practice_a_thing_stands_once_and_nothing_is_said_of_the_
     await world.opens("hop", "left", "right", days=3)
     text = await world.says(3)
     assert "\n  no answer yet: hop →" in text and "\n  right: tried without success, carried 3 times, " in text
-    assert "missed on an earlier day" not in text and "Open to the next plan" not in text
+    assert "missed on an earlier day" not in text and "For the next plan" not in text
     await world.shows("right", hit=False, days=3)
     text = await world.says(3)
     assert "\n  missed today: right · no answer yet: hop →" in text and "\n  right:" not in text and "\n  left: never" in text

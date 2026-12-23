@@ -670,7 +670,7 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | Strand | What it says | Whose |
 |---|---|---|
 | programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
-| the open points | of a type that declares them (below): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried, at most six; those of the units before as a count, but for what a line ahead needs; from the third day on, what is open to the next plan; how many units were not read whole | kernel |
+| the open points | of a type that declares them (below): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried, at most six; those of the units before as a count, but for what a line ahead needs; from the third day on, what the next plan can do with it; how many units were not read whole | kernel |
 | the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), how many parts of its plan were finished and what the others came to, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
@@ -710,8 +710,8 @@ code makes no task or card of it, and nothing is refused because of it. A type s
   ended without its success, over units, since the last success or letting go. Days of sittings and not lines, because a
   sitting is the occasion on which it is put off, and a revision renames and moves lines; two sittings of one day put it off
   once. One that stood in the line and in no sitting's plan is told apart, since no plan has tried it. From the third day on
-  the summary states what is open to the next plan: a part of its own, a place in the unit's closing line, or letting go,
-  and which of them may not be let go. It is a fact and not an order, and it is left out of an open sitting;
+  the summary states them, and for the next plan: another way, the unit's closing line, or `let_go` with the reason, and
+  which of them may not be let go. It is a fact and not an order, and it is left out of an open sitting;
 - **settled** by a success, before the plan named it too; by a place in a line ahead; by a day set for its check that has
   not passed, when it was taught (`checks`: the type's attribute that holds the day, `check_keys`: its keys for a thing); or let
   go, an entry of `let_go` with the reason. Letting go is refused, with the line, for what a line ahead names (an open sitting's
@@ -721,8 +721,9 @@ code makes no task or card of it, and nothing is refused because of it. A type s
   first, of an earlier unit too, and neither a letting go nor a check day hides it. Without it the order is the plan's;
 - **how far back**: the look-back of a chat, 140 days, so that the read stays bounded. An attempt at a unit that began before that was
   not read whole, and nothing is said of its things but of what a line ahead needs: the summary counts such units in a few
-  words, and the page names each with its plan. Of a thing that such an attempt names too, the point says "no answer
-  since" the first day read, never "never taught".
+  words, and the page names each with its plan. When it is the unit in progress, as after a break of some months, the summary
+  says that it began before that day and names the plan's page. Of a thing that such an attempt names too, the point says "no answer
+  since" the first day read, or "answered outside a sitting; not read before" it, never "never taught".
 
 **A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
 moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines

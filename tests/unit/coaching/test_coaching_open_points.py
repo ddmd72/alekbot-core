@@ -279,7 +279,32 @@ async def test_an_attempt_that_began_before_the_look_back_is_left_out_and_named(
         " · this unit none · not read whole, begun before 2027-03-09: 1 unit, told only of what a line ahead needs")
     assert (await world.page(141)).endswith("each with its plan\nu1 unit begun on 2027-03-08 → client/plans/unit_plan-u1-v1.md\n")
     assert [o.unit for o in (await world.points(170)).left_out] == ["u1", "u2"]
-    assert "this unit" not in await world.strand(170) and "2 units" in await world.strand(170)
+    assert (await world.strand(170)).endswith(
+        " · this unit began before 2027-04-07: what it left open is not listed, look in its plan → "
+        "client/plans/unit_plan-u2-v1.md · not read whole, begun before 2027-04-07: 1 unit, told only of what a line ahead needs")
+
+
+async def test_the_unit_in_progress_that_began_before_the_look_back_is_said_with_what_a_line_ahead_needs_of_it(kit_db):
+    world = PointsWorld(kit_db, named_type("a1", "b1", rests={"b1": ("a1",)}))
+    await world.root()
+    await world.planned(line("toy stand", "a1"), line("toy leap", "b1"))
+    await world.planned(line("toy leap", "b1"), days=1)
+    text = await world.strand(141)
+    assert (" · this unit began before 2027-03-09: of what it left open only what a line ahead needs is listed, look in its "
+            "plan → client/plans/unit_plan-u1-v2.md\n  a1: no answer since 2027-03-09") in text and "1 unit" not in text
+
+
+async def test_an_answer_outside_a_sitting_is_not_called_the_only_one_when_an_attempt_left_out_names_the_thing(kit_db):
+    world = PointsWorld(kit_db, named_type("a1", "b1"))
+    await world.root()
+    await world.planned(line("toy stand", "a1"))
+    await world.evening("a1", hit=["a1"], ran="yes")
+    await world.ended(days=20)
+    await world.planned(line("toy lift", "a1"), line("toy leap", "b1"), unit="u2", days=21)
+    await world.planned(line("toy leap", "b1"), unit="u2", days=22)
+    await world.shows("a1", days=100)
+    found = await world.points(141)
+    assert [point_words(p, found.since)[0] for p in found.here] == ["answered outside a sitting; not read before 2027-03-09"]
 
 
 async def test_what_an_attempt_left_out_names_too_is_never_called_never_taught(kit_db):

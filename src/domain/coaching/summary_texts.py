@@ -156,14 +156,19 @@ def open_points_left_out(count: int, day: str) -> str:
     return f"not read whole, begun before {day}: {count} unit{'s' if count > 1 else ''}, told only of what a line ahead needs"
 
 
+def open_points_this_unit(day: str, page: str, some: bool) -> str:
+    """The unit in progress was not read whole; `some`: a line ahead needs things of it, which are listed."""
+    listed = "of what it left open only what a line ahead needs is listed" if some else "what it left open is not listed"
+    return f"this unit began before {day}: {listed}, look in its plan → {page}"
+
+
 def open_points_long(planned: str, passed_by: str, needed: str) -> str:
     """What stands open on the third day or later: `planned` by a sitting's plan, or in the line alone (`passed_by`); and
     the `needed` ones among them, which are not let go."""
-    found = [*([f"carried three times or more: {planned}: the same plan has not brought it"] if planned else []),
-             *([f"in the line on three days or more and in no sitting's plan: {passed_by}"] if passed_by else [])]
-    kept = f", though not for {needed}, which a line ahead needs" if needed else ""
-    return (f"{'; '.join(found)}. Open to the next plan are a part of its own, taken another way; a place in the unit's closing "
-            f"line; or letting go, by `let_go` with the reason{kept}")
+    found = [*([f"three days or more without success: {planned}"] if planned else []),
+             *([f"three days or more in the line but in no sitting's plan: {passed_by}"] if passed_by else [])]
+    kept = f" (not {needed}: a line ahead needs it)" if needed else ""
+    return f"{'; '.join(found)}. For the next plan: another way, the unit's closing line, or `let_go` with the reason{kept}"
 
 
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"

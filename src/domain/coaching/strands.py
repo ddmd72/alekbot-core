@@ -332,10 +332,12 @@ def points(d: TypeDescriptor, facts: Facts, next_line: Optional[str], uncut: boo
     for p in found.earlier:
         unit = unit_words(p.unit, p.attempt, found.running)
         earlier[unit] = earlier.get(unit, 0) + 1
-    counts = [*([f"this unit {len(found.here) or texts.NONE}"] if found.running is not None and found.running not in (
-                  (left.unit, left.attempt) for left in found.left_out) else []),
+    day, own = found.since.isoformat(), next((o for o in found.left_out if (o.unit, o.attempt) == found.running), None)
+    before = len(found.left_out) - (own is not None)
+    counts = [*([texts.open_points_this_unit(day, f"client/plans/{plan_page_name(own.plan)}", bool(found.here))]
+                if own is not None else [f"this unit {len(found.here) or texts.NONE}"] if found.running is not None else []),
               *(f"unit {unit}: {count}" for unit, count in earlier.items()),
-              *([texts.open_points_left_out(len(found.left_out), found.since.isoformat())] if found.left_out else [])]
+              *([texts.open_points_left_out(before, day)] if before else [])]
     long = [p for p in (*found.here, *found.earlier) if p.carried >= DECIDE_AT]
     planned, passed_by, needed = (_some([p.thing for p in chosen], _POINTS_NAMED, uncut) for chosen in (
         [p for p in long if p.in_plan], [p for p in long if not p.in_plan], [p for p in long if p.needed_by]))
