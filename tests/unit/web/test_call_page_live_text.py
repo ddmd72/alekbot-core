@@ -519,6 +519,16 @@ document.body.querySelector(".text-cue").click();
 
 
 @needs_node
+def test_a_text_opened_through_a_snapshot_gets_the_cue_too():
+    out = _run(_SCROLLED + """
+place(1500);
+send({ v: 1, seq: 9000, type: "snapshot",
+       lines: [{ line: "l2", who: "lelik", text: "El tren sale a las ocho.", status: "done" }] });
+""" + _out(top="panel.scrollTop", cue="cue()"), mode="tutor")
+    assert out == {"top": 2000, "cue": "text.opened ↑"}
+
+
+@needs_node
 def test_the_cue_shows_the_way_down_goes_when_the_text_is_seen_and_never_comes_for_a_text_in_view():
     out = _run(_SCROLLED + """
 place(250); opens(); const inView = cue();
