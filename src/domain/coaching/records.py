@@ -10,7 +10,8 @@ This module holds the frozen shapes of one concept, the stored records, waiving 
 Public interface:
     ValueRecord, EvidenceSource, EvidenceRecord, NoteRecord, PlanRecord        the coach's kinds, through the tool
     SittingLine, Amendment, SittingRecord                                      sittings, written by code (a sitting's
-                                                                               plan: `sitting_plan.py`)
+                                                                               plan: `sitting_plan.py`, how its
+                                                                               parts stand: `sitting_state.py`)
     PlanFinding, PackCopy, EpochRecord, DayClaim, ReturnMark, ContactIn        the code kinds
     PackPart                                                                   a pack copy's part, a document under it
     ProgrammeRoot                                                              `coaching_programme/root`
@@ -25,6 +26,7 @@ from typing import Any, Mapping, Optional, Tuple, Union
 from .envelope import Envelope
 from .names import Actor, Outcome, SittingStatus
 from .sitting_plan import SittingPlan
+from .sitting_state import SittingState
 
 _FOR = {"stored_name": "for"}
 
@@ -122,7 +124,9 @@ class SittingRecord:
     done", in its box's record fields; `amendments` the later additions, each dated. `closed_turn` is the id of the turn
     that closed it (empty when no turn did: the day's end), since the evidence that turn writes after its close is
     still the sitting's when a later amendment judges it again. `plan` is what the coach meant to do in it, None for a
-    sitting nobody planned: of a box that keeps no plan, opened by code, reported afterwards, or older than plans."""
+    sitting nobody planned: of a box that keeps no plan, opened by code, reported afterwards, or older than plans.
+    `state` is how the plan's parts stand, as the coach last said it: it may come after the close, which is not judged
+    again for it."""
 
     envelope: Envelope
     box: str
@@ -140,6 +144,7 @@ class SittingRecord:
     amendments: Tuple[Amendment, ...] = ()
     closed_turn: str = ""
     plan: Optional[SittingPlan] = None
+    state: Optional[SittingState] = None
 
 
 @dataclass(frozen=True)

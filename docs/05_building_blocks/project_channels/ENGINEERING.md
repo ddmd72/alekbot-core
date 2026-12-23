@@ -1820,8 +1820,8 @@ host call site (the first six since P8):
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
   failure there is logged.
-- **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; no type
-  declares one yet). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
+- **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; the
+  coaching kernel declares one, `sitting_state`, for a type whose sittings have a plan, and none is registered yet). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
   kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
   object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
   required and never empty, in the response schema after the note's keys, and in a system-prompt block after the

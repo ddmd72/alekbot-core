@@ -16,6 +16,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
 | a second opener the same day | the open record, fed: no second one, whoever comes first; its plan stays, and one with none takes the plan sent for its own line | stays | same |
 | the plan of the sitting changed (`sitting_plan.py`) | the change put under its plan, which came with the opening when the box asks for one | stays | same |
+| how the plan's parts stand is said (`sitting_state.py`) | the state put on its record, or on that of one closed already: nothing is judged again | stays | same |
 | record (evidence) | nothing is written in it; the evidence of its day is its own up to its close, but for what a sitting of the box closed before its opening that day had taken; and that of the turns that open, close and amend it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
 | the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
@@ -333,7 +334,8 @@ def _open_of(sittings: Iterable[SittingRecord], box: Box) -> Optional[SittingRec
     return next((s for s in sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
 
 
-def toward(line: SittingLine, box: Box, day: date, earlier: Tuple[SittingRecord, ...], read: SittingRead) -> SittingView:
+def toward(line: Union[SittingLine, str], box: Box, day: date, earlier: Tuple[SittingRecord, ...],
+           read: SittingRead) -> SittingView:
     """What counts toward `line` on `day`, over the sittings `earlier` that count (`counted`) and everything written so
     far: theirs, and that of the box's open sitting. With none open, nothing of the day is counted yet (`loose`)."""
     now = _open_of(read.sittings, box)

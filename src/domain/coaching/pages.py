@@ -5,7 +5,8 @@ read. Pure: stdlib and domain.
   summary, rendered by `summary.py`), `for-client.md` (plain words: their givens, goals, situations and what they can
   do now, the type's beliefs without standings; never engagement, notes, standings or the agenda), `about.md` (givens
   and direction), `programme.md` (phase, bound for, plans and unit in force, attempts, results, open triggers, breaks
-  with their return marks), `sittings/<yyyy-mm>.md` (a sitting's plan with it), `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
+  with their return marks), `sittings/<yyyy-mm>.md` (with a sitting's plan and how its parts stood),
+  `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
   month), and `plans/<kind>-<for>-v<n>.md`, one page per plan version (a version counts per kind and `for`, so the
   name carries both; P14): the version's record, whether it is in force (and under check), its prose, its outline line
   by line, and the findings of its plan check with the coach's answer to each.
@@ -50,6 +51,7 @@ from .names import UNCHECKED, UNDER_CHECK
 from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
 from .references import cited_ids
 from .sitting_plan import plan_words
+from .sitting_state import state_line
 from .value_words import clock_words, value_words
 
 WRAP = 1000                     # characters of text per physical line, under the view's 2,000-character cut
@@ -113,7 +115,8 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False,
         parts += [f"outcome {record.outcome.value}", f"closed by {record.closed_by}"] if record.outcome else []
         if record.plan is not None:
             parts += [f"plan of {clock_words(record.plan.at, zone)}",
-                      *plan_words(record.plan, str, lambda at: clock_words(at, zone))]
+                      *plan_words(record.plan, str, lambda at: clock_words(at, zone)),
+                      state_line(record.plan, record.state)]
         parts += [f"record: {_fields(record.record)}"] if record.record else []
         parts += [f"amended {a.on.isoformat()}: {_fields(a.record)}" for a in record.amendments]
     elif isinstance(record, PlanRecord):

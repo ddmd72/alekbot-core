@@ -74,6 +74,14 @@ opens: a reason and up to eight parts. It then stands whole in the summary under
 with whatever the coach changed on the way, so a later reply sees what was decided at the start and nobody has to
 remember it. It binds nobody: the order stays free, and the plan can change. No type asks for it yet.
 
+A plan does not say what became of it. So with every answer the coach also says how each part stands: not reached, in
+work, or finished, and then whether the client did it alone, with help, or it did not come right. The client never sees
+this. Code keeps it with the sitting and shows it under the next message, next to what was answered and what still has no
+answer. If one reply forgets it, the last known state stays, the next message says so, and the next reply puts it right.
+A part called finished with no answer on record is shown as just that: code points at the gap and changes nothing. After
+the sitting closes, one line remains: how many parts were finished, and what the others came to. If the state cannot be
+stored for a moment, the client gets the answer all the same.
+
 ## Why the boundary is where it is
 
 The Learning proof of concept showed what a tutor needs, but its code is woven into general files: the general project

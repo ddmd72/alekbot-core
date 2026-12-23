@@ -637,6 +637,7 @@ field:sitting plan
 field:sitting record
 field:sitting recorded_on
 field:sitting seq
+field:sitting state
 field:sitting status
 field:sitting.amendment actor
 field:sitting.amendment at

@@ -4,7 +4,7 @@
 **Date:** 2026-12-23
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 17, the answer keys of a type)
-User guide: none — no project type declares a key yet, and a key's value is never shown to the owner
+User guide: none — a key's value is never shown to the owner
 
 ## Decision
 
@@ -30,6 +30,9 @@ same purpose is a call it may leave out.
   template, so on that provider the answer form that comes later in the prompt does not list the key. A type that
   declares one therefore also names it in its own per-turn text, and the misses on that provider are measured before
   anything relies on the value.
+- **The first one** is the coaching kernel's `sitting_state` (`src/domain/coaching/sitting_state.py`), for every type whose
+  sittings have a plan; no such type is registered yet. Its misses are counted by the run line's `state`
+  (`docs/07_deployment/LOGGING.md`).
 - **Without a key nothing changes.** The schema is the same constant, no block is added, `prefix_key` is the same.
 - **Told at the run's end.** `RunEnd.answer(name)` gives an outcome and, when given, the value: `GIVEN`, `MISSING` (a
   reply without it), `NO_REPLY` (the run ended silently, failed, only dispatched work, or its provider was changed for a

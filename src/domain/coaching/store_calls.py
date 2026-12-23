@@ -45,6 +45,7 @@ from .projection import DocName, ProjectionDoc
 from .records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord,
                       ProgrammeRoot, ReturnMark, SittingRecord, ValueRecord)
 from .sitting_plan import plan_problem
+from .sitting_state import state_problem
 
 CoachingRecord = Union[ValueRecord, EvidenceRecord, NoteRecord, PlanRecord, SittingRecord, PlanFinding, PackCopy,
                        EpochRecord, DayClaim, ReturnMark, ContactIn]
@@ -223,7 +224,8 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
     """Why `new` may not replace `old`, or None (§5.2.7): a new sitting is open with nothing closed; a stored one keeps
     what it was opened with, closes once (`open` → `closed`, with its close fields), never reopens, and afterwards
     only gains amendments (each earlier one kept as it was) and the record fields they bring. Its plan stays as first
-    written and gains changes only while the sitting is open (`sitting_plan.plan_problem`)."""
+    written and gains changes only while the sitting is open (`sitting_plan.plan_problem`). How the plan's parts stand
+    may be said after the close too, and then nothing else changes (`sitting_state.state_problem`)."""
     if old is None:
         if new.status is not SittingStatus.OPEN or new.closed_at or new.closed_by or new.outcome or new.amendments:
             return "a sitting is opened open, with nothing closed or amended"
@@ -236,11 +238,16 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
     planned = plan_problem(old.plan, new.plan, new.status is SittingStatus.OPEN)
     if planned:
         return planned
+    stated = state_problem(old.state, new.state)
+    if stated:
+        return stated
     if old.status is SittingStatus.CLOSED:
         if new.status is not SittingStatus.CLOSED:
             return "a closed sitting never reopens"
         if any(getattr(new, name) != getattr(old, name) for name in _KEPT_AFTER_CLOSE):
             return "a closed sitting keeps its close"
+        if new.state != old.state and replace(new, state=old.state) == old:
+            return None
         if new.amendments[:len(old.amendments)] != old.amendments or len(new.amendments) <= len(old.amendments):
             return "a closed sitting changes only by an added amendment"
         return None
