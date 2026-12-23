@@ -106,7 +106,7 @@ async def test_an_answer_of_a_day_no_sitting_took_is_that_of_the_sitting_opened_
     await world.evening("left")
     world.clock.day(1)
     await world.side("right", days=1)
-    assert await world.says(1) == {"right": "left, right"}
+    assert await world.says(1) == {"right": "left", LOOSE: "right"}
     await world.open(days=1)
     assert await world.says(1) == {"right today": "right", "right on an earlier day": "left"}
     assert _lacks(await world.close(YES, days=1)) == ("done", ())
