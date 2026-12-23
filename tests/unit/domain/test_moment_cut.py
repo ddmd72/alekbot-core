@@ -263,9 +263,9 @@ def test_no_shipped_general_card_reaches_a_learning_contour():
 
 
 @pytest.mark.parametrize("tag", [
-    "language-switched_by_owner-message_for_learning",
-    "contact-avoided_by_owner-message_for_learning",
-    "method-change-asked_by_owner-message_for_learning",
+    "they-switched-language_by_owner-message_for_learning",
+    "avoids-people_by_owner-message_for_learning",
+    "wants-another-method_by_owner-message_for_learning",
 ])
 def test_a_shipped_learner_message_card_reaches_every_learning_stage_and_no_goal_or_area(tag):
     from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
@@ -280,16 +280,16 @@ def test_a_shipped_learner_message_card_reaches_every_learning_stage_and_no_goal
     assert not [c for c in cut(playbook, "moments", stages, "code-signal") if c.moment.tag == tag]
 
 
-def test_the_shipped_topic_asked_card_reaches_a_learning_contour_only_on_the_learners_message():
+def test_the_shipped_card_for_a_word_from_life_reaches_a_learning_contour_only_on_the_learners_message():
     from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     playbook = load_moment_playbook(files)
-    tag = "topic-asked_by_owner-message_for_learning"
+    tag = "word-from-life_by_owner-message_for_learning"
     reached = {c.contour.path[-1] for c in cut(playbook, "moments", (WORDS_STAGE, HOUSEHOLD, SHED), "owner-message")
                if c.moment.tag == tag}
     assert reached == {"Vokabeln"}
     assert not [c for c in cut(playbook, "moments", (WORDS_STAGE,), "code-signal") if c.moment.tag == tag]
     card = next(m for m in playbook.tables["moments"] if m.tag == tag)
     assert chain_item(next(c for c in cut(playbook, "moments", (WORDS_STAGE,), "owner-message") if c.moment.tag == tag),
-                      "owner-message").fits_when.startswith("the learner's message names an area of everyday life")
+                      "owner-message").fits_when.startswith("The learner brings a single word, phrase or sign")
     assert card.name.input.values == {"owner-message"}

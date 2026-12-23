@@ -136,3 +136,39 @@ def test_the_bot_text_drops_only_the_rank_line():
     assert bot_text(_RANKED) == "When: the roofing felt arrived\n\nCheck the felt against the order.\n"
     plain = "When: the felt arrived\n\nRank: kept as text\n"
     assert bot_text(plain) == plain and bot_text("When: x") == "When: x"
+
+
+# -- the `List:` line: the list a card is chosen in, never the bot's -----------------------------------------------------
+
+from src.domain.moment_playbook import MOMENT_LISTS  # noqa: E402
+
+_LISTED = "When: the learner tells news\nRank: the message tells news of theirs\nList: learner\n\nIt can carry the talk.\n"
+
+
+def test_a_list_line_after_the_rank_line_is_the_cards_list_and_never_the_bots():
+    (moment,) = load_moment_playbook({"moments/tells-news.md": _LISTED}).tables["moments"]
+    assert (moment.card_list, moment.rank, moment.text) == (
+        "learner", "the message tells news of theirs", "It can carry the talk.\n")
+    assert bot_text(_LISTED) == "When: the learner tells news\n\nIt can carry the talk.\n"
+    bare = _LISTED.replace("Rank: the message tells news of theirs\n", "")
+    (moment,) = load_moment_playbook({"moments/tells-news.md": bare}).tables["moments"]
+    assert (moment.card_list, moment.rank) == ("learner", None) and bot_text(bare) == bot_text(_LISTED)
+
+
+@pytest.mark.parametrize("text, reason", [
+    (_LISTED.replace("List: learner", "List: homework"), "'homework' is not a card list (learner, answer, tutor)"),
+    (_LISTED.replace("List: learner", "List: Learner"), "'Learner' is not a card list"),
+    ("When: x\nList: tutor\nRank: y\n\nbody", "a moment file starts with"),      # the Rank line comes first
+    ("When: x\nRank: y\nList: \n\nbody", "a moment file starts with"),           # an empty List line
+    ("When: x\nRank: y\nList: tutor\nbody", "a moment file starts with"),        # no blank line after it
+])
+def test_an_unknown_or_misplaced_list_line_refuses_the_tree(text, reason):
+    assert MOMENT_LISTS == ("learner", "answer", "tutor")
+    with pytest.raises(PlaybookError, match=re.escape("moments/tells-news.md: ")) as refused:
+        load_moment_playbook({"moments/tells-news.md": text})
+    assert reason in str(refused.value)
+
+
+def test_an_event_card_has_no_list_line():
+    with pytest.raises(PlaybookError, match=re.escape("the unranked 'events' table has no 'List:' line")):
+        load_moment_playbook({"events/worker-result.md": "When: x\nList: tutor\n\nbody"})

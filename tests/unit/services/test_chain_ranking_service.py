@@ -255,8 +255,8 @@ async def test_the_state_lines_are_the_section_after_the_signals_and_role_names_
     assert [s.title for s in request.context][-3:] == [PROJECT_STATE_TITLE, CODE_SIGNALS_TITLE, LEARNING_STATE_TITLE]
     assert _sections(request)[LEARNING_STATE_TITLE] == "\n".join(_STATE_LINES)
     assert request.context[0].text.count(f"`{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, "
-                                         "read by code, with the tutor's own note on its last reply, when one is stored; newer than "
-                                         f"`{PROJECT_STATE_TITLE}`; background, like the history.") == 1
+                                         f"read by code; newer than `{PROJECT_STATE_TITLE}`; background, like the "
+                                         "history.") == 1
 
 
 async def test_a_run_without_state_lines_has_no_section_and_an_unchanged_role_text():
@@ -286,5 +286,62 @@ async def test_the_role_sentence_without_a_project_state_does_not_name_the_state
         user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=(),
         pieces=[owner_text_input("Shall we go on?")], learning_state=_STATE_LINES)
     role = ranker.calls[0][2].context[0].text
-    assert f"`{LEARNING_STATE_TITLE}` is where the learning stands" in role
-    assert "when one is stored; background, like the history." in role and f"newer than `{PROJECT_STATE_TITLE}`" not in role
+    assert role.count(f"`{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code; "
+                      "background, like the history.") == 1
+    assert f"newer than `{PROJECT_STATE_TITLE}`" not in role
+
+
+# -- the cards that name a list: one call, the best card of each list -------------------------------------------------
+
+from src.domain.chain_selection import ListCutoff  # noqa: E402
+
+_LISTED_FILES = {
+    f"moments/{name}_by_owner-message_for_learning.md": f"When: {name}\nRank: rank {name}\nList: {card_list}\n\nText."
+    for name, card_list in (("tells-news", "learner"), ("tired", "learner"), ("half-right", "answer"),
+                            ("talks-much", "tutor"))}
+_LISTS = ListCutoff(Cutoff(2, 0.5, 1, top_min=0.70), 3)
+_POINT_LISTS = ListCutoff(Cutoff(2, 1.0, 1), 3)
+
+
+def _listed(name: str) -> tuple[str, str]:
+    return ("moments", f"c0:{name}_by_owner-message_for_learning")
+
+
+def _listed_service(ranker, **kw):
+    return ChainRankingService(ranker, load_moment_playbook(_LISTED_FILES), Cutoff(2, 0.5, 3, 0.70, (0.10, 0.05)),
+                               **{"list_cutoff": _LISTS, **kw})
+
+
+async def _tags(service):
+    selection = await service.rank_run_start(user_id="user-12345678", account_id="acc", contours=(_LEARNING,),
+                                             purposes={}, history=(), pieces=[owner_text_input("Shall we go on?")])
+    return [c.moment.name.moment for c in selection.chains]
+
+
+async def test_one_call_ranks_every_list_and_each_gives_its_best_card():
+    ranker = FakeRanker({_listed("tells-news"): Judgement((0.0, 0.05, 0.95, 0.0)), _listed("tired"): _TOP,
+                         _listed("half-right"): Judgement((0.0, 0.28, 0.72, 0.0)),
+                         _listed("talks-much"): Judgement((0.0, 0.40, 0.60, 0.0))})
+    assert await _tags(_listed_service(ranker)) == ["tired", "half-right"]
+    [(_, _, request)] = ranker.calls
+    [table] = request.tables
+    assert len(table.items) == 4 and "learner" not in repr(table)         # the ranker is not told of the lists
+
+
+async def test_the_fallback_gives_the_best_card_of_each_list_at_a_full_point():
+    points = FakeRanker({_listed("tells-news"): Judgement((0.0, 0.0, 1.0, 0.0)),
+                         _listed("tired"): Judgement((0.0, 0.0, 0.5, 0.5)),           # point 2.5
+                         _listed("half-right"): Judgement((0.0, 0.1, 0.9, 0.0)),      # point 1.9
+                         _listed("talks-much"): Judgement((0.0, 0.0, 1.0, 0.0))})
+    service = _listed_service(FakeRanker(fail=True), fallback=points, fallback_cutoff=Cutoff(2, 1.0, 5),
+                              fallback_list_cutoff=_POINT_LISTS)
+    assert await _tags(service) == ["tired", "talks-much"]
+
+
+@pytest.mark.parametrize("kw, reason", [
+    ({"list_cutoff": None}, "needs a list_cutoff"),
+    ({"fallback": FakeRanker(), "fallback_cutoff": Cutoff(2, 1.0, 5)}, "needs its own fallback_list_cutoff"),
+])
+def test_listed_cards_without_their_own_cutoff_refuse_the_service(kw, reason):
+    with pytest.raises(ValueError, match=reason):
+        _listed_service(FakeRanker(), **kw)

@@ -53,6 +53,11 @@ other long piece of work, and the project's files stay the working memory the fo
 learning module that any project can attach for spaced review: that module stays as it is. And it is not a store of
 the client's life: it keeps the programme's own records, which are never erased.
 
+A tutor also needs judgement in the moment. For that Learning has short hints, written from what experienced tutors know:
+about the learner, about the answer just given, and about the tutor's own work. On each message a quick pass picks the
+ones that clearly fit, at most one of each kind and often none, and the tutor weighs them against the talk. They are never
+a list of steps to carry out, and they are shown for that one reply only.
+
 ## What the coach always has in front of it
 
 Two things are too important to be left on a page the coach has to think of opening. The plan of the unit under way
@@ -112,6 +117,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - The design: [COACHING_PLATFORM_RFC.md](../../10_rfcs/COACHING_PLATFORM_RFC.md) (§0 in plain words, §4.1 where every
   piece lives, §7 the enforcement tests, §13 the build plan).
 - The decisions D1–D7: [coaching_platform_no_dual_mode.md](../../04_solution_strategy/decisions/coaching_platform_no_dual_mode.md).
+- How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).
 - The Learning type's code, what lives where: [its engineering map](../coaching_learning/ENGINEERING.md).
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,
   `tests/unit/architecture/test_arch_coaching_no_type_literal.py`, `tests/unit/architecture/test_arch_no_import_cycles.py`;

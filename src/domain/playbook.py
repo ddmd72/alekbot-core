@@ -344,11 +344,14 @@ class PlaybookTrace:
     subprojects: Tuple[Subproject, ...] = ()
     child_states: Dict[str, str] = field(default_factory=dict, repr=False)
     card_parts: Dict[str, List[Tuple[str, ...]]] = field(default_factory=dict)
+    # The list of each card ranked at run start that names one (moment path -> `Moment.card_list`): their block has an
+    # introduction of its own (`moment_pointer.TUTOR_HINTS_ORDER`).
+    card_lists: Dict[str, str] = field(default_factory=dict)
     # The code signals pending when the run started (`code_signal`; `begin(signals=...)`): every ranker call of the
     # run reads them, and a placed signal card carries its kind's facts. `signals` lists their kinds for the trace.
     code_signals: Tuple["CodeSignal", ...] = field(default=(), repr=False)
     # The state lines handed in at the run's start (`begin(learning_state=...)`): every ranker call of the run reads them
-    # as the `LEARNING STATE` section. Empty: no state block this run; no caller renders one since the Learning state
-    # block was deleted (COACHING_PLATFORM_RFC §6.3 P5b1).
+    # as the `LEARNING STATE` section. Smart hands in hook 1's summary of a run with a coaching programme; empty for every
+    # other run.
     learning_state: Tuple[str, ...] = field(default=(), repr=False)
     signals: List[str] = field(default_factory=list)

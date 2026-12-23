@@ -98,3 +98,39 @@ def test_the_rank_cut_orders_files_by_mass_not_by_expected_grade():
 def test_a_rank_cut_needs_a_gap_for_every_file_after_the_first():
     with pytest.raises(ValueError, match="max_moments=3 needs 2 gaps"):
         Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10,))
+
+
+# -- the cards that name a list: the best of each list, on its own ------------------------------------------------------
+
+from src.domain.chain_selection import ListCutoff  # noqa: E402
+
+LISTS = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3)
+LESSONS = Contour(("Lessons",), ContourType.LEARNING, "learning-words")
+_LISTED = {"news": "learner", "tired": "learner", "half-right": "answer", "wrong-word": "answer", "talks-much": "tutor",
+           "plain": None, "plainer": None}
+LISTED_CHAINS = {c.moment.name.moment: c for c in cut(load_moment_playbook({
+    f"moments/{name}_for_learning.md": f"When: {name}\n" + (f"List: {card_list}\n" if card_list else "") + "\nText."
+    for name, card_list in _LISTED.items()}), "moments", (LESSONS,), "owner-message")}
+
+
+@pytest.mark.parametrize("masses, kept", [
+    ({"news": 0.95, "tired": 0.94, "half-right": 0.72, "talks-much": 0.71}, ["news", "half-right", "talks-much"]),
+    ({"news": 0.95, "half-right": 0.69, "wrong-word": 0.66}, ["news"]),              # below 0.70 a list gives nothing
+    ({"half-right": 0.70}, ["half-right"]),                                          # the bar met exactly
+    ({"news": 0.60, "half-right": 0.60, "talks-much": 0.60}, []),
+    # A card without a list competes for the same three places, by its own judgement.
+    ({"news": 0.90, "plain": 0.80, "half-right": 0.75, "talks-much": 0.71}, ["news", "plain", "half-right"]),
+    ({"news": 0.90, "plain": 0.80, "plainer": 0.75}, ["news", "plain", "plainer"]),  # and keeps its rule among its own
+    ({"news": 0.90, "plain": 0.80, "plainer": 0.65}, ["news", "plain"]),
+])
+def test_each_list_gives_its_best_card_and_never_more_than_three_in_all(masses, kept):
+    ranked = [RankedChain(LISTED_CHAINS[name], 2.0, "k", mass) for name, mass in masses.items()]
+    got = merge_ranked([ranked], RANK_CUT, LISTS)
+    assert [c.moment.name.moment for c in got.chains] == kept
+
+
+@pytest.mark.parametrize("masses", [(0.95, 0.79, 0.77), (0.77, 0.73, 0.69), (0.65, 0.64), (0.90, 0.89, 0.88, 0.87)])
+def test_a_ranking_without_a_listed_card_is_the_ordinary_cut(masses):
+    assert merge_ranked([_files(masses)], RANK_CUT, LISTS) == merge_ranked([_files(masses)], RANK_CUT)
+    five = Cutoff(outcome=2, min_mass=0.5, max_moments=5)      # the lists' limit of three is not the ordinary rule's
+    assert len(merge_ranked([_files((0.9, 0.8, 0.7, 0.6))], five, LISTS).paths) == 4

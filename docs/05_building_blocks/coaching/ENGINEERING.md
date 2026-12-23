@@ -295,10 +295,15 @@ short pause. P21 takes the line over.
 `coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
 step at work.
 
-Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards and the return gap (a ranked card
-carries no fact text; P19, P21), the
-sentence that a grep of the project folder never searches `client/` (P17). The plans pages, `uncited_conclusion` at
-write time and the reference forms `attribute:key`, `sitting:today` are P14's (below).
+**The summary has a second reader.** Smart hands `RunStart.summary`, without the lines on an older project block, to the
+playbook pilot, whose ranker reads it as where the course stands when it chooses the run's hints
+(`project_channels/ENGINEERING.md` § 16, "Learning's hints"); a run that hook 1 gave no `programme` has none.
+
+Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards raised by a fact code
+counts, which go to the pilot's ranking through `RunStart.cards` and never into the summary, and the return gap (a
+ranked card carries no fact text; P19, P21), the sentence that a grep of the project folder never searches `client/`
+(P17). The plans pages, `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` are
+P14's (below).
 
 ## The engine (P13)
 

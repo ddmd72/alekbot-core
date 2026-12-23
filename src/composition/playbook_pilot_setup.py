@@ -20,7 +20,7 @@ from ..adapters.filesystem_playbook_loader import PLAYBOOK_PACKAGE_ROOT, load_pl
 from ..agents.agent_runtime import AgentRuntime
 from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, PlaybookSelectorAgent
 from ..domain.agent import AgentConfig
-from ..domain.chain_selection import Cutoff
+from ..domain.chain_selection import Cutoff, ListCutoff
 from ..domain.code_signal import SignalCards
 from ..domain.coaching_types.learning.learning_signal import SIGNAL_CARDS
 from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
@@ -52,6 +52,12 @@ from .project_setup import project_skill_source
 _TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
 # The in-run cutoff, for a tool result's ranking (the same values as the turn start's), applied per call.
 _IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
+# The cards that name a list (Learning's own; owner, 2026-12-23): the best card of each list, kept when its judgement
+# puts at least 0.70 on grade 2 and above, on its own and not against the other lists; never more than 3 hints in all,
+# a card without a list included. One cutoff for run start and in a run.
+_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3)
+# Its fallback twin: a point has no share to compare, so the best card of each list at point 2.0 or more.
+_FALLBACK_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3)
 _RANKER_TIMEOUT_S = 10.0
 # The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
 # is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5). Its kept chains all have mass 1.0, so the owner's rank cut
@@ -152,14 +158,15 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             logger.warning("[PlaybookPilot] chain ranking has no fallback engine (no Anthropic key): "
                            "a failed ranking places nothing")
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
-                                          signal_cards=signal_cards)
+                                          signal_cards=signal_cards, list_cutoff=_LIST_CUTOFF)
         else:
             fallback = LlmRanker(fallback_llm, tier=_FALLBACK_TIER, thinking=_FALLBACK_THINKING,
                                  max_tokens=_FALLBACK_MAX_TOKENS, timeout_s=_FALLBACK_TIMEOUT_S,
                                  provider=_FALLBACK_PROVIDER, prompt_content_store=container.prompt_content_store)
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
-                                          fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF, signal_cards=signal_cards)
+                                          fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF, signal_cards=signal_cards,
+                                          list_cutoff=_LIST_CUTOFF, fallback_list_cutoff=_FALLBACK_LIST_CUTOFF)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,

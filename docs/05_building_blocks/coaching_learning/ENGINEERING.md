@@ -246,8 +246,17 @@ code). The kernel's common text is held by `tests/unit/coaching/test_coaching_co
 through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the
 store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 
+**The hints, `src/skills/playbook_moments/moments/*_by_owner-message_for_learning.md`.** 162 short texts on what tutors
+know about a moment of a course, in three lists (`List: learner | answer | tutor`), chosen by the ranker on the learner's
+message and shown to the tutor for that run only. They are files of the host's moment tree, not of this package: the name's
+`_for_learning` keeps them to this type. How they are ranked, cut and introduced:
+[project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The one other card of the type is the
+leech's (`word-leech_by_code-signal_for_learning.md`), raised by a fact code counts.
+
 ## Invariants and traps
 
+- **A hint suggests, a step text rules.** A hint names no file, tool, skill or step, so it cannot contradict where the
+  course stands; a procedure belongs in a step text or a box's skill, never in a hint.
 - **What a skill's evidence may come from** is declared per kind in `vocabulary.yaml` (`sources_by`, P16d): speaking only as a
   quote of a call's text, writing only from the learner's typed turns, reading and listening from either. Every kind with
   a `skill` also takes typed turns alone (`modalities`): a spoken chat turn is a request, never evidence. Whether the
