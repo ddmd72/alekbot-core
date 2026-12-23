@@ -16,7 +16,8 @@ from .extension.pack import PackContent, PackRecords, PackSpec
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepsSpec, StepUse,
                               TypeStep, TypeStepKind)
-from .extension.views import FeedRender, Page, PageExtra, PageRead, PageSource, SummarySection, Views
+from .extension.views import (FeedRender, Page, PageExtra, PageRead, PageSource, PromptSection, PromptView,
+                              SummarySection, Views)
 from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind, FieldSpec, KeyKind, Layer,
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
@@ -39,6 +40,7 @@ __all__ = [
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef",
+    "PromptSection", "PromptView",
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "StandingScheme",
     "StepUse", "StepsSpec",
