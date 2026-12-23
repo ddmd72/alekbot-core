@@ -6,7 +6,7 @@ The harness is the reason for the file: what a later request holds is decided by
 handler (the answer's text) and the history reader together, so no one of them can be asked alone."""
 import json
 from collections import deque
-from typing import Any, AsyncIterator, List
+from typing import Any, AsyncIterator, List, Sequence
 
 import pytest
 
@@ -63,13 +63,14 @@ class _Chat:
                                               thinking_effort="high"), mode="goal-shaping"))
         assert made.done, made.reply
 
-    async def say(self, message: str, *rounds: LLMResponse) -> List[LLMRequest]:
-        """One message of the owner, answered by `rounds` and a reply; the requests the turn sent."""
+    async def say(self, message: str, *rounds: LLMResponse, beside: Sequence[Any] = ()) -> List[LLMRequest]:
+        """One message of the owner, answered by `rounds` and a reply, sent in one round with the calls `beside` it;
+        the requests the turn sent."""
         self.sent += 1
         self.requests.clear()
         reply = json.dumps({"full_response": f"Reply {self.sent}.", "response_summary": f"Reply {self.sent}.",
                             "rich_content": None, "link_list": []})
-        self.script.extend([*rounds, tools(("deliver_response", {"response": reply}))])
+        self.script.extend([*rounds, tools(*beside, ("deliver_response", {"response": reply}))])
         channel = ChatChannel("slack", ROOM)
         await self.app.slack_adapter.conversation_handler.handle_message(MessageContext(
             text=message, session_id=f"{USER_ID}:{ROOM}", user_id=USER_ID, account_id=ACCOUNT_ID, language="en",
@@ -151,8 +152,11 @@ async def test_an_ordinary_chat_holds_it_once_in_the_answers_full_text_until_the
 REPORT = "Felt laid in two layers keeps a shed roof dry."
 
 
+SEARCH = ("delegate_to_specialist", {"intent": "search_web", "query": 'shed roof "felt" layers'})
+
+
 def _search() -> LLMResponse:
-    return tools(("delegate_to_specialist", {"intent": "search_web", "query": 'shed roof "felt" layers'}))
+    return tools(SEARCH)
 
 
 def _web_answers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -189,6 +193,19 @@ async def test_a_project_conversation_holds_a_web_report_once_through_later_turn
     [kept] = await chat.say("Good morning")
 
     assert [_reports(r) for r in (second, folding, kept)] == [1, 1, 1]
+
+
+@pytest.mark.slow
+async def test_a_web_report_found_beside_the_reply_reaches_the_next_request_once(chat: _Chat, monkeypatch):
+    """The turn ends with that round, so no request of its own ever showed the report: the stored turn is its only home."""
+    _web_answers(monkeypatch)
+    await chat.seed_prompts("websearch")
+    await chat.open_project()
+    [only] = await chat.say("How is a shed roof kept dry?", beside=[SEARCH])
+
+    [second] = await chat.say("And who checks the roof?")
+
+    assert (_reports(only), _reports(second)) == (0, 1)
 
 
 @pytest.mark.slow

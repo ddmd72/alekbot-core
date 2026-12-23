@@ -6,6 +6,7 @@ The harness is the reason for the file: a provider either re-sends the turn as t
 answer) or replays the run's native items in place of that text, so only the converted request can be counted."""
 import json
 from typing import Any, List
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -18,8 +19,9 @@ from src.domain.llm import LLMResponse, Message, MessagePart, NativeItems, ToolC
 from src.domain.project_tool_activity import render_tool_activity
 from src.domain.project_turn_keys import NATIVE_ITEMS_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY
 from src.domain.skill import SKILL_CONTEXT_KEY
+from tests.unit.handlers import test_conversation_handler_project_mode as project_mode
 from tests.unit.handlers.test_conversation_handler_project_mode import (
-    ANSWER, OWNER, SLUG, Channel, World, turn_context,
+    ANSWER, OWNER, SLUG, Channel, World, _LateChannel, turn_context,
 )
 
 NATIVE_MODEL, TEXT_MODEL = "gpt-6.2-sol", "gpt-6.1-sol"
@@ -92,3 +94,39 @@ async def test_each_tool_text_stands_once_in_what_a_provider_receives_of_a_past_
 
     counts = {part: sent.count(part) for part in (BODY, REPORT, LABEL_START, ANSWER)}
     assert counts == dict.fromkeys(counts, 1)
+
+
+async def test_a_long_turns_late_answer_holds_no_second_copy_either():
+    world = World()
+    await world.bind()
+    world.response.metadata.update({TOOL_ACTIVITY_METADATA_KEY: render_tool_activity(_run()), **CONTEXTS})
+    project_mode.TestLongTurnLateAnswer._long_turns(world, world.response)
+
+    await world.handler.handle_message(turn_context("check the shed", turn_id="slack:E1", event_time=100.1),
+                                       _LateChannel())
+
+    [turn] = await world.turns()
+    assert turn.answer == ANSWER
+    assert [turn.prompt_text.count(part) for part in (BODY, REPORT, LABEL)] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("late", [False, True])
+async def test_a_chat_that_keeps_no_activity_stores_every_block_whatever_the_run_returned(late):
+    """An ordinary chat stores the answer's text alone, so a block left out of it because of an activity nobody
+    stores would be lost."""
+    world = World()                                             # the channel is bound to no project
+    store = world.factory.get_session_store.return_value
+    store.append_messages_batch = AsyncMock()
+    world.response.metadata.update({TOOL_ACTIVITY_METADATA_KEY: render_tool_activity(_run()), **CONTEXTS})
+    if late:
+        project_mode.TestLongTurnLateAnswer._long_turns(world, world.response)
+        world.handler._long_turns._sessions = store
+
+    await world.handler.handle_message(turn_context("check the shed", turn_id="slack:E1", event_time=100.1),
+                                       _LateChannel() if late else Channel())
+
+    call = store.append_messages_batch.await_args
+    [_, model] = call.kwargs["messages"] if "messages" in call.kwargs else call.args[1]
+    web, files = (json.dumps({key: CONTEXTS[key]}, ensure_ascii=False, separators=(",", ":"))
+                  for key in ("web_search_context", EMAIL_FILE_CONTEXT_KEY))
+    assert model.parts[0].full_text == f"{ANSWER}\n\n{web}\n\n{files}\n\n{SKILL}"
