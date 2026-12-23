@@ -53,3 +53,14 @@ def test_only_the_web_service_gets_the_live_text_lag(monkeypatch):
     phone, web = _boot(monkeypatch)
     assert web["call_options"].live_text_lag_ms == 120
     assert phone["call_options"].live_text_lag_ms == 0
+
+
+@pytest.mark.parametrize("value,on", [(None, False), ("", False), ("off", False), ("true", False), ("on", True), (" ON ", True)])
+def test_only_the_web_service_gets_the_listening_tools_and_only_when_switched_on(monkeypatch, value, on):
+    if value is None:
+        monkeypatch.delenv("VOICE_LISTENING_TOOLS", raising=False)
+    else:
+        monkeypatch.setenv("VOICE_LISTENING_TOOLS", value)
+    phone, web = _boot(monkeypatch)
+    assert web["call_options"].listening_tools is on
+    assert phone["call_options"].listening_tools is False

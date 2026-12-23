@@ -444,3 +444,116 @@ def test_with_the_switch_on_a_note_is_shown_as_its_own_line():
     out = run_node(script + 'send(line("l1", "lelik", "set", "note one", { kind: "note" }));\n'
                    + _out(cls="lineEls().map((el) => el.className)", shown="lineEls().map((el) => el.textContent)"))
     assert out == {"cls": ["text-line lelik note"], "shown": ["note one"]}
+
+
+# ---------------------------------------------------------------- closed listening texts (tutor page, RFC §4.12)
+
+_CLOSED = """
+function closedText(id, state) { return { v: 1, seq: ++seqCounter, type: "closed_text", line: id, state }; }
+send(line("l1", "lelik", "append", "Escucha."));
+send(closedText("l2", "reading"));
+"""
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_locale_has_the_closed_text_keys(lang):
+    for key in ("text.listen", "text.closed", "text.closed_note", "text.opened"):
+        assert f'"{key}":' in dictionary(lang)
+
+
+@needs_node
+def test_a_closed_text_is_a_mark_that_the_first_words_of_its_line_replace():
+    out = _run(_CLOSED + """
+const reading = [lineEls()[1].className, lineEls()[1].textContent];
+send(closedText("l2", "read"));
+send(line("l3", "lelik", "append", "¿A qué hora sale el tren?"));
+const read = lineEls().map((el) => [el.className, el.textContent]);
+send(line("l2", "lelik", "append", "El tren sale a las ocho."));
+send(endLine("l2", "done"));
+send(closedText("l2", "read"));
+""" + _out(reading="reading", read="read", opened="lineEls().map((el) => [el.className, el.textContent])"), mode="tutor")
+    assert out["reading"] == ["text-line lelik closed reading", "text.listentext.closed_note"]
+    assert out["read"] == [["text-line lelik", "Escucha."],
+                           ["text-line lelik closed read", "text.closedtext.closed_note"],
+                           ["text-line lelik", "¿A qué hora sale el tren?"]]
+    # An open text is never closed again by a late frame.
+    assert out["opened"][1] == ["text-line lelik", "El tren sale a las ocho."]
+
+
+@needs_node
+def test_a_snapshot_brings_the_marks_and_a_later_one_the_opened_text():
+    out = _run("""
+send(Object.assign(snapshot([{ line: "l1", who: "lelik", text: "Escucha." }]), { closed_texts: [
+  { line: "l2", state: "read" }, { line: "x", state: "read" }, { line: "l3", state: "other" }, null] }));
+const marks = lineEls().map((el) => el.className);
+send(snapshot([{ line: "l2", who: "lelik", text: "El tren sale a las ocho.", status: "done" }]));
+""" + _out(marks="marks", opened="lineEls().map((el) => [el.className, el.textContent])"), mode="tutor")
+    assert out["marks"] == ["text-line lelik", "text-line lelik closed read"]
+    assert out["opened"][1] == ["text-line lelik", "El tren sale a las ocho."]
+
+
+_SCROLLED = _CLOSED + """
+const panel = panelOf(); panel.offsetTop = 100;
+const make = document.createElement;
+document.createElement = (tag) => Object.assign(make(tag), { offsetTop: 300, offsetHeight: 80 });  // lines: 200 to 280
+const cue = () => { const el = document.body.querySelector(".text-cue"); return el && !el.hidden ? el.textContent : null; };
+const place = (top) => { panel.scrollHeight = 2000; panel.clientHeight = 500; panel.scrollTop = top; };
+const opens = () => send(line("l2", "lelik", "append", "El tren sale a las ocho."));
+"""
+
+
+@needs_node
+def test_a_text_opened_out_of_view_does_not_move_the_page_and_a_cue_leads_to_it():
+    out = _run(_SCROLLED + """
+const pill = document.body.querySelector(".text-pill");
+place(1500); opens();
+const follows = { top: panel.scrollTop, cue: cue(), pill: pill.hidden };
+send(line("l3", "lelik", "append", "Muy bien."));
+const later = { top: panel.scrollTop, cue: cue() };
+document.body.querySelector(".text-cue").click();
+""" + _out(follows="follows", later="later", tapped="{ top: panel.scrollTop, cue: cue(), pill: pill.hidden }"),
+               mode="tutor")
+    assert out["follows"] == {"top": 2000, "cue": "text.opened ↑", "pill": True}   # still with the voice
+    assert out["later"] == {"top": 2000, "cue": "text.opened ↑"}
+    assert out["tapped"] == {"top": 200, "cue": None, "pill": False}
+
+
+@needs_node
+def test_a_text_opened_through_a_snapshot_gets_the_cue_too():
+    out = _run(_SCROLLED + """
+place(1500);
+send({ v: 1, seq: 9000, type: "snapshot",
+       lines: [{ line: "l2", who: "lelik", text: "El tren sale a las ocho.", status: "done" }] });
+""" + _out(top="panel.scrollTop", cue="cue()"), mode="tutor")
+    assert out == {"top": 2000, "cue": "text.opened ↑"}
+
+
+@needs_node
+def test_the_cue_shows_the_way_down_goes_when_the_text_is_seen_and_never_comes_for_a_text_in_view():
+    out = _run(_SCROLLED + """
+place(250); opens(); const inView = cue();
+send(closedText("l4", "read")); place(0); panel.clientHeight = 100;
+send(line("l4", "lelik", "append", "El viaje dura dos horas."));
+const below = { top: panel.scrollTop, cue: cue() };
+panel.scrollTop = 220; panel.fire("scroll");
+""" + _out(inView="inView", below="below", seen="cue()"), mode="tutor")
+    assert out == {"inView": None, "below": {"top": 0, "cue": "text.opened ↓"}, "seen": None}
+
+
+@needs_node
+def test_words_that_open_above_a_reader_who_scrolled_away_do_not_push_what_they_read():
+    out = _run(_SCROLLED + """
+place(900);
+let height = 2000;
+Object.defineProperty(panel, "scrollHeight", { get: () => height });
+const rebuild = liveTextRebuild; liveTextRebuild = () => { rebuild(); height = 2060; };
+opens();
+""" + _out(top="panel.scrollTop", cue="cue()"), mode="tutor")
+    assert out == {"top": 960, "cue": "text.opened ↑"}
+
+
+@needs_node
+def test_a_mark_whose_text_never_came_leaves_with_the_call():
+    out = _run(_CLOSED + "endLiveText();\n" + _out(
+        lines="liveText.lines.map((l) => l.line)", shown="lineEls().map((el) => el.textContent)"), mode="tutor")
+    assert out == {"lines": ["l1"], "shown": ["Escucha."]}

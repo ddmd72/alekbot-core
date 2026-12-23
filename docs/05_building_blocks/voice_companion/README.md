@@ -138,6 +138,16 @@ button after asking Lelik, is answered as done and sends nothing again. A call n
 silently. The text sent is the server's own record of the call, never the lines the page or the app holds, so a reply
 the caller cut off shows only what was heard up to the cut.
 
+**A text for the ear.** The page of a tutor call prints what Lelik says, which would turn a listening task into a
+reading one. So before he reads such a text Lelik closes it: the page shows a "Listen" mark where the words would stand,
+his questions on the text are printed as usual, and when the learner has answered he opens it and the text appears in
+that place; if that place is out of view, a small button leads there and the page itself does not jump. He closes the
+text again before every further reading. If he forgets, the relay, which knows the words, still keeps back a repeat of
+several sentences, but one long sentence said again is printed. A text he forgets to open opens when the call ends. The
+call's record holds it all along. Only a tutor call with text on its page has this; an app or page that does not know the
+mark shows nothing there until the text opens. It is switched off until the lesson texts tell
+Lelik how to use it. The details are in the live text RFC, §4.12.
+
 **The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
 terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
 should a richer note come back. The notebook was Lelik's private tool, where he wrote in a sentence or two what he

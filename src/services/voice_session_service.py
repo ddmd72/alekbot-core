@@ -28,6 +28,11 @@ from src.domain.voice_language_pair import (
     INTERPRETER_LANGUAGES_FIELD, PAIR_TOOL_ALREADY, PAIR_TOOL_BAD, PAIR_TOOL_REFUSED, SET_LANGUAGE_PAIR, LanguagePair,
     default_language_pair, language_pair_tool_declaration, parse_language_pair,
 )
+from src.domain.voice_listening_tools import (
+    CLOSE_LISTENING_TEXT, LISTENING_TOOLS, TEXT_CLOSED, TEXT_CLOSED_LATE, TEXT_NOT_CLOSED,
+    TEXT_NOT_OPENED, TEXT_OPENED,
+    listening_tool_declarations, parse_listening_text,
+)
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
 from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
@@ -239,6 +244,12 @@ class _CallState:
     # Frames `tick()` built and the link has not yet taken: the pacer counts them as shown, so a frame is dropped from
     # here only after its send returned, and the teardown flush sends what a cancelled beat left, first.
     text_outbox: List[dict] = field(default_factory=list)
+    # The call declared the listening text tools (a tutor call with live text): only then are they answered here.
+    listening_tools: bool = False
+    # The caller's turn in which a silent opening of a text, and a refused closing, last got a reply: one each per turn,
+    # or a partner who only repeats the call would be asked for reply after reply.
+    opening_replied_turn: Optional[int] = None
+    refusal_replied_turn: Optional[int] = None
     # The provider's conversation id (xAI), reported with the transcript so a re-dial can resume.
     resume_handle: Optional[str] = None
     # The notes the call's `collect` tools took (a tutor call's `lesson_note`), in call order: answered at once, kept
@@ -386,6 +397,7 @@ class VoiceSessionService:
         self._live_text_tick_s = live_text_tick_s
         options = call_options or VoiceRelayCallOptions()
         self._live_text_lag_ms = options.live_text_lag_ms
+        self._listening_tools = options.listening_tools
         self._debug_transcript_users = frozenset(options.debug_transcript_users)
 
     def _in_greeting_guard(self, state: "_CallState") -> bool:
@@ -519,6 +531,10 @@ class VoiceSessionService:
                     state.text = LiveTextPacer(state.playback.bytes_per_ms, self._live_text_lag_ms)
                     state.text_link = control_link
                     control_link.set_snapshot(state.text.snapshot)
+                    if self._listening_tools and config.get("mode") == VoiceMode.TUTOR.value:
+                        # Declared here, not by the main service: what they keep off the screen is in this call's pacer.
+                        state.listening_tools = True
+                        config = {**config, "tools": [*config.get("tools", []), *listening_tool_declarations()]}
                     text_task = asyncio.ensure_future(self._run_live_text(control_link, state))
             # open() is inside the try/finally, not before it: a failed open (e.g. a
             # transient connection error to the provider) must still reach close()
@@ -832,12 +848,14 @@ class VoiceSessionService:
 
     @staticmethod
     async def _finish_live_text(state: _CallState, link: "CallControlLink") -> None:
-        """Teardown: cut at the played bytes, send the final frames, log counts only (never text)."""
+        """Teardown: cut at the played bytes, open a listening text nobody opened, send the final frames, log counts
+        only (never text)."""
         pacer = state.text
         if pacer is None:
             return
         played = state.playback.played_bytes
         pacer.cut(played)
+        pacer.open_text(call_over=True)
         state.text_outbox.extend(pacer.tick(played))
         await VoiceSessionService._send_text_outbox(link, state)
         stats = pacer.stats
@@ -1072,6 +1090,41 @@ class VoiceSessionService:
         logger.info(f"voice call {fingerprint(state.ticket)}: {tool.name} {len(state.notes)} taken "
                     f"({len(note)} chars)")
 
+    async def _close_listening_text(self, session: RealtimeSessionPort, state: _CallState, pacer: LiveTextPacer,
+                                    payload: dict) -> bool:
+        """A `close_listening_text` call: the text is closed before anything is awaited, then the call is answered. The
+        reply that reads it is decided when this response ends (`response_done`), since the response may still read it
+        itself. False when the call did not carry the words: it is refused and nothing is closed. The text is never
+        logged."""
+        call_id = payload.get("call_id")
+        text = parse_listening_text(payload.get("arguments"))
+        if not text:
+            await session.submit_tool_result(call_id, TEXT_NOT_CLOSED)
+            self._debug(state, f"tool output {call_id}: {TEXT_NOT_CLOSED}")
+            logger.info(f"voice call {fingerprint(state.ticket)}: listening text not closed, no words given "
+                        f"({call_id})")
+            return False
+        already_read = pacer.close_text(text)
+        output = TEXT_CLOSED_LATE if already_read else TEXT_CLOSED
+        await session.submit_tool_result(call_id, output)
+        self._debug(state, f"tool output {call_id}: {output}")
+        logger.info(f"voice call {fingerprint(state.ticket)}: listening text closed ({call_id}, {len(text)} chars"
+                    f"{', after it was read' if already_read else ''})")
+        return True
+
+    async def _open_listening_text(self, session: RealtimeSessionPort, state: _CallState, pacer: LiveTextPacer,
+                                   payload: dict) -> None:
+        """An `open_listening_text` call: the text goes to the page at the next beat, or the call is refused while the
+        caller has not spoken since they heard it. Answered with no reply of its own, like a note: it rides in the
+        response that comments the answers, and a response that did nothing else owes a reply at its end."""
+        call_id = payload.get("call_id")
+        opened = pacer.open_text()
+        output = TEXT_OPENED if opened else TEXT_NOT_OPENED
+        await session.submit_tool_result(call_id, output)
+        self._debug(state, f"tool output {call_id}: {output}")
+        logger.info(f"voice call {fingerprint(state.ticket)}: listening text {'opened' if opened else 'not opened yet'} "
+                    f"({call_id})")
+
     async def _mark_send_to_project(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
         """A `send_call_to_project` call of a response the caller did not cut: answered at once with the OK text, the
         call marked (asking again marks nothing new), then a reply through the owed-reply path, since no provider speaks
@@ -1140,9 +1193,13 @@ class VoiceSessionService:
         pending_request_text = ""
         pending_response_text = ""
         tool_called = False  # Per response: this or a barge-in explains an empty transcript.
-        # Per response: it carried a lesson note. A note is answered with no response of its own, so a response that
-        # carried one and nothing else (no speech, no other tool call, not cut by the caller) owes a reply.
+        # Per response: it carried a lesson note or opened a listening text. Either is answered with no response of its
+        # own, so a response that carried one and nothing else (no speech, no other tool call, not cut by the caller)
+        # owes a reply.
         noted = False
+        # Per response: it closed a listening text, which has to be read; its last closing call was refused; it opened
+        # one or asked to.
+        text_closed = close_refused = text_opened = False
         async for event in session.receive_events():
             if event.type == "response_created":
                 self._debug(state, f"response_created (active={state.response_active}, reason={state.response_reason})")
@@ -1163,6 +1220,7 @@ class VoiceSessionService:
                 state.reply_cut = False
                 tool_called = False
                 noted = False
+                text_closed = close_refused = text_opened = False
                 if state.pair_followup_pending:
                     # The first response after an accepted pair call is its follow-up: its response_done ends the cycle.
                     state.pair_followup_started = True
@@ -1282,6 +1340,17 @@ class VoiceSessionService:
                 # response the caller cut (the function_call item needs its output), and never leaves the relay.
                 noted = True
                 await self._take_note(session, state, state.collects[event.payload["name"]], event.payload)
+            elif (event.type == "tool_call" and state.listening_tools and state.text is not None
+                  and event.payload.get("name") in LISTENING_TOOLS):
+                # Before the cancelled-response check: a text closed in a response the caller cut stays closed for the
+                # reply that comes next.
+                if event.payload["name"] == CLOSE_LISTENING_TEXT:
+                    tool_called = True
+                    close_refused = not await self._close_listening_text(session, state, state.text, event.payload)
+                    text_closed = text_closed or not close_refused
+                else:
+                    text_opened = True
+                    await self._open_listening_text(session, state, state.text, event.payload)
             elif event.type == "tool_call":
                 # Also for a language pair call: the response made a tool call, which explains an empty transcript.
                 tool_called = True
@@ -1356,7 +1425,7 @@ class VoiceSessionService:
                     state.last_reply, state.last_reply_item = segment, state.item_id
                 elif state.reply_cut:
                     state.last_reply = None
-                if not (pending_response_text or tool_called or noted or state.response_cancelled):
+                if not (pending_response_text or tool_called or noted or text_opened or state.response_cancelled):
                     logger.info(f"voice call {fingerprint(ticket)}: response done with an empty transcript")
                 if noted and not (pending_response_text or state.response_audible or tool_called
                                   or state.response_cancelled):
@@ -1366,7 +1435,23 @@ class VoiceSessionService:
                     logger.info(f"voice call {fingerprint(ticket)}: response wrote a lesson note and said nothing, "
                                 f"reply owed")
                     self._owe_reply(state)
+                if (text_opened and state.opening_replied_turn != state.caller_turns and not (
+                        pending_response_text or state.response_audible or tool_called or state.reply_cut)):
+                    # It only opened a text, however many times: the same silence.
+                    state.opening_replied_turn = state.caller_turns
+                    self._owe_reply(state)
+                if close_refused and state.refusal_replied_turn != state.caller_turns and not state.reply_cut:
+                    # Also after an introduction: he waits for the answer before he reads.
+                    state.refusal_replied_turn = state.caller_turns
+                    self._owe_reply(state)
+                if (text_closed and state.text is not None and not state.reply_cut
+                        and state.text.reading_owes_reply()):
+                    # The text is still to be read, or was the last thing said and its questions are to come: no
+                    # provider goes on after a tool call by itself. A response the caller cut (`reply_cut`, whoever owns
+                    # the turns) gets its reply from the caller's own turn.
+                    self._owe_reply(state)
                 noted = False
+                text_closed = close_refused = text_opened = False
                 pending_request_text = ""
                 pending_response_text = ""
                 # No dispatch filler after a delegating turn (removed 2026-09-29, RFC §4.15): the

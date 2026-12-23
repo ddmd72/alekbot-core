@@ -273,7 +273,11 @@ relay; only the main service needs credentials, to mint SFU sessions.
    itself, `VOICE_CALL_CONTROL_CHANNEL_RFC.md` §7.4; a value that is not a positive number keeps the default; lowering it
    far risks ending backgrounded calls, because iOS pauses the web app's audio in the background); `LIVE_TEXT_LAG_MS`
    (`relay_main._live_text_lag_ms`: delays the release of Lelik's text on interpreter and tutor calls by that much audio,
-   `docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md` §4.3; an invalid value gives 0 with a warning).
+   `docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md` §4.3; an invalid value gives 0 with a warning); `VOICE_LISTENING_TOOLS`
+   (`relay_main._listening_tools`, **off** unless `on`: a tutor call may keep a listening text off the screen until its
+   questions are answered, `docs/10_rfcs/VOICE_CALL_LIVE_TEXT_RFC.md` §4.12; keep it off until the lesson persona says how
+   to use the tools). The relay's deploy replaces its whole variable list, so a value set with
+   `gcloud run services update --update-env-vars` holds until the next deploy.
 5. One optional main-service knob, read with `os.getenv` per request: `VOICE_CONTROL_CHANNEL` (`on`/`off`; **`off` in
    code**), the kill switch of the call control channel (`docs/10_rfcs/VOICE_CALL_CONTROL_CHANNEL_RFC.md` §9). The deploy
    sets it `on` (`cloudbuild-dev.yaml` `--set-env-vars`); the rollback is

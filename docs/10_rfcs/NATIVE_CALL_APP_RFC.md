@@ -200,7 +200,9 @@ the audio session (`provider(_:didActivate:)`), the app then enables WebRTC audi
 stays enabled, so the screen goes off as usual and the call goes on.
 
 **Call screen**, by mode:
-- all modes: the timer, hang up, live text (the VOICE_CALL_LIVE_TEXT_RFC frames from `/ctl`), the system route picker
+- all modes: the timer, hang up, live text (the VOICE_CALL_LIVE_TEXT_RFC frames from `/ctl`; a tutor call's closed
+  listening text is a frame type of its own, `closed_text`, which an app that does not draw the mark ignores: the text
+  comes later as ordinary `line` frames, §4.12 there), the system route picker
   (`AVRoutePickerView`), Share my location (CoreLocation when-in-use, sent as the `geo` frame);
 - interpreter: Ask Lelik (arm/disarm over `/ctl`), Show and Flip (large text for the other person; keeps the screen on
   while open);

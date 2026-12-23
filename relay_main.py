@@ -126,6 +126,12 @@ def _live_text_lag_ms() -> int:
     return value
 
 
+def _listening_tools() -> bool:
+    """VOICE_LISTENING_TOOLS, an optional switch read here (root CLAUDE.md: `os.getenv`, never settings): `on` lets a
+    tutor call keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12). Anything else is off."""
+    return os.getenv("VOICE_LISTENING_TOOLS", "").strip().lower() == "on"
+
+
 def _reverse_geocoder() -> Optional[ReverseGeocodingPort]:
     """The nearest-address lookup of the call page's `geo` button (GEO_MARKS_RFC §4.7), built from
     `GOOGLE_SEARCH_API_KEY` (an optional knob, read with `os.getenv`: root CLAUDE.md). Unset or empty: no geocoder,
@@ -253,7 +259,8 @@ async def main() -> None:
         # Web calls only (VOICE_CALL_CONTROL_CHANNEL_RFC §4.3): the phone service gets no hub.
         control=VoiceControl(control_hub, reverse_geocoder=_reverse_geocoder()),
         web_pickup_max_wait_s=_WEB_PICKUP_MAX_WAIT_S,
-        call_options=VoiceRelayCallOptions(live_text_lag_ms=_live_text_lag_ms(), debug_transcript_users=debug_users),
+        call_options=VoiceRelayCallOptions(live_text_lag_ms=_live_text_lag_ms(), listening_tools=_listening_tools(),
+                                           debug_transcript_users=debug_users),
     )
     sfu_handler = SfuStreamHandler(session_service=web_session_service, dead_peer_timeout_s=_dead_peer_timeout_s())
     control_handler = CallControlHandler(control_hub)
