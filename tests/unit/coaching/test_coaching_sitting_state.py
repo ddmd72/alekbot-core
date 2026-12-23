@@ -70,7 +70,7 @@ def test_a_parts_own_name_is_not_read_as_what_is_said_of_it():
     ("p1 finished alone; p2 in work", ("p3", "p4")),
     ("p1 finished alone, in work: p2, not reached: p3; p4 in work", ("p1", "p2", "p3")),         # no neighbour's words
     ("finished: p1; in work: p2; p3 in work; p4 in work", ("p1", "p2")),
-    ("p1 to p3 not reached; p4 in work", ("p1", "p2", "p3")),             # a stretch is not spelled out
+    ("p1 to p2 not reached, p3 went well; p4 in work", ("p3",)),            # beside a stretch that reads
 ])
 def test_a_value_that_reads_in_part_keeps_that_and_names_the_rest(said, left):
     held = _step("p1 in work; p2 not reached; p3 not reached; p4 not reached", at=AT).state
@@ -94,6 +94,7 @@ def test_a_line_that_does_not_read_costs_only_its_own_part_and_a_word_before_the
     ("p1, p2, and p3 in work; p4 not reached", (IN_WORK, IN_WORK, IN_WORK, NOT_REACHED)),
     ("p1, p3 to p4 in work; p2 not reached", (IN_WORK, NOT_REACHED, IN_WORK, IN_WORK)),
     ("p1 warm stand to p3 new drill in work; p4 not reached", (IN_WORK, IN_WORK, IN_WORK, NOT_REACHED)),
+    ("p1 to p3 not reached; p4 in work", (NOT_REACHED, NOT_REACHED, NOT_REACHED, IN_WORK)),
     ("p1 to p9 in work", (IN_WORK,) * 4),                                           # past the plan's last part
 ])
 def test_joined_numbers_share_the_words_and_a_stretch_is_every_part_of_it(said, stands):
@@ -159,9 +160,9 @@ def test_a_miss_leaves_the_state_as_it_was_and_the_next_reply_mends_it(said, out
     later, last = LATER.replace(minute=30), LATER.replace(minute=40)
     step = _step(said, STATE, at=later)
     assert (step.outcome, step.outcome.missed, step.unread) == (outcome, True, step.due)
-    assert step.state == replace(STATE, missed=later, started=later)
+    assert step.state == replace(STATE, missed=later) and step.state.started == LATER      # the run that said it
     assert _step(WHOLE, step.state, at=last).state == replace(STATE, at=last, started=last)
-    assert _step(said).state == SittingState(missed=LATER, started=LATER)           # with nothing said before
+    assert _step(said).state == SittingState(missed=LATER)           # with nothing said before
 
 
 def test_of_two_runs_the_later_started_wins_and_a_repeated_one_changes_nothing():
