@@ -44,7 +44,8 @@ except for their import paths, but for the first group (P16a):
   `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
-  the part with the call's task), `call_measure.py` (a call that measures), `call_evidence.py` (what is on record of a
+  the part with the call's task), `call_measure.py` (a call that measures), `call_talk.py` (how Lelik talks in it: words and a
+  pace, the coach's or code's), `call_pace.py` (how fast he spoke in the end, told to the coach), `call_evidence.py` (what is on record of a
   call read again), `call_found.py` (what the last reviewed call left for the next lesson) and `call_unread.py` (the
   coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
@@ -178,6 +179,34 @@ the project has a programme; before that a call, its file and its review are wha
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
+- **How Lelik talks is always given** (`call_talk.py`): the block's `talk` (sentence length, new words, their own language,
+  how hard to press) and `pace` (`VoicePace`: `very_slow`, `slow`, `unhurried`, `natural`). The coach writes both beside the line's `call`,
+  from the learner as heard so far and not from the stage. Code fills in whichever is missing, the words by the stage, with
+  the learner's wishes named first, the pace by the table below: a call of no line, a plan older than the fields, a plan saved with the gap its answer named
+  (`line_needs`). After the unit's last line the two are those of its last line with a `call`. `Feed.pace` hands the same
+  pace to the call setup, and the opening keeps it. The block's framing gives the order: what the learner asks for in the
+  call, to its end; for the speed then `pace` alone, which the coach chose with the wishes in mind; for the rest `how_to_talk`,
+  `talk`, and what the stage or the role would have him do. A call that measures is run once. It says too that a mood
+  in the task is the played person's, and that he steps out of the part when it hurts or they are lost. It is written as
+  directions and says once that he speaks of how he talks and plays only when they do, since a voice model tends to
+  tell people what it was told.
+- **What the coach changes in today's line reaches tonight's call**: a lesson keeps the version of the plan it was opened by,
+  and the call takes the fields the plan in force gives a line of the same words (`call_reader.py`). The task keeps the lesson's stamp.
+- **Where the pace starts** (`LEVEL_PACE`; the coach's text has the same table, a test compares them), by the lower of the
+  levels in listening and speaking: `very_slow` up to A1, `slow` from A1+ to A2+, `unhurried` at B1 and B1+, `natural` from
+  B2. The coach moves from it for the learner's wishes, for what earlier calls told, for the load asked for and for the
+  scene. Where the coach named none, code takes the first of these it knows: the pace the learner last asked for in a call
+  themselves; the level's; the stage's, which spans several levels and takes the slowest (`learning-words` and
+  `learning-sentences` `very_slow`, `learning-grammar` `slow`, `learning-independent` `unhurried`); `very_slow`.
+- **How fast he spoke comes back to the coach** (`call_pace.py`). The pace may change in the call, for that call alone. What
+  the voice side reported is put into words once, when the call is sent (`LessonCall.request`), against the pace the block
+  named, a wish that was not met included; it stands in the kept file above the task; and once the review is over code writes
+  it as `learning:call_pace`, whatever the review recorded, so the summary's line on the last call tells it even when the
+  call brought nothing else. It is no mark against the learner. Nothing reported is nothing told, never "as asked". A pace known to be the learner's own
+  wish is kept by its name too (`value`), and the summary shows it ("pace in calls") until they ask for another, so that one
+  wish is enough. It never overrules a line already planned. So where the plan in force was saved before the wish, the same
+  line of the summary names the lines still to come whose `call` would begin at another pace; with none left, the last line with a `call`, by
+  which the unit's final task goes. A version saved since is the coach's own word and silences it.
 - **The stage a call is told** (the block's `mode`, `CallCourse.mode`) is the learner's as soon as the course has it, in the
   intake first of all, when the project has no mode yet. While a unit runs it is the project's mode, which a new stage
   reaches with the next unit, unless a later intake broke into that unit: what it found holds at once.
@@ -190,7 +219,8 @@ the project has a programme; before that a call, its file and its review are wha
 - **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
   ends a hold: `call_word_lists.py`'s docstring is the table.
 - **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under
-  `**The call's task**`, before the must-say part, with the plan line it belongs to (plan, version, unit, attempt).
+  `**The call's task**`, before the must-say part (the copy posted in the channel has neither it nor the pace's part: the learner
+  never reads the scene, and one broken off is played again), with the plan line it belongs to (plan, version, unit, attempt).
 - **A call may measure** (`call_measure.py`'s table): the intake's, one whose line names `check_tasks`, and the one after
   the last line. The mark (`CallTask.measure`, with the ids of the check tasks) travels with the task. In the block it is a
   field `measure` beside `task`, the task opens with the words that this call is to hear how the learner speaks, and the
@@ -224,8 +254,8 @@ the project has a programme; before that a call, its file and its review are wha
   says it (`outcome`: `done` to its end, `partly` when broken off). The lesson of that day may be open in the chat or closed before, and then takes
   little or nothing of it, so the lesson's record is no place to look for it. The first word stands when a call is read again.
 - **What the call found reaches the next lesson** by one line of the chat's summary, `learning:call_found`
-  (`call_found.py`'s table): whether the task was held, what went wrong with the learner's words, and the phrases missed
-  that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
+  (`call_found.py`'s table): whether the task was held, how fast Lelik spoke when it was not as asked, what went wrong
+  with the learner's words, and the phrases missed that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
   reviewed, or 14 days are over, so of two calls between two lessons it tells of the later alone. The words file does not
   say that an answer was given in a call, so the line speaks of the day and says that the miss may be from outside the
   call. The summary's "last call reviewed" goes by the same record (`strands.last_call`), since a call may leave no sample
@@ -304,7 +334,10 @@ The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learn
 load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
 (`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good
 result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
-`coach-lesson`, is the lesson box's text (`boxes.py`). It has each evening begin with a plan of the lesson's own
+`coach-lesson`, is the lesson box's text (`boxes.py`). The tenth, `coach-call-brief`, is the same box's second text, named by no
+anchor: it says what a brief for Lelik is for and who reads it, whom he plays, in what mood and why, how he talks to this
+learner, and that what became of the last pace is read before the next is chosen; `coach-unit-plan` and `coach-lesson`
+point to it, so a plan without a call never loads it. `coach-lesson` has each evening begin with a plan of the lesson's own
 (`lesson_plan`): the unit's plan does not know who came, so the text says what to weigh (how the learner comes, the
 line, how the last lessons ended, what waits), what makes a plan good and that an answer may change it. It fixes when a
 line is done (everything it names has had its try, over as many evenings as that takes) and says what the three marks of
@@ -443,7 +476,9 @@ ladder and in `word_leech.py`.
   (right on paper and not in speech, does not come, now right and now wrong, only in the transcript).
 - **A plan's line keeps what holds and says what it lost** (P16h). `items`, `can_dos` and `check_tasks` hold bare ids:
   an object, or words beside an id, is left out and named in the answer, with the ids beside it kept; so is a `call`
-  over 400 characters, a length the tool's declaration states from `vocabulary.yaml`. What is said about an id goes in
+  over 800 characters or a `talk` over 300, lengths the tool's declaration states from `vocabulary.yaml` (`call_talk.py` holds
+  the same numbers, a test compares them). A line with a `call` and without `talk` or `pace` is kept, and the answer names
+  what is missing (`line_needs`). What is said about an id goes in
   a field of the line's own; a course with no pack writes its short names without spaces.
 - **A new course's first turn names `coach-intake`** and shows the checklist of `start`: before any write the kernel
   takes `start` as the step at work.

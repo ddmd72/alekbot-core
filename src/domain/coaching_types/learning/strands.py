@@ -50,7 +50,7 @@ from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
-from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
+from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
                          SAMPLE, SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
@@ -202,7 +202,7 @@ def forms(facts: Facts) -> str:
 def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
     """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
     not leave a sample of speech, so its `call_result` alone does not tell."""
-    own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK))
+    own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK, CALL_PACE))
     return max((e for e in (*own, *evidence) if e is not None and e.source.file), key=lambda e: e.envelope.at, default=None)
 
 

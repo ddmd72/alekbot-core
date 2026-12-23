@@ -31,7 +31,9 @@ DAY_HEADER: Final[str] = (
     "each day line starts with its kind: a sitting offer offers today's sitting, with what the next line is about when it says so, "
     "or, with no line ahead, what stands in its place, and never starts it; a scheduling question asks, once, whether the agreed sitting days still suit, since several "
     "went by without a sitting; a re-ask means the client takes one unprompted message a day, so this message also "
-    "carries a question you would otherwise have asked apart. Take every line up in this one answer. Nothing is "
+    "carries a question you would otherwise have asked apart. Of the next line the client hears no more than what it is "
+    "about: the rest of its plan, a scene and what waits in it above all, is for the sitting, and told beforehand it is "
+    "spent. Take every line up in this one answer. Nothing is "
     "recorded in this run: the coaching tool refuses every write here, and what the client answers is recorded in the "
     "turn their answer starts.")
 

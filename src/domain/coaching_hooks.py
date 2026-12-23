@@ -44,7 +44,7 @@ Public interface:
     GateAnswer                                    RUN | HOLD (hook 4)
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
-    Feed(block, opening, tools)                   hook 6's answer
+    Feed(block, opening, tools, pace)              hook 6's answer
     PromptPart(name, about, text), PromptParts(parts, holds)
                                                   hook 7's answer: the keys the project block gets, and what they show
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
@@ -67,6 +67,7 @@ from .code_signal import CodeSignal
 from .playbook import Playbook, PlaybookEvent
 from .project import Project
 from .project_template import LedgerFile
+from .voice_pace import VoicePace
 
 # The day run's origin: `notify` stamps `background:<origin_detail>`, and the day task passes `coaching_day`.
 COACHING_DAY_RUN_ORIGIN = "background:coaching_day"
@@ -309,12 +310,14 @@ class LifecycleRefusal:
 @dataclass(frozen=True)
 class Feed:
     """Hook 6's answer, the type's render for a call (RFC §5.7): the block appended to the call's instructions as data,
-    the opening's fields kept on the call-kind record for the call's end, and the call-local tools the relay answers
-    from the call config (`call_local_tool`)."""
+    the opening's fields kept on the call-kind record for the call's end, the call-local tools the relay answers
+    from the call config (`call_local_tool`), and how fast the voice is to speak (None: the type says nothing of it). The
+    block tells the model the same pace in words."""
 
     block: str
     opening: Mapping[str, Any] = field(default_factory=dict)
     tools: Tuple[CallLocalTool, ...] = ()
+    pace: Optional[VoicePace] = None
 
 
 @dataclass(frozen=True)

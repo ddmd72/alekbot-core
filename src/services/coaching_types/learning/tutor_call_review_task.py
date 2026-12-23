@@ -43,6 +43,10 @@ stall the same way. A run that ended well, or reached the channel, is done, what
 The next try is queued also when that last delivery cannot even read whose call it is: the queue's own retries are over
 within seconds, and a store's outage may not be.
 
+**How fast Lelik spoke** is kept by code once the review is over (`call_pace.py`), whatever the run recorded, so the
+coach hears of it also from a call that brought nothing else. Not written: logged, and the review stands, since a run
+again would answer the learner twice; the kept file still tells it.
+
 Nothing of an earlier reading is written twice: the kernel knows a quote of the call by its words, and the run's desk also
 knows what the earlier one judged (`call_evidence`, given to the run beside the call's task).
 
@@ -70,6 +74,7 @@ from ....domain.file_ref import FileRefKind
 from ....domain.untrusted_text import wrap_untrusted
 from ....domain.coaching_types.learning.call_evidence import RECORDED_FIELD, HeldPiece, read_again
 from ....domain.coaching_types.learning.call_measure import review_of_measure
+from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, pace_kept
 from ....domain.coaching_types.learning.kept_call import TASK_FIELD, learner_lines, task_of
 from ....domain.coaching_types.learning.tutor_call_review_texts import (
     TUTOR_CALL_ORIGIN,
@@ -193,6 +198,8 @@ class TutorCallReviewTask:
             logger.warning("[TutorCallReview] %s: the turn never started (%s); retried", who,
                            result.error or "no channel")
             return {"error": "not delivered"}, 503
+        if record is not None:
+            await self._pace_kept(record, profile, slug, path, text, day)
         if result.delivered:
             logger.info("[TutorCallReview] %s: call reviewed", who)
         else:
@@ -246,6 +253,17 @@ class TutorCallReviewTask:
         return {"status": "unread"}, 200
 
     @staticmethod
+    async def _pace_kept(record: "TutorCallRecord", profile: UserProfile, slug: str, path: str, text: str,
+                         day: Optional[date]) -> None:
+        told = pace_kept(text)
+        if told is None:
+            return
+        try:
+            await record.keep_pace(profile.user_id, slug, profile.config.timezone, path, learner_lines(text), day, told)
+        except Exception:
+            logger.error("[TutorCallReview] %s/%s: the call's pace was not kept", profile.user_id[:8], slug, exc_info=True)
+
+    @staticmethod
     def _course_day(path: str, cutoff: int) -> Optional[date]:
         """The course's day of the call's start; None for a file whose name holds none."""
         started = call_project_file_start(path.rsplit("/", 1)[-1])
@@ -260,7 +278,8 @@ class TutorCallReviewTask:
         name, said, task = path.rsplit("/", 1)[-1], learner_lines(text), task_of(text)
         block = wrap_untrusted(text, nonce=secrets.token_hex(8), store=FileRefKind.WORKSPACE.value, ref=path, label=name)
         header = course_event_header(path, review_of_measure(task.measure, task.checks) if task is not None else "",
-                                     read_again(held) if held is not None else "")
+                                     (PACE_IN_REVIEW if pace_kept(text) else "")
+                                     + (read_again(held) if held is not None else ""))
         event = {"turn_event": TurnEvent(header, tuple(block.splitlines())), "turn_id": f"call:{name}"}
         if not said.strip():
             return {**event, "record_day": day.isoformat()} if day is not None else event

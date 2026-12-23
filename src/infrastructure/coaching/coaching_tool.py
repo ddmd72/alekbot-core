@@ -6,7 +6,8 @@ kernel's and its evidence kinds declare, by name, each typed as its kind when ev
 a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason. A
 field whose owners all take the same words says them.
 An outline's line names the fields the texts and the code read a unit by, and the type's line fields, a text one with
-its greatest length. Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
+its greatest length, one of a few words with the words, and one that another field needs beside it with that field. Each
+item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
 
 The handler runs one call through the write service bound to the run (`write(args)`), and answers its text; a call
 whose write raises answers a `Tool error` and writes nothing more. The run's binding to its workspace session (the
@@ -69,18 +70,21 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
     return {name: shape(specs) for name, specs in sorted(owners.items())}
 
 
-def _line_field(spec: FieldSpec) -> Dict[str, Any]:
-    """A line field of the type's; a text one says its greatest length, since a longer one is left out of the plan."""
-    shape = _schema([spec.kind])
-    if spec.kind is FieldKind.TEXT and spec.maximum is not None:
-        shape["description"] = texts.at_most(spec.maximum)
-    return shape
+def _line_field(spec: FieldSpec, needs: Iterable[Tuple[str, Tuple[str, ...]]]) -> Dict[str, Any]:
+    """A line field of the type's. It says what a line keeps of it, a text's greatest length or the words it takes, since
+    anything else is left out of the plan; and the field that needs it beside it (`needs`), since a plan without it is
+    saved with a gap."""
+    said = [texts.at_most(spec.maximum)] if spec.kind is FieldKind.TEXT and spec.maximum is not None else []
+    said += [texts.one_of(spec.values)] if 0 < len(spec.values) <= _WORDS_SAID else []
+    said += [texts.needed_with(name) for name, needed in needs if spec.name in needed]
+    return {**_schema([spec.kind]), **({"description": "; ".join(said)} if said else {})}
 
 
 def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
     """An outline's line: the names every type's texts and code read a unit by, then the type's own declared fields."""
     props = {name: _schema([kind]) for name, kind in _LINE_NAMES}
-    props.update({spec.name: _line_field(spec) for spec in descriptor.vocabulary.plan_fields.line_fields})
+    plan = descriptor.vocabulary.plan_fields
+    props.update({spec.name: _line_field(spec, plan.line_needs) for spec in plan.line_fields})
     return {"type": "object", "properties": props}
 
 

@@ -101,6 +101,11 @@ def at_most(maximum: float) -> str:
     return f"up to {maximum:g} characters"
 
 
+def needed_with(name: str) -> str:
+    """Of a line field: the field that needs it beside it."""
+    return f"a line with {name} has it too"
+
+
 # ----------------------------------------------------------------------------- the call
 
 
@@ -508,9 +513,25 @@ def outline_dropped(plan: str, dropped: Sequence[str], in_force: bool) -> str:
     """What of a plan's outline was not saved (§5.3.1: such a plan is answered as done), and how to put it back."""
     if not dropped:
         return ""
-    correction = ", its why starting with the word correction" if in_force else ""
     return (f"; saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}. To put them "
-            f"back, save a revision derived from {plan} with the whole outline{correction}")
+            f"back, {_whole_again(plan, in_force)}")
+
+
+def outline_line_needs(line: int, name: str, absent: Sequence[str]) -> str:
+    return f"line {line} has {name} and no {' and no '.join(absent)}"
+
+
+def outline_missing(plan: str, missing: Sequence[str], in_force: bool) -> str:
+    """The lines saved without a field that another of their fields needs beside it, and how to add it."""
+    if not missing:
+        return ""
+    return (f"; saved, with this missing in the outline (lines counted as sent): {'; '.join(missing)}. To add it, "
+            f"{_whole_again(plan, in_force)}")
+
+
+def _whole_again(plan: str, in_force: bool) -> str:
+    correction = ", its why starting with the word correction" if in_force else ""
+    return f"save a revision derived from {plan} with the whole outline{correction}"
 
 
 PLAN_NOT_COUNTED: Final[str] = "; what this version leaves out was not counted: a read failed"

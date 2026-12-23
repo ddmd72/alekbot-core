@@ -90,7 +90,7 @@ def test_a_field_whose_owners_take_the_same_few_words_says_them():
 def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes():
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]
-    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call"} == set(line)
+    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "talk", "pace"} == set(line)
     assert line["size"] == {"type": "number"} and "enum" not in str(line)
     maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call")
     assert line["call"]["description"] == f"up to {maximum:g} characters"
@@ -98,11 +98,11 @@ def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes()
 
 async def test_a_unit_plan_keeps_what_holds_and_names_the_lines_fields_it_left_out(course):
     outline = [{"what": "toy task one", "items": ["G001", {"id": "G002"}, "G003 new"], "can_dos": ["toy-can-do"]},
-               {"what": "toy task two", "call": "x" * 401, "check_tasks": [{"id": "toy-check"}]}]
+               {"what": "toy task two", "call": "x" * 801, "check_tasks": [{"id": "toy-check"}]}]
     saved = await course.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True))
     assert not saved.failed, saved.text
     assert "G003 new" in saved.text and "'G002'" in saved.text and "in field 'items'" in saved.text
-    assert "line 2: field 'call' takes text to 400 characters, got 401 characters" in saved.text
+    assert "line 2: field 'call' takes text to 800 characters, got 801 characters" in saved.text
     assert "line 2: " in saved.text and "in field 'check_tasks'" in saved.text and "x" * 81 not in saved.text
     [plan] = (await course.store.plans(USER, SLUG, PlanKind.UNIT_PLAN, "u1")).records
     assert plan.outline == ({"what": "toy task one", "items": ("G001",), "can_dos": ("toy-can-do",)},

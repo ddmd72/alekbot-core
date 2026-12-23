@@ -175,9 +175,13 @@ class EvidenceKind:
 
 @dataclass(frozen=True)
 class PlanFields:
+    """`line_needs`: a line field, and the others a line that has it is to have too. A plan is saved without them, and its
+    answer names them."""
+
     unit_kinds: Tuple[str, ...] = ()
     size_unit: str = ""
     line_fields: Tuple[FieldSpec, ...] = ()
+    line_needs: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -180,6 +180,14 @@ evidence_kinds:
     fields:
       - {name: outcome, kind: enum, values: [done, partly]}
     sources: [file_quote]
+  # How fast Lelik spoke against the pace the course asked for, in code's words from what the voice side counted, kept once
+  # the call was reviewed (`call_pace.py`). A call with nothing to tell of it has none. `value` is the pace the learner last asked for
+  # themselves, absent when they asked for none. Written by code.
+  - id: "learning:call_pace"
+    fields:
+      - {name: text}
+      - {name: value, kind: enum, values: [very_slow, slow, unhurried, natural]}
+    sources: [file_quote]
   # Code's mark that a sent call was not read to its end: its review failed for good (`call_unread.py`).
   - id: "learning:call_unread"
     fields: []
@@ -192,7 +200,13 @@ plan_fields:
     - {name: items, kind: ids}
     - {name: can_dos, kind: ids}
     - {name: check_tasks, kind: ids}
-    - {name: call, maximum: 400}      # the line's part for a call with the voice partner
+    # The line's part for a call with the voice partner, and how he talks in it. The lengths are `call_talk.py`'s, the
+    # paces its `PACES`; a test holds them together.
+    - {name: call, maximum: 800}
+    - {name: talk, maximum: 300}
+    - {name: pace, kind: enum, values: [very_slow, slow, unhurried, natural]}
+  line_needs:
+    call: [talk, pace]
 
 frame_values: [A1, A2, B1, B2]
 setting_values: [book_led, mixed, task_led]

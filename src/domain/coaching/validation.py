@@ -279,6 +279,15 @@ def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
             yield f"sources_by: {value!r} takes one or more of the kind's sources"
 
 
+def _line_need_problems(d: TypeDescriptor) -> Iterable[str]:
+    """Of what a plan line's field needs beside it (`PlanFields.line_needs`): only declared line fields are kept typed."""
+    plan = d.vocabulary.plan_fields
+    declared = {spec.name for spec in plan.line_fields}
+    for name, needed in plan.line_needs:
+        for strange in sorted({name, *needed} - declared):
+            yield f"the plan's lines: {name!r} needs: {strange!r} is no declared line field"
+
+
 def _value_set_problems(d: TypeDescriptor) -> Iterable[str]:
     """Of the sets fields draw their values from (`FieldSpec.values_from`)."""
     kernel = registered_sets(replace(d, value_sets={}))
@@ -414,6 +423,7 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"{name} {value!r} does not carry the package id {prefix!r}")
         if value in _KERNEL_NAMES.get(name, frozenset()):
             say(f"{name} {value!r} collides with the kernel's")
+    found.extend(_line_need_problems(d))
     found.extend(_value_set_problems(d))
     for e in v.evidence_kinds:
         for src in e.sources:

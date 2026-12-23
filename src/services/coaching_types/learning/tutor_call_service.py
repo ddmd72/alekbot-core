@@ -25,7 +25,8 @@ Two moments:
   has its channel (else `no_project`). The call's file (the whole call verbatim, rendered by the caller from the call's
   reported turns; no model summary) gets the opening's task, when it had one (`kept_call.with_task`), and its
   must_say_today as its last part (`tutor_call_review_texts.with_must_say`), is kept in the project's workspace under `calls/` FIRST, then posted in the
-  project's Slack channel, and one `tutor_call_review` worker task is queued for the project's own run "call review"
+  project's Slack channel without the task and what is told of the pace (the learner reads that copy, and a scene that was
+  broken off is played again), and one `tutor_call_review` worker task is queued for the project's own run "call review"
   (`TutorCallReviewTask`, which reads the kept file). Kept first, so a send is idempotent: a file this call already
   kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again; a post that
   failed takes the kept file back, so the next press posts it. The send answers in seconds: the run takes minutes, and
@@ -57,6 +58,7 @@ from ....domain.project_awaiting_answers import local_today
 from ....domain.project_fold_inputs import project_file_path
 from ....domain.project_template import LedgerFile, ProjectTemplate, RegistryRole
 from ....domain.coaching_types.learning.call_course import CallCourse
+from ....domain.coaching_types.learning.call_pace import with_pace
 from ....domain.coaching_types.learning.call_word_lists import course_must_say, course_tools
 from ....domain.coaching_types.learning.kept_call import CallTask, with_task
 from ....domain.coaching_types.learning.tutor_call_block import (MustSayWord, lesson_lists, render_course_block,
@@ -64,6 +66,7 @@ from ....domain.coaching_types.learning.tutor_call_block import (MustSayWord, le
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ....domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from ....domain.coaching_types.learning.voice_learnt_phrases import LearntList, learnt_from_words
+from ....domain.voice_pace import VoicePace
 from ....domain.workspace import BackgroundWrite
 from ....ports.alert_sink import AlertSinkPort
 from ....ports.project_store_port import ProjectStorePort
@@ -88,7 +91,7 @@ def _utcnow() -> datetime:
 @dataclass(frozen=True)
 class TutorCallContext:
     """`learnt`: the learnt list of a project that is no course; a course has `course_tools` in its place, and `task`
-    when its line asks something of a call."""
+    when its line asks something of a call, and always `pace`, as its block says it."""
 
     slug: str
     block: str
@@ -96,10 +99,11 @@ class TutorCallContext:
     learnt: Optional[LearntList] = None
     task: Optional[CallTask] = None
     course_tools: Tuple[ServeList, ...] = ()
+    pace: Optional[VoicePace] = None
 
     @property
     def opening(self) -> LessonOpening:
-        return LessonOpening(self.slug, self.words, self.task)
+        return LessonOpening(self.slug, self.words, self.task, self.pace)
 
 
 @dataclass(frozen=True)
@@ -215,10 +219,11 @@ class TutorCallService:
                              must_say=course_must_say(words, words_text, today))
         profile = {"language": course.language, "first_language": course.first_language,
                    "how_to_talk": course.how_to_talk}
-        block = render_course_block(profile, course.mode(self._mode(project)), lists, course.task.text if course.task else "",
-                                    course.task.measure if course.task else None)
+        mode, way = course.mode(self._mode(project)), course.way(self._mode(project))
+        block = render_course_block(profile, mode, lists, course.task.text if course.task else "",
+                                    course.task.measure if course.task else None, way)
         return TutorCallContext(
-            project.slug, block, lists.must_say, task=course.task,
+            project.slug, block, lists.must_say, task=course.task, pace=way.pace,
             course_tools=course_tools(words, words_text, blocks, blocks_text, today, lists.must_say, course))
 
     async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,
@@ -239,14 +244,15 @@ class TutorCallService:
         if project is None or not project.bound_channel:
             logger.info("[TutorCall] %s: the call's project is not open with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
-        text = with_must_say(with_task(text, opening.task), opening.words)
+        posted = with_must_say(text, opening.words)
+        text = with_must_say(with_task(with_pace(text, opening.told), opening.task), opening.words)
         path = call_file_path(project.slug, name)
         kept, problem = await self._keep(user_id, path, text)
         if kept is BackgroundWrite.REUSED:
             logger.info("[TutorCall] %s: the call is already kept in project %s; it was sent, nothing sent again",
                         user_id[:8], project.slug)
             return CallTextFileOutcome(saved=True)
-        data = text.encode("utf-8")
+        data = posted.encode("utf-8")
         if not await self._post(user_id, account_id, data, name, title, project.bound_channel):
             logger.error("[TutorCall] %s: the call's file was not posted in project %s", user_id[:8], project.slug)
             if kept is BackgroundWrite.WRITTEN:

@@ -11,8 +11,8 @@ word with its meaning from `words.md`. A phrase is in one list only: must_say_to
 practise_today (`lesson_lists`), and the three lists together hold at most `CALL_PHRASES_CAP` phrases, filled in that
 order, so a later list is short or empty when the earlier ones took the room. The review scores only must_say_today
 (`tutor_lesson_opening`); the other lists are practice. A project that is a coaching programme gets a block of the same
-make that says more (`render_course_block`): the learner's languages, the task the call is for, and a must_say_today
-that takes in the phrases on hold (`call_word_lists.course_must_say`). The framing sentence above the data is model text; the data below it are values, each written as a JSON
+make that says more (`render_course_block`): the learner's languages, the way of talking in this call (`call_talk.py`),
+the task the call is for, and a must_say_today that takes in the phrases on hold (`call_word_lists.course_must_say`). The framing sentence above the data is model text; the data below it are values, each written as a JSON
 string so a word cannot close the block or pose as a line of it. How to run the lesson is not here: a call with this
 block runs Lelik's lesson role (`VOICE_PERSONA_LESSON_ES`, profile `lelik_xai_lesson`), which states it.
 
@@ -32,7 +32,7 @@ Public interface:
     open_topics(blocks, blocks_text, words, words_text) -> Tuple[str, ...]
     lesson_lists(words, words_text, today, blocks=None, blocks_text="", must_say=None) -> LessonLists
     render_tutor_block(profile, mode, words, practise=(), new=(), topics=()) -> str
-    render_course_block(profile, mode, lists, task, measure=None) -> str
+    render_course_block(profile, mode, lists, task, measure=None, talk=None) -> str
 """
 import json
 from dataclasses import dataclass
@@ -43,6 +43,7 @@ from ...code_signal import cut_at_word
 from ...project_registry import read_registry
 from ...project_template import LedgerFile
 from .call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure
+from .call_talk import CALL_MAX, CallTalk, call_talk
 from .topic_map import BlockStatus, block_states, latest_lesson, read_blocks, read_phrases
 from .word_schedule import ROUND_CAP, DueWord, WordResult, clock_from_fields, due_today
 
@@ -62,6 +63,25 @@ _TASK = (
     "task is what the learner's current lesson in the project asks of a call, as their lesson plan words it: it says "
     "what this call is for, and the lists below are what it works with. An empty task is not a missing value: the "
     "lesson asks nothing of a call now, and the call is practice of the lists. ")
+_TALK = (
+    "Speak to them in this call as talk has it: how long a sentence may be, whether new words come in, how much of their "
+    "own language you use, how hard you press. Speak the language they are learning as fast as pace has it, from the first "
+    "word to the last: very_slow, each word whole and a breath between sentences, so that they hear where one word ends and the "
+    "next begins; slow, clearly slower than in life; unhurried, a little slower than in life; natural, as people talk. "
+    "Go first by what they ask for in the call itself about how you talk, to its end: asked to speak slower, be slower in "
+    "the last turn too, whoever you are playing. Until they ask, pace alone decides how fast you speak: it was chosen "
+    "with their wishes in mind. For the rest go by how_to_talk, their standing wish; then by talk, which comes from how the learner "
+    "speaks and follows now; and only then by their stage and your role. When you hear that they "
+    "cannot follow, come down at once, unasked: shorter sentences, simpler words, a breath between them. ")
+_CHARACTER = (
+    "When you are given somebody to play, be that person: the mood and the reason for it are theirs and not yours. "
+    "Play it so that it is felt, and let it move as you are told: somebody with a mood of their own has to be dealt with, "
+    "and that is what the learner is here to try. Stay their friend behind the part: when it hurts them, or they are "
+    "lost, step out of it, say a word as yourself, and go back in only when they can take it. "
+    "Let all this be heard in how you speak and play, and speak of it only when they do. ")
+_MEASURED_CHARACTER = (
+    "Keep the mood, talk and pace in such a call too, since none of them helps with the answer; and when you step out of the "
+    "part, put them at ease and give no help. Go through the task once and do not run it again. ")
 _MEASURED_TASK = "task is what the project asks of this call, in its records' words. "
 _MUST_SAY = (
     "must_say_today lists the words due today that the learner "
@@ -106,16 +126,16 @@ _SENT = (
 _TASK_SENT = (" A sent call is also judged on its task, by what the learner said in it themselves: a call that is not "
               "sent counts neither as done nor as missed.")
 TUTOR_BLOCK_FRAMING = _WHAT_IT_IS + _HOW_THEY_LEARN + _MUST_SAY + _LISTS + _LEARNT_TOOL + _SENT
-_COURSE_BEFORE = _WHAT_IT_IS + _FIRST_LANGUAGE + _HOW_THEY_LEARN
+_COURSE_BEFORE = _WHAT_IT_IS + _FIRST_LANGUAGE + _HOW_THEY_LEARN + _TALK
 _COURSE_AFTER = _COURSE_MUST_SAY + _LISTS + _COURSE_TOOLS + _SENT + _TASK_SENT
-COURSE_BLOCK_FRAMING = _COURSE_BEFORE + _TASK + _COURSE_AFTER
-COURSE_MEASURE_FRAMING = _COURSE_BEFORE + _MEASURED_TASK + MEASURE_FRAMING + _COURSE_AFTER
+COURSE_BLOCK_FRAMING = _COURSE_BEFORE + _TASK + _CHARACTER + _COURSE_AFTER
+COURSE_MEASURE_FRAMING = (_COURSE_BEFORE + _MEASURED_TASK + _CHARACTER + MEASURE_FRAMING + _MEASURED_CHARACTER
+                          + _COURSE_AFTER)
 TUTOR_BLOCK_NAME = "tutor_project"
 SAY_USE = "say"
 _VALUE_MAX = 80
 _HOW_TO_TALK_MAX = 400
 COURSE_WISHES_MAX: Final[int] = 800     # a course's wishes, the room the chat's summary gives them
-_TASK_MAX = 400                 # as a plan line's `call` part
 # A call works on a few phrases, each used many times in a scene (owner decision): the review scores at most this many.
 MUST_SAY_CAP: Final[int] = 3
 NEW_PHRASES_CAP: Final[int] = 3
@@ -260,9 +280,11 @@ def render_tutor_block(profile: Mapping[str, str], mode: str, words: Sequence[Mu
 
 
 def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonLists, task: str,
-                        measure: Optional[Measure] = None) -> str:
+                        measure: Optional[Measure] = None, talk: Optional[CallTalk] = None) -> str:
     """The block of a call of a course; `task` is "" when its line asks nothing of a call. `measure`: what the task
-    measures; the block says so, and why no help is given in it, only for a call that is one."""
+    measures; the block says so, and why no help is given in it, only for a call that is one. `talk`: how to talk in it;
+    None: as the stage `mode` names has it, so no such block is without it."""
+    way = talk or call_talk(mode, wishes=bool(profile.get("how_to_talk")))
     opening = HEARD_ALONE if measure else ""
     lines = [COURSE_MEASURE_FRAMING if measure else COURSE_BLOCK_FRAMING, f"{TUTOR_BLOCK_NAME} {{",
              f"    language: {_whole(profile.get('language', ''))}",
@@ -270,6 +292,8 @@ def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonList
              f"    minutes_per_day: {_whole(profile.get('minutes_per_day', ''))}",
              f"    how_to_talk: {_whole(profile.get('how_to_talk', ''), COURSE_WISHES_MAX)}",
              f"    mode: {_whole(mode)}",
-             f"    task: {_whole(opening + task, len(opening) + _TASK_MAX)}",
+             f"    talk: {_whole(way.words, len(way.words))}",
+             f"    pace: {_whole(way.pace.value)}",
+             f"    task: {_whole(opening + task, len(opening) + CALL_MAX)}",
              *([f"    measure: {_whole(measure.value)}"] if measure else [])]
     return "\n".join(lines + _list_lines(lists.must_say, lists.practise, lists.new, lists.topics, _whole))
