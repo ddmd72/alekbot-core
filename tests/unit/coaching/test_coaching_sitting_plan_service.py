@@ -194,6 +194,34 @@ async def test_an_opening_gives_a_sitting_code_opened_the_plan_it_has_not(world)
     assert other.record == given.record                                       # a plan that stands stays
 
 
+@pytest.mark.parametrize("sent", ["u1:l2", "u1:l77", TRIAL_LINE])
+async def test_a_plan_for_another_line_is_not_given_to_the_sitting_that_is_open(world, sent):
+    opened = (await world.begin(None, origin="toy:phone")).record
+    refused = await world.begin(line=sent if sent == TRIAL_LINE else world.line(sent), turn="t-2")
+    name = "the trial" if sent == TRIAL_LINE else f"{sent} (version 1 of the plan)"
+    assert refused == (
+        f"the practice open now is on u1:l1 (version 1 of the plan), not on {name}, so this plan is not taken. To plan the "
+        "one that is open, send a plan for its line, with this call or a later one while it is open; to run another line, "
+        "close it first")
+    assert (await world.store.open_sittings(USER, SLUG)).records == (opened,)
+    assert (await world.begin(None, line=world.line("u1:l2"), turn="t-3")).record == opened     # no plan sent: fed as ever
+    assert (await world.begin(turn="t-4")).record.plan is not None
+
+
+async def test_the_open_sittings_line_is_known_by_its_words_in_a_newer_version_and_a_trial_by_itself(world):
+    await world.begin(None, origin="toy:phone")
+    await world.unit({"what": "toy lean", "sides": ["right"]}, {"what": "toy stand", "sides": ["left"]})
+    assert "is on u1:l1 (version 1 of the plan), not on u1:l1 (version 2" in await world.begin(
+        line=world.line("u1:l1", plan="plan-2", version=2), turn="t-2")
+    given = await world.begin(line=world.line("u1:l2", plan="plan-2", version=2), turn="t-2")
+    assert given.record.plan is not None and given.record.line == world.line()
+
+
+async def test_a_trial_code_opened_takes_the_plan_sent_for_the_trial(world):
+    await world.begin(None, line=TRIAL_LINE, origin="toy:phone")
+    assert (await world.begin(line=TRIAL_LINE, turn="t-2")).record.plan.touches == toy.SIDES
+
+
 async def test_two_openings_at_once_give_a_sitting_with_no_plan_one(world):
     await world.begin(None, origin="toy:phone")
     answers = await asyncio.gather(*(world.begin({**SENT, "parts": [part(f"stand {n}")]}, turn=f"t-{n}") for n in range(3)))

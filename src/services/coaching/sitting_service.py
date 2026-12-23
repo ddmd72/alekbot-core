@@ -14,7 +14,8 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   without it, unless its origin is one whose sittings code opens. The ids its parts name are held to what the unit's plan
   versions name (read before the transaction), the entries of the client's goals, situations and events (read in it) and
   what the type vouches for. An opening that feeds the open sitting leaves the plan that stands alone; when that sitting has none
-  (code opened it), the plan sent becomes its plan, as `change_plan` would take it. A report asks for none.
+  (code opened it), the plan sent becomes its plan, as `change_plan` would take it, but only with that sitting's own
+  line: a plan for another line is refused, naming the line that is open. A report asks for none.
 - **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -50,6 +51,7 @@ from ...domain.coaching.extension.boxes import Box, SittingView
 from ...domain.coaching.extension.vocabulary import field_problems
 from ...domain.coaching.facts import RECENT_DAYS
 from ...domain.coaching.merge import merge_fields
+from ...domain.coaching.line_versions import same_line
 from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, SITTING, SITUATIONS, TRIAL_LINE,
                                       UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
@@ -84,12 +86,23 @@ NEXT_LINE = "{line}, the next line of the plan in force"
 NO_LINE_LEFT = "a line of the plan in force to run again (none of its lines is left to run)"
 DAY_AHEAD = "{day} has not come yet; a sitting is of today or of a day before it"
 KEEPS_NO_PLAN = "a sitting of the box {box!r} keeps no plan; send the call without one"
+OTHER_LINE = ("the {word} open now is on {held}, not on {sent}, so this plan is not taken. To plan the one that is open, send a "
+              "plan for its line, with this call or a later one while it is open; to run another line, close it first")
 NONE_OPEN = "no sitting of the box {box!r} is open"
 MOVED = "the sitting {key} changed while this was written; read it again and send what is still missing"
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _line_name(line: Line) -> str:
+    return f"{line.line} (version {line.version} of the plan)" if isinstance(line, SittingLine) else f"the {line}"
+
+
+def _one_line(a: Line, b: Line, versions: Tuple[PlanRecord, ...]) -> bool:
+    """Whether both name one line; over two versions of a plan by its words (`line_versions.py`)."""
+    return same_line(a, b, versions) if isinstance(a, SittingLine) and isinstance(b, SittingLine) else a == b
 
 
 # The client's entries a part of a sitting's plan may name.
@@ -170,6 +183,8 @@ class SittingService:
                             sittings_on=performed_on)
         answer = await self._commit(run, f"{box} of {performed_on}", names, apply)
         if plan and spec.plan is not None and isinstance(answer, SittingAnswer) and answer.record.plan is None:
+            if not _one_line(answer.record.line, line, versions):
+                return OTHER_LINE.format(word=spec.plan.word, held=_line_name(answer.record.line), sent=_line_name(line))
             return await self._plan_put(run, spec, answer.record, plan, read[-1], known, onto_a_plan=False)
         return answer
 

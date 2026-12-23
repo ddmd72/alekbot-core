@@ -16,10 +16,10 @@ sitting is open it changes the plan (`SittingInterface.change_plan`).
 |---|---|
 | with an opening | it is the plan; an opening with none, or with one that does not hold, is refused with what to send |
 | with an opening while the sitting is open and has a plan | nothing: the opening is a repeated one, and the plan that stands stays |
-| with an opening while the sitting is open and has none (code opened it) | it becomes the sitting's plan, held to the same checks |
+| with an opening while the sitting is open and has none (code opened it) | on the open sitting's own line, it becomes its plan, held to the same checks; on another line it is refused with the line that is open |
 | with a later call, the sitting has a plan | `parts` are added under the next numbers, the parts `leave_out` names are left out, `why` is the reason |
 | the same change again in its turn, or one sent by a later attempt of a turn that wrote the plan or changed it already | nothing |
-| with a later call, a part that stands already sent again (same name, sentence and ids) | that part is not added again; with nothing new left, nothing |
+| with a later call, a part that stood before the call sent again (same name, sentence and ids) | that part is not added again, nor put back when the call leaves it out; with nothing new left, nothing |
 | with a later call, the sitting has none | it becomes the sitting's plan |
 
 **The plan as first written stays.** A change stands under it with its reason; one part at least and eight at most stand
@@ -195,12 +195,13 @@ def _number(value: Any) -> str:
     return f"p{said}" if said.isdigit() else said
 
 
-def _ids(value: Any) -> Tuple[str, ...]:
-    """Ids, or parts' numbers, as they come: a list, a text with commas, a JSON text (`id_list`)."""
+def _ids(value: Any, whole: Collection[str] = ()) -> Tuple[str, ...]:
+    """Ids, or parts' numbers, as they come: a list, a text with commas, a JSON text (`id_list`). A text that is one of
+    `whole` (ids known, casefolded) is that id, whatever commas it holds."""
     found: List[Any] = []
     for sent in _list(value):
         try:
-            found += id_list(sent) if isinstance(sent, str) else (sent,)
+            found += id_list(sent) if isinstance(sent, str) and _line(sent).casefold() not in whole else (sent,)
         except ValueError:                          # broken JSON: no record knows it, and the refusal shows it
             found.append(sent)
     return tuple(dict.fromkeys(said for said in map(_line, found) if said))
@@ -238,7 +239,8 @@ def _sent(raw: Mapping[str, Any], known: Collection[str]) -> Tuple[_Sent, List[s
             problems.append(f"part {place} is no object: send its {NAME}, {TEXT} and {IDS}")
             continue
         name, text = _line(given.get(NAME)), _line(given.get(TEXT))
-        ids = tuple(dict.fromkeys(i if i in exact else folded.get(i.casefold(), i) for i in _ids(given.get(IDS))))
+        ids = tuple(dict.fromkeys(i if i in exact else folded.get(i.casefold(), i)
+                                  for i in _ids(given.get(IDS), folded)))
         lacks = [field for field, said in ((NAME, name), (TEXT, text)) if not said]
         if lacks:
             problems.append(f"part {place} has no {' and no '.join(lacks)}: send a short name and one sentence")
@@ -297,16 +299,24 @@ def _same(one: PlanPart, other: PlanPart) -> bool:
     return (one.name, one.text, set(one.ids)) == (other.name, other.text, set(other.ids))
 
 
-def _said(made: Union[SittingPlan, PlanChange]) -> Tuple[Any, ...]:
-    """What a plan or a change says, whatever its numbers."""
-    parts, left_out = (made.parts, ()) if isinstance(made, SittingPlan) else (made.added, made.left_out)
-    return made.why, tuple(replace(p, id="") for p in parts), left_out
+def _new(sent: Iterable[PlanPart], before: SittingPlan) -> Tuple[PlanPart, ...]:
+    """The parts sent that did not stand in the plan before the call: one it leaves out at once stood there too."""
+    return tuple(p for p in sent if not any(_same(p, held) for held in before.parts_now))
 
 
-def _of_turn(plan: SittingPlan, turn: Optional[TurnRef]) -> Tuple[Union[SittingPlan, PlanChange], ...]:
-    made_so_far: Tuple[Union[SittingPlan, PlanChange], ...] = (plan, *plan.changes)
-    return tuple(made for made in made_so_far
-                 if turn is not None and made.turn is not None and made.turn.id == turn.id)
+def _made_already(plan: SittingPlan, sent: _Sent, turn: TurnRef) -> bool:
+    """Whether `turn` wrote what is sent: the plan, or a change, taken against the plan as it stood before it."""
+    def of_turn(made: Union[SittingPlan, PlanChange]) -> bool:
+        return made.turn is not None and made.turn.id == turn.id
+
+    def alike(some: Tuple[PlanPart, ...], others: Tuple[PlanPart, ...]) -> bool:
+        return len(some) == len(others) and all(map(_same, some, others))
+
+    if of_turn(plan) and plan.why == sent.why and not sent.left_out and alike(plan.parts, sent.parts):
+        return True
+    return any(of_turn(change) and (change.why, set(change.left_out)) == (sent.why, set(sent.left_out))
+               and alike(change.added, _new(sent.parts, replace(plan, changes=plan.changes[:n])))
+               for n, change in enumerate(plan.changes))
 
 
 def changed_plan(plan: Optional[SittingPlan], raw: Any, known: Collection[str], at: datetime, turn: Optional[TurnRef],
@@ -315,17 +325,17 @@ def changed_plan(plan: Optional[SittingPlan], raw: Any, known: Collection[str], 
     docstring). With no plan yet, what is sent is the plan."""
     if plan is None:
         return first_plan(raw, known, at, turn, word)
-    before = _of_turn(plan, turn)
-    if turn is not None and any(made.turn is not None and made.turn.attempt < turn.attempt for made in before):
+    if turn is not None and any(t is not None and t.id == turn.id and t.attempt < turn.attempt
+                                for t in (plan.turn, *(c.turn for c in plan.changes))):
         return plan
     sent, problems = _sent(raw if isinstance(raw, Mapping) else {}, (*plan.touches, *known))
-    if any(_said(made) == (sent.why, sent.parts, sent.left_out) for made in before):
+    if turn is not None and _made_already(plan, sent, turn):
         return plan
     now = plan.parts_now
     left_out = tuple(n for n in sent.left_out if n in {p.id for p in now})
     gone = [n for n in sent.left_out if n not in left_out]
     stay = [p for p in now if p.id not in left_out]
-    new = tuple(p for p in sent.parts if not any(_same(p, held) for held in stay))
+    new = _new(sent.parts, plan)
     if sent.first_out and sent.first_out != plan.leave_out_first:
         problems.append(f"{LEAVE_OUT_FIRST} is said with the plan as first written: a part to drop now goes in {LEAVE_OUT}")
     if sent.parts and not (new or sent.left_out or problems):

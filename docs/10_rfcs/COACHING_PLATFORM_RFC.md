@@ -581,7 +581,8 @@ went by what the coach remembered of it. So a box may declare that its sittings 
   nobody knows, and the refusal says everything to put right at once: by how much it is too long, and the known ids
   closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations and
   events, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
-  that meets an open sitting with no plan gives it the plan it brings;
+  that meets an open sitting with no plan gives it the plan it brings, when it names that sitting's own line (else it is
+  refused with the line that is open);
 - **a change comes the same way**, in the same piece beside any later call while the sitting is open (`change_plan`):
   parts added under the next numbers, parts left out, and why. The plan as first written stays, the change stands under
   it on one line, and at least one part and at most eight stand after it. A turn that is run again changes nothing twice,

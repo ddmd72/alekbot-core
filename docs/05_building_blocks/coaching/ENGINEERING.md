@@ -191,9 +191,10 @@ plan: `why` and one to eight parts, each a name, a sentence and the ids it works
 own tool carries the piece `plan_schema(word)` and hands it on as it came: `open(..., plan, known)` at the opening,
 `change_plan(run, box, change, known)` beside any later call while the sitting is open. The plan is judged only where a
 new sitting would be written, in the opening's own transaction, so a repeated opening changes nothing and a refused one
-writes nothing. An opening that meets an open sitting with no plan gives it the plan sent, by the way of `change_plan`.
-The plan as first written never changes; a change (parts added, parts left out, why) is appended under it, and the store
-refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one reported
+writes nothing. An opening that meets an open sitting with no plan gives it the plan sent, by the way of `change_plan`,
+when it names that sitting's own line (`line_versions.same_line`); for another line it is refused with the line that is
+open. The plan as first written never changes; a change (parts added, parts left out, why) is appended under it, and the
+store refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one reported
 afterwards and one stored before there were plans have none; an open one takes its first plan from the next opening or
 `change_plan` that brings one. A part that stands already is not added again. Ids come as a list, a text with commas or
 JSON (`id_list.py`), and one that differs only by case is stored as the known one. `known` is for the ids of a type's

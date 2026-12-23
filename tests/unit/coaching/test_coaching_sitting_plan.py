@@ -210,6 +210,32 @@ def test_a_part_that_stands_already_is_not_added_again():
     assert "leave_out_first is said with the plan" in _changed(PLAN, **{**SENT, "leave_out_first": "p2"})
 
 
+def test_the_whole_plan_sent_again_with_a_part_left_out_leaves_it_out_for_good():
+    less = _changed(PLAN, **{**SENT, "why": "late"}, leave_out=["p1"])
+    assert [p.id for p in less.parts_now] == ["p2", "p3", "p4"] and less.changes[0].added == ()
+    refused = _changed(PLAN, **{**SENT, "why": "late"}, leave_out=["p1", "p2", "p3", "p4"])
+    assert "no part would stand" in refused
+
+
+def test_a_call_with_a_known_part_a_new_one_and_one_left_out_is_made_once_in_a_turn():
+    call = {"why": "late", "parts": [SENT["parts"][0], part("lean", "leans", "left")], "leave_out": ["p2"]}
+    made = _changed(PLAN, **call)
+    assert [p.id for p in made.parts_now] == ["p1", "p3", "p4", "p5"]
+    assert _changed(made, **call) is made
+    later = _changed(made, why="more", parts=[part("hop", "hops")])
+    assert _changed(later, **call) is later                                 # with another change of the turn in between
+    assert "p2 does not stand" in _changed(made, TurnRef("t-3", 1, 2, 1), **call)
+
+
+@pytest.mark.parametrize("sent, ids", [
+    (["Left, slow", "right"], ("left, slow", "right")), ('["left, slow", "right"]', ("left, slow", "right")),
+    ("left, slow", ("left, slow",)), (["right, up"], ("right", "up"))])
+def test_an_id_that_holds_a_comma_can_be_named(sent, ids):
+    plan = _first({"why": "toy reason", "parts": [{"name": "lean", "text": "leans", "ids": sent}]},
+                  known=("left, slow", "right", "up"))
+    assert plan.touches == ids
+
+
 def test_everything_a_change_lacks_is_said_at_once():
     refused = _changed(PLAN, parts=[part("lean", "t" * 3600, "gone")], leave_out=["p9"], leave_out_first="p2")
     assert all(word in refused for word in (
