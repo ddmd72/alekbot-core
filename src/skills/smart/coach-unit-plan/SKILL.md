@@ -15,9 +15,7 @@ So a line must stand by itself, and the success must be something evidence can s
 of each line what the final task would lack without it. It is bad when it is a list of topics, or when the task could
 be passed without anything the lessons taught.
 
-Code numbers the lines, moves to the next when one is done, keeps a line that was cut short, and opens the unit when
-its plan comes into force. It neither checks that the lines lead anywhere nor measures a lesson's time, so plan in
-lessons, never in minutes.
+Code neither checks that the lines lead anywhere nor measures a lesson's time, so plan in lessons, never in minutes.
 
 ## Read first
 
@@ -85,12 +83,11 @@ by half a level, aim that skill's work at its new level and leave the others.
 
 ## Writing it
 
-A `plan` of kind `unit_plan`, `for` the unit's id in the map, `derived_from` the version it replaces when there is
-one. The prose holds the final task, the success, who the partner plays, and which checks of forms fall in a later
-unit. Each line has `what`, in one plain sentence the learner may see in a message about the next lesson, `items`,
-`can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words the shape, which items are
-known, what to recall, how to run it, who needs what from whom and why, never the sentences or the facts of their
-life, and the homework. Do not date a line: a missed day only moves it.
+A `plan` of kind `unit_plan`. The prose holds the final task, the success, who the partner plays, and which checks of
+forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a message about the
+next lesson, `items`, `can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words the
+shape, which items are known, what to recall, how to run it, who needs what from whom and why, never the sentences or
+the facts of their life, and the homework. Do not date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.
@@ -115,8 +112,6 @@ not taught twice.
 - A form that failed its check gets another round on a later line, not the next one, and its date in the same turn.
 - When the situation has already happened, ask how it went, write its `outcome`, and keep only the lines still worth
   holding.
-- One lesson moved to another day is `agreed_dates`, not a new plan. New wishes about the course wait for the end of
-  the lesson.
 
 ## The homework (`learning:homework_load`)
 
