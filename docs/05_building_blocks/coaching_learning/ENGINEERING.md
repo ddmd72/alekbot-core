@@ -212,9 +212,9 @@ kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registere
 §5.5.6). **The nine are marked `programme: true`**: until Learning is registered no list of skills holds them, since
 they name a tool no run has yet. **Can-dos of listening are left for later**: the texts were written
 when the call page printed every word Lelik says, so nothing showed that a learner understood by ear. A tutor call can now
-keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but no step text uses it yet: the map, the unit
-plan, the intake and the checks each still say in one sentence that listening stays `not_shown`, its can-dos stay open,
-and no level is certified whole. Four rules the texts share:
+keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that is switched off and no step text uses it
+yet: the map, the unit plan, the intake and the checks each still say in one sentence that listening stays `not_shown`,
+its can-dos stay open, and no level is certified whole. Four rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after

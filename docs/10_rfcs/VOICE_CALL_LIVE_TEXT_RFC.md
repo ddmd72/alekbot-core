@@ -309,24 +309,40 @@ as usual, and the text appears where the mark stood once the learner has answere
 **The contract with the model: the words travel before the voice.** Two tools, `close_listening_text(text)` and
 `open_listening_text()` (`src/domain/voice_listening_tools.py`). No provider speaks after a tool call by itself: the
 relay answers the call and starts the next reply (`_reply_or_owe`), and the reading is that next reply. So a call made
-before the reading is answered before the first word of it exists. And since the relay holds the words, nothing else
-has to be timed: it finds where the text ends, that a question is not the text, a second reading and a reading resumed
-after an interruption by itself. A pair of "start" and "stop" calls was rejected: a call arrives when it is generated,
-seconds before the speech of its response has been played, and on xAI after that speech.
+before the reading is answered before the first word of it exists. And since the relay holds the words, it finds by
+itself where the text ends and that a question is not the text. Every further reading, whole or in part, is closed again
+by a call of its own; matching by words is only the net under a call that was forgotten. A pair of "start" and "stop"
+calls was rejected: a call arrives when it is generated, seconds before the speech of its response has been played, and
+on xAI after that speech.
+
+**Which reply follows the call** is decided when the response that made it ends. One is started when the text was not
+read in that response, or was the last thing said in it (the questions are still to come); none when the response read
+the text and went on, or when the learner cut it, since their own turn gets the reply. An opening call that is all a
+response did starts a reply once per turn of the learner, accepted or refused, so a partner who repeats a refused call is
+not asked for reply after reply.
 
 The relay declares the tools itself, and only on a tutor call that has live text, because the text is kept back in that
-call's pacer: no other call is offered them, and the main service and the relay need not agree on a version.
+call's pacer: no other call is offered them, and the main service and the relay need not agree on a version. **The switch
+is off by default:** `VOICE_LISTENING_TOOLS=on` on the relay (`docs/07_deployment/README.md`). Off, a tutor call is what
+it was before this section. It stays off until the lesson's persona text says how to use the tools.
 
 **What is kept back** (`ListeningText`, `src/domain/voice_listening_text.py`), sentence by sentence, since a phrase of
-3-4 s can hold the end of the text and the start of a question:
+3-4 s can hold the end of the text and the start of a question. A sentence repeats the text when three quarters of its
+words stand in the text in the same places; a question made of the text's words does not.
 
-- the reading reply, from its first word up to the text's last sentence, whatever its words are. An introduction said in
-  that reply is under the mark too. When the last sentence is never recognised (the words were changed, or the call gave
-  a title or nothing), the whole reply is kept back, questions included, and what was said joins the closed words;
-- in any other reply, sentences of which three quarters of the words stand in the text in the same places, when such a
-  run has eight words or more. A shorter one is a quotation in a comment and is shown; a question made of the text's
-  words is never taken for it. A sentence not yet generated to its end waits; at a barge-in an undecided one is kept
-  back.
+- The reading that was announced: the reply that holds a sentence of the text, from its first word to the text's last
+  sentence. An introduction said in that reply is under the mark too, and when the last sentence is never recognised the
+  whole reply is kept back, questions included. A reply that holds no sentence of the text is an ordinary answer (the
+  learner asked to speak slower): its text is shown when it has been generated whole, the voice waits for nothing, and
+  the reading stays awaited.
+- When the call gave a title or nothing in place of the words, the next reply is taken for the reading, and its
+  statements, never its questions, become the closed words.
+- After a reading the learner cut before the text's last sentence: every repeat, however short, until that sentence has
+  been heard.
+- Otherwise: two repeated sentences in a row, or one that is most of a closed text. One sentence of a longer text said
+  alone is shown, because by its words it is no different from a true-or-false statement or a comment on an answer.
+
+A sentence that cannot be judged yet waits; at a barge-in an undecided one is kept back.
 
 **The page and the wire.** Kept words stay on the relay as an ordinary line whose frames are not sent. The page gets
 only its place, and the snapshot names such lines beside `lines`:
@@ -343,11 +359,25 @@ page draws a line of an unknown kind as plain text.
 **When it opens.** On `open_listening_text`, which is refused while the learner has had no turn since they last heard the
 text; and at the end of the call, before `bye`, when Lelik never opened it. No timer opens it sooner: the relay cannot
 tell a forgotten text from a hard question. Every closed text opens at once. At a barge-in only what was played is kept
-to be opened, as for any line (§4.3). A closed line is not dropped by the 50-line cap.
+to be opened, as for any line (§4.3). A closed line is not dropped by the 50-line cap before its words are sent.
+
+**Opening does not move the page**, which goes on following the voice (or stays where the reader scrolled to). When the
+opened text is out of view, a small button at the top of the panel says that it is open and leads to it; it goes when
+the text is seen.
 
 **The record** is whole at every moment: the turns the relay reports, and so "To project", hold what was said, closed or not.
 "Copy text" and the files are built after the call from the page's lines, when every text is open; a page that lost its
 connection before the end misses the text, as it misses any last line.
+
+**Known limits.**
+
+- One long sentence of the text read again without a new closing call is printed, and so is a reading whose every
+  sentence differs from the words the call gave.
+- The page draws its last 50 lines, so a text opened above them is in "Copy text" and the files but not on the page, and
+  gets no button.
+- When another reply starts while the reading still plays, the questions of the first stand below the first lines of the
+  second.
+- A call that is dialled again is a new call: it starts with nothing closed.
 
 ## 5. Cost and load
 
