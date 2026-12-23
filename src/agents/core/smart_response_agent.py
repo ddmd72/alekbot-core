@@ -1045,7 +1045,7 @@ class SmartResponseAgent(BaseAgent):
                     eff, project.generation, block_stamp=project.stamp,
                     template_digest=text_digest("".join(template_parts)), block_holds=project.block_holds)
                 prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate,
-                                                           degraded=bool(failed_reads))
+                                                           degraded=bool(failed_reads) or project.incomplete)
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
             # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write

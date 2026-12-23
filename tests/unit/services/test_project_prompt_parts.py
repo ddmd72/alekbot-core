@@ -82,11 +82,23 @@ async def test_the_hook_is_asked_once_a_generation_and_what_is_held_goes_with_th
     assert hook.asked == [("u1", SLUG, 0), ("u1", SLUG, 1)]
 
 
-async def test_a_failed_read_of_the_types_records_raises_and_the_next_load_asks_again():
+async def test_a_failed_read_of_the_types_records_gives_a_block_without_them_that_is_not_held():
     hook = Hook(RuntimeError("the store is down"))
     world = await _world(hook)
-    with pytest.raises(RuntimeError, match="the store is down"):
-        await world.service.load("u1", SLUG)
+    for asked in (1, 2):                                         # a lasting fault: every turn gets a block and asks again
+        ctx = await world.service.load("u1", SLUG)
+        assert "Rule one." in ctx.block and "toy_plan" not in ctx.block
+        assert ctx.incomplete and ctx.block_holds == () and len(hook.asked) == asked
     hook.answer = PARTS
     ctx = await world.service.load("u1", SLUG)
-    assert "line one" in ctx.block and ctx.block_holds == PARTS.holds and len(hook.asked) == 2
+    assert "line one" in ctx.block and ctx.block_holds == PARTS.holds and not ctx.incomplete and len(hook.asked) == 3
+
+
+async def test_a_failed_read_of_the_rules_still_raises(monkeypatch):
+    world = await _world(Hook())
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("the drive is down")
+    monkeypatch.setattr(world.workspace, "read", down)
+    with pytest.raises(RuntimeError, match="the drive is down"):
+        await world.service.load("u1", SLUG)

@@ -25,9 +25,10 @@ without it.
 
 What the project's type shows of its own records is an optional input as well (`prompt_parts`, hook 7 of
 `domain/coaching_hooks.py`: a coaching programme's unit plan in force, and what its type adds). It is read when the
-block is built and at no other time, a failed read is any other failed read of the block (it raises: no block is built or
-held, and the next turn tries again), and what it says the block holds (`PromptParts.holds`) goes with the context into
-the stored prefix. A project with none renders byte for byte as without the hook.
+block is built and at no other time, and what it says the block holds (`PromptParts.holds`) goes with the context into
+the stored prefix. A project with none renders byte for byte as without the hook. When the hook fails, the turn still
+gets a block, without those keys: it is `incomplete`, held by nobody (the next load asks again), and Smart never stores a
+prefix made from it, so a failed read neither costs the client an answer nor freezes a generation without its plan.
 
 The nonce that marks the block's file bodies (`state_snapshot`, `recent_log`) is derived, never drawn: it is the keyed
 digest (`keyed_digest`, purpose `PROJECT_BLOCK_NONCE_PURPOSE`) of what the block is held by (the user, the project's
@@ -48,7 +49,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 
-from ..domain.coaching_hooks import PromptPartsHook, no_prompt_parts
+from ..domain.coaching_hooks import PromptParts, PromptPartsHook, no_prompt_parts
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
 from ..domain.project_template import LedgerFile
@@ -131,6 +132,9 @@ class ProjectPromptContext:
     # What the block holds of the type's records (`PromptParts.holds`), held with it: Smart puts it on the prefix's
     # candidate, and reads it back from the prefix the request sends.
     block_holds: Tuple[str, ...] = ()
+    # The type's keys could not be read and the block lacks them: Smart sends the generation's stored prefix, or this
+    # block for one request, and stores nothing.
+    incomplete: bool = False
 
 
 class ProjectPromptService:
@@ -184,7 +188,7 @@ class ProjectPromptService:
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
-            typed = await self._prompt_parts(user_id, project)
+            typed, incomplete = await self._typed_parts(user_id, project)
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
@@ -192,15 +196,25 @@ class ProjectPromptService:
                                          subprojects=project.subprojects, structure=project.structure,
                                          structure_logged=project.session.structure_logged, parts=typed.parts)
             has_skill = bool(skill_text.strip())
-            self._built[(user_id, slug)] = (stamp, block, has_skill, registries or (), typed.holds)
-            logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
-                        project.record_id, stamp[0], rules_generation)
+            if not incomplete:
+                self._built[(user_id, slug)] = (stamp, block, has_skill, registries or (), typed.holds)
+            logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s incomplete=%s",
+                        project.record_id, stamp[0], rules_generation, incomplete)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
                                     title=project.title, description=project.description, mode=project.mode,
                                     subprojects=tuple(project.open_subprojects),
                                     registries=registries or (), turn_note=project.turn_note,
-                                    block_holds=typed.holds)
+                                    block_holds=typed.holds, incomplete=incomplete)
+
+    async def _typed_parts(self, user_id: str, project: Project) -> Tuple[PromptParts, bool]:
+        """The type's keys, and whether they are missing because the hook failed (module docstring)."""
+        try:
+            return await self._prompt_parts(user_id, project), False
+        except Exception:
+            logger.error("[ProjectPrompt] the type's parts of project=%s were not read; this turn's block goes without "
+                         "them", project.record_id, exc_info=True)
+            return PromptParts(), True
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)

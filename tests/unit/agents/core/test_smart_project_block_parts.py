@@ -111,16 +111,40 @@ async def test_the_plan_is_in_the_cached_prompt_and_a_newer_one_in_the_summary_u
     assert BEHIND not in _summary(folded)
 
 
-async def test_a_failed_read_of_the_plan_stores_no_prefix_and_the_next_turn_holds_the_plan(world, monkeypatch):
-    async def down(*args, **kwargs):
-        raise RuntimeError("the store is down")
+async def _down(*args, **kwargs):
+    raise RuntimeError("the store is down")
 
+
+async def test_a_turn_whose_plan_read_fails_is_answered_on_its_own_prefix_and_stores_none(world, monkeypatch):
     with monkeypatch.context() as patched:
-        patched.setattr(world.coaching, "plans", down)
-        with pytest.raises(RuntimeError, match="the store is down"):
-            await world.process.prompts.load(host.USER, host.SLUG)
-    assert await world.store.get_prefix_frame(host.USER, host.SLUG) is None
-    assert "u1:l1 · drill: stand" in (await world.owner_turn(host.OWN[0])).system_instruction
+        patched.setattr(world.coaching, "plans", _down)
+        for own in host.OWN[:2]:                                                       # a lasting fault blocks no turn
+            failing = await world.owner_turn(own)
+            assert "project {" in failing.system_instruction and "unit_plan: '''" not in failing.system_instruction
+            assert await world.store.get_prefix_frame(host.USER, host.SLUG) is None
+    healed = await world.owner_turn(host.OWN[2])
+    assert "u1:l1 · drill: stand" in healed.system_instruction
+    assert (await world.store.get_prefix_frame(host.USER, host.SLUG)).system_prompt == healed.system_instruction
+
+
+async def test_a_turn_whose_plan_read_fails_on_a_cold_process_sends_the_stored_prefix(world, monkeypatch):
+    first = await world.owner_turn(host.OWN[0])
+    with monkeypatch.context() as patched:
+        patched.setattr(world.coaching, "plans", _down)
+        failing = await world.owner_turn(host.OWN[1], CoachedProcess(world))
+    assert failing.system_instruction == first.system_instruction and "u1:l1 · drill: stand" in first.system_instruction
+
+
+async def test_an_incomplete_block_is_never_stored_when_the_stored_prefix_has_another_key(world, monkeypatch):
+    await world.owner_turn(host.OWN[0])
+    stored = await world.store.get_prefix_frame(host.USER, host.SLUG)
+    await world.cut()                                                                  # a new generation, another key
+    with monkeypatch.context() as patched:
+        patched.setattr(world.coaching, "plans", _down)
+        failing = await world.owner_turn(host.OWN[1], CoachedProcess(world))
+    assert "unit_plan: '''" not in failing.system_instruction
+    assert await world.store.get_prefix_frame(host.USER, host.SLUG) in (stored, None)
+    assert "unit_plan: '''" in (await world.owner_turn(host.OWN[2])).system_instruction
 
 
 async def test_the_stored_prefix_keeps_what_its_block_holds_and_a_frame_from_before_reads_as_holding_nothing(world):

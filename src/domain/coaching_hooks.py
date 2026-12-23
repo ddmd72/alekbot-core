@@ -313,7 +313,7 @@ ReminderFireHook = Callable[[AgentNote, datetime], Awaitable[GateAnswer]]
 LifecycleHook = Callable[[LifecycleEvent, Project], Awaitable[Optional[LifecycleRefusal]]]
 # (the open project the user's voice binding names, the call's name: its mode)
 FeedHook = Callable[[Project, str], Awaitable[Optional[Feed]]]
-# (user id, the project's record); a failed read raises, and then no block is built
+# (user id, the project's record); a failed read raises; the host then builds a block without the parts, for one turn
 PromptPartsHook = Callable[[str, Project], Awaitable[PromptParts]]
 
 

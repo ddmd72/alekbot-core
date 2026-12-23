@@ -4,8 +4,9 @@ these reads cost nothing on a turn.
 
 What it reads: the root (none: no programme, nothing given), the projection documents the block is made of, the versions
 of the unit and the programme plan's while a unit is in progress, and the parts of the pack copy in force that the
-type's sections choose. **A failed read raises**, as every read of the block does: no block is built or held, and the
-next turn tries again, so a generation is never frozen without its plan because a read failed once.
+type's sections choose. **A failed read raises**: this reader never gives half of what the block should hold as if it
+were the whole. The host catches it (`ProjectPromptService`): the turn runs on a block without the parts, which is neither
+held nor stored, and the next turn asks again.
 
 The facts it hands to the type carry the programme's first day, not today: nothing in a block that stands for a whole
 generation may depend on the day it was built.
