@@ -141,18 +141,18 @@ async def test_a_note_id_is_the_creation_millisecond_and_a_uuid4_hex(notes):
     assert list(notes.docs) == [note.note_id]
 
 
-async def test_create_refuses_the_31st_active_note_and_past_notes_do_not_count(notes, monkeypatch):
-    for i in range(30):
+async def test_create_refuses_the_61st_active_note_and_past_notes_do_not_count(notes, monkeypatch):
+    for i in range(60):
         notes.seed(f"past{i}", user_id="u1", text="dentist", due=T0 - timedelta(days=1), created_at=T0)
-    for i in range(29):
+    for i in range(59):
         notes.seed(f"active{i}", user_id="u1", text="call dad", due=DUE, created_at=T0)
     notes.seed("other", user_id="u2", text="water the garden", due=DUE, created_at=T0)
-    thirtieth = await create(notes)
-    assert thirtieth.note_id in notes.docs
+    sixtieth = await create(notes)
+    assert sixtieth.note_id in notes.docs
     at(monkeypatch, timedelta(milliseconds=1))
     with pytest.raises(ValueError):
         await create(notes, texts=GARDEN)
-    assert len(notes.docs) == 61
+    assert len(notes.docs) == 121
 
 
 async def test_two_notes_created_a_millisecond_apart_are_both_kept(notes, monkeypatch):
