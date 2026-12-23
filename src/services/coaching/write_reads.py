@@ -30,8 +30,11 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   attributes, every saved unit plan version with the log of `unit`, and the open sitting, for the lines ahead and what they
   need (`open_points.py`);
 - **what a programme plan is counted over** (a programme `plan`, of a type with `PackSpec.plan_count`): the projection with
-  every entry of the keyed attributes the count names, the pack copies and the parts it chooses. This read alone may fail:
+  every entry of the keyed attributes the count names, the pack copies and the parts it chooses. This read may fail:
   the plan is saved and its answer says that it was not counted;
+- **what speaks against "known"** (a `set` by which the type's coach calls a thing known, `NamedThings.known`): the key's log
+  and the evidence that can go wrong since its last judgement (`known_marks.py`). This read too may fail: the value is written and
+  its answer says so;
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
   which is the day of what the file holds, so the same file read again finds what it already gave.
 
@@ -45,10 +48,11 @@ from dataclasses import replace
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from ...domain.coaching import known_marks
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.pack import PackRecords
 from ...domain.coaching.extension.services import ProgrammeRef
-from ...domain.coaching.extension.vocabulary import KeyKind
+from ...domain.coaching.extension.vocabulary import VALUE_FIELD, KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
                                       UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind, RecordKind)
@@ -57,7 +61,7 @@ from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
 from ...domain.coaching.projection import DocName
-from ...domain.coaching.records import PackCopy, PlanFinding, PlanRecord, ValueRecord
+from ...domain.coaching.records import EvidenceRecord, PackCopy, PlanFinding, PlanRecord, ValueRecord
 from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
@@ -141,6 +145,8 @@ class WriteReads:
             found["sittings"] = await self._sittings(run, args, day)
         if attribute == LET_GO and item.op in (Op.SET, Op.ADD) and descriptor.open_points is not None:
             found["letting"] = await self._letting_go(run, descriptor, day)
+        if setting:
+            found["against"] = await self._against(run, item, descriptor, attribute, day)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -212,6 +218,22 @@ class WriteReads:
         except Exception as e:
             logger.error("[CoachingWrite] %s:%s plan not counted: %s: %s", run.user_id[:8], run.slug,
                          type(e).__name__, e)
+            return None
+
+    async def _against(self, run: CoachingRun, item: WriteItem, d: TypeDescriptor, attribute: str,
+                       day: date) -> Optional[Tuple[Tuple[EvidenceRecord, ...], Tuple[ValueRecord, ...]]]:
+        """What may speak against a thing the item calls known, with the key's log; a failed read costs the telling, not the value."""
+        fields = {VALUE_FIELD: item.args.get("value"), **(item.args["fields"] if isinstance(item.args.get("fields"), dict) else {})}
+        key = str(item.args.get("key") or "").strip()
+        if not key or known_marks.known_mark(d, attribute, fields) is None:
+            return None
+        try:
+            log = (await self._store.history(run.user_id, run.slug, attribute, key)).records
+            return (await self._store.evidence_since(run.user_id, run.slug, known_marks.read_from(log, day),
+                                                     known_marks.kinds(d))).records, log
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s not read what speaks against %s: %s: %s", run.user_id[:8], run.slug,
+                         attribute, type(e).__name__, e)
             return None
 
     async def _letting_go(self, run: CoachingRun, d: TypeDescriptor, day: date) -> LetGoRead:

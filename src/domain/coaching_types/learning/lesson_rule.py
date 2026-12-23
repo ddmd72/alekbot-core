@@ -16,6 +16,11 @@ only what a language course has to say:
   nothing of the kind of an item or of a check task, so those rest on nothing.
 - **What a lesson's plan may work on** beside what the unit's plan names: any item, spelling rule, can-do or check task the
   packs teach (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
+- **An item is called known** by a label `known_paper` or `known_use` of one skill (`LabelOf`). What went wrong with it is an
+  error or a verdict that names the item, or an error that names a typical mistake of it, in that skill or in none named:
+  what was typed says nothing of the label of speaking, nor the other way round. An error of the mistake alone is
+  followed as that mistake and is no miss of the item; at the label it is told all the same, as the coach alone knows what
+  it was about.
 - **The day an item is checked on again** stands in its labels, one for each skill (`learning:item_label`). A can-do's
   value and a check task hold no such day.
 - **The phrase sheet** of the lesson (`SHEET`) says by itself that its line was run, and nothing more: the line is judged
@@ -27,6 +32,7 @@ only what a language course has to say:
 use the same words of the whole part, said by the tutor in the answer key `sitting_state`; neither is read from the other.
 
 Public interface:
+    KNOWN                            the values of a label that say known
     LESSON_THINGS, LESSON_RULE       the declarations; `descriptor.py` completes the things with what the packs know
     SHEET, TUTOR                     the closers
     is_word(id) -> bool              whether an id is one of the learner's words
@@ -34,6 +40,7 @@ Public interface:
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
                                      the typical mistakes, `.mistaken_items`, the item each belongs to
+    LabelOf(things)(key, fields)     whether evidence is of what a label's key names, `<item>:<skill>`
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
     counts(view, written) -> bool    whether any of it is work on the lesson's line
 """
@@ -41,7 +48,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Collection, Dict, Final, Mapping, Tuple
+from typing import Any, Collection, Dict, Final, Mapping, Tuple
 
 from ...coaching.api import RAN, Answer, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, SittingView
 from .pack import Pack
@@ -107,6 +114,22 @@ class CourseThings:
         return {e.id: e.item for pack in self.packs for e in pack.errors if e.item}
 
 
+@dataclass(frozen=True)
+class LabelOf:
+    """Whether evidence with these fields is of the item and skill a label's key names (module docstring). A class for
+    the reason `CourseThings` is one."""
+
+    things: CourseThings
+
+    def __call__(self, key: str, fields: Mapping[str, Any]) -> bool:
+        item, _, skill = key.partition(":")
+        if not item or skill and fields.get("skill") not in (None, "", skill):
+            return False
+        mistake = fields.get("mistake")
+        return fields.get("item") == item or bool(mistake) and self.things.mistaken_items.get(str(mistake)) == item
+
+
+KNOWN: Final[Tuple[str, ...]] = ("known_paper", "known_use")
 LESSON_THINGS: Final[NamedThings] = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
     answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),
