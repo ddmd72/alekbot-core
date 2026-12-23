@@ -207,13 +207,12 @@ of the line in free words, since no declared line field holds them. Step `sittin
 lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the intake,
 for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are never told,
 where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the nine: it is the
-kernel's common text (the form of address too, kept as a wish in `how_coached`, which the summary and a call both read),
-`src/skills/projects/coaching/SKILL.md`, which a registered coaching type's procedure carries (RFC §5.5.6). **The nine
-are marked `programme: true`**: until Learning is registered no list of skills holds them, since they name a tool no run
-has yet. **Can-dos of listening are left for later**: the call page prints every word Lelik says, so nothing yet shows
-that a learner understood by ear. The map, the unit plan, the intake and the checks each say it in one sentence, to be
-changed when a call can hide its text; until then listening stays `not_shown`, its can-dos stay open, and no level is
-certified whole. Four rules the texts share:
+kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered coaching type's procedure carries (RFC
+§5.5.6). **The nine are marked `programme: true`**: until Learning is registered no list of skills holds them, since
+they name a tool no run has yet. **Can-dos of listening are left for later**: the call page prints every word Lelik
+says, so nothing yet shows that a learner understood by ear. The map, the unit plan, the intake and the checks each say
+it in one sentence, to be changed when a call can hide its text; until then listening stays `not_shown`, its can-dos
+stay open, and no level is certified whole. Four rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after

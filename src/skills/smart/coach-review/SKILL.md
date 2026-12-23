@@ -37,8 +37,7 @@ unless a date cannot wait.
   something managed in the real world outweighs any check. A goal takes the `outcome` `reached`, `past` when its day
   has gone by without it, `dropped` only when they say so. What is new and dated goes first.
 - **What they asked for** (`requests`, `how_coached`, `direction`): done, answered, or still open. `status` ended
-  closes a wish that is met; one about how they are taught or addressed stays open for as long as they want it so,
-  since an ended wish is no longer shown. A wish no one answered costs more trust than a refusal.
+  closes a wish that is met. A wish no one answered costs more trust than a refusal.
 - **How they are in it** (`engagement`, its last weeks): when it sinks, look first at size, usefulness and choice of
   theme, before the method.
 - **How units are led** (`setting`): one step towards tasks when they keep bringing situations of their own; one step
