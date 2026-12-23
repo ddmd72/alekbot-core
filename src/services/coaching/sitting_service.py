@@ -30,6 +30,10 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
 - **feed** merges record fields onto the open record in one transaction on its key; it judges nothing. **change_plan**
   puts a change under its plan the same way.
 
+- **keep_state** puts what the coach said of the plan's parts at a run's end on the sitting it is of, closed or not
+  (`sitting_state.py`): the day's sittings are read once, then the record is changed in one transaction on its key. It
+  judges nothing and moves nothing; when nothing is due and nothing said, that one read is all.
+
 A refusal is an answer, a sentence the type's tool passes on; a failed read or write raises, logged.
 
 Public interface:
@@ -40,6 +44,7 @@ Public interface:
     settle(run) -> the sittings closed
     standing(run, box) -> SittingStanding, look(run, record) -> SittingView, feed(run, box, add) -> SittingAnswer | str
     change_plan(run, box, change, known=()) -> SittingAnswer | str
+    keep_state(run, value, own_message) -> StateStep
 """
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
@@ -60,6 +65,7 @@ from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
 from ...domain.coaching.sitting_plan import changed_plan, first_plan
+from ...domain.coaching.sitting_state import StateOutcome, StateStep, next_state, stated_sitting
 from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, late_report,
                                          line_problem, look, next_line_problem, open_decision)
 from ...domain.coaching.status import ProgrammeStatus, programme_status
@@ -283,6 +289,41 @@ class SittingService:
         entries: CommitReads = (await self._store.commit(
             run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda found: CommitWrites(answer=found))).answer
         return await self._plan_put(run, spec, record, change, entries, known)
+
+    async def keep_state(self, run: CoachingRun, value: Optional[str], own_message: bool) -> StateStep:
+        """What the reply of `run` said of the plan's parts (None: its answer had no key), on the sitting it is of;
+        `own_message`: the run answered the client, so a state is due only from a sitting it met, planned or closed. The
+        caller logs what it raises."""
+        day, at = self._today(run), self._clock()
+        turn = run.turn.id if run.turn is not None else ""
+        nothing = StateStep(StateOutcome.NOT_DUE)
+        for _ in range(2):                          # a close between the read and the write is met once at most
+            held = (await self._store.sittings_since(run.user_id, run.slug, day)).records
+            due = stated_sitting(held, day, run.now if own_message else None, turn)
+            record = due or stated_sitting(held, day)
+            if record is None:
+                return nothing
+
+            def said(stored: Optional[SittingRecord], owed: bool = due is not None) -> StateStep:
+                if stored is None or stored.plan is None:
+                    return nothing
+                step = next_state(stored.plan, stored.state, value, at, run.now)
+                return step if owed or step.outcome is StateOutcome.KEPT else nothing
+
+            if said(record) is nothing:
+                return nothing
+            steps: List[StateStep] = []
+
+            def change(stored: Optional[SittingRecord], pointer: Optional[PointerMark]) -> Optional[SittingChange]:
+                steps.append(said(stored))
+                if stored is None or steps[-1].outcome in (StateOutcome.NOT_DUE, StateOutcome.OVERTAKEN):
+                    return None
+                return SittingChange(replace(stored, state=steps[-1].state))
+
+            await self._store.sitting_conditional(run.user_id, run.slug, record.envelope.id, record.status, change)
+            if steps:
+                return steps[-1]
+        raise RuntimeError(f"the day's sitting changed twice while its state was kept ({day})")
 
     async def _plan_put(self, run: CoachingRun, spec: Box, record: SittingRecord, sent: Mapping[str, Any],
                         entries: CommitReads, known: Collection[str],

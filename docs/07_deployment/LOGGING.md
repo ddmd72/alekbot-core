@@ -84,20 +84,30 @@ grep 'llm_fallback\|llm_no_fallback\|llm_both_open\|provider_breaker_' alek_debu
 
 One INFO line per run of a coaching project, logged when the run ends (`KernelRunHooks._run_line`,
 `src/services/coaching/kernel_hooks.py`; COACHING_PLATFORM_RFC §5.4.7). Its message is
-`[CoachingRun] user=<8> package=<p> kind=<chat|call_review|reminder> read=<bool> steps=<ids> anchors=<n> unloaded=<n> cut=<n> calls=<n> written=<n> refused=<n> flagged=<n> corrected=<n> unresolved=<n>`
+`[CoachingRun] user=<8> package=<p> kind=<chat|call_review|reminder> read=<bool> steps=<ids> anchors=<n> unloaded=<n> cut=<n> calls=<n> written=<n> refused=<n> flagged=<n> corrected=<n> unresolved=<n> state=<outcome>`
 (the local console shows it so). It carries `json_fields`, so on Cloud Run it is a `jsonPayload` (and `fetch-logs`
 writes it as an empty line: query it): `event="coaching.run"`, `message` and the fields `user` (the first eight characters), `package`, `generation`, `run_kind`, `origin`, `read` (false: the
 programme's records were not read and the summary said so), `steps_at_work`, `anchors` (one object per anchor line:
 `name`, `skill`, `shown` in this generation, `loaded` by the run), `summary_chars`, `sections_cut` (the type sections
 cut at their budget), `skipped` (records this version cannot show), and the coaching tool's `calls`, `written`,
 `refused`, `flagged`, `corrected` and `unresolved` (references by name, `attribute:key` or `sitting:today`, that
-resolved to no record and were kept as written, §5.3.1). It holds no project name, no value and no text. `unloaded` counts the anchor lines
+resolved to no record and were kept as written, §5.3.1), and `state`, what came of the answer key `sitting_state` (how the
+parts of a sitting's plan stand, §5.3.2; `-` in the message and empty in the field for a type without the key). It holds no project name, no value and no text. `unloaded` counts the anchor lines
 whose text was neither shown nor loaded: a run that acted on a step without its text. Dark until a coaching type is
 registered.
 
 ```
 jsonPayload.event="coaching.run" AND jsonPayload.anchors.shown=false
 ```
+
+`state` is one of: `kept`; `partly`, `missing`, `none`, `unreadable` (the misses); `overtaken` (a run that began later has
+said its state); `not_due`; `no_reply` and `not_asked` (the host's own outcomes); `failed` (the store did not take it, or not
+in time: an ERROR line `sitting state not kept` stands beside it). How often a state that was due is missed is the misses
+over the misses and `kept`; the model is not in the line, so join by time with the LLM call to tell providers apart.
+
+A miss has a WARNING line of its own, `[CoachingState] ... <outcome>: due=<p1,p2> unread=<p2>`, with
+`event="coaching.sitting_state"` and `user`, `package`, `run_kind`, `outcome`, `due` and `unread` (parts by their numbers:
+no name, no value, no text).
 
 ### Document service and reader lines
 

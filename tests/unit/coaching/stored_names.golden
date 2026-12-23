@@ -406,6 +406,12 @@ value:sitting.line trial
 value:sitting.outcome done
 value:sitting.outcome partial
 value:sitting.outcome unknown
+value:sitting.state.part.mark alone
+value:sitting.state.part.mark not_done
+value:sitting.state.part.mark with_help
+value:sitting.state.part.stands finished
+value:sitting.state.part.stands in_work
+value:sitting.state.part.stands not_reached
 value:sitting.status closed
 value:sitting.status open
 value:size_unit:learning lesson
@@ -637,6 +643,7 @@ field:sitting plan
 field:sitting record
 field:sitting recorded_on
 field:sitting seq
+field:sitting state
 field:sitting status
 field:sitting.amendment actor
 field:sitting.amendment at
@@ -664,6 +671,14 @@ field:sitting.plan.part id
 field:sitting.plan.part ids
 field:sitting.plan.part name
 field:sitting.plan.part text
+field:sitting.state at
+field:sitting.state missed
+field:sitting.state parts
+field:sitting.state started
+field:sitting.state unread
+field:sitting.state.part id
+field:sitting.state.part mark
+field:sitting.state.part stands
 field:situations date
 field:situations outcome
 field:situations text

@@ -11,13 +11,16 @@ instruction, and names the page that holds more: opening one costs a round the c
 | Strand | Whose | What it says |
 |---|---|---|
 | programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
-| the last sittings | the kernel | the last two: the day, the line, how it ended, what its record holds |
+| the last sittings | the kernel | the last two: the day, the line, how it ended, how many parts of its plan were finished and which came to what (`sitting_state.py`), what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
 | life | the kernel | the near dates with the days and the agreed sitting days left, the past ones whose outcome nobody recorded, a moved sitting, a pause to come |
 | how | the kernel | how the client wants to be coached, and their engagement |
 
 **A sitting open: only what touches its line.** What the coach planned for it, whole, when its record holds a plan
-(`sitting_plan.py`); the line whole, how each thing it names was answered today or before; the
+(`sitting_plan.py`); the line whole; where the sitting stands, part by part as the coach last said it, with "no answer
+recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
+names, or a part of the plan works on, was answered today or before, but for the client's own goals, situations and
+events, which no answer is of; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -41,14 +44,16 @@ while the plan in force holds that line, by the id it has there now.
 **What is not here, because no record holds it**: why a sitting stopped, unless the coach said so at its close (then it
 stands with what the record holds); what of a line was never taught, as against never tried; an outcome of a date that was asked about and not written down.
 
-A next line, the line of an open sitting and its plan are shown whole and never cut: the coach runs all of it. Whatever the client
-or the coach wrote is quoted as data (whole and unquoted on `client/now.md`, `uncut`). The strands' titles are in
+A next line, the line of an open sitting, its plan and how that stands are shown whole and never cut: the coach runs
+all of it. Whatever the client or the coach wrote is quoted as data (whole and unquoted on `client/now.md`, `uncut`). The strands' titles are in
 `summary_texts.py`, their short words here, beside what they say.
 
 Public interface:
     Strand(lines, id, budget)                        id "": never cut
     programme(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
     sitting(...)                                                the open sitting, its plan first
+    reviewed(...)                                               the sitting of a call's day, its plan and how that stands,
+                                                                for the review of the call, whose read holds no answers
     wishes(...)                                                 the wishes alone, for the review of a call
     state_reads(d, back=0) -> the reads of a chat beside the facts: the type's (`views.state`) and those of the
                               answers, the latter at least `back` days back
@@ -57,12 +62,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from ..code_signal import signal_value
 from .descriptor import TypeDescriptor
 from . import summary_texts as texts
-from .extension.boxes import NEXT_LINE_FIELD, NamedThings
+from .extension.boxes import NEXT_LINE_FIELD, NamedThings, SittingView
 from .extension.views import PageRead, PageSource
 from .extension.vocabulary import FieldKind
 from .facts import RECENT_DAYS, Facts
@@ -73,6 +78,7 @@ from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
 from .sitting_plan import plan_words
+from .sitting_state import state_line, state_rows, stated_sitting
 from .standing import Standing
 from .value_words import clock_words, quoted, whole_words
 
@@ -83,6 +89,8 @@ PROGRAMME_MAX, LINE_MAX, LAST_SITTINGS_MAX, LIFE_MAX, HOW_MAX = 1400, 1200, 1400
 _NAME_CAP: Final[int] = 120                 # a line named, not worked on: enough to know it by
 _OVER_NAMED: Final[int] = 3
 _NOT_READ: Final[str] = "not computed"
+_PART_CAP: Final[int] = 60                  # a part of a plan named again, its number beside it or its plan a page away
+_LACKS_NAMED: Final[int] = 4
 _TEXT_CAP: Final[int] = 240                 # a text of a sitting's record: a task set, the phrases as they were seen
 _CUT_OFF: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "cut off by the day's end",
                                       KernelCloser.PAUSE.value: "cut off by a pause"}
@@ -181,14 +189,23 @@ def _evidence(standing: Standing, kinds: Iterable[str]) -> List[EvidenceRecord]:
     return sorted(found, key=lambda e: (e.envelope.on, e.envelope.at, len(e.envelope.id), e.envelope.id))
 
 
-def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool) -> List[str]:
-    """`ids`, the things of the line at hand, by whether each is answered toward it and how (module docstring); `inside`
-    a sitting an answer given in it is told from an earlier one."""
-    named, box = d.named, d.sitting_box
-    rules = {a.kind: a for a in named.answers}
-    if standing.extra is None or box is None or standing.line is None or set(rules) & set(standing.extra.unread):
+def _toward(d: TypeDescriptor, facts: Facts, standing: Optional[Standing],
+            line: Union[SittingLine, str, None]) -> Optional[SittingView]:
+    """What counts toward `line`, the one at hand; None when what answers it was not read."""
+    if standing is None or standing.extra is None or d.sitting_box is None or line is None or (
+            {a.kind for a in d.named.answers} & set(standing.extra.unread)):
+        return None
+    return standing.toward(line, d.sitting_box, facts.day)
+
+
+def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool,
+               line: Union[SittingLine, str, None]) -> List[str]:
+    """`ids`, the things of `line`, the one at hand, by whether each is answered toward it and how (module docstring);
+    `inside` a sitting an answer given in it is told from an earlier one."""
+    named, box, view = d.named, d.sitting_box, _toward(d, facts, standing, line)
+    if view is None or box is None:
         return [f"answers: {_NOT_READ}"]
-    view = standing.toward(standing.line, box, facts.day)
+    rules = {a.kind: a for a in named.answers}
     known, here = named.toward(view), named.here(view)
     own = {e.id for e in (*view.evidence, *view.before)}
     waiting = {i for e in standing.loose(box, facts.day) for i in named.answered(e.kind, e.fields)}
@@ -280,7 +297,7 @@ def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: T
     first = _joined([f"{texts.NEXT_LINE} {line[0]}", *_words(line[1], uncut), said])
     more = []
     if standing is not None and begun and ids and named.answers:
-        more.append(f"  {_joined(_by_answer(d, facts, standing, ids, False))}{_look_up(named)}")
+        more.append(f"  {_joined(_by_answer(d, facts, standing, ids, False, standing.line))}{_look_up(named)}")
     elif ids:
         first += _look_up(named)
     if standing is not None and standing.after is not None:
@@ -313,6 +330,11 @@ def _ended(held: SittingRecord) -> str:
     return cut_off or held.outcome.value
 
 
+def _went(held: SittingRecord, uncut: bool) -> str:
+    """How the parts of its plan stood at the end; "" for a sitting with none."""
+    return state_line(held.plan, held.state, 0 if uncut else _PART_CAP) if held.plan is not None else ""
+
+
 def _line_of(held: SittingRecord, standing: Optional[Standing], uncut: bool) -> str:
     """The line a sitting ran, by its words and the id it has now (module docstring); the id alone for the line at hand,
     whose words stand above; the id it had when its version of the plan was not read."""
@@ -337,7 +359,8 @@ def last_sittings(d: TypeDescriptor, facts: Facts, uncut: bool) -> Tuple[Strand,
                   key=lambda s: (s.performed_on, s.closed_at), reverse=True)[:LAST_SITTINGS]
     if held:
         pages = dict.fromkeys(f"client/sittings/{s.performed_on:%Y-%m}.md" for s in held)
-        rows = [_joined([f"  {_day(s.performed_on)}", _line_of(s, standing, uncut), _ended(s), *_record(d, s, uncut)])
+        rows = [_joined([f"  {_day(s.performed_on)}", _line_of(s, standing, uncut), _ended(s), _went(s, uncut),
+                         *_record(d, s, uncut)])
                 for s in held]
         return _strand("the last sittings", LAST_SITTINGS_MAX, [
             f"{texts.LAST_SITTINGS} → {', '.join(pages)}", *rows])
@@ -407,28 +430,85 @@ def how(facts: Facts, uncut: bool) -> Tuple[Strand, ...]:
 # ----------------------------------------------------------------------------- a sitting open
 
 
-def _plan(d: TypeDescriptor, held: SittingRecord, line: str, uncut: bool, zone: str) -> Tuple[Strand, ...]:
-    """The open sitting's plan, whole; nothing when its record has none."""
+def _word(d: TypeDescriptor, held: SittingRecord) -> str:
+    declared = next((b.plan for b in d.boxes if b.id == held.box), None)
+    return declared.word if declared is not None else "sitting"
+
+
+def _line_name(held: SittingRecord) -> str:
+    return held.line.line if isinstance(held.line, SittingLine) else str(held.line)
+
+
+def _plan(d: TypeDescriptor, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
+    """The sitting's plan, whole; nothing when its record has none."""
     if held.plan is None:
         return ()
-    declared = next((b.plan for b in d.boxes if b.id == held.box), None)
-    head = texts.sitting_plan_header(declared.word if declared is not None else "sitting", line,
-                                     clock_words(held.plan.at, zone))
+    head = texts.sitting_plan_header(_word(d, held), _line_name(held), clock_words(held.plan.at, zone))
     return (Strand((head, *plan_words(held.plan, lambda text: whole_words(text, uncut),
                                       lambda at: clock_words(at, zone)))),)
+
+
+def _stands(d: TypeDescriptor, held: SittingRecord, lacks: Mapping[str, str], uncut: bool, zone: str) -> Tuple[Strand, ...]:
+    """How the parts of its plan stand, as the coach said it last; `lacks` as `state_rows` takes it."""
+    if held.plan is None:
+        return ()
+    state = held.state
+    at, missed = (clock_words(when, zone) if when is not None else ""
+                  for when in ((state.at, state.missed) if state is not None else (None, None)))
+    head = texts.sitting_state_header(_word(d, held), at, missed, state.unread if state is not None else ())
+    return (Strand((head, *(state_rows(held.plan, state, lacks, 0 if uncut else _PART_CAP) if at else ()))),)
+
+
+def _due(held: SittingRecord, uncut: bool) -> Tuple[Strand, ...]:
+    """The key and the parts due, with the words that read when the last value did not, or not whole; a page (`uncut`) is
+    no answer, so it asks for none."""
+    if held.plan is None or uncut:
+        return ()
+    unread = held.state is not None and (held.state.missed is not None or bool(held.state.unread))
+    return (Strand((texts.sitting_state_due([p.id for p in held.plan.parts_now], unread),)),)
+
+
+def _answerable(facts: Facts, ids: Iterable[str]) -> Tuple[str, ...]:
+    """`ids` without the client's own entries, which no answer is of."""
+    entries = {v.key for name in (GOALS_ATTR, SITUATIONS, EVENTS) for v in facts.values.get(name, ())}
+    return tuple(i for i in dict.fromkeys(ids) if i not in entries)
+
+
+def _lacks(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -> Dict[str, str]:
+    """Of each part of its plan, the ids it works on when none of them was answered in the sitting."""
+    view = _toward(d, facts, facts.standing, held.line) if held.plan is not None and d.named.answers else None
+    if view is None or held.plan is None:
+        return {}
+    here = d.named.here(view)
+    asked = {p.id: _answerable(facts, p.ids) for p in held.plan.parts_now}
+    return {part: ", ".join([*ids[:len(ids) if uncut else _LACKS_NAMED],
+                             *([f"{len(ids) - _LACKS_NAMED} more"] if len(ids) > _LACKS_NAMED and not uncut else [])])
+            for part, ids in asked.items() if ids and not here & set(ids)}
 
 
 def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
     named, standing = d.named, facts.standing
     fields: Fields = {}
-    name = str(held.line)
     if isinstance(held.line, SittingLine):
-        name = held.line.line
         fields = (standing.fields_of(held.line) if standing is not None else None) or {}
-    ids = named.ids(fields)
+    ids = tuple(dict.fromkeys((*named.ids(fields),
+                               *(_answerable(facts, held.plan.touches) if held.plan is not None else ()))))
     asked = standing is not None and bool(ids and named.answers)
-    first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {name}",
+    first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {_line_name(held)}",
                      f"opened {clock_words(held.opened_at, zone)}", *_words(fields, uncut, named.line_fields if asked else ())])
-    answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True))}"
+    answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True, held.line))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
-    return *_plan(d, held, name, uncut, zone), Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])
+    return (*_plan(d, held, uncut, zone), Strand((first,)), *_stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),
+            *_strand("this sitting", LINE_MAX, [answers]), *_due(held, uncut))
+
+
+def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:
+    """The sitting of the call's day with a plan, open or closed; nothing on a day without one. The review's read holds no
+    answers, and a line says so."""
+    held = stated_sitting(facts.sittings, facts.day)
+    if held is None:
+        return ()
+    ended = [f"closed {clock_words(held.closed_at, zone)}", _ended(held)] if held.closed_at is not None else ["open"]
+    first = _joined([f"{texts.DAY_SITTING} {held.envelope.id}", f"line {_line_name(held)}", *ended])
+    return (*_plan(d, held, uncut, zone), Strand((first, texts.DAY_ANSWERS_UNREAD)), *_stands(d, held, {}, uncut, zone),
+            *_due(held, uncut))

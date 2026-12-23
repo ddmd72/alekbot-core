@@ -590,6 +590,30 @@ went by what the coach remembered of it. So a box may declare that its sittings 
 - **none**: a sitting code opens (the origins the box names in `unplanned`) has no plan until the coach sends one; one
   told of afterwards (`report`) and one kept before there were plans have none. A closed sitting keeps its plan.
 
+**As built: how the plan stands** (`sitting_state.py`). The plan says what was meant; what became of each part only the
+coach knows, and a later reply cannot tell it from the plan. So the coach says it with every answer, in a required key of
+its answer object, `sitting_state` (hook 2's `answer_fields`), which the kernel declares for every registered type with a
+box that keeps a plan, in the type's own word for a sitting, and for nobody else:
+- **the value** is one string: every part that stands, by its number, `not reached`, `in work`, or `finished` with a mark:
+  `alone`, `with_help`, `not_done` (tried, and it did not come right). `none` where nothing is due;
+- **when it is due**: in a reply to the client while a sitting with a plan is open, the reply that opens or closes it
+  included (a message whose run began before the sitting had its plan, and did not give it one, owes nothing), and in
+  the review of a call when a sitting of the call's day has a plan. The day's message, a reminder and every other run code
+  starts write `none`, and it is not read;
+- **kept at the run's end**, after the run's tools, on the open sitting, else on the day's last one: parts the reply
+  added are due, parts it left out are not. A closed sitting takes it without its close being judged again. Of two runs
+  that said a state the one that started later wins; the same run again changes nothing, and a miss overtakes nothing;
+- **a miss** is a due state that is absent, `none` or unreadable. What was said before stays, the next message says so in
+  one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
+  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. Numbers
+  joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any
+  other sign between them, or words that end in a colon, leaves the part before it unread. A value too long to be a state
+  is a miss. After a miss or a part unread the next message says which
+  words read;
+- **code never changes a mark.** A finished part whose ids have no answer in the sitting is shown with `no answer
+  recorded`, by the one reckoning of what is answered (`NamedThings`);
+- **it never costs the client the answer**: a store that fails or hangs is logged and left, after two seconds at most.
+
 `sittings_run` and a type's hour clock count records, so two lessons in one day count two.
 
 #### 5.3.3 The pages: `client/`
@@ -601,7 +625,7 @@ changing command, and is not searched by a grep of the project folder; the kerne
   uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
   they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`
   (phase, bound for, plan and unit in force, attempts, results, open triggers, breaks with return marks),
-  `sittings/<yyyy-mm>.md` (a sitting's plan with its changes, after the close too), `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
+  `sittings/<yyyy-mm>.md` (a sitting's plan with its changes and how its parts stood, after the close too), `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
 - **Gate pages, paged** (ruling 11, HR H4): the evidence a gate judges (a unit end, a level check) is rendered from the
   fields the gate reads (typed fields, `answer_text`, ids; never `asked_text`), split by the type's `page_by` field
   (Learning: the skill) as `evidence/unit-<u>-a<n>/<page>-<k>.md`, each window at most 100 KB
@@ -631,7 +655,7 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 |---|---|---|
 | chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines; engagement | words due and the words of the last two lessons, in the event (the practice box's `compose`, P16e), so no section repeats them |
-| call review | status; today's sittings; the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
+| call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
 
 Each type section has a byte budget declared in `views`; the kernel cuts a type section that exceeds it, says so in one
@@ -644,15 +668,18 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | Strand | What it says | Whose |
 |---|---|---|
 | programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
-| the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), what its record holds; with none in two weeks, the day of the last one and its page | kernel |
+| the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), how many parts of its plan were finished and what the others came to, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
 | how | how the client wants to be coached; their engagement | kernel |
 
 **With a sitting open** only what touches its line stands: what the coach planned for it, whole and never cut, when it has
 a plan (§5.3.2): its reason, each part with its number and ids, the part to leave out first, and a line for each change,
-under the type's own word for a sitting, the times on the client's clock; the line whole, how each thing it names was answered today or
-before, the type's sections that ask to stand there, and how the client wants to be coached. A type's section
+under the type's own word for a sitting, the times on the client's clock; the line whole; **how the plan
+stands** (§5.3.2): the parts finished, with their marks and "no answer recorded" where there is none, those that did not
+come right, in work and not reached, in the first line when that was said and whether the last reply left it out; how
+each thing the line names or the plan works on was answered today or before; the key and the parts due in the coach's
+answer; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
 (`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
 placed among the kernel's strands and can take the place of none.
 
@@ -1298,7 +1325,7 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 | # | Hook | Host call site | Carrier | Kernel answer |
 |---|---|---|---|---|
 | 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` (**as built:** also `finish`, `programme` and `summary_for`, the summary beside the block the run sends) from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
-| 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares); **as built:** the pair also carries `answer_fields`, the required answer keys by project type, told to `finish` (`decisions/project_type_answer_key.md`) |
+| 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares); **as built:** the pair also carries `answer_fields`, the required answer keys by project type, told to `finish` (`decisions/project_type_answer_key.md`); the kernel's own is `sitting_state` (§5.3.2) |
 | 3 | `read_roots()` | `WorkspaceService._dispatch` (`src/services/workspace_service.py:346-350`) | replaces the `playbook` parameter one for one | the `playbook/` root and, with the kernel, the `client/` root |
 | 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
 | 5 | `lifecycle` (`created`, `closed`, `reopened`) | `_create_project` after the files and before the record (`src/services/project_command_service.py:730-737`); `close_project` (`:383`); the reopen in `bind_here` (`:607-609`) | `ProjectCommandQueues` (`:178-185`): its `tutor_binding` field is replaced by `lifecycle` (`ProjectCommandService` stays at 12) | created: the root written create-only and the type's seed; a crash between leaves a root under no record, completed by the same command repeated. closed/reopened: the day run stops or resumes; the type's close handling (the tutor binding cleared); a reopen of a coaching project without a root is refused. **As built (P8):** `lifecycle(event, project) -> Optional[LifecycleRefusal]`, None allowing; created with the record about to be stored (`ProjectSessionService.new_project`, stored after the hook), closed after the close's writes, reopened before the reopen's write, so a refusal there stops the reopen with `PROJECT_REOPEN_REFUSED` and its reason and writes nothing; this row names no refusal at a create or a close, so one there is logged and ignored; a raise propagates |
@@ -1738,7 +1765,7 @@ quote), one due kind and one card, one page and a `page_by`; one check kind with
 that moves the frame without goals, one that exits to `goals`); one milestone of its own with a checker input, and one
 kernel milestone turned off; one break kind of its own with `practice: none`; two boxes with different `activity` and
 `presence` and one origin override; one opener through the sitting interface, and two sittings of one box in one day;
-the kernel's rule of a line, and a sitting's plan, by declarations alone;
+the kernel's rule of a line, and a sitting's plan with its state, by declarations alone;
 a fact provider with one typed fact and a `return_sign`; one `after_write`; one client wait; one policy override.
 **The kernel suite runs on the toy only** (`tests/unit/coaching/`), uses a type only through its descriptor, and
 never names a Learning kind, so a Learning change can never fail a kernel test. **Learning has its own suite**

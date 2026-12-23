@@ -34,12 +34,20 @@ return (P19, P21).
   `Tool note:` naming the skill, once per step in a run; the write stands.
 - **The bound programme** (`RunStart.programme`): the run and that same write, for the type's own tools
   (`bound_programme.py`), so what they record is counted and noted as the tool's; none in a run whose handler refuses.
+- **The state of a sitting's plan** (`domain/coaching/sitting_state.py`): for a type whose box keeps a plan `hooks`
+  declares the answer key `sitting_state`, one text for every run kind, since the key is part of the cached prefix. When
+  the run ends, what a reply to the client or the review of a call said in it goes to `state`, the sitting service's
+  `keep_state`; every other run's value is never read. The host awaits `finish` before the reply goes out, so whatever
+  fails here is logged and passed over, and what is not kept within `STATE_SECONDS` is given up: the client's answer
+  never waits for it longer. A miss is one line (`coaching.sitting_state`): what was wrong, the parts due and those not
+  said, by their numbers, never the value.
 - **The run line** (`coaching.run`, one per run, logged when the host's `finish` is awaited at the run's end): the
   package, the generation, the run's kind and origin, the steps at work, each anchor line placed (its skill, whether
   it was shown, whether the run then loaded it), the summary's size, the type sections cut, the records this version
-  cannot show, and the tool's calls, records written, refused, flagged and corrected, and its references by name
-  that resolved to no record (unresolved). No personal data: the user by
-  its first eight characters, no slug, no text. The agenda's kinds, the day plan's row and the gate decisions join it
+  cannot show, and the tool's calls, records written, refused, flagged and corrected, its references by name that
+  resolved to no record (unresolved), and what came of the state (`state`: an outcome of `StateOutcome`, `no_reply` or
+  `not_asked`; "" for a type without the key), so that misses are counted against the replies that owed one. No personal
+  data: the user by its first eight characters, no slug, no text. The agenda's kinds, the day plan's row and the gate decisions join it
   with their PRs (P19, P13).
 - **The attempt** a run serves is counted here: every run start of one turn id counts one more (Smart re-runs a whole
   turn on another provider with the same context, so the same id). The count is in-process, bounded to the latest
@@ -47,10 +55,11 @@ return (P19, P21).
 
 Collaborators come in as callables (REQ-ARCH-22: no service imports another; REQ-ARCH-14: no service imports
 infrastructure): the write service's `write`, the sitting service's `settle`, the contact service's `record`, the
-status mirror's `mirror`, and the tool's declaration and handler builders.
+status mirror's `mirror`, the sitting service's `keep_state`, and the tool's declaration and handler builders.
 
 Public interface:
-    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, contact, mirror)
+    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, contact, mirror,
+                   state)
     .hooks() -> ProjectRunHooks
 """
 import asyncio
@@ -59,6 +68,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
+from ...domain.answer_field import AnswerField, AnswerOutcome
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.bound_programme import BoundProgramme
@@ -68,6 +78,7 @@ from ...domain.coaching.names import COMMON_TEXT, Modality
 from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
+from ...domain.coaching.sitting_state import SITTING_STATE, StateOutcome, StateStep, state_field
 from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.coaching_hooks import (COACHING_DAY_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart,
@@ -88,9 +99,13 @@ Recorded = Callable[[CoachingRun], Awaitable[Tuple[str, ...]]]
 # (user, slug, day, origin, turn id) -> whether it wrote; (user, slug, spans, day) -> None
 Contact = Callable[[str, str, date, str, str], Awaitable[Any]]
 Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
+# (run, the key's value or None, whether the client's own message was answered) -> what came of it
+KeepState = Callable[[CoachingRun, Optional[str], bool], Awaitable[StateStep]]
 CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
+STATE_SECONDS = 2.0             # the longest a reply waits for its state to be kept
 TURNS_COUNTED = 256
 RUN_LINE = "coaching.run"
+STATE_LINE = "coaching.sitting_state"
 
 
 async def _nothing_recorded(run: CoachingRun) -> Tuple[str, ...]:
@@ -142,10 +157,11 @@ class KernelRunHooks:
     def __init__(self, registry: CoachingRegistry, store: CoachingStorePort, write: Write, settle: Settle,
                  declare: Declare, handler: MakeHandler, read: Read, recorded: Recorded = _nothing_recorded,
                  clock: Callable[[], datetime] = _utc_now, contact: Optional[Contact] = None,
-                 mirror: Optional[Mirror] = None) -> None:
+                 mirror: Optional[Mirror] = None, state: Optional[KeepState] = None) -> None:
         self._registry = registry
         self._contact = contact
         self._mirror = mirror
+        self._state = state
         self._read = read
         self._recorded = recorded
         self._store = store
@@ -154,11 +170,15 @@ class KernelRunHooks:
         self._handler = handler
         self._clock = clock
         self._declarations = {d.package: declare(d) for d in registry.descriptors()}
+        words = {d.package: [b.plan.word for b in d.boxes if b.plan is not None] for d in registry.descriptors()}
+        self._answer_fields: Dict[str, Tuple[AnswerField, ...]] = {
+            package: (state_field(said),) for package, said in words.items() if said and state is not None}
         self._attempts: "OrderedDict[Tuple[str, str, str], int]" = OrderedDict()
         self._lock = asyncio.Lock()
 
     def hooks(self) -> ProjectRunHooks:
-        return ProjectRunHooks(run_start=self.run_start, project_tools=self.project_tools)
+        return ProjectRunHooks(run_start=self.run_start, project_tools=self.project_tools,
+                               answer_fields=self._answer_fields)
 
     def project_tools(self, project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         declaration = self._declarations.get(project.project_type)
@@ -210,7 +230,8 @@ class KernelRunHooks:
             return replace(answer, text=f"{answer.text}\n{note}")
 
         async def finish(end: RunEnd) -> None:
-            self._run_line(run, package, kind, summary, inp.skipped, tally, end)
+            said = await self._keep_state(coaching, kind, end)
+            self._run_line(run, package, kind, summary, inp.skipped, tally, end, said)
 
         def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
@@ -241,11 +262,39 @@ class KernelRunHooks:
             logger.error("[CoachingHooks] %s:%s contact_in not written: %s: %s", run.user_id[:8], coaching.slug,
                          type(e).__name__, e, exc_info=True)
 
+    # ------------------------------------------------------------------------- the state of the plan
+
+    async def _keep_state(self, coaching: CoachingRun, kind: RunKind, end: RunEnd) -> str:
+        """What the run said of the plan's parts, kept; what came of it, for the run line. It never raises and is bounded
+        in time (module docstring)."""
+        if self._state is None or coaching.package not in self._answer_fields:
+            return ""
+        if kind not in (RunKind.CHAT, RunKind.CALL_REVIEW):
+            return StateOutcome.NOT_DUE.value
+        given = end.answer(SITTING_STATE)
+        if given.outcome not in (AnswerOutcome.GIVEN, AnswerOutcome.MISSING):
+            return str(given.outcome.value)
+        value = given.value if given.outcome is AnswerOutcome.GIVEN else None
+        try:
+            step = await asyncio.wait_for(self._state(coaching, value, kind is RunKind.CHAT), STATE_SECONDS)
+        except Exception as e:      # the state said before it stands, and the next reply says it anew
+            logger.error("[CoachingHooks] %s:%s sitting state not kept: %s: %s", coaching.user_id[:8], coaching.slug,
+                         type(e).__name__, e, exc_info=True)
+            return StateOutcome.FAILED.value
+        if step.outcome.missed:
+            logger.warning("[CoachingState] user=%s package=%s kind=%s %s: due=%s unread=%s", coaching.user_id[:8],
+                           coaching.package, kind.value, step.outcome.value, ",".join(step.due), ",".join(step.unread),
+                           extra={"json_fields": {
+                               "event": STATE_LINE, "user": coaching.user_id[:8], "package": coaching.package,
+                               "run_kind": kind.value, "outcome": step.outcome.value, "due": list(step.due),
+                               "unread": list(step.unread)}})
+        return step.outcome.value
+
     # ------------------------------------------------------------------------- the run line
 
     @staticmethod
     def _run_line(run: ProjectRun, package: str, kind: RunKind, summary: Optional[Summary], skipped: int,
-                  tally: _Tally, end: RunEnd) -> None:
+                  tally: _Tally, end: RunEnd, state: str = "") -> None:
         loaded = set(end.skills_loaded)
         anchors: List[Dict[str, Any]] = [
             {"name": a.name, "skill": a.skill, "shown": a.shown, "loaded": a.skill in loaded}
@@ -257,15 +306,15 @@ class KernelRunHooks:
             "summary_chars": len(summary.text) if summary is not None else 0,
             "sections_cut": list(summary.cut) if summary is not None else [], "skipped": skipped,
             "calls": tally.calls, "written": tally.written, "refused": tally.refused, "flagged": tally.flagged,
-            "corrected": tally.corrected, "unresolved": tally.unresolved,
+            "corrected": tally.corrected, "unresolved": tally.unresolved, "state": state,
         }
         logger.info("[CoachingRun] user=%s package=%s kind=%s read=%s steps=%s anchors=%d unloaded=%d cut=%d "
-                    "calls=%d written=%d refused=%d flagged=%d corrected=%d unresolved=%d", fields["user"], package,
+                    "calls=%d written=%d refused=%d flagged=%d corrected=%d unresolved=%d state=%s", fields["user"], package,
                     kind.value,
                     fields["read"], ",".join(fields["steps_at_work"]) or "-", len(anchors),
                     sum(1 for a in anchors if not a["shown"] and not a["loaded"]), len(fields["sections_cut"]),
                     tally.calls, tally.written, tally.refused, tally.flagged, tally.corrected,
-                    tally.unresolved, extra={"json_fields": fields})
+                    tally.unresolved, state or "-", extra={"json_fields": fields})
 
     # ------------------------------------------------------------------------- the parts
 

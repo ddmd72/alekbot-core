@@ -13,7 +13,8 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   them; then the direction and the ids in force, only while a planning step (`PLANNING`) is at work, which writes by
   them, or while a plan in force is unchecked or a version waits for its check, today with whether it is an agreed day, the
   policies in force (every switch a text reads, `reader: text`) and the count of records this version cannot show;
-- **call review**: the status and today's sittings, the type's sections, and the client's open wishes, which the review
+- **call review**: the status and today's sittings, the plan of the day's sitting and how its parts stand (that run says
+  it anew, as a chat's does: `sitting_state.py`), the type's sections, and the client's open wishes, which the review
   of a call is held against;
 - **reminder** (and any other run without the owner): the status and the next line's `what` (no ids);
 - **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): no agenda; the status, the next line's `what` and
@@ -27,9 +28,9 @@ text a reader could take for an instruction; the chat's next line, or the open s
 `client/now.md` renders the same sections uncut (`uncut`).
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
-section at most `PROGRESS_MAX` (800). The anchor lines, the header, the line at hand, today, the ids, the policies and
-the skipped count are never cut. Every other section (the re-run note, each progress section, the open re-plan triggers,
-each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
+section at most `PROGRESS_MAX` (800). The anchor lines, the header, the line at hand, a
+sitting's plan and how it stands, today, the ids, the policies and the skipped count are never cut. Every other section
+(the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
 `strands.py`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it
 whole, and `Summary.cut` names it for the run line. So the bound holds whatever the records hold, unless the never-cut
 lines alone pass it (a line at hand or the held sittings' anchors that large).
@@ -371,7 +372,8 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
             reminder.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
         return Summary("\n".join(reminder))
     if kind is RunKind.CALL_REVIEW:
-        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))), *_type_blocks(inp, kind),
+        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))),
+                           *_blocks(strands.reviewed(inp.descriptor, facts, uncut, inp.zone)), *_type_blocks(inp, kind),
                            *_blocks(strands.wishes(facts, uncut))], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.DAY_MESSAGE:

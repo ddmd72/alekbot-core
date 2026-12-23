@@ -115,6 +115,31 @@ def sitting_plan_header(word: str, line: str, at: str) -> str:
             "free, and what the client brings can open any part.")
 
 
+def sitting_state_header(word: str, at: str, missed: str, unread: Sequence[str]) -> str:
+    """Over how the parts of the plan stand: `at`, when that was said ("": never); `missed`, when a later reply left it
+    out ("": none did); `unread`, the parts that did not read in it."""
+    title = f"WHERE THIS {word.upper()} STANDS"
+    if missed:
+        since = f"what follows stands as of {at}" if at else "nothing was said of its parts before it either"
+        return f"{title}: your last reply, at {missed}, carried no sitting_state that reads; {since}"
+    if not at:
+        return f"{title}: nothing was said of its parts yet"
+    left = f"; not read there, so shown as it stood before: {', '.join(unread)}" if unread else ""
+    return f"{title}, as you said it at {at}{left}"
+
+
+def sitting_state_due(numbers: Sequence[str], unread: bool) -> str:
+    """The last line under it: the key and the parts due; `unread`, the last value did not read, or not whole: then the
+    words that do."""
+    gapless = [f"p{n}" for n in range(int(numbers[0][1:]), int(numbers[0][1:]) + len(numbers))] == list(numbers)
+    due = f"{numbers[0]} to {numbers[-1]}" if gapless and len(numbers) > 2 else ", ".join(numbers)
+    return (f"`sitting_state` in your answer: {due}, {'each ' if len(numbers) > 1 else ''}as it stands after this reply"
+            f"{'. The words that read: not reached; in work; finished alone, with_help or not_done' if unread else ''}")
+
+
+DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
+DAY_ANSWERS_UNREAD: Final[str] = (
+    "the day's answers were not read here, so no finished part below was checked against them")
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")

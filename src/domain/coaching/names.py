@@ -240,6 +240,22 @@ class Outcome(str, Enum):
     UNKNOWN = "unknown"
 
 
+class PartStands(str, Enum):
+    """How a part of a sitting's plan stands, as the coach says it (`sitting_state.py`)."""
+
+    NOT_REACHED = "not_reached"
+    IN_WORK = "in_work"
+    FINISHED = "finished"
+
+
+class PartMark(str, Enum):
+    """How a finished part went: done without the coach, done with help, or tried and not come right."""
+
+    ALONE = "alone"
+    WITH_HELP = "with_help"
+    NOT_DONE = "not_done"
+
+
 class KernelCloser(str, Enum):
     """The kernel's own closers of a sitting (`closed_by`); a type adds its closer ids."""
 

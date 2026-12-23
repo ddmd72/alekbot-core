@@ -274,7 +274,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
     contact = ContactService(store, **timed)
     hooks = KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
                            make_coaching_handler, read, writes.recorded, contact=contact.record,
-                           mirror=mirror.mirror if mirror else None, **timed).hooks()
+                           mirror=mirror.mirror if mirror else None, state=sittings.keep_state, **timed).hooks()
     return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror)
 
 

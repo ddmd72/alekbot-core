@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple, Union
 
 from . import line_versions
 from .extension.boxes import Box, SittingEvidence, SittingView
@@ -103,8 +103,9 @@ class Standing:
             return ()
         return counted(self.sittings, box, self.line, day, line_only_below, self.versions)
 
-    def toward(self, line: SittingLine, box: Box, day: date) -> SittingView:
-        """What counts toward `line`, the one at hand, on `day`, over the evidence `extra` holds."""
+    def toward(self, line: Union[SittingLine, str], box: Box, day: date) -> SittingView:
+        """What counts toward `line`, the one at hand (the trial of an open sitting: what was given in it), on `day`,
+        over the evidence `extra` holds."""
         return toward(line, box, day, self.begun, self._read())
 
     def loose(self, box: Box, day: date) -> Tuple[SittingEvidence, ...]:
