@@ -81,6 +81,12 @@ async def test_a_practice_with_no_plan_leaves_untold_what_was_taught(world):
     assert await here(world, 1) == (("left", "never tried", 1), ("right", "never tried", 1))
 
 
+async def test_a_part_whose_state_was_never_said_leaves_it_untold_too(world):
+    await world.evening("left", silent=True)                # `right` is of the line, and the plan had no part for it
+    await world.planned(HOP, days=1)
+    assert await here(world, 1) == (("left", "never tried", 1), ("right", "never taught", 1))
+
+
 async def test_a_thing_the_type_asks_of_every_line_that_names_nothing_is_what_such_a_line_works_on(world):
     await world.planned({"what": "toy free drill"}, HOP)    # by the rule of a line it is run on both sides
     assert await here(world) == ()

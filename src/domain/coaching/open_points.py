@@ -18,7 +18,7 @@ thing, and comes from the last line there that does.
 | Mark | When |
 |---|---|
 | never taught | in no part of a sitting's plan that was begun (`sitting_state.py`), and never answered |
-| never tried | taught, with no answer that counts; also when a sitting without a plan ran a line of it, since no record says then what was taught |
+| never tried | taught, with no answer that counts; also when no record says what was taught: a sitting without a plan ran a line of it, or a closed one had it in a part whose state was never said |
 | tried without success | its latest answer that counts is a miss by the type's rule (`boxes.Answer`) |
 
 **What counts as an answer** is what counts toward a line (`sittings.toward`, `NamedThings.toward`), asked of the thing and
@@ -73,7 +73,7 @@ from .facts import Facts
 from .kernel_vocabulary import THING_FIELD
 from .line_rule import works_on
 from .line_versions import fields_of, id_in, lines_of
-from .names import LET_GO, TRIAL_LINE, EntryStatus, PartStands
+from .names import LET_GO, TRIAL_LINE, EntryStatus, PartStands, SittingStatus
 from .records import EvidenceRecord, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from .sittings import SittingRead, toward
 from .standing import PointsRead, Standing
@@ -229,6 +229,15 @@ def _begun(held: SittingRecord) -> Set[str]:
     return {thing for p in held.plan.parts_ever if p.id in parts for thing in p.ids}
 
 
+def _untold(held: SittingRecord, on: Iterable[str]) -> Set[str]:
+    """The things a closed sitting took on that no record says were taught or not: all `on` of one with no plan, and those
+    of the parts whose state was never said."""
+    if held.plan is None:
+        return set(on)
+    said = {s.id for s in held.state.parts} if held.state is not None else set()
+    return {t for p in held.plan.parts_now if p.id not in said for t in p.ids} if held.status is not SittingStatus.OPEN else set()
+
+
 def _answered(d: TypeDescriptor, sittings: Iterable[SittingRecord]) -> Set[str]:
     return {thing for s in sittings for thing in d.named.ids(s.record)}
 
@@ -305,7 +314,7 @@ def open_points(d: TypeDescriptor, facts: Facts, next_line: Optional[str]) -> Op
     took = [(s, _took_on(box, s, read.plans)) for s in read.sittings]
     counting = {s.envelope.id for s in read.counting}
     begun = set().union(*(_begun(s) for s in read.sittings))
-    untold = {thing for s, on in took if s.plan is None for thing in on}
+    untold = set().union(*(_untold(s, on) for s, on in took))
     ever = _answered(d, read.sittings) | known
     checked = _checked(d, read.checks or ())
     ahead, versions = _ahead(d, facts, standing, read, next_line), _versions(read)

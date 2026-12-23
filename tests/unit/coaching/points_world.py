@@ -103,14 +103,16 @@ class PointsWorld(Runs):
         assert not isinstance(closed, str), closed
 
     async def evening(self, *sides: str, days: int = 0, begun: Sequence[str] = (), hit: Sequence[str] = (),
-                      missed: Sequence[str] = (), at: Optional[SittingLine] = None, **fields: Any) -> None:
-        """A whole practice: its parts, those begun, what was answered, and its close."""
+                      missed: Sequence[str] = (), at: Optional[SittingLine] = None, silent: bool = False,
+                      **fields: Any) -> None:
+        """A whole practice: its parts, those begun, what was answered, and its close; `silent`: nothing was said of how the
+        parts stood."""
         await self.opens(*sides, days=days, at=at)
         for side in hit:
             await self.shows(side, days=days)
         for side in missed:
             await self.shows(side, hit=False, days=days)
-        if begun:
+        if sides and not silent:
             await self.stands("; ".join(f"p{n} {'in work' if s in begun else 'not reached'}" for n, s in
                                         enumerate(sides, start=1)), days=days)
         await self.shuts(days=days, **fields)

@@ -152,9 +152,11 @@ def open_points_inside(word: str) -> str:
 OPEN_POINTS_UNREAD: Final[str] = "OPEN POINTS: not computed"
 
 
-def open_points_decide(things: str) -> str:
+def open_points_decide(things: str, needed: str) -> str:
+    """`needed`: those of them a line ahead needs, which are not let go."""
+    kept = f"; not {needed}, which a line ahead needs" if needed else ""
     return (f"carried three times or more: {things}. The same plan again is unlikely to do it, so decide now: tonight, inside "
-            "the final task, or let go (add `let_go`, with the reason)")
+            f"the final task, or let go (add `let_go`, with the reason{kept})")
 
 
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"

@@ -65,7 +65,16 @@ async def test_at_the_third_time_the_coach_is_told_that_it_is_his_to_decide(worl
     text = await world.strand(2)
     assert "  right: tried without success, carried 3 times, " in text and text.endswith(
         "  carried three times or more: right. The same plan again is unlikely to do it, so decide now: tonight, inside the "
-        "final task, or let go (add `let_go`, with the reason)")
+        "final task, or let go (add `let_go`, with the reason; not right, which a line ahead needs)")
+
+
+async def test_one_that_a_line_ahead_needs_is_not_offered_to_be_let_go(world):
+    await world.planned(HOP, REST)
+    for day in range(3):
+        await world.evening("left", "right", days=day)
+    text = await world.strand(2)
+    assert "carried three times or more: right · left. " in text
+    assert text.endswith("or let go (add `let_go`, with the reason; not right, which a line ahead needs)")
 
 
 async def test_one_of_an_earlier_unit_is_his_to_decide_too_though_it_is_only_counted(world):

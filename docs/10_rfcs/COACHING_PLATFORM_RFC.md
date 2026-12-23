@@ -703,11 +703,12 @@ code makes no task or card of it, and nothing is refused because of it. A type s
   and in no line still ahead. An answer from before a long gap does not count, by the rule that is there; so what was
   settled before one stands here again, and the point says that it was not tried since;
 - **the mark**: `never taught` (in no part of a sitting's plan that was begun, and never answered), `never tried`, `tried
-  without success`. A sitting that kept no plan cannot tell what it taught: the things of its line are never tried;
+  without success`. A sitting that kept no plan, or closed with a part whose state was never said, cannot tell what it
+  taught: those things are never tried;
 - **how often it was carried**: the closed sittings that took it on, by their line or by a part of their plan, and ended
   without its success, over units, since the last success, long gap or letting go. Sittings and not lines, because a sitting is
   the occasion on which it is put off, and a revision renames and moves lines. At the third the summary says that the
-  coach decides: tonight, inside the final task, or let go;
+  coach decides: tonight, inside the final task, or let go, and which of them may not be let go;
 - **settled** by a success, before the plan named it too; by a place in a line ahead; by a day set for its check, when it
   was taught (`checks`: the type's attribute that holds the day, `check_keys`: its keys for a thing); or let go, an entry
   of `let_go` with the reason. Letting go is refused, with the line, for what a line ahead names or what such a line's

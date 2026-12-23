@@ -335,10 +335,12 @@ def points(d: TypeDescriptor, facts: Facts, next_line: Optional[str], uncut: boo
         head = texts.open_points_header(" · ".join(counts)) if found.here or found.earlier else ""
     cap = len(shown) if uncut else _POINTS_NAMED
     rows = [f"  {p.thing}: {', '.join(point_words(p))}" for p in shown[:cap]]
-    long = [p.thing for p in (shown if held is not None else (*found.here, *found.earlier)) if p.carried >= DECIDE_AT]
+    long = [p for p in (shown if held is not None else (*found.here, *found.earlier)) if p.carried >= DECIDE_AT]
+    things, needed = (_some([p.thing for p in chosen], _POINTS_NAMED, uncut) for chosen in (
+        long, [p for p in long if p.needed_by]))
     return _strand("open points", POINTS_MAX, [
         head, *rows, f"  {len(shown) - cap} more" if len(shown) > cap else "",
-        f"  {texts.open_points_decide(_some(long, _POINTS_NAMED, uncut))}" if long else ""])
+        f"  {texts.open_points_decide(things, needed)}" if long else ""])
 
 
 # ----------------------------------------------------------------------------- the last sittings
