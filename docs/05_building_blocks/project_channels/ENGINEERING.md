@@ -1198,7 +1198,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   fire on nothing arriving, overdue steps and checks, are ranked on it).
   **The rule: the ranker runs only where the bot decides.** A run that only performs or relays (a mechanical run, an
   action's acknowledgement) never calls it. Two places decide, and both rank by the same service
-  (`ChainRankingService`, `GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-1`):
+  (`ChainRankingService`, `GeminiDecisionRankerAdapter`, Decisions API, model `gemini-decision-2`):
   - **The run start** (`PlaybookPilot.rank_run_start`, among Smart's pre-turn reads). The run's new pieces are DERIVED on
     the ranking's side from what the run already carries (`src/domain/run_start_pieces.py`, pure): the owner's text and
     the inbox items the turn takes, a project reminder's alert (a checkpoint), a draft press or a `$project` command

@@ -124,9 +124,10 @@ so one failure does not repeat a batch. Usage is counted into the ledger in scop
 visible tally of unbilled tokens instead of vanishing.
 
 **Ranking.** One port asks an engine to grade a list of items against one shared input, and the answer is a
-distribution over grades per item, not text. Two engines serve it, and the project
-playbook's chain ranking is its only user, behind its own switch. The primary is Google's Decisions API: not a chat
-model, no tier, a short deadline and no retry. Only when it is unavailable does the caller turn to the second engine, a
+distribution over grades per item, not text. Two callers use it: the project
+playbook's chain ranking, behind its own switch, and the memory search, which orders what it found. The engine of both is
+Google's Decisions API, on one version for both: not a chat model, no tier, a short deadline and no retry. When it is
+unavailable the memory search keeps its own order, and the chain ranking turns to a second engine, a
 fallback built on the chat-model port over the one Claude adapter, at the cheapest tier with low thinking; it asks the
 model for one number per item and turns the numbers into the same kind of distribution. It has its own deadline, and its
 answers are judged on their own cutoff. When both fail the result is "nothing ranked", which the caller turns into doing

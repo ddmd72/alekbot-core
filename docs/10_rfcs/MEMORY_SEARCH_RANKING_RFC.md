@@ -9,8 +9,8 @@ found ("cutting is not allowed: we would only be guessing"); the ranker reads wh
 message, the conversation or the asking assistant's stated need — never the search phrases alone; three levels (not
 relevant / the subject implied by the owner's message / direct answer), "background" dropped (the model does not hold
 it); the subject is what is needed next to the answer, worded as "the subject implied by the owner's message", with no
-entity-type definitions; +0.3–0.4 s per search accepted; the engine is `gemini-decision-1` behind the existing
-`RankerPort`; all three memory search paths are ranked (the prefetch, `search_memory`, the claude.ai connector). The
+entity-type definitions; +0.3–0.4 s per search accepted; the engine is `gemini-decision-2` behind the existing
+`RankerPort` (measured here on `gemini-decision-1`; `decisions/ranker_gemini_decision_2.md`); all three memory search paths are ranked (the prefetch, `search_memory`, the claude.ai connector). The
 depth cut of §3.4 is the owner's later decision (2026-12-08): the ranker orders, and one setting says how far down the
 levels a result reaches.
 

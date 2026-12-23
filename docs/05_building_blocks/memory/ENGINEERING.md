@@ -834,7 +834,7 @@ its result ordered for that moment; a caller that passes none gets the order abo
 `CANDIDATES` (100) instead of `CUT` (30) (the duplicate pass is greedy, so the first 30 are today's 30), builds one
 request (`src/domain/memory_search_ranking.py::ranking_request`: ROLE and TODAY, one item per candidate showing the fact
 as readers see it, three grades: not relevant, the subject the message or need implies, a direct answer) and asks the
-service's `RankerPort` (`GeminiDecisionRankerAdapter`, `gemini-decision-1`, labelled `memory_search_ranker` on its
+service's `RankerPort` (`GeminiDecisionRankerAdapter`, `gemini-decision-2`, labelled `memory_search_ranker` on its
 `prompt_content` rows and `llm.call` spans) once within `RANK_BUDGET_S` (2 s). `order_for_moment` keeps every direct
 answer (P(answer) > 0.5) and every fact the ranker is surer than the depth to be on the subject
 (P(subject or answer) > depth / 100), ordered by the expected level, ties in the search's order; today's caps follow (at

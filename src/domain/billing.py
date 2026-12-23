@@ -183,7 +183,7 @@ class BillingAccount(BaseModel):
 # cache_write: multiplier for cache creation tokens. Claude: 1.25 (25% surcharge), others: 0.
 # Models that embed or rank rather than generate. They are billed on the same ledger as the LLMs but are not "the model
 # that ran the turn": labels built from the ledger's legs (the drive agent's log line and turn-limit alert) leave them out.
-EMBEDDING_MODELS = frozenset({"gemini-embedding-2", "gemini-decision-1"})
+EMBEDDING_MODELS = frozenset({"gemini-embedding-2", "gemini-decision-2", "gemini-decision-1"})
 
 _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     # --- Gemini ("latest" aliases resolve to current stable generation) ---
@@ -291,7 +291,9 @@ _PRICING_PER_MILLION_TOKENS: Dict[str, Dict[str, float]] = {
     "grok-4.3":                          {"input": 1.25,  "output": 2.50,  "cache_read": 0.16},
     # Embeddings: input tokens only. $0.20 / 1M input tokens (provider price list). No output tokens, no cache legs.
     "gemini-embedding-2":                {"input": 0.20,  "output": 0.0},
-    # Decisions API: input tokens only, $0.10 / 1M; no output, no cache legs.
+    # Decisions API: input tokens only, $0.10 / 1M; no output, no cache legs. Both versions cost the same; version 1 stays
+    # for the calls already in the ledger and for a rollback.
+    "gemini-decision-2":                 {"input": 0.10,  "output": 0.0},
     "gemini-decision-1":                 {"input": 0.10,  "output": 0.0},
 }
 

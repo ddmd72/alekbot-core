@@ -25,7 +25,7 @@ from src.ports.prompt_content_store import PromptContentStore
 _GRADES = ("does not fit", "fits partly", "fits")
 _SHED = RankingItem("c0:plan", "Household → Garden shed (goal) · owner message · plan", "the owner talks about the shed")
 _PERMIT = RankingItem("c0:permit", "Household (goal) · owner message · permit", "the owner asks about the permission")
-_MODEL = "gemini-decision-1"
+_MODEL = "gemini-decision-2"
 
 
 def _table(key="chains", items=(_SHED, _PERMIT), decision=Decision.GRADE_EACH, grades=_GRADES):
@@ -245,9 +245,12 @@ async def test_missing_usage_adds_nothing_and_warns(caplog):
     assert any("no usage" in r.getMessage() for r in caplog.records)
 
 
-def test_the_ranker_model_is_priced_at_input_only_and_is_not_a_generation_model():
-    assert _MODEL in EMBEDDING_MODELS
-    assert calculate_cost(_MODEL, 1_000_000, 0) == pytest.approx(0.10)
+# The first version is no longer called, but the usage report prices its recorded calls from this table, and a rollback is
+# the model constant alone: without the row the report leaves those calls out of the cost and a rolled-back call costs 0.
+@pytest.mark.parametrize("model", [_MODEL, "gemini-decision-1"])
+def test_the_ranker_model_is_priced_at_input_only_and_is_not_a_generation_model(model):
+    assert model in EMBEDDING_MODELS
+    assert calculate_cost(model, 1_000_000, 0) == pytest.approx(0.10)
 
 
 async def test_one_prompt_content_row_records_the_wire_input_and_the_answers():
