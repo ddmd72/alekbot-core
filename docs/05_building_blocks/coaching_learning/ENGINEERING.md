@@ -148,7 +148,7 @@ the project has a programme; before that a call, its file and its review are wha
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
 - **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
   the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
-  and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
+  (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them) and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
   the day taught; on a day with no lesson, of the line that comes next; and none in a pause. The block is then
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
@@ -221,6 +221,23 @@ build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
 skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`.
+**The type's own page and fold rules say only what no other text a course reads says.** `SKILL.md` stands before the
+kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), which of
+the projects' standing rules do not hold in a course (what is taught is not proposed, explained or waited on; no reminder but one the learner asks for; a placed
+hint is weighed), what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
+has the fold carry the talk that was cut, what the learner gave and no tool call wrote, and what the tutor owes, and
+leave out what the record holds. The two box skills left are `lang-word-review` (how a first answer to a word is
+judged) and `lang-call-review` (how a call is, beside its event header). `lang-local-contacts` belongs to no box: it
+says what a talk with a real person is worth and how it is noted (`situations`, `events`, `requests`). The older ones are
+deleted: `lang-lesson` and `lang-writing-feedback` gave way to `coach-lesson`, `lang-comeback` to the day plan's comeback
+row, the hints and `coach-pause-return`, `lang-word-leech` to the card `word-keeps-failing` and the measures of
+`learner_record`. The type's page names the three texts no step or box names in the summary: the round's, the one on such
+talks, and `coach-lesson` for a text sent outside a lesson. Whether Lelik is bound to the project stands in the summary
+of the learner's own turn (`tutor_binding_line`, one read of the user's record): the page asks the tutor to offer it when
+speech is first needed. **None of them sets a tone**: how
+the tutor sounds comes from the owner's persona tokens, and what they want different in a course is a `how_coached`
+wish, which the summary shows in the chat, in the day's message and in a call's review, and `call_course.py` gives to
+the call.
 The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learning`: `coach-intake` (`start`, `intake`,
 `goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
 load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`

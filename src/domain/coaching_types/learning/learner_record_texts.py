@@ -9,7 +9,7 @@ Public interface:
     LEARNER_RECORD_TOOL, LEARNER_RECORD_DESCRIPTION, LEARNER_PARAMS, RECORDS_PARAM, field_description(name, kinds, form)
     OP_ADD, OP_UPDATE, OP_PARK, OP_DROP, OP_RESET, OP_DUE_TODAY, OP_TOPIC_MAP, OP_SEND_SHEET, OP_BIND_TUTOR, LEARNER_OPS,
     WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM, CORRECTION_PARAM, SCOPE_PARAM, IDS_PARAM
-    due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...),
+    due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...), tutor_binding_line(bound),
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT,
     records_outcome(outcomes), the REASON_* texts and the reason builders
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note, and its two halves
@@ -250,6 +250,11 @@ def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
     if refused:
         lines.append(RECORDS_RESEND_ONLY_REFUSED)
     return "\n".join([head, *lines])
+
+
+def tutor_binding_line(bound: bool) -> str:
+    """The summary's line of a course: whether the voice tutor's calls reach it."""
+    return f"Lelik, the voice tutor: {'bound' if bound else 'not bound'} to this project"
 
 
 def tutor_bound(slug: str, previous: Optional[str]) -> str:

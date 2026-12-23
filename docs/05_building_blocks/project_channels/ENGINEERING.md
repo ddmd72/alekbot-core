@@ -1624,9 +1624,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   `ProjectRegistryGuard.stage_level`, went in P5b2). The field joined `Project._drop_retired_fields`, so a record that holds the map still validates; the map
   stays on the stored record, read by nothing, and no field update or append rewrites it. The pilot's
   `begin(learning_state=)`, `PlaybookTrace.learning_state` and the rankers' `LEARNING STATE` section carry hook 1's
-  summary now ("Learning's hints", below). The type's `SKILL.md` ("The turn's learning state", "Sessions") and `lang-lesson`
-  (op `close` of kind `session`) still describe what was deleted; they ship by code deploy and no Learning run reads
-  them in the gap.
+  summary now ("Learning's hints", below).
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
   pointer is one field on the user's record (`UserProfile.tutor_project`; the bind's outcome is the host's neutral
   `voice_binding.VoiceBinding`, which Learning names `TutorBinding`), so two bindings are
@@ -1727,11 +1725,10 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   skill and the kept file and explains the list part (`tutor_call_review_texts`). The skill scores only the listed
   words: a word passes only when the learner said it before Lelik said it, its start or a recast of it anywhere in
   the call (the closing re-ask is practice); no list, or `(none)`, records no word results. It adds, by the tutor's
-  rule and without asking, at most three phrases not in `words.md` that the learner reached for and lacked in the call
-  (Lelik gave them or recast their attempt into them) and that fit a topic block or a coming situation; such a word gets
-  `origin` `call` from the run (`word_origin_for`), so it never opens, joins or caps a chat lesson. Where Lelik asked for
-  a word again or corrected a sound, the skill asks for a journal entry naming the word and the sound, with no score
-(the journal is deleted, so that part of the skill has no file to write today). The run records the
+  rule and without asking, the phrases the learner reached for and lacked in the call (Lelik gave them or recast their
+  attempt into them), what the unit under way needs first; such a word gets `origin` `call` from the run (`word_origin_for`), so it never
+  opens, joins or caps a chat lesson. Where Lelik asked for a word again or corrected a sound, the note of the error
+  names the word and the sound. The run records the
   call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
   file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
   the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
@@ -1741,12 +1738,9 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   one until the type is registered. Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
-  the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
-  `lang-lesson`, `lang-comeback`, `lang-local-contacts`, `lang-writing-feedback`; the start assessment
-  `lang-placement` was deleted with the journal it wrote to, COACHING_PLATFORM_RFC §6.3 P5b2). The type's `SKILL.md`
-  and `FOLD.md`, these skills and the leech card still name the journal, the profile, the targets and the course
-  map; they ship by code deploy, no Learning run reads them in the gap, and they are rewritten with the kernel
-  (§5.6.3). Every `lang-*` name a Learning card
+  the field); the Learning method skills use it (`lang-word-review`, `lang-call-review`,
+  `lang-local-contacts`, and the course's `coach-*`). What the type's own texts say:
+  [coaching_learning](../coaching_learning/ENGINEERING.md), "Data and texts". Every `lang-*` name a Learning card
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Learning's hints.** What experienced tutors know about a moment of a course, as ranked cards on the learner's
