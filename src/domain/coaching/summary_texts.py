@@ -135,6 +135,26 @@ def sitting_state_due(numbers: Sequence[str]) -> str:
     return f"`sitting_state` in your answer: {due}, {'each ' if len(numbers) > 1 else ''}as it stands after this reply"
 
 
+OPEN_POINTS_NOTE: Final[str] = "planned and not reached: a hint for the next plan, not a debt, and not for the client"
+
+
+def open_points_header(counts: str) -> str:
+    return f"OPEN POINTS → client/open-points.md · {OPEN_POINTS_NOTE}{f' · {counts}' if counts else ''}"
+
+
+def open_points_inside(word: str) -> str:
+    """Over the open points a part of the open sitting's plan works on."""
+    return f"OPEN POINTS this {word} takes up, left by earlier plans → client/open-points.md"
+
+
+OPEN_POINTS_UNREAD: Final[str] = "OPEN POINTS: not computed"
+
+
+def open_points_decide(things: str) -> str:
+    return (f"carried three times or more: {things}. The same plan again is unlikely to do it, so decide now: tonight, inside "
+            "the final task, or let go (add `let_go`, with the reason)")
+
+
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
@@ -238,6 +258,13 @@ PAGE_WHAT: Final = {
     "about.md": "the client's givens and direction.",
     "programme.md": "phase, binding, plans and unit in force, results, triggers, breaks and return marks.",
     "notes.md": "the notes, newest last, by month.",
+    "open-points.md": (
+        "what the unit plans named and no sitting reached, for whoever plans the next one: a hint, not a debt to work off, "
+        "and nothing to show the client. The mark says what it still needs: never taught, it is to be taught; never "
+        "tried, it wants an occasion; tried without success, another way. Carried is the number of sittings that took it "
+        "on and ended without its success; at the third time the coach decides: tonight, inside the final task, or let go. "
+        "A point leaves the page by a success, by a place in a line ahead, by a day set for its check once it was taught, "
+        "or let go (add let_go with its id, and why); one that a line ahead names or needs is not let go."),
     "sittings": "the sittings of one month.",
     "evidence": "the evidence of one month.",
     "gate": "the evidence a unit's gate judges, from the fields the gate reads; a window of the unit's attempt.",
@@ -256,6 +283,17 @@ INDEX_FORMS: Final[str] = (
 
 def index_attribute(name: str, page: str, form: str) -> str:
     return f"- {name} · on {page} · {form}"
+
+
+NO_OPEN_POINTS: Final[str] = "none: every thing the unit plans named was answered, is planned ahead, or was let go."
+OPEN_POINTS_NOT_READ: Final[str] = "not computed: what they rest on could not be read; try the page again later."
+
+
+def open_points_unit(unit: str, running: bool, day: str) -> str:
+    return f"## unit {unit}, {'the one in progress' if running else 'an earlier one'} (read back to {day})"
+
+
+OPEN_POINTS_LET_GO: Final[str] = "## let go"
 
 
 def not_a_page(path: str) -> str:

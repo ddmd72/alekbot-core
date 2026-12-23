@@ -321,13 +321,13 @@ def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
 def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool) -> List[_Block]:
     """How the programme goes (`strands.py`): whole with no sitting open, else what touches the open one. A type's
     section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is."""
-    facts, d = inp.facts, inp.descriptor
+    facts, d, next_line = inp.facts, inp.descriptor, inp.next_line[0] if inp.next_line is not None else None
     if inp.open_sittings:
-        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], uncut, inp.zone)),
+        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone)),
                 *_type_blocks(inp, RunKind.CHAT, (s for s in d.views.sections if s.inside)),
                 *_blocks(strands.how(facts, uncut))]
     return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut)),
-            *_blocks(strands.last_sittings(d, facts, uncut)),
+            *_blocks(strands.points(d, facts, next_line, uncut)), *_blocks(strands.last_sittings(d, facts, uncut)),
             *_type_blocks(inp, RunKind.CHAT, (s for s in d.views.sections if s.outside)),
             *_blocks(strands.life(facts, uncut)), *_blocks(strands.how(facts, uncut))]
 

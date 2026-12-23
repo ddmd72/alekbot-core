@@ -58,13 +58,14 @@ PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT = "programme_plan", "unit", "u
 LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR = "last_replan", "replan_trigger", "plan_check"
 FINDING, AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS = ("finding", "agreed_dates", "pauses", "last_return",
                                                               "check_progress")
+LET_GO: Final[str] = "let_go"           # an open point let go (`open_points.py`), of the types that declare open points
 
 BELIEF_ATTRIBUTES: Tuple[str, ...] = (PATTERNS, ENGAGEMENT)
 GIVEN_ATTRIBUTES: Tuple[str, ...] = (RHYTHM, AVAILABILITY, TIME_OUTSIDE, EVENTS, SPAN, GROUND_RULES, HOW_COACHED,
                                      GOALS_ATTR, DIRECTION, SITUATIONS, REQUESTS, MATERIAL, INTERESTS, SELF_VIEW)
 PROCESS_ATTRIBUTES: Tuple[str, ...] = (PHASE, BOUND_FOR, FRAME, SETTING, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                                        UNIT_RESULT, LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR, FINDING,
-                                       AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS)
+                                       AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS, LET_GO)
 KERNEL_ATTRIBUTES: Tuple[str, ...] = BELIEF_ATTRIBUTES + GIVEN_ATTRIBUTES + PROCESS_ATTRIBUTES
 # Computed on every read, never stored: a type may not store a name of these either.
 COMPUTED_NAMES: Tuple[str, ...] = ("status", "sittings_run", "review_due", "silence", "sitting_day", "break_effect",
@@ -79,7 +80,7 @@ WEEKDAYS: Tuple[str, ...] = ("monday", "tuesday", "wednesday", "thursday", "frid
 # outcome (`date_passed` reads every event, §5.4.3; concept §3.14: "each passed or near date"), `evt-`.
 LIST_PREFIXES: Mapping[str, str] = {
     GOALS_ATTR: "goal", HOW_COACHED: "wish", REPLAN_TRIGGER: "trig", PAUSES: "brk", AGREED_DATES: "date",
-    SITUATIONS: "situ", EVENTS: "evt",
+    SITUATIONS: "situ", EVENTS: "evt", LET_GO: "letgo",
 }
 
 # The typed fields of a pause span, an entry of `pauses` (§5.2.3): both ends are the first active day.

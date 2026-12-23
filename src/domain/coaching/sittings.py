@@ -80,6 +80,7 @@ Public interface:
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on, line=None) -> Amend | NewSitting
     earlier_of(record, box, read) -> the sittings that count toward a sitting's line, before it
+    unlapsed(sittings, box, day, line_only_below) -> the closed sittings no long gap put behind, the latest first
     counted(sittings, box, line, day, line_only_below, versions=()) -> the closed sittings that count toward a line on a day
     plan_versions(rule, versions) -> the versions in which the earlier sittings of a rule's line are looked for
     closed(record, box, act, read) -> Judged
@@ -251,6 +252,19 @@ def _when(s: SittingRecord) -> Tuple[date, datetime]:
     return s.performed_on, s.opened_at
 
 
+def unlapsed(sittings: Iterable[SittingRecord], box: str, day: date, line_only_below: int) -> Tuple[SittingRecord, ...]:
+    """The closed ones among `sittings` of `box`, of whatever line, since its last gap of `line_only_below` days or more
+    up to `day` (module docstring), the latest first."""
+    found: List[SittingRecord] = []
+    later = day
+    for s in sorted((s for s in sittings if s.box == box and s.status is SittingStatus.CLOSED), key=_when, reverse=True):
+        if (later - s.performed_on).days >= line_only_below:
+            break
+        later = s.performed_on
+        found.append(s)
+    return tuple(found)
+
+
 def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine, str], day: date,
             line_only_below: int, versions: Sequence[PlanRecord] = ()) -> Tuple[SittingRecord, ...]:
     """The closed ones among `sittings` that count toward `line` on `day` (module docstring), oldest first; `versions`
@@ -258,11 +272,7 @@ def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine
     if not isinstance(line, SittingLine):
         return ()
     found: List[SittingRecord] = []
-    later = day
-    for s in sorted((s for s in sittings if s.box == box and s.status is SittingStatus.CLOSED), key=_when, reverse=True):
-        if (later - s.performed_on).days >= line_only_below:
-            break
-        later = s.performed_on
+    for s in unlapsed(sittings, box, day, line_only_below):
         if not isinstance(s.line, SittingLine) or not same_line(s.line, line, versions):
             continue
         if s.outcome is Outcome.DONE:

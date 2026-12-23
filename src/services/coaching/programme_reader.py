@@ -17,7 +17,10 @@ the check, that value is the exit; no log is read, §5.2.5).
 its summary: the sittings from the day of the running unit's first plan, at most the look-back (`LOOKBACK_DAYS`), in the
 one sittings query; that unit's plan versions, which the next line's read brings anyway; and what the type's sections and
 its named things need (`strands.state_reads`), each read with its own bound (`page_reads.py`), the evidence that answers
-the line at hand back to the day the line was begun. `recent_sittings` stays the last two weeks. No other kind of run
+the line at hand back to the day the line was begun. For a type that declares open points (`open_points.py`) the same
+queries reach further, and no round trip is added: the plan versions are those of every unit, with the log of `unit` read
+beside them; the sittings go back to the look-back, the evidence that answers a thing to the first sitting that still
+counts; and the values that hold the days its taught things are checked on are read beside the last ones. `recent_sittings` stays the last two weeks. No other kind of run
 reads any of it. These reads, the type's facts and the check in force run at the same time, and a ledger the type's
 facts were made of comes with them, so a chat waits no longer than another run while the type gives its ledgers so. A
 failed read of the type's is logged and named in `standing.extra.unread`.
@@ -41,16 +44,17 @@ from ...domain.coaching.extension.steps import ChecklistKind
 from ...domain.coaching.extension.views import PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, type_facts_problems
-from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.anchors import Anchors, every_entry_path
 from ...domain.coaching.names import (BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, UNIT, RecordKind,
                                       SittingStatus)
+from ...domain.coaching.open_points import taught_things
 from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind
 from ...domain.coaching.projection import DocName, ProjectionDoc
 from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.sitting_day import missed_days
-from ...domain.coaching.standing import Standing
+from ...domain.coaching.sittings import unlapsed
+from ...domain.coaching.standing import PointsRead, Standing
 from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
 from ...domain.coaching.summary import SummaryInput
@@ -86,7 +90,7 @@ class ProgrammeReader:
         earliest any window reaches. `state`: with a chat's longer read. A failed read raises."""
         entry = self._registry.entry(package)
         d = entry.descriptor
-        attributes = KERNEL_VOCABULARY.attributes + d.vocabulary.attributes
+        attributes = d.attributes
         keyed = {a.key for a in attributes if a.key_kind is KeyKind.KEYED_OPEN}
         keys: Dict[str, Optional[Tuple[str, ...]]] = {}
         for use in d.steps.uses:
@@ -100,12 +104,16 @@ class ProgrammeReader:
         spans = self._spans(values.get(PAUSES, ()), d)
         open_sittings = (await self._store.open_sittings(user_id, slug)).records
         held = {k: tuple(v) for k, v in values.items()}
-        unit = await unit_lines(self._store, user_id, slug, Facts(day=day, values=held), read.pointer, always=state)
+        unit = await unit_lines(self._store, user_id, slug, Facts(day=day, values=held), read.pointer, always=state,
+                                every=state and d.open_points is not None)
         recent_from = day - timedelta(days=RECENT_DAYS)
         since = min(recent_from, max(day - timedelta(days=LOOKBACK_DAYS), min(p.envelope.on for p in unit.versions))
                     ) if state and unit.in_progress and unit.versions else recent_from
-        window = tuple(s for s in (await self._store.sittings_since(user_id, slug, since)).records
-                       if s.performed_on <= day)
+        # The open points of a chat are of the units before this one too: their sittings come with the same query.
+        wide = min(since, max(floor, day - timedelta(days=LOOKBACK_DAYS))) if state and d.open_points is not None else since
+        every = tuple(s for s in (await self._store.sittings_since(user_id, slug, wide)).records
+                      if s.performed_on <= day)
+        window = tuple(s for s in every if s.performed_on >= since)
         recent = tuple(s for s in window if s.performed_on >= recent_from)
         facts = Facts(day=day, values=held, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, spans=spans,
@@ -116,15 +124,23 @@ class ProgrammeReader:
             standing = self._standing(d, entry.switches, facts, unit, window, since, max(floor, recent_from), floor)
             open_line = None if standing.open_sitting is None else (
                 standing.fields_of(standing.line) if standing.line is not None else None) or {}
-            reads = state_reads(d, (day - standing.begun[0].performed_on).days if standing.begun else 0, open_line,
-                                standing.touched)
+            first = [s.performed_on for s in standing.begun[:1]]
+            if d.open_points is not None:
+                points = self._points(d, entry.switches, unit, every, wide, day)
+                first += [s.performed_on for s in points.counting[-1:]]
+                standing = replace(standing, points=points)
+            reads = state_reads(d, (day - min(first)).days if first else 0, open_line, standing.touched)
             ledgers = tuple(r for r in reads if r.source is PageSource.LEDGER)
-            facts, (check, passed), extra = await asyncio.gather(
+            taught = taught_things(d, replace(facts, standing=standing), unit.line[0] if unit.line is not None else None)
+            facts, (check, passed), extra, checks = await asyncio.gather(
                 self._with_type_facts(facts, package, day, user_id, slug),
                 self._check(user_id, slug, plan_check, d, facts),
                 read_state(self._store, self.services(package), programme, tuple(r for r in reads if r not in ledgers),
-                           facts, floor))
+                           facts, floor),
+                self._check_days(programme, d, taught))
             extra = await self._type_ledgers(programme, package, extra, ledgers, facts, floor)
+            if standing.points is not None:
+                standing = replace(standing, points=replace(standing.points, checks=checks))
             facts = replace(facts, standing=replace(standing, extra=extra))
         else:
             facts = await self._with_type_facts(facts, package, day, user_id, slug)
@@ -181,6 +197,28 @@ class ProgrammeReader:
             since=since, sittings=window, unit=name, attempt=attempt, plan=unit.plan, versions=unit.versions, line=line,
             missed=missed_days(replace(facts, sittings=facts.recent_sittings), start_on, missed_from))
         return replace(standing, begun=standing.begun_in(box, facts.day, switches.return_line_only_below))
+
+    @staticmethod
+    def _points(d: TypeDescriptor, switches: Switches, unit: UnitLines, sittings: Tuple[SittingRecord, ...], since: date,
+                day: date) -> PointsRead:
+        """What the open points rest on (`open_points.py`), but for the days their checks fall on."""
+        box = d.sitting_box.id if d.sitting_box is not None else ""
+        return PointsRead(since, unit.plans, unit.units, sittings, unlapsed(sittings, box, day, switches.return_line_only_below))
+
+    async def _check_days(self, programme: ProgrammeRef, d: TypeDescriptor,
+                          things: Tuple[str, ...]) -> Optional[Tuple[ValueRecord, ...]]:
+        """The values that may hold the day one of `things` is checked on; None when the read failed."""
+        declared = d.open_points
+        keys = tuple(dict.fromkeys(k for t in things for k in declared.check_keys(t))
+                     ) if declared is not None and declared.checks else ()
+        if declared is None or not keys:
+            return ()
+        try:
+            return (await self._store.values_of(programme.user_id, programme.slug, declared.checks, keys)).records
+        except Exception as e:      # the points are then said to be not computed; the rest of the summary still shows
+            logger.error("[CoachingRead] %s:%s the check days of the open points not read: %s: %s",
+                         programme.user_id[:8], programme.slug, type(e).__name__, e, exc_info=True)
+            return None
 
     async def _type_ledgers(self, programme: ProgrammeRef, package: str, extra: PageExtra, asked: Tuple[PageRead, ...],
                             facts: Facts, floor: date) -> PageExtra:

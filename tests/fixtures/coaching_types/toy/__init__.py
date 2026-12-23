@@ -20,7 +20,9 @@ What it declares (the RFC's list):
   (`setting_change`);
 - the kernel's rule of a line for the held box (`COVER_RULE`, on `cover_descriptor()`): declarations alone;
 - a sitting's plan for the same box (`PLANNED_BOX`, on `planned_descriptor()`): declarations alone, with a section that
-  shows inside a sitting the labels of what its plan touches.
+  shows inside a sitting the labels of what its plan touches;
+- open points for that box (`pointed_descriptor()`): a skill's label holds the day its side is checked on again, and with
+  `rests` a side may use another. Declarations alone.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, Answer, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, LineRule, Milestone, NamedThings,
-    NamelessLine, Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, Planned, ProgrammeRef, RankedCard, SittingRule, SittingView, StateView, StepUse, StepsSpec, SummarySection,
+    NamelessLine, OpenPoints, Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, Planned, ProgrammeRef, RankedCard, SittingRule, SittingView, StateView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, missing_things, parse_vocabulary, with_line_rule)
 
 PACKAGE = "toy"
@@ -186,6 +188,13 @@ def planned_descriptor() -> TypeDescriptor:
     return replace(cover_descriptor(), boxes=(PLANNED_BOX, BOXES[1]), views=replace(
         VIEWS, sections=VIEWS.sections + (SummarySection("toy:labels", 400, _labels, outside=False, inside=True),),
         state=StateView(reads=(label_read,))))
+
+
+def pointed_descriptor(rests: Optional[Mapping[str, Tuple[str, ...]]] = None) -> TypeDescriptor:
+    """The toy whose sides, planned and not reached, are kept in sight; `rests`: which sides one uses."""
+    points = OpenPoints(rests_on=(lambda facts: rests) if rests is not None else None, checks="toy:skill_label")
+    named = replace(NAMED, open_points=points)
+    return replace(planned_descriptor(), boxes=(replace(PLANNED_BOX, named=named), BOXES[1]))
 
 
 def _sides_page(facts: Facts, extra: PageExtra) -> str:

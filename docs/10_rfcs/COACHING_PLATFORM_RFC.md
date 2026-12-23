@@ -180,7 +180,7 @@ injected alone into the one host service that calls it (§5.7). It never imports
 | Status, break kinds, ladder, sitting rule, day plan, sitting day, client day | `src/domain/coaching/{status,breaks,ladder,sittings,day_plan,sitting_day,client_day}.py` | domain |
 | Facts, due kinds, agenda, return entry, gate decision | `src/domain/coaching/{facts,due_kinds,coaching_agenda,return_entry,gate}.py` | domain |
 | Switches (defaults, a type's overrides) | `src/domain/coaching/switches.py` (a frozen `Switches` dataclass) | domain |
-| Pages and the summary (kernel sections, the strands of §5.3.4) | `src/domain/coaching/pages/*.py`, `summary.py`, `strands.py`, `standing.py` | domain |
+| Pages and the summary (kernel sections, the strands of §5.3.4) | `src/domain/coaching/pages/*.py`, `summary.py`, `strands.py`, `standing.py`, `open_points.py` | domain |
 | What the kernel puts into the project block (hook 7), and what the summary says of an older block | `src/domain/coaching/prompt_block.py`; the reads `src/services/coaching/prompt_parts.py` | domain, services |
 | The store port | `src/ports/coaching_store_port.py` (`CoachingStorePort`) | ports |
 | The Firestore store | `src/adapters/firestore_coaching_store.py` (`FirestoreCoachingStore`) | adapters |
@@ -447,8 +447,9 @@ The kernel's attributes (stored keys): `patterns`, `engagement`; `rhythm`, `avai
 `daily_message`, `limit`), `time_outside`, `events`, `span`, `ground_rules`, `how_coached`, `goals`, `direction`,
 `situations`, `requests`, `material`, `interests`, `self_view`; `phase`, `bound_for`, `frame`, `setting`,
 `programme_plan`, `unit`, `unit_plan`, `unit_result`, `last_replan`, `replan_trigger`, `plan_check`,
-`finding`, `agreed_dates`, `pauses`, `last_return`, `check_progress`. Computed, never stored: `status`, `sittings_run`,
-`review_due`, `silence`, `sitting_day`, `break_effect`, the agenda.
+`finding`, `agreed_dates`, `pauses`, `last_return`, `check_progress`, `let_go` (a list, its one field `thing`: an open point
+the coach gave up, §5.3.4; only of a type that declares open points, for any other the word does not exist). Computed, never
+stored: the open points, `status`, `sittings_run`, `review_due`, `silence`, `sitting_day`, `break_effect`, the agenda.
 
 ### 5.3 The write tool, the pages, the turn summary
 
@@ -620,7 +621,8 @@ changing command, and is not searched by a grep of the project folder; the kerne
   uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
   they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`
   (phase, bound for, plan and unit in force, attempts, results, open triggers, breaks with return marks),
-  `sittings/<yyyy-mm>.md` (a sitting's plan with its changes and how its parts stood, after the close too), `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
+  `sittings/<yyyy-mm>.md` (a sitting's plan with its changes and how its parts stood, after the close too), `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`, and, of a type that
+  declares open points, `open-points.md` (all of them whole, by unit, and those let go with the reason; §5.3.4).
 - **Gate pages, paged** (ruling 11, HR H4): the evidence a gate judges (a unit end, a level check) is rendered from the
   fields the gate reads (typed fields, `answer_text`, ids; never `asked_text`), split by the type's `page_by` field
   (Learning: the skill) as `evidence/unit-<u>-a<n>/<page>-<k>.md`, each window at most 100 KB
@@ -663,6 +665,7 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | Strand | What it says | Whose |
 |---|---|---|
 | programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
+| the open points | of a type that declares them (below): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried, at most six; those of the units before as a count, but for what a line ahead needs; those carried three times named for a decision | kernel |
 | the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), how many parts of its plan were finished and what the others came to, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
@@ -674,7 +677,7 @@ under the type's own word for a sitting, the times on the client's clock; the li
 stands** (§5.3.2): the parts finished, with their marks and "no answer recorded" where there is none, those that did not
 come right, in work and not reached, in the first line when that was said and whether the last reply left it out; how
 each thing the line names or the plan works on was answered today or before; the key and the parts due in the coach's
-answer; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
+answer; the open points its plan works on; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
 (`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
 placed among the kernel's strands and can take the place of none.
 
@@ -683,6 +686,30 @@ a plan line that hold ids, the evidence that answers one and what counts as a su
 up. A type that declares none gets every strand, with no word on what was answered. **The latest answer decides** how a
 thing stands, right or missed; an evidence kind with no rule of success says "answered" and no more; what a sitting's
 record names and no evidence shows is said to be answered with its result not read, never to be right.
+
+**As built: open points** (`open_points.py`, whose docstring is the whole rule). Sittings end before everything is done, and
+a plan is revised. What was planned and not done must neither vanish nor pile up into a debt, so whoever plans the next
+sitting sees what is still open, and why, with no need of notes: a thing never taught is taught, a thing never tried gets
+an occasion, a thing tried without success gets another way. It is a hint for the next plan: the client is shown no list,
+code makes no task or card of it, and nothing is refused because of it. A type switches it on beside what its lines name
+(`NamedThings.open_points`, an `OpenPoints`); for one that does not, nothing is read, shown or stored:
+- **the point**: a thing a line works on in any version of a unit's plan that came into force, unanswered or tried
+  without success by the one reckoning (below, "What counts as answered", here over every sitting whichever line it ran),
+  and in no line still ahead. An answer from before a long gap does not count, by the rule that is there; so what was
+  settled before one stands here again, and the point says that it was not tried since;
+- **the mark**: `never taught` (in no part of a sitting's plan that was begun, and never answered), `never tried`, `tried
+  without success`. A sitting that kept no plan cannot tell what it taught: the things of its line are never tried;
+- **how often it was carried**: the closed sittings that took it on, by their line or by a part of their plan, and ended
+  without its success, over units, since the last success, long gap or letting go. Sittings and not lines, because a sitting is
+  the occasion on which it is put off, and a revision renames and moves lines. At the third the summary says that the
+  coach decides: tonight, inside the final task, or let go;
+- **settled** by a success, before the plan named it too; by a place in a line ahead; by a day set for its check, when it
+  was taught (`checks`: the type's attribute that holds the day, `check_keys`: its keys for a thing); or let go, an entry
+  of `let_go` with the reason. Letting go is refused, with the line, for what a line ahead names or what such a line's
+  things rest on, and for a thing no plan names. It holds until a later sitting takes the thing on or a later version
+  names it in a line that did not name it before;
+- **what rests on what** (`rests_on(facts)`, optional): for a thing, all the others it uses. What a line ahead needs comes
+  first, of an earlier unit too. Without it the order is the plan's.
 
 **A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
 moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
@@ -704,7 +731,11 @@ running unit back to its first plan, at most the 140 days of the look-back (§5.
 unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
 kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
 declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
-stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. So the cost grows with the unit, never with the course. These reads run at the same time as the
+stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. So the cost grows with the unit, never with the course. **For a type that declares open points** the same queries reach
+further, since a point outlives its unit: the sittings go back to the look-back, the evidence that answers to the first of
+them that still counts, and the plan versions are those of every unit. The log of `unit`, which tells the versions that came into
+force, is read beside them, and the days its taught things are checked on beside the last reads: more documents, and no
+round trip more. That cost grows with the last 140 days, and by the plan versions, a few a unit, with the course. These reads run at the same time as the
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
 fails alone: "not computed" stands in its place and the rest of the summary is whole.
 
@@ -1061,7 +1092,8 @@ flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of 
 -> bool`, whether a closed sitting's line keeps an evidence from a later sitting of the day (by default everything;
 Learning's: what names an id of the line, or none). `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included); `named` says what a plan line
-of the box names, which evidence answers it and where an id is looked up (§5.3.4, "What a line names").
+of the box names, which evidence answers it and where an id is looked up (§5.3.4, "What a line names"), and, when the type wants them, `open_points` (`OpenPoints(rests_on, checks,
+check_keys)`, §5.3.4).
 
 **As built: the kernel's rule of a line** (`line_rule.py`). When a sitting may end as `done` is one question for every
 type whose lines name things, so the kernel answers it and a type only declares (`LineRule`, over the box's `named`):

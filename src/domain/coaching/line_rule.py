@@ -46,6 +46,7 @@ When the pointer moves at all is `sittings.py`'s.
 Public interface:
     with_line_rule(box, declared) -> the box with the rule, its record fields and its ending field
     missing_things(box, view) -> the things of the view's line with no answer in this sitting or an earlier one that counts
+    works_on(box, line_fields) -> the things a line works on
     RECORD_FIELDS: the kernel's own fields of such a box's record
 """
 from __future__ import annotations
@@ -70,6 +71,13 @@ def _things(named: NamedThings, declared: LineRule, line_fields: Mapping[str, An
     """What a line works on: what it names, else what every line that names nothing does."""
     found = {name: listed(line_fields.get(name)) for name in named.line_fields if line_fields.get(name)}
     return found or {name: listed(ids) for name, ids in declared.nameless.things.items()}
+
+
+def works_on(box: Box, line_fields: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The things a line of the box works on, each once: what the rule asks of it, or what it names under a rule of the
+    type's own."""
+    declared = box.rule.by_line if box.rule is not None else None
+    return box.named.ids(line_fields) if declared is None else _ids(_things(box.named, declared, line_fields))
 
 
 def _ids(things: Things) -> Tuple[str, ...]:

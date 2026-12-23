@@ -10,8 +10,8 @@ may refer to.
 from .bound_programme import BoundProgramme
 from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
-from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, LineRule, NamedThings, NamelessLine, Opener, SittingEvidence,
-                              SittingRule, SittingView, Verdict)
+from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
+                              SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
 from .extension.pack import PackContent, PackRecords, PackSpec
 from .extension.services import ProgrammeRef, TypeServices
@@ -43,7 +43,7 @@ __all__ = [
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MergeRule", "Milestone",
-    "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
+    "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Planned", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",

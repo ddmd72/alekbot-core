@@ -27,7 +27,6 @@ from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, type_facts_problems
-from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import PAUSES, RecordKind
 from ...domain.coaching.records import ContactIn, ReturnMark, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
@@ -61,8 +60,7 @@ class EngineReader:
     async def read(self, user_id: str, slug: str, package: str, day: date, start_on: date) -> EngineRead:
         """The programme as of client day `day` (module docstring); a failed kernel read raises."""
         d = self._registry.entry(package).descriptor
-        attributes = tuple(a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes
-                           if a.key_kind is not KeyKind.KEYED_OPEN)
+        attributes = tuple(a.key for a in d.attributes if a.key_kind is not KeyKind.KEYED_OPEN)
         floor = max(start_on, day - timedelta(days=LOOKBACK_DAYS))
         read = await self._store.read_projection(user_id, slug, attributes)
         values: Dict[str, List[ValueRecord]] = {}

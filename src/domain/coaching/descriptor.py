@@ -12,13 +12,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Tuple
 
-from .extension.boxes import Box, NamedThings
+from .extension.boxes import Box, NamedThings, OpenPoints
 from .extension.dues import DuesSpec
 from .extension.pack import PackSpec
 from .extension.steps import StepsSpec
 from .extension.views import Views
-from .extension.vocabulary import Vocabulary
+from .extension.vocabulary import Attribute, Vocabulary
 from .facts import Facts
+from .kernel_vocabulary import KERNEL_VOCABULARY
+from .names import LET_GO
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,18 @@ class TypeDescriptor:
         if found is None:
             raise KeyError(f"no box {box_id!r} in {self.package}")
         return found
+
+    @property
+    def attributes(self) -> Tuple[Attribute, ...]:
+        """The attributes a programme of the type holds: the kernel's, then its own. What an open point is let go by is
+        only of a type that declares open points."""
+        kernel = (a for a in KERNEL_VOCABULARY.attributes if a.key != LET_GO or self.open_points is not None)
+        return (*kernel, *self.vocabulary.attributes)
+
+    @property
+    def open_points(self) -> Optional[OpenPoints]:
+        """What it declares of its open points (`open_points.py`); None: it has none."""
+        return self.named.open_points
 
     @property
     def named(self) -> NamedThings:

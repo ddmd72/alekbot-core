@@ -1,4 +1,5 @@
 """Where a programme stands: the longer read behind a chat's strands (`strands.py`; COACHING_PLATFORM_RFC §5.3.4). Pure.
+Two shapes of one read, waiving the one-public-class rule (RFC §4.1).
 
 The facts hold two weeks of sittings. A unit runs longer, and its plan may be revised on the way, so what was done of it
 is read further back and by words: a line's id belongs to one version of the plan, its `what` goes on into the next.
@@ -12,6 +13,7 @@ is read further back and by words: a line's id belongs to one version of the pla
 | `plan`, `versions` | its plan in force, and every version of it, oldest first; with no unit in progress, those of the unit concluded last |
 | `line` | the line at hand: the open sitting's, else the next one; None when none is left |
 | `begun` | the sittings that count toward `line` and did not finish it (`sittings.counted`), oldest first |
+| `points` | what the open points rest on beside the rest (`PointsRead`, `open_points.py`); None: the type declares none |
 | `extra` | what `strands.state_reads` gave; None when nothing was read |
 
 **One line over the versions** is `line_versions.py`'s to tell: by its id within a version, by its words across them.
@@ -22,6 +24,7 @@ a unit longer than the look-back (not `whole`) what was done before `since` was 
 over.
 
 Public interface:
+    PointsRead(since, plans, units, sittings, counting, checks)
     Standing(...)
         .open_sitting, .held, .whole, .done, .passed_over, .after
         .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
@@ -42,8 +45,23 @@ from .extension.boxes import Box, SittingEvidence, SittingView
 from .extension.views import PageExtra
 from .line_versions import Fields
 from .names import Outcome, SittingStatus
-from .records import PlanRecord, SittingLine, SittingRecord
+from .records import PlanRecord, SittingLine, SittingRecord, ValueRecord
 from .sittings import SittingRead, counted, loose, toward
+
+
+@dataclass(frozen=True)
+class PointsRead:
+    """Read for the open points of a programme: every saved version of its unit plans, by unit and version; the log of
+    `unit`, oldest first, which names every version that came into force with the unit's attempt; the sittings
+    from `since` to today, oldest first, and the closed ones that no long gap put behind (`sittings.unlapsed`), the latest
+    first; and the values that hold the day a thing is checked on (`OpenPoints.checks`), None when they could not be read."""
+
+    since: date
+    plans: Tuple[PlanRecord, ...] = ()
+    units: Tuple[ValueRecord, ...] = ()
+    sittings: Tuple[SittingRecord, ...] = ()
+    counting: Tuple[SittingRecord, ...] = ()
+    checks: Optional[Tuple[ValueRecord, ...]] = ()
 
 
 @dataclass(frozen=True)
@@ -60,6 +78,7 @@ class Standing:
     line: Optional[SittingLine] = None
     begun: Tuple[SittingRecord, ...] = ()
     extra: Optional[PageExtra] = None
+    points: Optional[PointsRead] = None
 
     @property
     def open_sitting(self) -> Optional[SittingRecord]:

@@ -20,7 +20,6 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Tupl
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
-from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import PACK_VERSION, PlanKind
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.llm import ToolCall
@@ -49,7 +48,7 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
         for spec in specs:
             owners.setdefault(spec.name, []).append(spec.kind)
 
-    for attribute in KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes:
+    for attribute in descriptor.attributes:
         add(attribute.fields)
         for _, specs in attribute.part_fields:
             add(specs)

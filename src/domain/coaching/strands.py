@@ -11,6 +11,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 | Strand | Whose | What it says |
 |---|---|---|
 | programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
+| the open points | the kernel | of a type that declares them (`open_points.py`): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried; those of the units before as a count |
 | the last sittings | the kernel | the last two: the day, the line, how it ended, how many parts of its plan were finished and which came to what (`sitting_state.py`), what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
 | life | the kernel | the near dates with the days and the agreed sitting days left, the past ones whose outcome nobody recorded, a moved sitting, a pause to come |
@@ -20,7 +21,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 (`sitting_plan.py`); the line whole; where the sitting stands, part by part as the coach last said it, with "no answer
 recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
 names, or a part of the plan works on, was answered today or before, but for the client's own goals, situations and
-events, which no answer is of; the key and the parts due in the coach's answer; the
+events, which no answer is of; the open points its plan works on; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -50,7 +51,7 @@ all of it. Whatever the client or the coach wrote is quoted as data (whole and u
 
 Public interface:
     Strand(lines, id, budget)                        id "": never cut
-    programme(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
+    programme(...), points(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
     sitting(...)                                                the open sitting, its plan first
     reviewed(...)                                               the sitting of a call's day, its plan and how that stands,
                                                                 for the review of the call, whose read holds no answers
@@ -74,6 +75,7 @@ from .facts import RECENT_DAYS, Facts
 from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, SITUATIONS, UNIT,
                     UNIT_RESULT,
                     EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
+from .open_points import DECIDE_AT, open_points, point_words, unit_words
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
@@ -85,12 +87,14 @@ from .value_words import clock_words, quoted, whole_words
 Fields = Mapping[str, Any]
 
 LAST_SITTINGS: Final[int] = 2
+POINTS_MAX: Final[int] = 1100                # characters
 PROGRAMME_MAX, LINE_MAX, LAST_SITTINGS_MAX, LIFE_MAX, HOW_MAX = 1400, 1200, 1400, 1200, 800     # characters
 _NAME_CAP: Final[int] = 120                 # a line named, not worked on: enough to know it by
 _OVER_NAMED: Final[int] = 3
 _NOT_READ: Final[str] = "not computed"
 _PART_CAP: Final[int] = 60                  # a part of a plan named again, its number beside it or its plan a page away
 _LACKS_NAMED: Final[int] = 4
+_POINTS_NAMED: Final[int] = 6
 _TEXT_CAP: Final[int] = 240                 # a text of a sitting's record: a task set, the phrases as they were seen
 _CUT_OFF: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "cut off by the day's end",
                                       KernelCloser.PAUSE.value: "cut off by a pause"}
@@ -306,6 +310,37 @@ def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: T
     return Strand((first,)), *_strand("the next line", LINE_MAX, more), *((Strand(text),) if text else ())
 
 
+# ----------------------------------------------------------------------------- the open points
+
+
+def points(d: TypeDescriptor, facts: Facts, next_line: Optional[str], uncut: bool) -> Tuple[Strand, ...]:
+    """What was planned and not reached (`open_points.py`); with a sitting open, only what its plan works on."""
+    standing = facts.standing
+    if d.open_points is None or standing is None:
+        return ()
+    found, held = open_points(d, facts, next_line), standing.open_sitting
+    if found is None:
+        return _strand("open points", POINTS_MAX, [texts.OPEN_POINTS_UNREAD])
+    shown = [*(p for p in found.earlier if p.needed_by), *found.here]
+    if held is not None:
+        shown = [p for p in (*found.here, *found.earlier) if p.thing in (standing.touched or ())]
+        head = texts.open_points_inside(_word(d, held)) if shown else ""
+    else:
+        earlier: Dict[str, int] = {}
+        for p in found.earlier:
+            unit = unit_words(p.unit, p.attempt, found.running)
+            earlier[unit] = earlier.get(unit, 0) + 1
+        counts = [*([f"this unit {len(found.here) or texts.NONE}"] if found.running is not None else []),
+                  *(f"unit {unit}: {count}" for unit, count in earlier.items())]
+        head = texts.open_points_header(" · ".join(counts)) if found.here or found.earlier else ""
+    cap = len(shown) if uncut else _POINTS_NAMED
+    rows = [f"  {p.thing}: {', '.join(point_words(p))}" for p in shown[:cap]]
+    long = [p.thing for p in (shown if held is not None else (*found.here, *found.earlier)) if p.carried >= DECIDE_AT]
+    return _strand("open points", POINTS_MAX, [
+        head, *rows, f"  {len(shown) - cap} more" if len(shown) > cap else "",
+        f"  {texts.open_points_decide(_some(long, _POINTS_NAMED, uncut))}" if long else ""])
+
+
 # ----------------------------------------------------------------------------- the last sittings
 
 
@@ -483,7 +518,8 @@ def _lacks(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) ->
             for part, ids in asked.items() if ids and not here & set(ids)}
 
 
-def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
+def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Optional[str], uncut: bool,
+            zone: str) -> Tuple[Strand, ...]:
     named, standing = d.named, facts.standing
     fields: Fields = {}
     if isinstance(held.line, SittingLine):
@@ -496,7 +532,7 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, z
     answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True, held.line))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
     return (*_plan(d, held, uncut, zone), Strand((first,)), *_stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),
-            *_strand("this sitting", LINE_MAX, [answers]), *_due(held, uncut))
+            *_strand("this sitting", LINE_MAX, [answers]), *points(d, facts, next_line, uncut), *_due(held, uncut))
 
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:

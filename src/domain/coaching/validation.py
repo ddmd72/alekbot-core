@@ -24,6 +24,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
   of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
   lines name things in, with a thing in each, and no record field the rule brings itself; no record field stands twice;
+- open points are declared on a box that makes sittings, whose lines name things and whose answers are declared; the days
+  they are checked on stand in an attribute of open keys with a day its values fall due on;
 - a box whose sittings open with a plan makes sittings, gives its word for one on one line, and names as opened by code
   origins of its own;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
@@ -149,11 +151,25 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
         problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
                      if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
         problems += _line_rule_problems(box, not strange)
+        problems += _open_points_problems(box, v)
         brought = ({*box.named.line_fields, *(f.name for f in RECORD_FIELDS)}
                    if box.rule is not None and box.rule.by_line is not None else set())
         problems += [f"box {box.id}: record field {name!r} is " + ("the line rule's own" if name in brought else
                      "declared twice") for name in _repeated(tuple(f.name for f in box.record_fields))]
     return problems
+
+
+def _open_points_problems(box: Box, v: Vocabulary) -> Iterable[str]:
+    """What a box declares of its open points that the kernel could not count them by."""
+    declared = box.named.open_points
+    if declared is None:
+        return
+    if not box.makes_sittings or not box.named.line_fields or not box.named.answers:
+        yield (f"box {box.id}: open points: they are of a box that makes sittings, whose lines name things that evidence "
+               "answers")
+    if declared.checks and not any(a.key == declared.checks and a.key_kind is KeyKind.KEYED_OPEN and a.due_field
+                                   for a in v.attributes):
+        yield f"box {box.id}: open points: {declared.checks!r} is no attribute of open keys with a day its values fall due on"
 
 
 def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:
