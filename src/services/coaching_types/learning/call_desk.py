@@ -20,6 +20,7 @@ the review says how the line ran. Any other call is practice: what the learner d
 - It closes no lesson but the one it writes itself, and leaves a lesson open on another line as it is.
 - A lesson held in a pause is kept as one, as a report of the tutor's is.
 - A call that was never sent has no run, so nothing here can count it as missed.
+- It plans no lesson: one written from a call is told whole at once, and a plan sent here is said not to be kept.
 - One `learning:call_result` a call: the first time a sample of the learner's speech is written from it, with the task's
   words when it had one. It rests on the longest line the learner said, not on the sample chosen, so the same call
   reviewed again finds it written.
@@ -30,7 +31,7 @@ Public interface:
 """
 from typing import Any, List, Mapping, Optional, Tuple
 
-from ....domain.coaching.api import BoundProgramme, SittingInterface, SittingRecord, SittingStanding, WriteAnswer
+from ....domain.coaching.api import RAN_FIELD, BoundProgramme, SittingInterface, SittingRecord, SittingStanding, WriteAnswer
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
@@ -75,7 +76,7 @@ class CallDesk(LessonDesk):
             if call.action == RECORD and not kept:      # refused, or on record already: no lesson has anything new
                 failed = evidence is not None and evidence.failed
                 return LessonAnswer(texts.answer(said, ""), failed=failed)
-            text = await self._of_call(call, standing, written)
+            text = await self._of_call(call, standing, written) + (texts.CALL_KEEPS_NO_PLAN if call.plan else "")
         except _Refused as refusal:
             return LessonAnswer(texts.answer(said, texts.not_done(str(refusal), kept)), failed=True)
         except Exception as e:
@@ -99,13 +100,13 @@ class CallDesk(LessonDesk):
         if held is not None and held is standing.open_now:
             return texts.call_fed_open(line.line)
         if held is not None:
-            fields = {"ran": YES} if call.fields.get("ran") == YES and held.record.get("ran") != YES else {}
+            fields = {RAN_FIELD: YES} if call.fields.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
             if not fields and not written:
                 return texts.NOTHING_TO_ADD
             return await self._again(held, fields, texts.CALL_WHY, standing, written)
         if call.action == RECORD:
             return texts.call_recorded(line.line)
-        if "ran" not in call.fields:
+        if RAN_FIELD not in call.fields:
             raise _Refused(texts.REASON_SAY_LINE_RAN)
         done = await self._sittings.report(self._run, LESSON, TUTOR, standing.today, call.fields,
                                            call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True)

@@ -11,6 +11,8 @@ words; `send_sheet` the phrase sheet as a delivery item, on the owner's chat tur
 In a project whose course the run is bound to, the lesson's desk (`lesson_desk.py`, one per run, handed in with the
 call) takes the op `lesson`, and is told of a phrase added for a lesson and of a lesson's sheet, once each is done: what
 it says joins the answer, and its failure costs neither. Without it both behave as before, and the op is refused.
+In a project whose type is a registered coaching type the plan of a lesson says how many new phrases it brings, so the
+caller lifts the cap of three a block a day (`capped`), which every other Learning project keeps.
 
 The write path, the retry, the file cap and the `[Workspace] op=learner_record` line are the workspace service's
 (`WorkspaceService.catalogue_record`), repeated here because a service never imports another (REQ-ARCH-22): one line
@@ -18,7 +20,8 @@ per call, `path` the file written or read, `result` as there.
 
 Public interface:
     WordsLedgerService(store, registry_template, project_mode)
-        .learner_record(call, slug, tool, args, today, desk=None) -> WorkspaceResult     never raises
+        .learner_record(call, slug, tool, args, today, desk=None, capped=True) -> WorkspaceResult     never raises
+        .word_ids(user_id, slug) -> the ids of the project's words
 """
 import time
 from dataclasses import dataclass
@@ -51,6 +54,7 @@ from ....domain.coaching_types.learning.word_schedule import ORIGIN_LESSON
 from ....domain.exceptions import WorkspaceConflict, WorkspaceRefused
 from ....domain.project_catalogue_write import CHAT_ORIGIN, tool_registries
 from ....domain.project_fold_inputs import project_file_path
+from ....domain.project_registry import read_registry
 from ....domain.project_template import LOG_FILE, LedgerFile, RegistryRole, TemplateOf
 from ....domain.workspace import WorkspaceCall, WorkspaceResult, WorkspaceWriteMeta, check_file_size
 from ....ports.workspace_store_port import WorkspaceStorePort
@@ -85,14 +89,16 @@ class WordsLedgerService:
         self._project_mode = project_mode
 
     async def learner_record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any],
-                             today: date, desk: Optional["LessonDesk"] = None) -> WorkspaceResult:
+                             today: date, desk: Optional["LessonDesk"] = None,
+                             capped: bool = True) -> WorkspaceResult:
         """One `learner_record` call (`tool`) on the project `slug`, `today` the owner's day (or the day the run's
-        records belong to), `desk` the run's lesson desk (None: no course is bound to it). Never raises: a refusal, a
+        records belong to), `desk` the run's lesson desk (None: no course is bound to it), `capped` whether a day brings
+        at most three new phrases of a block. Never raises: a refusal, a
         conflict twice and a store failure are results with nothing written. One `[Workspace]` line, `op=<tool>`."""
         started = time.monotonic()
         log = _LogFields(path=f"{_PROJECTS}/{slug}/")
         try:
-            result = await self._record(call, slug, tool, args, today, log, desk)
+            result = await self._record(call, slug, tool, args, today, log, desk, capped)
         except WorkspaceRefused as e:      # the file cap
             log.result = f"refused:{e.reason}"
             result = WorkspaceResult(text=record_texts.refused(str(e)), failed=True)
@@ -106,8 +112,18 @@ class WordsLedgerService:
         _log(tool, call, log, started)
         return result
 
+    async def word_ids(self, user_id: str, slug: str) -> Tuple[str, ...]:
+        """The ids of the project's words, dropped ones too; none when its template keeps no words. Raises what the store
+        raises."""
+        template = await self._registry_template(user_id, slug)
+        words = next((r for r in template.registries() if r.role is RegistryRole.WORDS), None) if template else None
+        if words is None:
+            return ()
+        text, _ = await self._registry_text(user_id, project_file_path(slug, words.path))
+        return tuple(record.record_id for record in read_registry(text, words))
+
     async def _record(self, call: WorkspaceCall, slug: str, tool: str, args: Mapping[str, Any], today: date,
-                      log: _LogFields, desk: Optional["LessonDesk"]) -> WorkspaceResult:
+                      log: _LogFields, desk: Optional["LessonDesk"], capped: bool) -> WorkspaceResult:
         template = await self._registry_template(call.user_id, slug)
         registries = tool_registries(template.registries(), tool) if template is not None else ()
         if template is None or not registries:
@@ -136,7 +152,8 @@ class WordsLedgerService:
             log_text, _ = await self._registry_text(call.user_id, project_file_path(slug, LOG_FILE))
             blocks_text = await self._blocks_text(call.user_id, slug, registries, ledger, args)
             outcome = write_learner_record(template, ledger, text, log_text, args, today=today,
-                                           blocks_text=blocks_text, origin=word_origin_for(call.origin))
+                                           blocks_text=blocks_text, origin=word_origin_for(call.origin),
+                                           capped=capped)
             if not outcome.written:
                 log.result = "refused:record"
                 return WorkspaceResult(text=outcome.message, failed=True)

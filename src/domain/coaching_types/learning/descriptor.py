@@ -14,11 +14,12 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Mapping, Tuple
+from typing import Any, Callable, Mapping, Tuple
 
-from ...coaching.api import DuesSpec, TypeData, TypeDescriptor, Vocabulary
+from ...coaching.api import Box, DuesSpec, Facts, TypeData, TypeDescriptor, Vocabulary
 from .boxes import BOXES
 from .course_pack import AnyPack, parse_packs
+from .lesson_rule import CourseThings
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
@@ -39,15 +40,22 @@ def _check_first_languages(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...]) -
         raise ValueError(f"{FIRST_LANGUAGE} takes {sorted(values)}, the packs' layers serve {sorted(served)}")
 
 
+def _completed(box: Box, addresses_: Callable[[Facts], str], things: CourseThings) -> Box:
+    named = box.named
+    points = replace(named.open_points, rests_on=things) if named.open_points is not None else None
+    return replace(box, named=replace(named, addresses=addresses_, open_points=points))
+
+
 def descriptor(data: TypeData) -> TypeDescriptor:
     vocabulary = learning_vocabulary(data)
     packs = parse_packs(data.packs, data.load)
     _check_first_languages(vocabulary, packs)
     covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
                    for layer in pack.layers for language in layer.languages)
-    # Which page explains an id depends on the packs, so the boxes' own declaration of it is completed here.
-    boxes = tuple(replace(box, named=replace(box.named, addresses=addresses(covers))) if box.makes_sittings else box
-                  for box in BOXES)
+    # Which page explains an id, and what a can-do needs, depend on the packs, so what the lesson's box says of its things
+    # is completed here.
+    things = CourseThings(tuple(pack for pack in packs if isinstance(pack, Pack)))
+    boxes = tuple(_completed(box, addresses(covers), things) if box.makes_sittings else box for box in BOXES)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES)

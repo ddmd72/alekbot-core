@@ -17,7 +17,8 @@ The rules:
   to its block but never opens, joins or counts toward a lesson. The latest lesson is the group of the lesson phrase
   added last (by day, then by the highest id);
 - a lesson brings at most `LESSON_NEW_PHRASES` new phrases of a block a day (`lesson_phrases_added` counts them; the
-  record tool refuses a fourth unless the learner asked for more);
+  record tool refuses a fourth unless the learner asked for more). Not once Learning is a registered coaching type: the
+  plan the tutor opens each lesson with then says how much it brings;
 - the next block a lesson is for (`next_block`, which the learning clock names): the latest lesson's block while it is
   open by its plan and not held; else the first block in map order open by its plan and not held; else none (a map
   whose every block is held, complete or dropped owes no lesson).

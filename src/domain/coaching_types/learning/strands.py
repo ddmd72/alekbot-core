@@ -11,7 +11,10 @@ instruction, and names the page that holds more.
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
 | `kinds_of_work` | the last day each skill was worked at, and the last call |
-| `lesson` | with a lesson open, only what touches it: a check due on a form of its line, the words added in it and answered today |
+| `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
+
+How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
+lesson's plan (`NamedThings.own_ledger`), and this section does.
 
 **What is not here, because no record holds it**: the time the learner agreed to give the words a day, so a number of
 words has no norm beside it (`_load` is where minutes go once it is recorded); a call that was sent and waits for its
@@ -27,13 +30,14 @@ Public interface:
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import signal_value
 from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource, SittingLine, ValueRecord
 from ...project_registry import RegistryRecord
-from .lesson_rule import named_by
+from .lesson_rule import LESSON_THINGS, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .vocabulary import CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, SAMPLE, SKILLS, TASK_STEP, VERDICT
 from .word_leech import RECENT_WINDOW, LeechReason
@@ -46,11 +50,18 @@ _WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TAS
 
 def _labels_of(line: Mapping[str, Any]) -> Tuple[str, ...]:
     """The keys of the labels of a line's items, in every skill (`vocabulary.yaml`)."""
-    return tuple(f"{item}:{skill}" for item in line.get("items") or () for skill in SKILLS)
+    return tuple(key for item in line.get("items") or () for key in item_labels(item))
+
+
+def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
+    """The same of what the plan of the open lesson works on. Its can-dos and words have no such label, and are read as
+    little: a key that is not there costs nothing."""
+    return tuple(key for thing in touched if not is_word(thing) for key in item_labels(thing))
 
 
 READS: Final[Tuple[PageRead, ...]] = (
-    PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of),
+    PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
+                                                             plan_keys=_labels_of_plan),
     *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in _WORKED))
 
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
@@ -194,18 +205,46 @@ def kinds_of_work(facts: Facts) -> str:
         f"last call reviewed {_day(call.envelope.on)}" if call is not None else "no call reviewed yet"])
 
 
+def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:
+    """The checks due on a form of the lesson's line, and on one only its plan works on."""
+    checks = _checks(facts)
+    if checks is None:
+        return [f"checks: {_NOT_READ}"]
+    due = [((v.key or "").partition(":")[0], _check(v, "due since")) for v in checks[0]]
+    on_line = [words_ for item, words_ in due if item in line]
+    in_plan = [words_ for item, words_ in due if item in touched and item not in line]
+    return [f"check due on this line: {', '.join(on_line)}" if on_line else "",
+            f"check due on what its plan works on: {', '.join(in_plan)}" if in_plan else ""]
+
+
+def _lesson_words(facts: Facts, added: Set[str], touched: Tuple[str, ...]) -> List[str]:
+    """How the words of the lesson's plan were answered today, the words added in it, and the others answered today; a
+    word is in one of the three."""
+    extra, going = _extra(facts, WORDS_LEDGER), _going(facts)
+    if extra is None or going is None:
+        return [f"today: {_NOT_READ}"]
+    if not going.kept:
+        return []
+    said = {str(r["id"]): signal_value(str(r.get("word") or ""), _WORD_CAP) for r in extra.ledgers.get(WORDS_LEDGER, ())}
+    right, missed = {w.record_id for w in going.passed}, {w.record_id for w in going.missed}
+    planned = [f"{i} {said[i]}, {'right' if i in right else 'missed' if i in missed else 'no answer today'}"
+               for i in touched if i in said]
+    rest = replace(going, passed=tuple(w for w in going.passed if w.record_id not in touched),
+                   missed=tuple(w for w in going.missed if w.record_id not in touched))
+    new = [_word(w) for w in going.new if w.record_id in added and w.record_id not in touched]
+    others = _answered_words(rest) if rest.passed or rest.missed or not planned else ""
+    return [f"in its plan: {' · '.join(planned)}" if planned else "",
+            f"added in this lesson: {', '.join(new)}" if new else "",
+            f"others {others}" if others and planned else others]
+
+
 def lesson(facts: Facts) -> str:
     standing = facts.standing
     held = standing.open_sitting if standing is not None else None
     if standing is None or held is None:
         return ""
-    ids = named_by(standing.fields_of(held.line) or {}) if isinstance(held.line, SittingLine) else ()
-    checks, going = _checks(facts), _going(facts)
-    due = [_check(v, "due since") for v in (checks[0] if checks is not None else ())
-           if (v.key or "").partition(":")[0] in ids]
-    forms_ = [f"check due on this line: {', '.join(due)}" if due else "", f"checks: {_NOT_READ}" if checks is None else ""]
-    mine = set(held.record.get("words") or ())
-    added = [_word(w) for w in going.new if w.record_id in mine] if going is not None else []
-    said = ([f"today: {_NOT_READ}"] if going is None else
-            [f"added in this lesson: {', '.join(added)}" if added else "", _answered_words(going)] if going.kept else [])
-    return "\n".join(p for p in (_block("FORMS", forms_, page=ITEMS_FOLDER), _block("WORDS", said, page=WORDS_PAGE)) if p)
+    line = LESSON_THINGS.ids(standing.fields_of(held.line) or {}) if isinstance(held.line, SittingLine) else ()
+    touched = standing.touched or ()
+    return "\n".join(p for p in (
+        _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
+        _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), touched), page=WORDS_PAGE)) if p)

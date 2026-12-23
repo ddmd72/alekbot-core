@@ -21,7 +21,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 (`sitting_plan.py`); the line whole; where the sitting stands, part by part as the coach last said it, with "no answer
 recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
 names, or a part of the plan works on, was answered today or before, but for the client's own goals, situations and
-events, which no answer is of; the open points its plan works on, each there and not among the answers until it is answered in this sitting; the key and the parts due in the coach's answer; the
+events, which no answer is of, and what the type answers in a ledger of its own (`NamedThings.own_ledger`); the open points its plan works on, each there and not among the answers until it is answered in this sitting; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -525,10 +525,11 @@ def _due(held: SittingRecord, uncut: bool) -> Tuple[Strand, ...]:
     return (Strand((texts.sitting_state_due([p.id for p in held.plan.parts_now], unread),)),)
 
 
-def _answerable(facts: Facts, ids: Iterable[str]) -> Tuple[str, ...]:
-    """`ids` without the client's own entries, which no answer is of."""
+def _answerable(named: NamedThings, facts: Facts, ids: Iterable[str]) -> Tuple[str, ...]:
+    """`ids` without those no evidence answers: the client's own entries, and what the type answers in its own ledger."""
     entries = {v.key for name in (GOALS_ATTR, SITUATIONS, EVENTS) for v in facts.values.get(name, ())}
-    return tuple(i for i in dict.fromkeys(ids) if i not in entries)
+    return tuple(i for i in dict.fromkeys(ids) if i not in entries
+                 and not (named.own_ledger is not None and named.own_ledger(i)))
 
 
 def _lacks(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -> Dict[str, str]:
@@ -537,7 +538,7 @@ def _lacks(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) ->
     if view is None or held.plan is None:
         return {}
     here = d.named.here(view)
-    asked = {p.id: _answerable(facts, p.ids) for p in held.plan.parts_now}
+    asked = {p.id: _answerable(d.named, facts, p.ids) for p in held.plan.parts_now}
     return {part: ", ".join([*ids[:len(ids) if uncut else _LACKS_NAMED],
                              *([f"{len(ids) - _LACKS_NAMED} more"] if len(ids) > _LACKS_NAMED and not uncut else [])])
             for part, ids in asked.items() if ids and not here & set(ids)}
@@ -550,7 +551,7 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
     if isinstance(held.line, SittingLine):
         fields = (standing.fields_of(held.line) if standing is not None else None) or {}
     ids = tuple(dict.fromkeys((*named.ids(fields),
-                               *(_answerable(facts, held.plan.touches) if held.plan is not None else ()))))
+                               *(_answerable(named, facts, held.plan.touches) if held.plan is not None else ()))))
     open_ids, taken_up = _taken_up(d, facts, held, next_line, uncut)
     ids = tuple(i for i in ids if i not in open_ids)
     asked = standing is not None and bool(ids and named.answers)
