@@ -579,6 +579,10 @@
         box-shadow: var(--shadow-md);
         cursor: pointer;
       }
+      .text-pill.text-cue {
+        top: 8px;
+        bottom: auto;
+      }
       .text-pill[hidden] {
         display: none;
       }
@@ -902,6 +906,7 @@
           "text.listen": "Listen",
           "text.closed": "Listening text",
           "text.closed_note": "The words open after the questions",
+          "text.opened": "The text is open",
           "text.lelik": "Lelik",
           "text.latest": "Latest ↓",
           "text.heard_hint": "Your words as the recogniser heard them",
@@ -965,6 +970,7 @@
           "text.listen": "Слухайте",
           "text.closed": "Текст на слух",
           "text.closed_note": "Слова відкриються після запитань",
+          "text.opened": "Текст відкрито",
           "text.lelik": "Лелік",
           "text.latest": "Останнє ↓",
           "text.heard_hint": "Ваші слова — так, як їх почув розпізнавач",
@@ -1028,6 +1034,7 @@
           "text.listen": "Écoutez",
           "text.closed": "Texte à écouter",
           "text.closed_note": "Les mots s'affichent après les questions",
+          "text.opened": "Le texte est affiché",
           "text.lelik": "Lelik",
           "text.latest": "Dernier ↓",
           "text.heard_hint": "Vos paroles telles que la reconnaissance les a comprises",
@@ -1091,6 +1098,7 @@
           "text.listen": "Escucha",
           "text.closed": "Texto para escuchar",
           "text.closed_note": "Las palabras aparecen después de las preguntas",
+          "text.opened": "El texto ya se ve",
           "text.lelik": "Lelik",
           "text.latest": "Lo último ↓",
           "text.heard_hint": "Tus palabras tal como las entendió el reconocedor",
@@ -2243,7 +2251,7 @@
       // and a `closed_text` frame gives only its place. Such a record has `closed` and no text; the line's first text
       // clears it.
       const LIVE_TEXT_CLOSED = ["reading", "read"];
-      const liveText = { live: false, lastSeq: -1, lines: [], els: null /* {wrap, panel, pill, hint} */, follow: true };
+      const liveText = { live: false, lastSeq: -1, lines: [], els: null /* {wrap, panel, pill, hint, cue?} */, follow: true, cue: null /* an opened text out of view */ };
       const LIVE_TEXT_LINGER_MS = 3000;
       let liveTextLinger = null; // timer of a hang-up still waiting for the relay's `bye`
       const liveTextEls = new Map(); // line id -> { el, body } for the lines currently in the DOM
@@ -2313,6 +2321,7 @@
             liveText.follow = true;
             pill.hidden = true;
           }
+          liveTextPlaceCue();
         });
         pill.addEventListener("click", () => {
           panel.scrollTop = panel.scrollHeight;
@@ -2331,6 +2340,7 @@
         els.hint.textContent = t("text.heard_hint");
         els.pill.textContent = t("text.latest");
         liveTextRebuild();
+        liveTextPlaceCue();
       }
 
       function liveTextTearDown() {
@@ -2338,6 +2348,7 @@
         if (screen) screen.classList.remove("text-live");
         if (liveText.els) liveText.els.wrap.remove();
         liveText.els = null;
+        liveText.cue = null;
         liveTextEls.clear();
       }
 
@@ -2440,21 +2451,59 @@
             liveText.follow = false;
             els.pill.hidden = false;
           }
+          liveTextPlaceCue();
         }
         liveTextNotify();
       }
 
-      // A listening text opened above the visible part: go to it, so the learner reads what they have just heard. The
-      // call goes on below, one tap on "Latest" away.
-      function liveTextReveal(rec) {
+      // Where a line stands against the visible part of the panel: "above", "below", or "" when some of it is seen.
+      function liveTextOutOfView(el, panel) {
+        const top = el.offsetTop - panel.offsetTop;
+        if (top + el.offsetHeight <= panel.scrollTop) return "above";
+        return top >= panel.scrollTop + panel.clientHeight ? "below" : "";
+      }
+
+      // A listening text opened out of view: the page keeps its place (it follows the voice, or stays where the reader
+      // is) and a small button leads to the text. It goes when the text is seen, by a tap or by scrolling.
+      function liveTextPlaceCue() {
         const els = liveText.els;
-        const hit = liveTextEls.get(rec.line);
+        if (!els || !liveText.cue) return;
+        const hit = liveTextEls.get(liveText.cue);
+        const side = hit ? liveTextOutOfView(hit.el, els.panel) : "";
+        if (!side) {
+          liveText.cue = null;
+          if (els.cue) els.cue.hidden = true;
+          return;
+        }
+        if (!els.cue) {
+          els.cue = document.createElement("button");
+          els.cue.type = "button";
+          els.cue.className = "text-pill text-cue";
+          els.cue.addEventListener("click", () => {
+            const target = liveTextEls.get(liveText.cue);
+            if (target) els.panel.scrollTop = target.el.offsetTop - els.panel.offsetTop;
+            liveText.cue = null;
+            els.cue.hidden = true;
+            liveText.follow = liveTextAtBottom(els.panel);
+            els.pill.hidden = liveText.follow;
+          });
+          els.wrap.append(els.cue);
+        }
+        els.cue.textContent = t("text.opened") + (side === "above" ? " ↑" : " ↓");
+        els.cue.hidden = false;
+      }
+
+      // After the refresh that opened `line`. `before`: the panel's scroll place and height before it, when the reader
+      // had scrolled away from the bottom: words that opened above them must not push what they are reading.
+      function liveTextOpened(line, before) {
+        const els = liveText.els;
+        const hit = liveTextEls.get(line);
         if (!els || !hit) return;
-        const top = hit.el.offsetTop - els.panel.offsetTop;
-        if (!(top < els.panel.scrollTop)) return;
-        els.panel.scrollTop = top;
-        liveText.follow = false;
-        els.pill.hidden = false;
+        if (before && hit.el.offsetTop - els.panel.offsetTop < before.top) {
+          els.panel.scrollTop = before.top + els.panel.scrollHeight - before.height;
+        }
+        liveText.cue = line;
+        liveTextPlaceCue();
       }
 
       // Returns true when the frame changed the list. A line that already has text is never closed.
@@ -2506,8 +2555,10 @@
         return { rebuild, touched: rec, opened };
       }
 
+      // Returns the id of a closed text the snapshot opened, else null.
       function liveTextApplySnapshot(msg) {
-        if (!Array.isArray(msg.lines)) return;
+        if (!Array.isArray(msg.lines)) return null;
+        let opened = null;
         msg.lines.forEach((item) => {
           if (!item || typeof item.line !== "string" || !LIVE_TEXT_ID.test(item.line)) return;
           if (typeof item.text !== "string") return;
@@ -2515,7 +2566,10 @@
           const kind = LIVE_TEXT_KINDS.includes(item.kind) ? item.kind : undefined;
           const rec = liveText.lines.find((l) => l.line === item.line);
           if (rec) {
-            if (item.text !== "") rec.closed = null;
+            if (rec.closed && item.text !== "") {
+              rec.closed = null;
+              opened = rec.line;
+            }
             rec.text = item.text;
             rec.status = status;
             rec.kind = kind;
@@ -2525,6 +2579,7 @@
         });
         if (Array.isArray(msg.closed_texts)) msg.closed_texts.forEach(liveTextApplyClosed);
         liveTextTrim();
+        return opened;
       }
 
       function onLiveTextFrame(msg) {
@@ -2541,9 +2596,11 @@
         if (msg.type === "status") return; // S3's: the seq advances, nothing else
         const els = liveText.els;
         const wasBottom = els ? liveTextAtBottom(els.panel) : true;
+        const before = wasBottom ? null : { top: els.panel.scrollTop, height: els.panel.scrollHeight };
         if (msg.type === "snapshot") {
-          liveTextApplySnapshot(msg);
+          const opened = liveTextApplySnapshot(msg);
           liveTextRefresh(wasBottom, true, null);
+          if (opened) liveTextOpened(opened, before);
           return;
         }
         if (msg.type === "closed_text") {
@@ -2552,7 +2609,7 @@
         }
         const done = liveTextApplyLine(msg);
         if (done) liveTextRefresh(wasBottom, done.rebuild, done.touched);
-        if (done && done.opened && wasBottom) liveTextReveal(done.touched);
+        if (done && done.opened) liveTextOpened(done.touched.line, before);
       }
 
       function showLiveText() {

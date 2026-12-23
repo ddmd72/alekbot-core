@@ -457,7 +457,7 @@ send(closedText("l2", "reading"));
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_every_locale_has_the_closed_text_keys(lang):
-    for key in ("text.listen", "text.closed", "text.closed_note"):
+    for key in ("text.listen", "text.closed", "text.closed_note", "text.opened"):
         assert f'"{key}":' in dictionary(lang)
 
 
@@ -492,20 +492,54 @@ send(snapshot([{ line: "l2", who: "lelik", text: "El tren sale a las ocho.", sta
     assert out["opened"][1] == ["text-line lelik", "El tren sale a las ocho."]
 
 
-@needs_node
-def test_a_text_opened_above_the_view_is_scrolled_to_and_a_reader_who_scrolled_away_is_left_alone():
-    out = _run(_CLOSED + """
-const panel = panelOf(); const pill = document.body.querySelector(".text-pill");
+_SCROLLED = _CLOSED + """
+const panel = panelOf(); panel.offsetTop = 100;
 const make = document.createElement;
-document.createElement = (tag) => Object.assign(make(tag), { offsetTop: 300 });
-panel.offsetTop = 100; panel.scrollHeight = 2000; panel.clientHeight = 500; panel.scrollTop = 1500;
-send(line("l2", "lelik", "append", "El tren sale a las ocho."));
-const revealed = { top: panel.scrollTop, pill: pill.hidden };
-send(closedText("l4", "read"));
-panel.scrollTop = 900;
+document.createElement = (tag) => Object.assign(make(tag), { offsetTop: 300, offsetHeight: 80 });  // lines: 200 to 280
+const cue = () => { const el = document.body.querySelector(".text-cue"); return el && !el.hidden ? el.textContent : null; };
+const place = (top) => { panel.scrollHeight = 2000; panel.clientHeight = 500; panel.scrollTop = top; };
+const opens = () => send(line("l2", "lelik", "append", "El tren sale a las ocho."));
+"""
+
+
+@needs_node
+def test_a_text_opened_out_of_view_does_not_move_the_page_and_a_cue_leads_to_it():
+    out = _run(_SCROLLED + """
+const pill = document.body.querySelector(".text-pill");
+place(1500); opens();
+const follows = { top: panel.scrollTop, cue: cue(), pill: pill.hidden };
+send(line("l3", "lelik", "append", "Muy bien."));
+const later = { top: panel.scrollTop, cue: cue() };
+document.body.querySelector(".text-cue").click();
+""" + _out(follows="follows", later="later", tapped="{ top: panel.scrollTop, cue: cue(), pill: pill.hidden }"),
+               mode="tutor")
+    assert out["follows"] == {"top": 2000, "cue": "text.opened ↑", "pill": True}   # still with the voice
+    assert out["later"] == {"top": 2000, "cue": "text.opened ↑"}
+    assert out["tapped"] == {"top": 200, "cue": None, "pill": False}
+
+
+@needs_node
+def test_the_cue_shows_the_way_down_goes_when_the_text_is_seen_and_never_comes_for_a_text_in_view():
+    out = _run(_SCROLLED + """
+place(250); opens(); const inView = cue();
+send(closedText("l4", "read")); place(0); panel.clientHeight = 100;
 send(line("l4", "lelik", "append", "El viaje dura dos horas."));
-""" + _out(revealed="revealed", away="panel.scrollTop"), mode="tutor")
-    assert out == {"revealed": {"top": 200, "pill": False}, "away": 900}
+const below = { top: panel.scrollTop, cue: cue() };
+panel.scrollTop = 220; panel.fire("scroll");
+""" + _out(inView="inView", below="below", seen="cue()"), mode="tutor")
+    assert out == {"inView": None, "below": {"top": 0, "cue": "text.opened ↓"}, "seen": None}
+
+
+@needs_node
+def test_words_that_open_above_a_reader_who_scrolled_away_do_not_push_what_they_read():
+    out = _run(_SCROLLED + """
+place(900);
+let height = 2000;
+Object.defineProperty(panel, "scrollHeight", { get: () => height });
+const rebuild = liveTextRebuild; liveTextRebuild = () => { rebuild(); height = 2060; };
+opens();
+""" + _out(top="panel.scrollTop", cue="cue()"), mode="tutor")
+    assert out == {"top": 960, "cue": "text.opened ↑"}
 
 
 @needs_node
