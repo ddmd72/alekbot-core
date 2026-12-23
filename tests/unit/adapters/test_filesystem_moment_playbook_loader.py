@@ -22,7 +22,6 @@ SHIPPED_MOMENTS = (
     "closing_by_owner-message_for_area-standard",
     "closing_by_owner-message_for_area-topic",
     "closing_by_owner-message_for_goal",
-    "contact-avoided_by_owner-message_for_learning",    # the learning type's learner-message cards (U10)
     "date-near_for_area-topic",
     "date-near_for_goal",
     "deadline-missed",
@@ -34,9 +33,6 @@ SHIPPED_MOMENTS = (
     "goal-in-doubt_for_goal",
     "harm-now",
     "hold-review-due_by_checkpoint-due",
-    "language-switched_by_owner-message_for_learning",
-    "lesson-overload_by_owner-message_for_learning",    # the learning type's tutor card, raised by the learner's words
-    "method-change-asked_by_owner-message_for_learning",
     "mode-no-longer-fits_for_goal-dispatcher",
     "mode-no-longer-fits_for_goal-engineer",
     "mode-no-longer-fits_for_goal-mapping",
@@ -78,18 +74,62 @@ SHIPPED_MOMENTS = (
     "step-handed-over_by_owner-message",
     "step-reported_by_owner-message_for_goal",
     "step-seen-done_not-by_owner-message",
-    "topic-asked_by_owner-message_for_learning",    # the learning type's card: the learner asks for a topic or to move on
     "topic-news_for_area-topic",
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",
     # the learning type's own card, raised by the learning clock's code signal
     "word-leech_by_code-signal_for_learning",
 )
+# Learning's cards on the learner's message (each named `<moment>_by_owner-message_for_learning`), by the list each names.
+LISTED_MOMENTS = {
+    "learner": """
+        afraid-of-mistakes announces-break another-course-beside another-language-around-them asks-about-language
+        asks-for-an-area asks-if-right-during-a-check asks-progress asks-something-else asks-their-level
+        asks-what-to-watch asks-what-you-are avoids-people back-after-days back-after-weeks bad-at-languages
+        brings-material call-overtakes-a-question call-went-badly cannot-follow-natives cannot-keep-up
+        comes-for-company compares-with-others curt-or-blunt disputes does-not-follow does-not-want-to-be-tested
+        everything-is-fine exam-asked expects-too-fast explain-first-or-try-first far-above-their-level
+        first-call-after-a-pause first-message glad goal-changed goal-reached goal-too-vague halting-speech
+        heap-of-words heavy-life-event homework-not-done hurt i-knew-that-one irritated just-wants-to-talk
+        leans-on-you leaves-choice-to-you leaving-for-good letter-to-understand little-of-the-language-around
+        little-time lost-the-spark not-understood-by-people old-topic-returns one-skill-lags-behind
+        outside-result-differs papers-ask-for-a-level paperwork-to-do people-here-speak-differently
+        picks-up-after-breaking-off placed-wrong practice-feels-like-failing prepared-words-unused puts-off-speaking
+        refuses-task reminders-annoy run-of-days-broken same-situation-comes-round says-all-is-forgotten
+        says-and-shows-differ says-impossible says-too-much-new situation-ahead situation-eve situation-went-badly
+        situation-went-well some-day-soon spoke-a-lot-meanwhile started-before sure-of-it-tonight teases-or-rude
+        tells-news text-to-send they-switched-language time-changes tired-goes-on turns-down-your-language unsure
+        wants-a-script wants-another-method wants-every-mistake wants-fewer-corrections wants-much-more
+        wants-no-accent wants-to-learn-now wants-to-start-at-once wants-to-stop word-from-life words-piled-up
+        write-it-for-me you-forgot your-voice-is-tiresome
+    """,
+    "answer": """
+        already-theirs answers-by-voice answers-shrink broke-down-on-something-harder first-corrections
+        first-lessons-back first-time-on-its-own form-wrong freezes-at-the-samples half-right
+        hole-far-below-their-level hole-in-the-sentence knows-the-rule-does-not-use-it looks-like-their-own-word
+        many-mistakes means-something-else mends-it-alone misread missed-again mistake-in-live-talk mixes-two-words
+        most-new-words-gone new-form-spreads no-way-in nothing-of-their-own reached-too-far ready-made-phrase
+        right-but-nobody-says-it right-elsewhere-not-here right-where-two-answers-were-possible round-answers-in
+        said-by-heart same-mistake-days-later scene-is-over slip slips-of-typing-and-accents stays-in-own-language
+        sudden-leap text-above-their-level thanks-no-retry their-language-shows-through too-easy unclear-meaning
+        went-round wrong-one-of-two wrong-partner-again wrong-tone
+    """,
+    "tutor": """
+        dictates gave-it-away one-kind-too-long passed-over praise-on-everything same-help-again talk-has-wandered
+        their-language-helps-here third-try too-much-at-once you-do-the-talking your-own-mistake
+    """,
+}
 SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
 )
+
+
+def _shipped_lists():
+    """The list of each listed card the shipped tree must hold: file path -> list."""
+    return {f"moments/{name}_by_owner-message_for_learning.md": card_list
+            for card_list, names in LISTED_MOMENTS.items() for name in names.split()}
 
 
 def _tree(root, files):
@@ -140,13 +180,18 @@ def test_a_broken_tree_fails_the_load(tmp_path, files):
 
 def test_the_shipped_tree_holds_exactly_its_moments_and_events_each_in_the_card_format():
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
-    assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(SHIPPED_EVENTS)
+    lists = _shipped_lists()
+    assert set(files) == {f"moments/{name}.md" for name in SHIPPED_MOMENTS} | set(lists) | set(SHIPPED_EVENTS)
     for path, text in files.items():
         lines = text.split("\n")
         # Every moment is ranked, a code-signal card included (U3 rework: its card is an ordinary chain of the table).
-        head = 2 if path.startswith("moments/") else 1   # When, then Rank (moments), blank
+        # When, then Rank (moments), then List (the listed cards, each its own), blank.
+        head = 1 + path.startswith("moments/") + (path in lists)
         assert lines[0].startswith("When: "), path
         assert head == 1 or lines[1].startswith("Rank: "), path
+        assert [line for line in lines if line.startswith("List:")] == (
+            [f"List: {lists[path]}"] if path in lists else []), path
+        assert path not in lists or lines[2].startswith("List: "), path
         assert lines[head] == "" and lines[head + 1].strip(), path
         assert not any(line.startswith("# ") for line in lines), path      # no title line
 
@@ -177,7 +222,7 @@ def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_
 def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_without_how_to_doubling():
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = [p for p in files if p.startswith("moments/")]
-    assert len(moments) == len(SHIPPED_MOMENTS)
+    assert len(moments) == len(SHIPPED_MOMENTS) + len(_shipped_lists())
     tree = moment_tree(files, updated)
     index = tree.files["playbook/moments/index.md"].text.splitlines()
     assert len(index) == len(moments)
@@ -197,3 +242,33 @@ def test_a_learning_slice_serves_the_general_event_texts_like_any_type():
     assert general <= learning.keys() and general <= goal.keys()
     assert "playbook/events/worker-result.md" in learning and "playbook/events/specialist-answer.md" in learning
     assert not [p for p in learning if p.startswith("playbook/events/") and "_for_" in p]
+
+
+# --- Learning's cards: the listed ones, and every other project without them ------------------------------------------
+
+def test_every_shipped_learning_card_names_one_list_or_is_judged_on_something_other_than_a_message():
+    from src.domain.moment_playbook import MOMENT_LISTS, load_moment_playbook
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    learning = [m for m in load_moment_playbook(files).tables["moments"] if m.tag.endswith("_for_learning")]
+    listed = [m for m in learning if m.card_list is not None]
+    assert {m.card_list for m in listed} == set(MOMENT_LISTS)
+    assert {m.tag for m in listed} == {m.tag for m in learning if m.name.input.values == {"owner-message"}}
+    assert all(m.rank for m in listed)
+    # Neither header line is for the bot: what it is served starts with When and goes straight on to the text.
+    assert not [m.tag for m in listed if any(line.startswith(("List:", "Rank:")) for line in m.text.splitlines())]
+
+
+def test_no_other_type_of_project_can_meet_a_listed_card():
+    from src.domain.moment_cut import Contour, cut
+    from src.domain.moment_playbook import load_moment_playbook as parse
+    from src.domain.moment_vocabulary import ContourType
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    whole = parse(files)
+    listed = {m.path for m in whole.tables["moments"] if m.card_list is not None}
+    without = {path: text for path, text in files.items() if f"playbook/{path}" not in listed}
+    assert len(files) - len(without) == len(listed) > 0
+    contours = [Contour(("House repairs",), ContourType.GOAL, "goal-dispatcher"),
+                Contour(("Household",), ContourType.AREA, "area-standard")]
+    for value in ("owner-message", "checkpoint-due", "web-search", "code-signal"):
+        assert cut(whole, "moments", contours, value) == cut(parse(without), "moments", contours, value)
+    assert moment_tree(files, updated, contours).files == moment_tree(without, updated, contours).files
