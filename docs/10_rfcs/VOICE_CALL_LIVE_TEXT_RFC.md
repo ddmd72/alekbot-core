@@ -308,23 +308,34 @@ as usual, and the text appears where the mark stood once the learner has answere
 
 **The contract with the model: the words travel before the voice.** Two tools, `close_listening_text(text)` and
 `open_listening_text()` (`src/domain/voice_listening_tools.py`). No provider speaks after a tool call by itself: the
-relay answers the call and starts the next reply (`_reply_or_owe`), and the reading is that next reply. So a call made
-before the reading is answered before the first word of it exists. And since the relay holds the words, it finds by
+relay answers the call and starts the next reply when the response ends, and the reading is that next reply. So a call
+made before the reading is answered before the first word of it exists. And since the relay holds the words, it finds by
 itself where the text ends and that a question is not the text. Every further reading, whole or in part, is closed again
 by a call of its own; matching by words is only the net under a call that was forgotten. A pair of "start" and "stop"
 calls was rejected: a call arrives when it is generated, seconds before the speech of its response has been played, and
 on xAI after that speech.
 
+**A call without the words is refused** and closes nothing: nothing readable in it, or not one sentence (a title). The
+answer asks for the exact words. Keeping the whole next reply back instead was considered and rejected: an ordinary answer
+in that place would be taken for the text, and the reading itself would then be printed whole. The text's own last full stop
+may be missing.
+
 **Which reply follows the call** is decided when the response that made it ends. One is started when the text was not
 read in that response, or was the last thing said in it (the questions are still to come); none when the response read
-the text and went on, or when the learner cut it, since their own turn gets the reply. An opening call that is all a
-response did starts a reply once per turn of the learner, accepted or refused, so a partner who repeats a refused call is
-not asked for reply after reply.
+the text and went on, or when the learner cut it, since their own turn gets the reply. A refused closing call starts a
+reply, and so does an opening call, accepted or refused, that is all a response did: each at most once per turn of the
+learner, so a partner who repeats a call is not asked for reply after reply.
 
 The relay declares the tools itself, and only on a tutor call that has live text, because the text is kept back in that
 call's pacer: no other call is offered them, and the main service and the relay need not agree on a version. **The switch
 is off by default:** `VOICE_LISTENING_TOOLS=on` on the relay (`docs/07_deployment/README.md`). Off, a tutor call is what
-it was before this section. It stays off until the lesson's persona text says how to use the tools.
+it was before this section. Before it goes on:
+
+- the lesson's persona text says how to use the tools;
+- one real tutor call with the switch set by hand shows that Lelik closes the text before he reads it, gives the words
+  he then says, numbers included, and opens it after the answers;
+- the value stands in the relay's own `--set-env-vars` line in `cloudbuild-dev.yaml`. A deploy replaces that whole list,
+  so a value set only on the running service is gone with the next one.
 
 **What is kept back** (`ListeningText`, `src/domain/voice_listening_text.py`), sentence by sentence, since a phrase of
 3-4 s can hold the end of the text and the start of a question. A sentence repeats the text when three quarters of its
@@ -335,8 +346,6 @@ words stand in the text in the same places; a question made of the text's words 
   whole reply is kept back, questions included. A reply that holds no sentence of the text is an ordinary answer (the
   learner asked to speak slower): its text is shown when it has been generated whole, the voice waits for nothing, and
   the reading stays awaited.
-- When the call gave a title or nothing in place of the words, the next reply is taken for the reading, and its
-  statements, never its questions, become the closed words.
 - After a reading the learner cut before the text's last sentence: every repeat, however short, until that sentence has
   been heard.
 - Otherwise: two repeated sentences in a row, or one that is most of a closed text. One sentence of a longer text said
@@ -373,6 +382,9 @@ connection before the end misses the text, as it misses any last line.
 
 - One long sentence of the text read again without a new closing call is printed, and so is a reading whose every
   sentence differs from the words the call gave.
+- Numbers: the call is asked to write them as words. A sentence whose figures are read out as words may not be
+  recognised; when it is the text's last one, the questions in that reply stay hidden with it, and when it is the whole
+  text, the text is printed. Only a real call shows how often this happens.
 - The page draws its last 50 lines, so a text opened above them is in "Copy text" and the files but not on the page, and
   gets no button.
 - When another reply starts while the reading still plays, the questions of the first stand below the first lines of the
