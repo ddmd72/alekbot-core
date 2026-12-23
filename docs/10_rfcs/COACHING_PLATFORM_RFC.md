@@ -482,7 +482,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     a file; a source the kind does not take, or not for that value of its field (`sources_by`, §5.5.2); a code kind; a span without its typed fields or
     overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
     code-read attribute by the same step on the same client day** unless it supersedes the first with
-    `why: correction` (I2);
+    `why: correction` (I2; the first `outcome` of a list entry, the next thing known of it, is no second value);
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
   - *kept, not applied*: a standing from a non-concluder → provisional;
   - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
@@ -607,7 +607,8 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
   that said a state the one that started later wins; the same run again changes nothing, and a miss overtakes nothing;
 - **a miss** is a due state that is absent, `none` or unreadable. What was said before stays, the next message says so in
   one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
-  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. Numbers
+  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. `alone`
+  and `with_help` read without `finished`, since only a finished part takes them; `not_done` alone does not. Numbers
   joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any
   other sign between them, or words that end in a colon, leaves the part before it unread. A value too long to be a state
   is a miss. After a miss or a part unread the next message says which
@@ -622,7 +623,8 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
 
 A read-only top-level root served by `WorkspaceService` through its `read_roots` callable (§5.7), the second root
 beside `playbook/` (`src/services/workspace_service.py:346-350`). It is gated to the run's project, refuses every
-changing command, and is not searched by a grep of the project folder; the kernel's workspace sentence says so.
+changing command, and is not searched by a grep of the project folder; the project block's folder line names it beside
+the folder. A path that puts it inside the run's own folder (`projects/<slug>/client/…`) is read as `client/…`.
 - **Kernel pages:** `index.md` (what each page holds, attribute names and forms, the exact grep forms), `now.md` (the
   uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
   they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`

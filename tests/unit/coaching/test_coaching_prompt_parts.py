@@ -93,6 +93,15 @@ async def test_a_project_with_no_programme_and_a_programme_with_no_unit_give_no_
     assert await _parts(world) == PromptParts()
 
 
+async def test_a_programme_names_its_pages_root_from_its_first_day_and_a_project_without_one_does_not(kit_db):
+    world = World(kit_db)
+    assert (await _parts(world)).read_root == "" == (await _parts(world, template="journal")).read_root
+    await world.root()
+    assert (await _parts(world)).read_root == "client/"
+    await _planned(world)
+    assert (await _parts(world)).read_root == "client/"
+
+
 async def test_the_unit_plan_in_force_is_in_the_block_whole_with_its_page_and_every_line(world):
     await world.kit.append(
         PlanRecord(envelope=env("plan-90", RecordKind.PLAN, by="plan"), plan_kind="programme_plan", for_="programme",

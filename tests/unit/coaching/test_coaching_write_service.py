@@ -164,6 +164,41 @@ async def test_i2_lets_another_step_another_day_and_a_text_attribute_write_again
     assert len(world.values()) == 5
 
 
+@pytest.mark.parametrize("attribute, key, noted, outcome", [
+    ("events", "evt-1", {"text": "a toy fair", "date": "2027-03-08"}, "it went well"),
+    ("situations", "situ-1", {"text": "a talk with a toy coach", "date": "2027-03-08"}, "they were understood"),
+    ("goals", "goal-1", {"what": "stand a minute", "outcome": "open"}, "reached"),
+])
+async def test_i2_takes_the_first_outcome_of_an_entry_noted_the_same_day_and_holds_the_next(
+        world, attribute, key, noted, outcome):
+    def later(why="toy reason", **fields):
+        return item("set", attribute=attribute, key=key, fields=fields, why=why)
+
+    await world.write("sitting", item("add", attribute=attribute, fields=noted))
+    before = await world.current(attribute, key)
+    first = await world.write("sitting", later(outcome=outcome), run=world.run("t-2"))
+    assert not first.failed, first.text
+    held = await world.current(attribute, key)
+    assert held.envelope.id == "val-2" and held.fields["outcome"] == outcome and held.supersedes is None
+    assert dict(held.fields) == {**before.fields, "outcome": outcome}
+    other = "past" if attribute == "goals" else "it was put off"
+    again = await world.write("sitting", later(outcome=other), run=world.run("t-3"))
+    assert again.failed and f"already wrote {attribute} on this client day (val-2)" in again.text
+    right = await world.write("sitting", later("correction: toy slip", outcome=other), run=world.run("t-4"))
+    held = await world.current(attribute, key)
+    assert not right.failed and (held.fields["outcome"], held.supersedes) == (other, "val-2")
+
+
+@pytest.mark.parametrize("fields", [
+    {"date": "2027-03-09"}, {"outcome": "it went well", "date": "2027-03-09"}, {"outcome": "it went well", "text": "a fair"},
+    {"outcome": None}, {"outcome": ""}, {"outcome": "it went well", "status": "ended"},
+])
+async def test_i2_still_holds_another_change_of_an_entry_noted_the_same_day(world, fields):
+    await world.write("sitting", item("add", attribute="events", fields={"text": "a toy fair", "date": "2027-03-08"}))
+    answer = await world.write("sitting", item("set", attribute="events", key="evt-1", fields=fields), run=world.run("t-2"))
+    assert answer.failed and "already wrote events" in answer.text and list(world.values()) == ["val-1"]
+
+
 async def test_a_non_concluders_standing_is_kept_provisional_and_said_so(world):
     await _bound_for(world, "intake")
     answer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="tested"))

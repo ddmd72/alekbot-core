@@ -1113,7 +1113,8 @@ twin (item 9).
    `open_file` and a video resend (`DriveOperations`), `send_file_to_user`, a drive copy's source, the image and video
    generators' reference images, `draft_skill`'s `from_file` and an external task's attached files. The record tools
    (`catalogue`, `learning`) write only `project.slug` and are not gated. The project block tells a project's run its
-   folder (`// folder: projects/<slug>/ — this run's whole workspace…`), and a project's reminder alert and its
+   folder (`// folder: projects/<slug>/ — this run's whole workspace…`; for a project whose type has a read-only root of
+   its own the line names it beside the folder, `PromptParts.read_root`), and a project's reminder alert and its
    learning clock frame say the same where no project block is. A reminder's `workspace_file` follows the rule: never
    directly under `projects/` (refused before any model call), a project's own reminder only in its folder, an ordinary
    reminder never in a project's folder (`reminder_workspace_file_refusal`, at the write, where the reminder's project
@@ -1796,7 +1797,7 @@ host call site (the first six since P8):
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
-| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
+| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,

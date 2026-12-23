@@ -52,6 +52,24 @@ def test_a_whole_value_is_kept_however_it_is_punctuated(said):
     assert (step.state.at, step.state.missed, [p.id for p in step.state.parts]) == (LATER, None, list(step.due))
 
 
+@pytest.mark.parametrize("said, read", [
+    ("p1 with_help; p2 in work; p3 alone; p4 not reached", {"p1": WITH_HELP, "p3": ALONE}),
+    ("P1 With help, p2 in work, P3: alone. p4 not reached", {"p1": WITH_HELP, "p3": ALONE}),
+    ("p1 warm stand alone; p2 in work; p3 new drill with_help; p4 not reached", {"p1": ALONE, "p3": WITH_HELP}),
+    ("p1, p3 alone; p2 in work; p4 not reached", {"p1": ALONE, "p3": ALONE}),
+])
+def test_a_mark_without_finished_is_a_finished_part_with_that_mark(said, read):
+    step = _step(said)
+    assert (step.outcome, step.unread) == (KEPT, ())
+    assert {n: (FINISHED, mark) for n, mark in read.items()}.items() <= _parts(step).items()
+    assert _parts(step)["p2"] == (IN_WORK, None) and _parts(step)["p4"] == (NOT_REACHED, None)
+
+
+@pytest.mark.parametrize("said", ["not_done", "not done", "not alone", "alone with_help", "almost alone", "help"])
+def test_no_other_words_read_as_a_mark(said):
+    assert _step(f"p1 {said}; p2 in work; p3 not reached; p4 not reached").unread == ("p1",)
+
+
 def test_numbers_that_stand_together_share_what_follows():
     step = _step("p1 finished with_help; p2, p3, p4 not reached")
     assert _parts(step) == {"p1": (FINISHED, WITH_HELP), **{n: (NOT_REACHED, None) for n in ("p2", "p3", "p4")}}

@@ -146,7 +146,9 @@ Rules the write path keeps:
   (intake's interim stay) opens none.
 - **I2** holds for list entries too (an entry is a key) and for a plan's in-force value (`programme_plan`,
   `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
-  and then supersedes the first.
+  and then supersedes the first. The first `outcome` of a list entry (`first_outcome`: a goal, a situation, an event) is
+  the next thing known of it and no second value: it is written on the day the entry was noted too, with no such reason,
+  and supersedes nothing. An outcome changed, or another field changed with the first one, is held to I2.
 - **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
   allocates, so a refused item moves no counter.
 - **A pack copy belongs to the write that calls for it** (P16b): the same transaction writes the value or the plan, the
@@ -219,7 +221,8 @@ declares it, with what a can-do rests on (the pack's `uses`) and the day an item
 **How the plan stands** (`sitting_state.py`; RFC §5.3.2). The kernel declares the answer key `sitting_state`
 (`ProjectRunHooks.answer_fields`) for each registered type with a `Planned` box, in the type's own words for a sitting,
 and for no other project. Its value is one string, every part that stands with `not reached`, `in work` or `finished`
-and a mark (`alone`, `with_help`, `not_done`); `none` where nothing is due. `KernelRunHooks` reads it when the run ends
+and a mark (`alone`, `with_help`, `not_done`; `alone` and `with_help` read without `finished` too); `none`
+where nothing is due. `KernelRunHooks` reads it when the run ends
 (`_keep_state`), after the run's tools, so the plan it is held to is the one the reply left:
 
 | Run | Due | Absent, `none` or unreadable |
@@ -274,7 +277,7 @@ P12's (below).
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and, at `RunStart.finish`, keeps the state of the sitting's plan and logs the run line |
 | `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
 | `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
-| `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
+| `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only`; `projects/<own slug>/client/…` is read as `client/…` in a project that has the pages |
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
 `visible_skill_names` over the neutralised history; a project turn's `Tool result: [Skill "x" vN]` line counts) and
@@ -285,8 +288,9 @@ adds `client/` only when the registry holds a type, so both stay dark. `coaching
 the same condition.
 
 **In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
-holds `unit_plan`, then a key per section of the type's. The kernel owns the first for every type and reads no meaning in
-the second: a type gives a section's text, the state it is in and the line that says it has moved on. Where a plan's
+holds `unit_plan`, then a key per section of the type's, and its folder line names `client/` beside the project's folder
+(`PromptParts.read_root`, given whenever the programme has a root). The kernel owns the first for every type and reads
+no meaning in the second: a type gives a section's text, the state it is in and the line that says it has moved on. Where a plan's
 ids are explained is the box's own declaration (`NamedThings.where`), the one the strands look an id up by. The block is frozen for a generation, so the summary ends with what is newer than the
 block that is sent (`RunStart.summary_for`, asked by Smart with the stored prefix's own `block_holds`): a plan version or
 another unit with its page (the summary gives its next line already), or, when the block holds a unit's plan and no
