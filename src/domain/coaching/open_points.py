@@ -9,6 +9,12 @@ declares them has any (`boxes.OpenPoints`).
 still ahead works on and nothing has settled. The lines ahead are the line at hand and those after it in the plan in force;
 what the line at hand lacks stands beside that line already.
 
+**What the programme plan gave a unit and no line took** is open too, once the unit's attempt is over: its entry in the
+programme plan names things as a line does, and one that no unit's plan ever named would fall out without a word, since every
+later plan reads what the earlier ones left. It goes by the programme plan as it is now, for the units of its own frame, each
+found by its lineage (`unit_end.entry_at`), since a new version may number them anew: a thing it has since moved to a unit still to come, or dropped, is not lost but decided. While the unit runs nothing is said,
+since its plan is the coach's fresh choice. It is marked and settled as any other (`given`), and may be let go.
+
 **Of which attempt a version is** the log of `unit` tells: code writes a value of it for every version that comes into force,
 citing the version. So a version saved and never in force names nothing here. A point is of the last attempt that names its
 thing, and comes from the last line there that does.
@@ -66,7 +72,7 @@ Public interface:
     taught_things(d, facts, next_line) -> the things whose check days settle a point, for the read
     open_points(d, facts, next_line) -> Optional[Points]    None: what they rest on was not read
     point_words(point, since), unit_words(unit, attempt, running)    in words, for the summary and the page
-    LetGoRead(ahead, planned, plan, pointer), planned_things(d, plans, units), letting_go_problem(read, thing) -> str
+    LetGoRead(ahead, planned, plan, pointer), planned_things(d, read), letting_go_problem(read, thing) -> str
 """
 from __future__ import annotations
 
@@ -86,6 +92,7 @@ from .names import LET_GO, TRIAL_LINE, EntryStatus, PartStands, SittingStatus
 from .records import EvidenceRecord, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from .sittings import SittingRead, toward
 from .standing import PointsRead, Standing
+from .unit_end import entry_at
 
 DECIDE_AT: Final[int] = 3               # the day it is carried at which the summary says what is open to the next plan
 Moment = Tuple[date, datetime]
@@ -120,7 +127,8 @@ class OpenPoint:
     """One open point (module docstring). `line`: the line it comes from, with the `version` of the plan that holds it,
     whether that is the one `in_force`, and its `words`; `carried`: on how many days, `in_plan`: whether a sitting's plan
     took it on then; `needed_by`: the lines ahead that need it; `answers`: those its mark goes by, in the order given;
-    `let_go`: the day it was let go, though a line ahead needs it; `unsure`: an attempt not read whole names it too."""
+    `let_go`: the day it was let go, though a line ahead needs it; `unsure`: an attempt not read whole names it too;
+    `given`: the programme plan gave it to the unit and no line took it (`line` is empty, `words` are the unit's)."""
 
     thing: str
     mark: PointMark
@@ -136,6 +144,7 @@ class OpenPoint:
     in_plan: bool = True
     let_go: Optional[date] = None
     unsure: bool = False
+    given: bool = False
 
 
 @dataclass(frozen=True)
@@ -211,6 +220,7 @@ class _Named:
     line: str
     fields: Mapping[str, Any]
     place: Tuple[int, int, int]             # in the plan: the version, the line, the thing in it
+    given: bool = False                     # by the programme plan, whose version `place` holds and whose entry `fields` is
 
 
 def _written(record: Any) -> Moment:
@@ -245,6 +255,30 @@ def _named(box: Box, versions: Iterable[_Version]) -> Dict[str, _Named]:
         for at, (line_id, fields) in enumerate(lines_of(version.plan)):
             for n, thing in enumerate(works_on(box, fields)):
                 found[thing] = _Named(version, line_id, fields, (version.plan.version, at, n))
+    return found
+
+
+def _given(box: Box, read: PointsRead, versions: Sequence[_Version], named: Mapping[str, _Named],
+           running: Optional[Tuple[str, int]]) -> Dict[str, _Named]:
+    """What the programme plan gave the ended units among `versions` and no plan of a unit names (module docstring)."""
+    programme = read.programme
+    if programme is None:
+        return {}
+    known = {p.envelope.id: p for p in read.programmes}
+    places = {(str(u.fields.get("id") or ""), int(u.fields.get("attempt") or 1)): entry_at(programme, u, known)
+              for u in read.units}
+    last = max((at for at in places.values() if at is not None), default=-1)
+    to_come = {thing for entry in programme.outline[last + 1:] for thing in works_on(box, entry)}
+    found: Dict[str, _Named] = {}
+    for version in versions:
+        of = (version.plan.for_, version.attempt)
+        at = places.get(of)
+        if at is None or of == running:
+            continue
+        entry = programme.outline[at]
+        for n, thing in enumerate(works_on(box, entry)):
+            if thing not in named and thing not in to_come:
+                found[thing] = _Named(version, "", entry, (programme.version, len(version.plan.outline), n), given=True)
     return found
 
 
@@ -291,7 +325,10 @@ def taught_things(d: TypeDescriptor, facts: Facts, next_line: Optional[str]) -> 
     read, ahead = standing.points, _ahead(d, facts, standing, standing.points, next_line)
     held = _of_box(box, read.sittings)
     taught = _answered(d, held).union(*(_begun(s) for s in held))
-    return tuple(t for t in _named(box, _versions(read)[0]) if t in taught and not ahead.names(t) and not ahead.needs(t))
+    versions, part, _ = _versions(read)
+    named = _named(box, versions)
+    given = _given(box, read, versions, {**_named(box, part), **named}, _running(standing))
+    return tuple(t for t in {**named, **given} if t in taught and not ahead.names(t) and not ahead.needs(t))
 
 
 def _checked(d: TypeDescriptor, values: Iterable[ValueRecord], today: date) -> Set[str]:
@@ -382,9 +419,11 @@ def open_points(d: TypeDescriptor, facts: Facts, next_line: Optional[str]) -> Op
         str(v.fields.get(THING_FIELD)): v for v in sorted(facts.values.get(LET_GO, ()), key=_written)
         if v.status != EntryStatus.ENDED.value}
     order = [line for line, _ in ahead.lines]
-    running = (standing.unit, standing.attempt) if standing.unit else None
+    running = _running(standing)
     unsure = _named(box, part)
-    named = {**{t: of for t, of in unsure.items() if ahead.needs(t)}, **_named(box, versions)}
+    planned = _named(box, versions)
+    given = _given(box, read, versions, {**unsure, **planned}, running)
+    named = {**{t: of for t, of in unsure.items() if ahead.needs(t)}, **planned, **given}
     kept: List[ValueRecord] = []
     found: List[Tuple[Tuple[int, int, Tuple[int, int, int]], OpenPoint]] = []
     for thing, of in named.items():
@@ -404,15 +443,19 @@ def open_points(d: TypeDescriptor, facts: Facts, next_line: Optional[str]) -> Op
         mark, by = _mark(last, answers.outside.get(thing, []), right, thing in taught or thing in untold)
         plan = of.version.plan
         found.append(((order.index(needed[0]) if needed else len(order), -of.version.order, of.place), OpenPoint(
-            thing, mark, unit=plan.for_, attempt=of.version.attempt, line=of.line, version=plan.version,
-            in_force=standing.plan is not None and plan.envelope.id == standing.plan.envelope.id,
+            thing, mark, unit=plan.for_, attempt=of.version.attempt, line=of.line, version=of.place[0],
+            in_force=not of.given and standing.plan is not None and plan.envelope.id == standing.plan.envelope.id,
             words=str(of.fields.get("what") or ""), needed_by=needed, answers=by,
             carried=len({s.performed_on for s in carried}),
             in_plan=any(s.plan is None or thing in s.plan.touches for s in carried),
-            let_go=gone.envelope.on if gone is not None and holds else None, unsure=thing in unsure)))
+            let_go=gone.envelope.on if gone is not None and holds else None, unsure=thing in unsure, given=of.given)))
     points = [p for _, p in sorted(found, key=lambda pair: pair[0])]
     return Points(running, tuple(p for p in points if (p.unit, p.attempt) == running),
                   tuple(p for p in points if (p.unit, p.attempt) != running), tuple(kept), read.since, left_out)
+
+
+def _running(standing: Standing) -> Optional[Tuple[str, int]]:
+    return (standing.unit, standing.attempt) if standing.unit else None
 
 
 def unit_words(unit: str, attempt: int, running: Optional[Tuple[str, int]]) -> str:
@@ -440,9 +483,10 @@ def _mark_words(point: OpenPoint, since: date) -> str:
 def point_words(point: OpenPoint, since: date) -> Tuple[str, ...]:
     """A point, piece by piece: why it is open, how often it was carried, the line it comes from, the lines that need it;
     `since`: the first day read (`Points.since`)."""
-    came = point.line if point.in_force else f"{point.line} of plan version {point.version}"
+    came = (f"given to {point.unit} by the programme plan, taken by no line" if point.given else
+            f"from {point.line}{'' if point.in_force else f' of plan version {point.version}'}")
     return tuple(p for p in (
-        _mark_words(point, since), _carried_words(point), f"from {came}",
+        _mark_words(point, since), _carried_words(point), came,
         f"needed by {', '.join(point.needed_by)}" if point.needed_by else "",
         f"though let go on {point.let_go.isoformat()}" if point.let_go is not None else "") if p)
 
@@ -453,7 +497,7 @@ def point_words(point: OpenPoint, since: date) -> Tuple[str, ...]:
 @dataclass(frozen=True)
 class LetGoRead:
     """What a write of `let_go` is judged by, read before its commit: the lines ahead, every thing a unit plan that came
-    into force names; and the plan in force and the pointer it was read with, which the commit compares again (a sitting that
+    into force names or the programme plan gave its unit; and the plan in force and the pointer it was read with, which the commit compares again (a sitting that
     opens meanwhile is of a line of that plan)."""
 
     ahead: Ahead = Ahead()
@@ -462,10 +506,14 @@ class LetGoRead:
     pointer: Optional[str] = None
 
 
-def planned_things(d: TypeDescriptor, plans: Iterable[PlanRecord], units: Iterable[ValueRecord]) -> FrozenSet[str]:
-    """Every thing a version that came into force names (`units`: the log of `unit`)."""
+def planned_things(d: TypeDescriptor, read: PointsRead) -> FrozenSet[str]:
+    """Every thing a unit plan that came into force names, and what the programme plan gave their units."""
     box = d.sitting_box
-    return frozenset(_named(box, _in_force(plans, units))) if box is not None else frozenset()
+    if box is None:
+        return frozenset()
+    versions = _in_force(read.plans, read.units)
+    named = _named(box, versions)
+    return frozenset({**named, **_given(box, read, versions, named, None)})
 
 
 def letting_go_problem(read: LetGoRead, thing: str) -> str:

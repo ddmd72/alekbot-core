@@ -23,6 +23,8 @@ It opens nothing and reads nothing: `facts` holds the values in force, the spans
 Public interface:
     agreed_on(facts, day) -> bool
     agreed_days(facts, first, last) -> the agreed days from `first` to `last` that no pause covers
+    agreed_a_week(facts) -> how many weekdays are agreed
+    agreed_day_after(facts, count) -> the day the `count`-th agreed sitting still to come falls on, or None
     can_invite(facts, daily_message) -> whether a day's message goes out at all; `daily_message`: the type's own default
     missed_days(facts, start_on, floor) -> the missed days from `floor` to yesterday
     instead_of_line(facts, in_progress) -> what stands in the place of a next line, in a few words
@@ -31,7 +33,8 @@ Public interface:
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, FrozenSet, Optional, Tuple
+from itertools import islice
+from typing import Any, Final, FrozenSet, Optional, Tuple
 
 from .anchors import exit_anchor
 from .breaks import covers
@@ -41,6 +44,7 @@ from .facts import Facts
 from .names import AGREED_DATES, AVAILABILITY, INTAKE, UNIT_RESULT, WEEKDAYS, DailyMessage, EntryStatus
 
 SITTINGS_PART, WINDOW_PART, DAILY_MESSAGE_PART = "sittings", "window", "daily_message"
+_FARTHEST: Final[int] = 1500        # days a programme's length is counted ahead
 
 
 def _agreed_weekdays(facts: Facts) -> FrozenSet[str]:
@@ -86,6 +90,20 @@ def _earliest(facts: Facts, start_on: date, floor: Optional[date]) -> date:
 def agreed_days(facts: Facts, first: date, last: date) -> Tuple[date, ...]:
     days = (first + timedelta(days=n) for n in range((last - first).days + 1))
     return tuple(d for d in days if not _covered(facts, d) and agreed_on(facts, d))
+
+
+def agreed_day_after(facts: Facts, count: int) -> Optional[date]:
+    """The day the `count`-th agreed sitting still to come falls on, today's among them until it was held, as the
+    agreement and the pauses stand now; None with no weekday agreed, or past `_FARTHEST` days."""
+    if count < 1 or not _agreed_weekdays(facts):
+        return None
+    days = (facts.day + timedelta(days=n) for n in range(1 if facts.day in _sat(facts) else 0, _FARTHEST))
+    agreed = (d for d in days if not _covered(facts, d) and agreed_on(facts, d))
+    return next(islice(agreed, count - 1, None), None)
+
+
+def agreed_a_week(facts: Facts) -> int:
+    return len(_agreed_weekdays(facts))
 
 
 def missed_days(facts: Facts, start_on: date, floor: date) -> Tuple[date, ...]:

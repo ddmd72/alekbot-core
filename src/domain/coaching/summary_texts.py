@@ -328,7 +328,7 @@ def index_attribute(name: str, page: str, form: str) -> str:
     return f"- {name} · on {page} · {form}"
 
 
-NO_OPEN_POINTS: Final[str] = "none: every thing the plans of the units read whole named was settled, is planned ahead, or was let go."
+NO_OPEN_POINTS: Final[str] = "none: every thing the units read whole were given or their plans named was settled, is planned ahead, or was let go."
 OPEN_POINTS_NOT_READ: Final[str] = "not computed: what they rest on could not be read; try the page again later."
 
 

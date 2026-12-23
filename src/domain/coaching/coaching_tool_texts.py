@@ -83,8 +83,9 @@ PARAMS: Final = {
     "for": "plan: what the plan is for: the frame value of a programme plan, the unit id of a unit plan.",
     "derived_from": "plan: the plan version this one revises, by id or $label.",
     "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object with the plan's line "
-                "fields, in order; code numbers them. Misses are counted over a unit's lineage: a unit of a programme "
-                "plan that carries on an earlier plan's unit under another number names it in lineage; a new unit "
+                "fields, in order; code numbers them. What a line needs in your own words goes in the same object, in fields "
+                "you name yourself: they are kept and shown whole with the line, so the first write holds all of it. Misses are counted over a unit's "
+                "lineage: a unit of a programme plan that carries on an earlier plan's unit under another number names it in lineage; a new unit "
                 "under a number an earlier unit had names a lineage of its own; left out, the lineage is the unit's "
                 "own id."),
     "in_force": ("plan: true to bring this version into force when it is saved; a version under an open plan check "
@@ -437,6 +438,14 @@ def outline_dropped(plan: str, dropped: Sequence[str], in_force: bool) -> str:
     correction = ", its why starting with the word correction" if in_force else ""
     return (f"; saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}. To put them "
             f"back, save a revision derived from {plan} with the whole outline{correction}")
+
+
+PLAN_NOT_COUNTED: Final[str] = "; what it leaves out was not counted: a read failed"
+
+
+def plan_counted(count: str) -> str:
+    """What the type counts of a programme plan (`PackSpec.plan_count`), `count` in its own words."""
+    return f"; counted by code: {count}" if count else ""
 
 
 def label_unknown_tail(name: str, label: str) -> str:

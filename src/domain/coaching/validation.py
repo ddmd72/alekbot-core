@@ -366,6 +366,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"pack: select_by {name!r} is no attribute with one document")
     for part in sorted({p for p in d.pack.parts if "/" in p or not p}):
         say(f"pack: part {part!r} is no document id")
+    for name in d.pack.plan_count.values if d.pack.plan_count is not None else ():      # each is read whole, key by key
+        if not any(a.key == name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v)):
+            say(f"pack: plan_count reads {name!r}, no attribute with a key for each entry")
     for part in _repeated(d.pack.parts):
         say(f"pack: part {part!r} is named twice")
     for use in s.uses:

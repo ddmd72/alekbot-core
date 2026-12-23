@@ -15,6 +15,7 @@ version, so a course on it runs with no pack and no copy, as one whose language 
   prompts, the sources and the retired records are left out, for the checker judges coverage by the words alone.
   It reads the programme's own copy, never the loaded pack: `part_reads` names the copy's parts at those half-levels
   (the sounds and phrases are one part each), about a dozen documents, read only when a plan is checked.
+- **plan_count**: what a map leaves out and how much new it asks of a lesson (`map_count.py`).
 
 `select` and `copy` are small callables compared by the packs they hold, so two descriptors built from one package are
 equal.
@@ -25,14 +26,15 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple
 
 from ...coaching.api import PACK_COPY_AT_FRAME, PACK_COPY_AT_START, Facts, PackContent, PackRecords, PackSpec
 from .course_pack import AnyPack
+from .map_count import MAP_COUNT
 from .pack import GRAMMAR, HALVES, PACK_PARTS, PHRASE, SOUND_PRODUCE, SOUND_RECOGNISE, Pack, half_slug, parts_of
+from .pack_records import said, standing_at, taken
 from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL, SKILLS
 
-_PRE_A1: Final[str] = "pre_A1"
 _ITEMS: Final[Tuple[Tuple[str, str], ...]] = ((GRAMMAR, "grammar"), (SOUND_PRODUCE, "sounds to say"),
                                               (SOUND_RECOGNISE, "sounds to recognise"), (PHRASE, "phrases"))
 _WHOLE: Final[Tuple[str, ...]] = ("sounds", "phrases")              # one part for every half-level
@@ -40,15 +42,10 @@ _BY_HALF: Final[Tuple[str, ...]] = ("grammar-", "cando-", "errors-", "order-")
 _ORDER_TITLE: Final[str] = "the order the course teaches in; a plan may depart from it with a reason"
 
 
-def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
-    value = facts.value(attribute, key)
-    return str(value.fields.get("value") or "") if value is not None else ""
-
-
 def _halves(level: str, frame: str) -> Tuple[str, ...]:
     """The current half-level and the next one of a skill at `level` in a course aimed at `frame`."""
-    now = HALVES[0] if level == _PRE_A1 else level or frame
-    if now not in HALVES:
+    now = standing_at(level, frame)
+    if now is None:
         return ()
     at = HALVES.index(now)
     return HALVES[at:at + 2]
@@ -60,7 +57,7 @@ def _line(record: Mapping[str, Any]) -> str:
 
 
 def _by_skill(frame: str, facts: Facts) -> Dict[str, Tuple[str, ...]]:
-    return {skill: _halves(_said(facts, LEVEL, skill), frame) for skill in SKILLS}
+    return {skill: _halves(said(facts, LEVEL, skill), frame) for skill in SKILLS}
 
 
 def _part_reads(frame: str, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -71,29 +68,22 @@ def _part_reads(frame: str, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, .
         name in _WHOLE or name.startswith(_BY_HALF) and name.endswith(ends)))
 
 
-def _taken(parts: PackRecords, kind: str, halves: Set[str]) -> List[Mapping[str, Any]]:
-    """The records of one kind still taught at `halves`, the lower half-levels first."""
-    found = [r for name, records in parts.items() if name.split("-")[0] == kind
-             for r in records if r["half"] in halves and not r.get("retired")]
-    return sorted(found, key=lambda r: HALVES.index(r["half"]))
-
-
 def _part_for(frame: str, facts: Facts, parts: PackRecords) -> Optional[str]:
     by_skill = _by_skill(frame, facts)
     halves = {half for held in by_skill.values() for half in held}
     sections: List[Tuple[str, List[str]]] = []
-    can_dos = _taken(parts, "cando", halves)
+    can_dos = taken(parts, "cando", halves)
     for skill, held in by_skill.items():
         sections.append((f"{skill}, can-dos at {' and '.join(held)}",
                          [_line(r) for r in can_dos if r["skill"] == skill and r["half"] in held]))
-    items = [r for kind in ("grammar", "sounds", "phrases") for r in _taken(parts, kind, halves)]
+    items = [r for kind in ("grammar", "sounds", "phrases") for r in taken(parts, kind, halves)]
     for part, title in _ITEMS:
         sections.append((title, [_line(r) for r in items if r["part"] == part]))
-    language = _said(facts, FIRST_LANGUAGE)
+    language = said(facts, FIRST_LANGUAGE)
     sections.append((f"typical errors ({language})",
-                     [_line(r) for r in _taken(parts, "errors", halves) if language in r["languages"]]))
+                     [_line(r) for r in taken(parts, "errors", halves) if language in r["languages"]]))
     sections.append((_ORDER_TITLE, [_line(r) + (f" · why: {r['reason']}" if r.get("reason") else "")
-                                    for r in _taken(parts, "order", halves)]))
+                                    for r in taken(parts, "order", halves)]))
     return "\n".join("\n".join([f"{title}:", *lines]) for title, lines in sections if lines) or None
 
 
@@ -107,7 +97,7 @@ class _Packs:
 
 class _Select(_Packs):
     def __call__(self, facts: Facts) -> Optional[str]:
-        pack = self.of(_said(facts, LANGUAGE))
+        pack = self.of(said(facts, LANGUAGE))
         return pack.code if pack is not None else None
 
 
@@ -121,4 +111,5 @@ def pack_spec(packs: Iterable[AnyPack]) -> PackSpec:
     """The kernel's pack point over `packs` (module docstring)."""
     kept = tuple(pack for pack in packs if isinstance(pack, Pack))
     return PackSpec(select=_Select(kept), select_by=(LANGUAGE,), copy=_Copy(kept), part_for=_part_for,
-                    part_reads=_part_reads, copy_points=(PACK_COPY_AT_START, PACK_COPY_AT_FRAME), parts=PACK_PARTS)
+                    part_reads=_part_reads, copy_points=(PACK_COPY_AT_START, PACK_COPY_AT_FRAME), parts=PACK_PARTS,
+                    plan_count=MAP_COUNT)

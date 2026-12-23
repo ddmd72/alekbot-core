@@ -212,11 +212,14 @@ listing `client/open-points.md`, and a chat's start reads more. For every other 
 exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning
 declares it, with what a can-do rests on (the pack's `uses`) and the day an item is checked again (`learning:item_label`).
 - *Letting go* is `add attribute=let_go value=<id> why=…`. `write_reads` brings the unit plan in force, the pointer, the
-  open sitting's line, every version and the log of `unit` for that item alone (`PreRead.letting`); the commit holds to the plan's document and the pointer it was
+  open sitting's line, every saved plan and the log of `unit` for that item alone (`PreRead.letting`); the commit holds to the plan's document and the pointer it was
   judged by, and a plan that moved meanwhile is read again.
+- *What the programme plan gave an ended unit* and no line took is counted too (`OpenPoint.given`): the same read brings the
+  programme plans, and `PointsRead.programme` is the one the units stand in. How long that plan is against the agreed days
+  is said in the programme strand of a chat from the same read (`strands._length`, `sitting_day.agreed_day_after`).
 - *What it costs* a chat's start, in documents on the store kit, one sitting a day: the toy with one saved plan and no
   sitting reads 48 instead of 46; after three units of eight sittings with twelve answers and two plan versions each 118
-  instead of 80; after six 186 instead of 80. It stops growing with sittings and answers at the look-back of 140 days. No
+  instead of 80; after six 186 instead of 80; one more for each saved version of a programme plan. It stops growing with sittings and answers at the look-back of 140 days. No
   round trip is added (a test counts the rounds). A read that fails says "not computed".
 
 **How the plan stands** (`sitting_state.py`; RFC §5.3.2). The kernel declares the answer key `sitting_state`
@@ -317,7 +320,7 @@ stands and the parts due, the type's sections and the client's open wishes. A fa
 every write of the run is refused.
 
 **The strands** (`strands.py`; the table of what each says is its docstring and RFC §5.3.4). With no sitting open:
-programme (the next line whole with its answers, and until a sitting opens a line under them says where the text of the
+programme (in a chat how long the whole programme plan is, when the open points' read brought it; the next line whole with its answers, and until a sitting opens a line under them says where the text of the
 box that makes sittings is), the open points of a type that declares them, the last sittings, the type's sections with `outside`, life, how (each wish whole: a cut leaves out whole pieces of that line, `Strand.pieces`), asked for (the open
 requests, whole or by the id alone when the others leave no room, the situations with no date and, short, the interests, each by its id, the newest first, within 900 characters; no line when
 there is nothing). With one open: its plan whole when it has one, its line, how the plan stands (a line for
@@ -485,7 +488,7 @@ Rules the engine keeps:
 | `src/domain/coaching/plan_check.py` | the check cycle, one table in its docstring (when a check opens, its version and scope, what it holds back, an abandoned version, what closes it, a second frame, a unit-plan milestone, a derived version, a re-set, the programme reader's own rule) and the invariants; `CheckLog` (the history of `plan_check`, the saved plans, the history of each kind's value in force): which checks are open, which hold back a version saved at a given instant (`holding`: in its scope and not `released`, a newer passed check releasing only versions saved after its own pending record), the nearest checked version a plan descends from through its kind (`ancestor_check`), the frame's programme check (`frame_check`), what passed a check (`passed_by`); the milestones at a save (`milestones_at_save`, `Triggers`); the gate (`gate_of`), I7 (`in_force_problem`), `second_unit_problem`, the mark's end (`mark_end`), plan_check's exit (`answered_exit`) |
 | `src/domain/coaching/references.py` | the reference forms by name (`attribute`, `attribute:key`, `sitting:today[:box]`, the plan lines `u<n>`, `u<n>:l<m>`), their stored form `name=id` (a plan line `name@v<version>[.a<attempt>]=id`, `unit_line`), `cited_ids`, `cited_findings`, `latest_sitting` |
 | `src/domain/coaching/write_ops.py` | `PreRead` (what the service read before the commit); a plan's pending check, `set programme_plan`, `set finding` (any open check's finding), I7, `under_check` and its end; `uncited_conclusion` on `set unit_result`; `Applied.stale` (the check or a plan in force changed since the read) |
-| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the log of `unit`, the lineage's attempts, the gate windows) |
+| `src/services/coaching/write_reads.py` | `WriteReads.read`: each item's pre-commit reads, only those it needs (for the cycle: the plan check in force, the history of `plan_check`, every saved plan, the history of both kinds' value in force and the open checks' findings; the setting's last change, the type milestones' predicates on the projection, references by name, the log of `unit`, the lineage's attempts, the gate windows; for a programme plan what the type counts it over, `PackSpec.plan_count`, a read that may fail alone) |
 | `src/services/coaching/write_service.py` | an item answered `stale` read and committed again, at most `STALE_ATTEMPTS` (3), each with a new instant |
 | `src/services/coaching/programme_reader.py` | the reader's own rule, no log read (§5.2.5): the check in force is passed when its checked plan is in force since it; otherwise its findings (from the check's day) and answers give the exit, under `anchors.every_entry_path(finding)`; `SummaryInput.check` |
 | `src/domain/coaching/summary.py`, `pages.py` | plan_check's exit row in its progress section; `plans/<kind>-<for>-v<n>.md` (`plan_page`), `unit_attempts`, `gate_window_ids` |
@@ -544,9 +547,9 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | Where | Holds |
 |---|---|
 | `src/domain/coaching/check_run.py` | the rules of one check's run: `due` (the status record a task may act on), `superseded`, `overdue`, `retry_target`, the writes of a result and of a failure, their dates (`Stamps`), the end of an `unchecked` mark |
-| `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only (the content a plan must cover comes from the programme's own pack copy: `PackSpec.part_reads` names the parts, the task reads them, `part_for` words them); its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
+| `src/domain/coaching/checker_input.py`, `checker_answer.py` | what the checker reads, from named artefacts only (the content a plan must cover comes from the programme's own pack copy: `PackSpec.part_reads` names the parts, the task reads them, `part_for` words them; beside a frame's first programme plan stands the unit plan that runs under its check, with the text it was made by); its answer's shape (`RESPONSE_SCHEMA`) and strict reader |
 | `src/domain/coaching/unit_end.py` | which attempt and lineage a unit plan in force opens, what a `unit_result` holds, and the misses and the unscored attempts counted over a lineage's attempts |
-| `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit); the `/worker` runner |
+| `src/services/coaching/plan_check_queue.py`, `plan_check_task.py` | the write service's `on_check` (one `coaching_plan_check` task per `pending` or `retry` record, after its commit; that of a frame's first plan starts `FIRST_UNIT_WAIT_S` later, so that the unit planned after it in the same turn is there to be read); the `/worker` runner |
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the one model call: no tools, no history; built per check |
 

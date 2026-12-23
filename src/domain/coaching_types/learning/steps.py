@@ -20,9 +20,13 @@ homework step inside a unit's planning, the text each step of a course is run by
   back: past that, with none found, the fact is left out ("not computed"), never a no the records do not show. It says
   nothing of a course that is not in its intake. The tutor reads it; it refuses nothing.
 - **The checker's input** is one list for every milestone: what the course is for (the goals, their dates, the
-  situations), what the week holds (the rhythm, the availability, the agreed dates, the study outside), and what the
-  learner can do (the levels, the item labels, the can-dos). A plan is wrong as often because it misses a date or
-  asks for hours nobody has as because it skips a form, and the checker can see only what it is given.
+  situations), what the week holds (the rhythm, the availability, the agreed dates, the study outside, how long a lesson
+  is, the homework agreed, the slower pace after a break), what the learner can do (the levels, the item labels, the
+  can-dos) and what they like, bring and wish for in how they are taught, which the texts of both plans ask the coach to
+  plan from. A plan is wrong as often because it misses a date or asks for hours nobody has as because it skips a form,
+  and the checker can see only what it is given: a theme taken from what they like reads as invented to one who was not
+  shown it. What the coach believes of the learner (`patterns`, `engagement`) is left out: the checker is independent of
+  the coach's own reading.
 
 Public interface:
     EARLY_CHECK, SKILL_CHECK, LEVEL_CHECK, LEVEL_CHANGE, HOMEWORK_LOAD, NEXT_LEVEL, RE_AIM
@@ -37,7 +41,7 @@ from typing import Callable, Final, Mapping, Optional, Tuple
 from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
                              Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
 from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
-                         LEVEL, LEVEL_CERTIFIED, SAMPLE, SKILLS, STAGE)
+                         LEVEL, LEVEL_CERTIFIED, RETURN_PACE, SAMPLE, SKILLS, STAGE)
 
 EARLY_CHECK: Final[str] = "learning:early_check"
 SKILL_CHECK: Final[str] = "learning:skill_check"
@@ -161,6 +165,7 @@ PREDICATES: Mapping[str, Callable[[Facts], bool]] = {
 
 CHECKER_INPUT: Tuple[str, ...] = (
     "goals", "events", "situations", "requests", "span", "rhythm", "availability", "agreed_dates", "time_outside",
+    LESSON_LENGTH, HOMEWORK, RETURN_PACE, "interests", "material", "how_coached",
     LEVEL, LEVEL_CERTIFIED, ITEM_LABEL, CAN_DO)
 
 STEPS = StepsSpec(
