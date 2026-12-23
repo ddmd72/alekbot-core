@@ -10,10 +10,15 @@ heading naming what the block follows, then the event cards, then the order line
   main argument (`in_run_what`); the event card first, its full text when this call placed it, else one line; then one
   line per ranked card, `- N of M · When: … · <path>`, never its text.
 
+Cards that name a list (`Moment.card_list`: Learning's own, what tutors know about a moment) have an introduction of
+their own in place of the order line, `TUTOR_HINTS_ORDER`: the standing rules present a hint as the project's guidance,
+and these are to be weighed against the talk, not carried out. One such card in the block is enough for it. They are
+ranked on the owner's message alone, so the in-run block has no such line.
+
 A card's text is its When line, a blank line and its body, without a leading `# title` line and with any other heading
 line of the body demoted to plain text, so no card opens a heading of the block's own levels (`card_text`); the `Rank:`
-line never reaches here (the served tree drops it, `moment_playbook.bot_text`). Values put in a heading or a line are
-made single-line (`single_line`).
+and `List:` lines never reach here (the served tree drops them, `moment_playbook.bot_text`). Values put in a heading or
+a line are made single-line (`single_line`).
 
 Code signals (`learning_signal`). A ranked card of a pending signal kind carries the facts code counted, and only such
 a card does: at run start directly under its heading, in a run under its line, `FACTS_PREAMBLE` and one line per fact
@@ -26,7 +31,8 @@ block's heading is followed by `FOR_EACH` when some card names more than one par
 exactly as without this paragraph.
 
 Public interface:
-    BLOCK_RULE, HEADING, RUN_START_ORDER, IN_RUN_ORDER, IN_RUN_WHAT, IN_RUN_WHAT_BARE, ARGUMENT_CHARS, RELEVANCE_LABEL
+    BLOCK_RULE, HEADING, RUN_START_ORDER, TUTOR_HINTS_ORDER, IN_RUN_ORDER, IN_RUN_WHAT, IN_RUN_WHAT_BARE
+    ARGUMENT_CHARS, RELEVANCE_LABEL
     FOR_EACH                                          the line under the heading when a card names several parts
     FACTS_PREAMBLE                                    the line above a signal card's facts
     RUN_START_INPUT_NOUNS, WORKER_RESULT_NOUN, EVENT_NOUN
@@ -63,6 +69,10 @@ RELEVANCE_LABEL = "{rank} of {total}"
 BLOCK_RULE = "---"
 HEADING = "## Behaviour hints for {what}"
 RUN_START_ORDER = "Sorted by relevance; weigh the top ones first."
+# The same place above the ranked cards when they are Learning's listed ones (the owner's rule: hints from experienced
+# tutors, not points to execute one by one).
+TUTOR_HINTS_ORDER = ("What experienced tutors know about moments like this one, the closest fit first: hints to weigh "
+                     "against the talk, not steps to carry out, so one may help, or several, or none.")
 IN_RUN_ORDER = ("Sorted by relevance; weigh the top ones first. Read a hint's file with workspace view when its When "
                 "fits.")
 IN_RUN_WHAT = 'the {tool} result "{argument}"'

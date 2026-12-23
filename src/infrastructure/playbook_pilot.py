@@ -53,8 +53,8 @@ from ..domain.moment_cut import Contour
 from ..domain.moment_cut import Chain
 from ..domain.moment_index import event_paths
 from ..domain.moment_pointer import (
-    IN_RUN_ORDER, RUN_START_ORDER, card_parts, card_when, full_card, hints_block, in_run_what, names_phrase, part_name,
-    ranked_short_cards, relevance_labels, run_start_what, short_card,
+    IN_RUN_ORDER, RUN_START_ORDER, TUTOR_HINTS_ORDER, card_parts, card_when, full_card, hints_block, in_run_what,
+    names_phrase, part_name, ranked_short_cards, relevance_labels, run_start_what, short_card,
 )
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
@@ -202,8 +202,8 @@ class PlaybookPilot:
         run's context, whose outside items the many-items event counts. The events are decided by
         `run_events.events_for_run` from the facts gathered here. `subprojects` are the project's open children, fresh from
         the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
-        start: recorded on the trace for every ranker call of the run; none places anything here. `learning_state` is a
-        state block's lines, rendered by the caller: every ranker call of the run reads them. `return_gap_days` is the
+        start: recorded on the trace for every ranker call of the run; none places anything here. `learning_state` is where a
+        course stands (hook 1's summary, rendered by the caller): every ranker call of the run reads it. `return_gap_days` is the
         owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
@@ -278,7 +278,8 @@ class PlaybookPilot:
         run it recurs in: nothing is remembered across runs. Ranked, the text is the run-start behaviour hints block
         (owner, 2026-12-07, Markdown): the event cards first, then the ranked ones (`trace.relevance`) with their
         relevance, under the heading for the run's input (`run_start_what`); a ranked code-signal card carries its kind's
-        facts under its heading. The selector mode renders `render_placed_entries` as before."""
+        facts under its heading, and cards that name a list have their own introduction (`TUTOR_HINTS_ORDER`). The
+        selector mode renders `render_placed_entries` as before."""
         entries = await self._take(handler, paths, trace)
         if not entries:
             return PlaybookPlacement()
@@ -296,7 +297,8 @@ class PlaybookPilot:
         what = run_start_what([p.shape for p in trace.run_pieces] if trace is not None else [],
                               trace.run_origin if trace is not None else "")
         several = bool(names) and any(len(parts[f.path]) > 1 for f, _ in entries if f.path in relevance)
-        text = hints_block(what, events, ranked, RUN_START_ORDER, for_each=several)
+        listed = trace is not None and any(f.path in trace.card_lists for f, _ in entries if f.path in relevance)
+        text = hints_block(what, events, ranked, TUTOR_HINTS_ORDER if listed else RUN_START_ORDER, for_each=several)
         return PlaybookPlacement(text=text, placed=placed)
 
     async def _take(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
@@ -403,6 +405,7 @@ class PlaybookPilot:
         trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
         self._record_parts(trace, [c for c, _ in kept])
+        trace.card_lists.update({c.moment.path: c.moment.card_list for c, _ in kept if c.moment.card_list is not None})
         for chain, label in zip([c for c, _ in kept], relevance_labels([c for c, _ in kept])):
             trace.relevance.setdefault(chain.moment.path, label)
         return list(trace.note_pointers)

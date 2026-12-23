@@ -8,26 +8,32 @@ names one moment. A moment file reads:
 
     When: <one line: when the moment is needed>
     Rank: <one line, optional: the long condition the ranker reads>
+    List: <learner | answer | tutor, optional: the list the card is chosen in>
     <one blank line>
     <the moment's text, non-empty>
 
 The `When:` line is what the bot reads (the placed text, the in-run pointer, the generated index); the `Rank:` line,
 when present, is what the ranker reads in its place (owner, 2026-12-07) and never reaches the bot: the served tree
-drops it (`bot_text`). A card of an unranked table (the events) has no `Rank:` line.
+drops it (`bot_text`). The `List:` line, when present, says in which list the card competes: a card with one is chosen
+within its own list, the best of each (`chain_selection.ListCutoff`), and one without it by the ordinary rule. It is
+the selection's alone: neither the ranker nor the bot reads it. The lists are Learning's (`MOMENT_LISTS`): what the
+person says of themselves and their life (`learner`), what an answer or a text in the language shows (`answer`), what
+the tutor's own last replies show (`tutor`). A card of an unranked table (the events) has neither line.
 
 Refused (PlaybookError naming the path): a file directly at the root or under an unregistered top folder, an `index.md`
 anywhere (indexes are generated), a file that is not `.md` or whose name is outside the grammar, a file name used
-twice, a file not in the form above, and a `Rank:` line in an unranked table.
+twice, a file not in the form above, an unknown list, and a `Rank:` or `List:` line in an unranked table.
 
 This module holds two public classes on purpose (one moment and the loaded playbook of them), waiving the
 one-public-class rule: the loader builds both and nothing else uses one without the other.
 
 Public interface:
     MOMENT_TABLES                                     table folder -> Decision (None: never ranked)
-    Moment(table, path, name, when, text, rank=None)  .tag, .ranked_when
+    MOMENT_LISTS                                      the lists a `List:` line may name
+    Moment(table, path, name, when, text, rank=None, card_list=None)  .tag, .ranked_when
     MomentPlaybook(tables)                            table -> moments in path order (every registered table)
     load_moment_playbook(files) -> MomentPlaybook     files: path relative to the playbook root -> text
-    bot_text(text) -> str                             a moment file's text without its `Rank:` line
+    bot_text(text) -> str                             a moment file's text without its `Rank:` and `List:` lines
 """
 from __future__ import annotations
 
@@ -46,19 +52,23 @@ from .ranking import Decision
 MOMENT_TABLES: Mapping[str, Optional[Decision]] = MappingProxyType({"moments": Decision.GRADE_EACH, "events": None})
 _WHEN = re.compile(r"When: (\S.*)")
 _RANK = re.compile(r"Rank: (\S.*)")
+_LIST = re.compile(r"List: (\S.*)")
+# The lists a card may be chosen in (the `List:` line): one hint of each at most.
+MOMENT_LISTS: tuple[str, ...] = ("learner", "answer", "tutor")
 
 
 @dataclass(frozen=True)
 class Moment:
     """One moment: its table, its workspace path (`playbook/<table>/.../<file>.md`), the attributes its name states,
-    its `When:` line (without the `When: ` prefix), its text (everything after the blank line, as written) and its
-    `Rank:` line (without the prefix; None when the file has none)."""
+    its `When:` line (without the `When: ` prefix), its text (everything after the blank line, as written), its `Rank:`
+    line (without the prefix; None when the file has none) and the list its `List:` line names (None: no list)."""
     table: str
     path: str
     name: MomentName
     when: str
     text: str
     rank: Optional[str] = None
+    card_list: Optional[str] = None
 
     @property
     def tag(self) -> str:
@@ -104,21 +114,33 @@ def _moment(relative: str, text: str) -> Moment:
     except PlaybookError as error:
         raise PlaybookError(f"{relative}: {error}") from None
     first, _, rest = text.partition("\n")
-    second, _, after = rest.partition("\n")
-    rank = _RANK.fullmatch(second)
-    blank, _, body = after.partition("\n") if rank else (second, "", after)
+    rank, rest = _head_line(_RANK, rest)
+    card_list, rest = _head_line(_LIST, rest)
+    blank, _, body = rest.partition("\n")
     when = _WHEN.fullmatch(first)
     if when is None or blank or not body.strip():
         raise PlaybookError(f"{relative}: a moment file starts with a 'When: <line>' line, an optional "
-                            "'Rank: <line>' line, then one blank line, then the text")
-    if rank and MOMENT_TABLES[folders[0]] is None:
-        raise PlaybookError(f"{relative}: a card of the unranked {folders[0]!r} table has no 'Rank:' line")
+                            "'Rank: <line>' line, an optional 'List: <list>' line, then one blank line, then the text")
+    if (rank or card_list) and MOMENT_TABLES[folders[0]] is None:
+        raise PlaybookError(f"{relative}: a card of the unranked {folders[0]!r} table has no "
+                            f"{'Rank:' if rank else 'List:'!r} line")
+    if card_list is not None and card_list not in MOMENT_LISTS:
+        raise PlaybookError(f"{relative}: {card_list!r} is not a card list ({', '.join(MOMENT_LISTS)})")
     return Moment(table=folders[0], path=PLAYBOOK_ROOT + relative, name=name, when=when.group(1).strip(), text=body,
-                  rank=rank.group(1).strip() if rank else None)
+                  rank=rank, card_list=card_list)
+
+
+def _head_line(line: re.Pattern[str], text: str) -> tuple[Optional[str], str]:
+    """The value of `text`'s first line when it is a `line`, and the text after it; else None and `text` whole."""
+    first, _, rest = text.partition("\n")
+    found = line.fullmatch(first)
+    return (found.group(1).strip(), rest) if found is not None else (None, text)
 
 
 def bot_text(text: str) -> str:
-    """A moment file's text as the bot reads it: without its `Rank:` line (the second line), else unchanged."""
+    """A moment file's text as the bot reads it: without its `Rank:` and `List:` lines (after the first), else
+    unchanged."""
     first, sep, rest = text.partition("\n")
-    second, _, after = rest.partition("\n")
-    return f"{first}{sep}{after}" if sep and _RANK.fullmatch(second) else text
+    _, rest = _head_line(_RANK, rest)
+    _, rest = _head_line(_LIST, rest)
+    return f"{first}{sep}{rest}"

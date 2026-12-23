@@ -1,18 +1,23 @@
 """The turn-start chain selection: the cutoff that decides which ranked chains are kept, and what the ranking returns.
 Pure: stdlib and domain.
 
-This module holds three small public classes on purpose (the cutoff, the selection it produces and a ranked chain
+Cards that name a list (`Moment.card_list`, Learning's own) are cut list by list (`ListCutoff`): each list gives its
+one best card, on that card's own judgement, whatever the other lists gave. Cards without a list keep the ordinary rank
+cut, and a ranking without a listed card is the ordinary one, untouched.
+
+This module holds four small public classes on purpose (the two cutoffs, the selection they produce and a ranked chain
 before the merge), waiving the one-public-class rule: they are read together.
 
 Public interface:
     TURN_START_INPUT                  the input value (a key of `moment_vocabulary.INPUTS`) of a turn start
     Cutoff(outcome, min_mass, max_moments, top_min=0.0, gaps=None)
+    ListCutoff(in_list, max_moments)
     ChainSelection(chains, unavailable, kinds)    .paths, .kind_of(index)
     RankedChain(chain, expected, kind, mass)
     chain_identity(chain) -> (contour path, moment path)
     cap_moments(ranked, max_moments) -> list[RankedChain]
     cut_moments(ranked, cutoff) -> list[RankedChain]
-    merge_ranked(groups, cutoff) -> ChainSelection
+    merge_ranked(groups, cutoff, lists=None) -> ChainSelection
 """
 from __future__ import annotations
 
@@ -48,6 +53,14 @@ class Cutoff:
     def __post_init__(self) -> None:
         if self.gaps is not None and self.max_moments > len(self.gaps) + 1:
             raise ValueError(f"max_moments={self.max_moments} needs {self.max_moments - 1} gaps, got {self.gaps}")
+
+
+@dataclass(frozen=True)
+class ListCutoff:
+    """Which ranked chains of the cards that name a list are kept: `in_list` cuts each list on its own, and once such a
+    card is ranked the whole selection, the cards without a list included, holds at most `max_moments` files."""
+    in_list: Cutoff
+    max_moments: int
 
 
 @dataclass(frozen=True)
@@ -120,10 +133,22 @@ def cut_moments(ranked: Sequence[RankedChain], cutoff: Cutoff) -> list[RankedCha
     return cap_moments(ranked, _kept_files(list(best.values()), cutoff))
 
 
-def merge_ranked(groups: Sequence[Sequence[RankedChain]], cutoff: Cutoff) -> ChainSelection:
+def _cut_by_list(ranked: Sequence[RankedChain], cutoff: Cutoff, lists: ListCutoff) -> list[RankedChain]:
+    """`ranked` (best first) cut list by list (`lists.in_list`), the chains of cards without a list by `cutoff`; what
+    is kept stays in `ranked`'s order and holds at most `lists.max_moments` files."""
+    by_list: dict[Optional[str], list[RankedChain]] = {}
+    for item in ranked:
+        by_list.setdefault(item.chain.moment.card_list, []).append(item)
+    kept = {chain_identity(item.chain) for name, items in by_list.items()
+            for item in cut_moments(items, cutoff if name is None else lists.in_list)}
+    return cap_moments([item for item in ranked if chain_identity(item.chain) in kept], lists.max_moments)
+
+
+def merge_ranked(groups: Sequence[Sequence[RankedChain]], cutoff: Cutoff,
+                 lists: Optional[ListCutoff] = None) -> ChainSelection:
     """One chain per (contour path, moment path) across all groups, the best kept: the higher mass, then the higher
     `expected` (ties: the earlier group, then the earlier position); ordered the same way, best first (stable); cut by
-    the cutoff's rank cut (`cut_moments`)."""
+    the cutoff's rank cut (`cut_moments`), or list by list when `lists` is given and a chain's card names a list."""
     def score(ranked: RankedChain) -> tuple[float, float]:
         return (ranked.mass, ranked.expected)
 
@@ -133,5 +158,9 @@ def merge_ranked(groups: Sequence[Sequence[RankedChain]], cutoff: Cutoff) -> Cha
             key = chain_identity(ranked.chain)
             if key not in best or score(ranked) > score(best[key]):
                 best[key] = ranked
-    ordered = cut_moments(sorted(best.values(), key=lambda ranked: (-ranked.mass, -ranked.expected)), cutoff)
+    ordered = sorted(best.values(), key=lambda ranked: (-ranked.mass, -ranked.expected))
+    if lists is not None and any(r.chain.moment.card_list is not None for r in ordered):
+        ordered = _cut_by_list(ordered, cutoff, lists)
+    else:
+        ordered = cut_moments(ordered, cutoff)
     return ChainSelection(chains=tuple(r.chain for r in ordered), kinds=tuple(r.kind for r in ordered))

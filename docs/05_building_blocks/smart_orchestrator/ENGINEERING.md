@@ -312,16 +312,16 @@ either history key is set.
 composition, off by default). Smart then holds a `PlaybookPilot` and a project turn differs in four points:
 - The prompt profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces `PROTOCOL_PROJECT_LEAD`, and
   the project block carries no template skill (the playbook replaces it; an own-cards-only type such as Learning keeps its type text).
-- On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among the
-  pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
+- On an owner turn the selector call (`pilot.select`, one call over the `common/` and project-type groups) runs among
+  the pre-turn work, before the delegation loop starts; the pilot's `begin` has already recorded the run's code events.
   Smart hands `begin` hook 1's cards as its code signals (`signals=run_start.cards`) and its owner-return gap
-  (`return_gap_days=`, None: the knob); no shipped part gives either yet, and no Learning state: the Learning run-start
-  read, its session copy (`RunSession`) and state block were deleted (COACHING_PLATFORM_RFC §6.3 P5b1);
-  `begin(learning_state=)` stays for the coaching kernel (`project_channels/ENGINEERING.md` § 16, "The code signals").
-  With `PROJECT_PLAYBOOK_RANKING` on, the same step is the chain ranking instead, and it runs at the start of every
-  deciding run, not only an owner turn (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context,
-  each ranked by its own parallel call, no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a
-  failure places nothing.
+  (`return_gap_days=`, None: the knob); no shipped part gives either yet. In a run with a coaching programme
+  (`run_start.programme`) it also hands over hook 1's summary (`begin(learning_state=)`), which the ranker reads as
+  where the course stands (as hook 1 gave it, not the summary beside the block the turn sends later;
+  `project_channels/ENGINEERING.md` § 16, "Learning's hints"); any other run hands none. With `PROJECT_PLAYBOOK_RANKING`
+  on, the same step is the chain ranking instead, and it runs at the start of every deciding run, not only an owner turn
+  (`PlaybookPilot.rank_run_start`: the run's new pieces derived from its context, each ranked by its own parallel call,
+  no selector agent; `project_channels/ENGINEERING.md` § 13, ranked mode); a failure places nothing.
 - Placement: each chosen or event-pointed entry's text is placed as a keyed turn-local part after the turn note and
   event header (with `PLACED_ENTRIES_HEADER` in the selector mode; ranked: one Markdown behaviour hints block, event cards
   then ranked cards with their relevance, and no pointer in the turn note or the event header), once per run and never stored; the delegation engine's `result_guidance` hook adds a `guidance` field to a delegated

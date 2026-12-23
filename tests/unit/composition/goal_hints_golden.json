@@ -1,0 +1,935 @@
+{
+ "fallback": [
+  {
+   "chosen": [
+    "playbook/moments/date-near_for_goal.md",
+    "playbook/moments/harm-now.md",
+    "playbook/moments/quotes-to-compare.md",
+    "playbook/moments/step-reported_by_owner-message_for_goal.md"
+   ],
+   "guidance": "---\n## Behaviour hints for the search_web result \"roofing felt price\"\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\n### playbook/events/specialist-answer.md\nWhen: specialist-answer came\n\nRead it.\n\nSorted by relevance; weigh the top ones first. Read a hint's file with workspace view when its When fits.\n\n- 1 of 1 · When: a price moved · playbook/moments/price-moved_by_web-search.md · for the project House repairs and the subproject Garden shed [S1]",
+   "placed": "---\n## Behaviour hints for the owner's message that opened this turn\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\nSorted by relevance; weigh the top ones first.\n\n### 1 of 4 · playbook/moments/date-near_for_goal.md · for the project House repairs\nWhen: a date of the goal is near\n\nLook at what must be ready by then.\n\n### 2 of 4 · playbook/moments/harm-now.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: something is being damaged now\n\nStop the damage first.\n\n### 3 of 4 · playbook/moments/quotes-to-compare.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: two prices lie side by side\n\nCompare them on what they leave out.\n\n### 4 of 4 · playbook/moments/step-reported_by_owner-message_for_goal.md · for the project House repairs\nWhen: a step of the goal was reported\n\nMark the step done.",
+   "relevance": {
+    "playbook/moments/date-near_for_goal.md": "1 of 4",
+    "playbook/moments/harm-now.md": "2 of 4",
+    "playbook/moments/quotes-to-compare.md": "3 of 4",
+    "playbook/moments/step-reported_by_owner-message_for_goal.md": "4 of 4"
+   }
+  },
+  {
+   "chosen": [
+    "playbook/moments/check-missed_by_checkpoint-due.md",
+    "playbook/moments/date-near_for_goal.md",
+    "playbook/moments/harm-now.md",
+    "playbook/moments/quotes-to-compare.md"
+   ],
+   "guidance": "---\n## Behaviour hints for the search_web result \"roofing felt price\"\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\n### playbook/events/specialist-answer.md\nWhen: specialist-answer came\n\nRead it.\n\nSorted by relevance; weigh the top ones first. Read a hint's file with workspace view when its When fits.\n\n- 1 of 1 · When: a price moved · playbook/moments/price-moved_by_web-search.md · for the project House repairs and the subproject Garden shed [S1]",
+   "placed": "---\n## Behaviour hints for the reminder that started this run\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\nSorted by relevance; weigh the top ones first.\n\n### 1 of 4 · playbook/moments/check-missed_by_checkpoint-due.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: a check was missed\n\nAsk what stood in the way.\n\n### 2 of 4 · playbook/moments/date-near_for_goal.md · for the project House repairs\nWhen: a date of the goal is near\n\nLook at what must be ready by then.\n\n### 3 of 4 · playbook/moments/harm-now.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: something is being damaged now\n\nStop the damage first.\n\n### 4 of 4 · playbook/moments/quotes-to-compare.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: two prices lie side by side\n\nCompare them on what they leave out.",
+   "relevance": {
+    "playbook/moments/check-missed_by_checkpoint-due.md": "1 of 4",
+    "playbook/moments/date-near_for_goal.md": "2 of 4",
+    "playbook/moments/harm-now.md": "3 of 4",
+    "playbook/moments/quotes-to-compare.md": "4 of 4"
+   }
+  },
+  {
+   "requests": [
+    [
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. Read `CURRENT TURN INPUT` in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE`, and `PROJECT STATE`, and judge each chain strictly by what the input does on that specific target scope at this turn. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "owner message",
+       "text": "The roofing felt is ordered, 10 m²."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+         },
+         {
+          "fits_when": "the message says a planned step is done",
+          "key": "c0:step-reported_by_owner-message_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result), while answering `OWNER MESSAGE OF THIS TURN`. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "The roofing felt is ordered, 10 m².",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` is a reminder the leading model set for itself earlier, now fallen due: its name, then the instruction it left for this moment. It brings no new fact about the work; what it can call for is the check it was set for: whether what was due by now on a target scope happened, slipped, or needs the owner. Judge each chain strictly by that check on that specific target scope; a reminder about something outside the project calls for no chain. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "reminder fallen due",
+       "text": "Felt check\n\nSee whether the felt arrived."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a check was missed",
+          "key": "c0:check-missed_by_checkpoint-due",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+         },
+         {
+          "fits_when": "a check was missed",
+          "key": "c1:check-missed_by_checkpoint-due",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [
+       {
+        "kind": "reminder fallen due",
+        "text": "Felt check\n\nSee whether the felt arrived."
+       }
+      ],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result); `OTHER NEW INPUT OF THIS RUN` is what started the run. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. Read `CURRENT TURN INPUT` in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE`, and `PROJECT STATE`, and judge each chain strictly by what the input does on that specific target scope at this turn. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "owner message",
+       "text": "The roofing felt is ordered, 10 m²."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+         },
+         {
+          "fits_when": "the message says a planned step is done",
+          "key": "c0:step-reported_by_owner-message_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result), while answering `OWNER MESSAGE OF THIS TURN`. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "The roofing felt is ordered, 10 m².",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` is a reminder the leading model set for itself earlier, now fallen due: its name, then the instruction it left for this moment. It brings no new fact about the work; what it can call for is the check it was set for: whether what was due by now on a target scope happened, slipped, or needs the owner. Judge each chain strictly by that check on that specific target scope; a reminder about something outside the project calls for no chain. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "reminder fallen due",
+       "text": "Felt check\n\nSee whether the felt arrived."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a check was missed",
+          "key": "c0:check-missed_by_checkpoint-due",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+         },
+         {
+          "fits_when": "a check was missed",
+          "key": "c1:check-missed_by_checkpoint-due",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [
+       {
+        "kind": "reminder fallen due",
+        "text": "Felt check\n\nSee whether the felt arrived."
+       }
+      ],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result); `OTHER NEW INPUT OF THIS RUN` is what started the run. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     }
+    ]
+   ]
+  }
+ ],
+ "primary": [
+  {
+   "chosen": [
+    "playbook/moments/step-reported_by_owner-message_for_goal.md",
+    "playbook/moments/date-near_for_goal.md",
+    "playbook/moments/harm-now.md"
+   ],
+   "guidance": "---\n## Behaviour hints for the search_web result \"roofing felt price\"\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\n### playbook/events/specialist-answer.md\nWhen: specialist-answer came\n\nRead it.\n\nSorted by relevance; weigh the top ones first. Read a hint's file with workspace view when its When fits.\n\n- 1 of 1 · When: a price moved · playbook/moments/price-moved_by_web-search.md · for the project House repairs and the subproject Garden shed [S1]",
+   "placed": "---\n## Behaviour hints for the owner's message that opened this turn\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\nSorted by relevance; weigh the top ones first.\n\n### 1 of 3 · playbook/moments/step-reported_by_owner-message_for_goal.md · for the project House repairs\nWhen: a step of the goal was reported\n\nMark the step done.\n\n### 2 of 3 · playbook/moments/date-near_for_goal.md · for the project House repairs\nWhen: a date of the goal is near\n\nLook at what must be ready by then.\n\n### 3 of 3 · playbook/moments/harm-now.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: something is being damaged now\n\nStop the damage first.",
+   "relevance": {
+    "playbook/moments/date-near_for_goal.md": "2 of 3",
+    "playbook/moments/harm-now.md": "3 of 3",
+    "playbook/moments/step-reported_by_owner-message_for_goal.md": "1 of 3"
+   }
+  },
+  {
+   "chosen": [
+    "playbook/moments/date-near_for_goal.md",
+    "playbook/moments/harm-now.md",
+    "playbook/moments/check-missed_by_checkpoint-due.md"
+   ],
+   "guidance": "---\n## Behaviour hints for the search_web result \"roofing felt price\"\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\n### playbook/events/specialist-answer.md\nWhen: specialist-answer came\n\nRead it.\n\nSorted by relevance; weigh the top ones first. Read a hint's file with workspace view when its When fits.\n\n- 1 of 1 · When: a price moved · playbook/moments/price-moved_by_web-search.md · for the project House repairs and the subproject Garden shed [S1]",
+   "placed": "---\n## Behaviour hints for the reminder that started this run\nA hint named for several parts (the project counts as one) applies to each, read against that part's own state: the project's snapshot, or the subproject's own file (the `subprojects` comment says where); one act may serve several.\n\nSorted by relevance; weigh the top ones first.\n\n### 1 of 3 · playbook/moments/date-near_for_goal.md · for the project House repairs\nWhen: a date of the goal is near\n\nLook at what must be ready by then.\n\n### 2 of 3 · playbook/moments/harm-now.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: something is being damaged now\n\nStop the damage first.\n\n### 3 of 3 · playbook/moments/check-missed_by_checkpoint-due.md · for the project House repairs and the subproject Garden shed [S1]\nWhen: a check was missed\n\nAsk what stood in the way.",
+   "relevance": {
+    "playbook/moments/check-missed_by_checkpoint-due.md": "3 of 3",
+    "playbook/moments/date-near_for_goal.md": "1 of 3",
+    "playbook/moments/harm-now.md": "2 of 3"
+   }
+  },
+  {
+   "requests": [
+    [
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. Read `CURRENT TURN INPUT` in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE`, and `PROJECT STATE`, and judge each chain strictly by what the input does on that specific target scope at this turn. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "owner message",
+       "text": "The roofing felt is ordered, 10 m²."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+         },
+         {
+          "fits_when": "the message says a planned step is done",
+          "key": "c0:step-reported_by_owner-message_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result), while answering `OWNER MESSAGE OF THIS TURN`. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "The roofing felt is ordered, 10 m².",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` is a reminder the leading model set for itself earlier, now fallen due: its name, then the instruction it left for this moment. It brings no new fact about the work; what it can call for is the check it was set for: whether what was due by now on a target scope happened, slipped, or needs the owner. Judge each chain strictly by that check on that specific target scope; a reminder about something outside the project calls for no chain. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "reminder fallen due",
+       "text": "Felt check\n\nSee whether the felt arrived."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a check was missed",
+          "key": "c0:check-missed_by_checkpoint-due",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "a date of the goal is near",
+          "key": "c0:date-near_for_goal",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c0:harm-now",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+         },
+         {
+          "fits_when": "a check was missed",
+          "key": "c1:check-missed_by_checkpoint-due",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+         },
+         {
+          "fits_when": "something is being damaged now",
+          "key": "c1:harm-now",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     },
+     {
+      "alongside": [
+       {
+        "kind": "reminder fallen due",
+        "text": "Felt check\n\nSee whether the felt arrived."
+       }
+      ],
+      "context": [
+       {
+        "text": "You rank chains for another model that leads the owner's project. A chain is written `` `<target scope>` (<type>[, <mode>]) · <input> · <playbook entry> ``: a part of the project (its name in backticks, as in `PROJECT TREE`), what brought the new text, and a playbook entry that guides one kind of moment; `ITEMS` lists each chain with when its entry applies. The word after a part's type, where there is one, is its mode: how the work on that part is run now. The playbook entries listed for a part with a mode were already chosen to fit that mode, so judge each chain by what the input does, as for any other part. A part written `Parent → Child` is a subproject of that parent, with its own type, mode and state, led in the same conversation; one input may call for an entry on the subproject, on the parent, or on both. `CURRENT TURN INPUT` arrived inside the run: the result of a step the leading model took, its kind naming the step (a file it read, a web search, a specialist's answer, an outside worker's result); `OTHER NEW INPUT OF THIS RUN` is what started the run. Chains already placed in this run are not listed. Judge each chain strictly by what the result brings to that specific target scope beyond what the step was taken to find: a fact, change, decision or question no one asked for. Read it in the context of `CONVERSATION HISTORY`, `LAST BOT REPLY`, `PROJECT TREE` and `PROJECT STATE`. `PROJECT STATE` holds each part's state as of the last fold; `CONVERSATION HISTORY` carries what came after it, so where they differ the conversation is newer.",
+        "title": "ROLE"
+       },
+       {
+        "text": "- `House repairs` (goal, dispatcher) — The house is dry and warm.\n- `House repairs → Garden shed` (work) — A dry shed by June.",
+        "title": "PROJECT TREE"
+       },
+       {
+        "text": "State of `House repairs` as of the last fold (2026-05-01):\nThe roof is open.",
+        "title": "PROJECT STATE"
+       }
+      ],
+      "history": [
+       {
+        "reply": "Felt.",
+        "user": "Felt or shingles?"
+       },
+       {
+        "reply": "It is due.",
+        "user": ""
+       }
+      ],
+      "input": {
+       "kind": "web search result",
+       "text": "Felt went up."
+      },
+      "open_turn": "",
+      "tables": [
+       {
+        "decision": "grade_each",
+        "grades": [
+         "Not applicable to this target scope or entry.",
+         "Background only: mentions the subject as context, with no new fact, change, decision, or question for this target scope under this entry.",
+         "Applicable secondary effect: introduces a concrete fact, change, decision, or question on this target scope that calls for this entry, while the turn's main focus lies elsewhere.",
+         "Directly applicable: this entry on this target scope is a primary focus of the turn."
+        ],
+        "items": [
+         {
+          "fits_when": "a price moved",
+          "key": "c0:price-moved_by_web-search",
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c0:quotes-to-compare",
+          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare"
+         },
+         {
+          "fits_when": "a price moved",
+          "key": "c1:price-moved_by_web-search",
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+         },
+         {
+          "fits_when": "two prices lie side by side",
+          "key": "c1:quotes-to-compare",
+          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare"
+         }
+        ],
+        "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
+        "key": "moments"
+       }
+      ]
+     }
+    ],
+    []
+   ]
+  }
+ ]
+}
