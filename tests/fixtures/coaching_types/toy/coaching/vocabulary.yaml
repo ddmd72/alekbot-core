@@ -5,6 +5,10 @@ attributes:
     key_kind: keyed_open
     fields:
       - {name: label, kind: enum, values: [new, steady, shaky]}
+      - {name: again, kind: date}
+      - {name: rested, kind: flag}
+    due_field: again
+    due_unless: rested
     page: gear.md
   - key: "toy:check_result"
     layer: process

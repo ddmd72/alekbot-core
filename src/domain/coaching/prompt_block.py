@@ -3,7 +3,8 @@
 
 The project block is part of the cached system prompt and frozen for a generation of the conversation. It holds the plan
 of the unit under way, whole: the final task and the success a lesson works towards stand in the plan's prose and in the
-lines still ahead, which the summary under the message does not show. A line of the plan carries every field the coach
+lines still ahead, of which the summary under the message shows the next one, with how it goes, and names the one after
+it. A line of the plan carries every field the coach
 wrote. The type's own sections (`extension/views.PromptSection`) follow it.
 
 **What a block holds** is said by one opaque name per part: the plan version's record id, and the state each section

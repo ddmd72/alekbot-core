@@ -13,40 +13,47 @@ the word (a reset, a reworded word or meaning, a part split off: each goes with 
 `learner_record_write.last_measure_on`); after a measure only two new fails find it again.
 
 Public interface:
-    known_words(records) -> list[DueWord]                   the words whose clock reads
-    stuck_finding(record, day) -> Optional[LeechFinding]     whether this one word keeps failing
+    known_records(records) -> list[(record, DueWord)]        the lines whose clock reads, each with its word
+    known_words(records) -> list[DueWord]                   the words alone
+    stuck_finding(record, day, clock=None) -> Optional[LeechFinding]     whether this one word keeps failing
     find_signals(records, day) -> list[CodeSignal]          every pending signal, each with its subject
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Final, List, Optional, Sequence
+from typing import Final, List, Optional, Sequence, Tuple
 
 from .learner_record_write import MEASURE_FIELD, WORD_FIELD, last_measure_on
 from .learning_signal import MAX_FACTS_PER_KIND, CodeSignal, SignalKind, in_card_order
 from .learning_signal_texts import leech_fact
 from ...project_registry import RegistryRecord
 from .word_leech import LeechFinding, leech_finding
-from .word_schedule import DueWord, clock_from_fields, out_of_rounds
+from .word_schedule import DueWord, WordClock, clock_from_fields, out_of_rounds
 
 _WORD: Final[str] = WORD_FIELD
 
 
-def known_words(records: Sequence[RegistryRecord]) -> List[DueWord]:
-    """The words of the words ledger whose clock reads, in file order; a line that does not parse is left out."""
-    known: List[DueWord] = []
+def known_records(records: Sequence[RegistryRecord]) -> List[Tuple[RegistryRecord, DueWord]]:
+    """The lines of the words ledger whose clock reads, each with its word, in file order."""
+    known: List[Tuple[RegistryRecord, DueWord]] = []
     for record in records:
         clock = clock_from_fields(record.fields) if record.fields is not None else None
         if clock is not None and record.fields is not None:
-            known.append(DueWord(record.record_id, record.fields.get(_WORD, ""), clock))
+            known.append((record, DueWord(record.record_id, record.fields.get(_WORD, ""), clock)))
     return known
 
 
-def stuck_finding(record: RegistryRecord, day: date) -> Optional[LeechFinding]:
+def known_words(records: Sequence[RegistryRecord]) -> List[DueWord]:
+    """The words of the words ledger whose clock reads, in file order; a line that does not parse is left out."""
+    return [word for _, word in known_records(records)]
+
+
+def stuck_finding(record: RegistryRecord, day: date, clock: Optional[WordClock] = None) -> Optional[LeechFinding]:
     """The leech threshold this line's word crosses on `day`, None when it crosses none, is out of rounds (parked
-    until later, dropped) or its clock does not read."""
+    until later, dropped) or its clock does not read. `clock`: the line's own, when it was read already."""
     fields = record.fields
-    clock = clock_from_fields(fields) if fields is not None else None
+    if clock is None and fields is not None:
+        clock = clock_from_fields(fields)
     if fields is None or clock is None or out_of_rounds(clock, day):
         return None
     return leech_finding(clock.added, clock.history, last_measure_on=last_measure_on(fields.get(MEASURE_FIELD, ""), day))

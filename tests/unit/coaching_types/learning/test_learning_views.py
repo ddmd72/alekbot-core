@@ -30,18 +30,19 @@ def _summary(held, kind=RunKind.CHAT):
 def test_the_chat_opens_knowing_the_stage_the_words_due_and_the_last_two_lessons():
     text = _summary(facts(STAGE, PACE, WISH, sittings=(BEFORE, YESTERDAY), words_due=7)).text
     assert "\n".join([
-        "the course now:", "- stage: learning-sentences (since 2027-02-27)", "- words due today: 7",
-        "- return pace: on since 2027-03-06",
-        "the last lessons, the latest first:",
-        '- 2027-03-07 · u1:l4 · partial · taught G01, F02, CD001 · phrases "toy one, toy two" · homework "toy task"',
-        "- 2027-03-04 · trial · done"]) in text
-    assert "how the learner wants to be taught" not in text            # the kernel's own lines hold the wishes there
+        "the last sittings, the latest first: → client/sittings/2027-03.md",
+        '  Sun 2027-03-07 · u1:l4 · partial · items G01, F02 · can dos CD001 · phrases "toy one, toy two" · '
+        'homework "toy task"',
+        "  Thu 2027-03-04 · trial · done",
+        "the course now:", "- stage: learning-sentences (since 2027-02-27)", "- return pace: on since 2027-03-06",
+        "WORDS → client/words.md · 7 due today"]) in text
+    assert text.count("toy wish one") == 1                              # the kernel's strand alone holds the wishes
 
 
 def test_a_first_day_says_what_there_is_and_no_heading_stands_empty():
     text = _summary(facts()).text
-    assert "the course now:\n- words due today: not computed" in text
-    assert "stage" not in text and "return pace" not in text and "last lessons" not in text
+    assert "WORDS → client/words.md · due today: not computed" in text and "the course now" not in text
+    assert "stage" not in text and "return pace" not in text and "last sittings" not in text
     lifted = value("val-2", "learning:return_pace", {"value": "lifted"}, DAY)
     assert "return pace" not in _summary(facts(lifted, words_due=0)).text
 
@@ -54,35 +55,36 @@ def _closed_ago(days, held=None, **more):
 
 
 def test_after_weeks_away_the_chat_is_told_when_the_last_lesson_was_and_where_it_is():
-    line = ("the last lessons: none in the last 14 days; the latest one was on 2027-02-15, and "
+    line = ("the last sittings: none in the last 14 days; the latest one was on 2027-02-15, and "
             "client/sittings/2027-02.md holds it")
     assert line in _summary(_closed_ago(21)).text and line not in _summary(_closed_ago(21), RunKind.CALL_REVIEW).text
     assert "none in the last" in _summary(_closed_ago(15)).text
 
 
 def test_a_lesson_of_the_last_two_weeks_is_never_called_missing():
-    assert "last lessons" not in _summary(_closed_ago(14)).text                 # its record alone could not be shown
+    assert "last sittings" not in _summary(_closed_ago(14)).text                # its record alone could not be shown
     listed = _summary(_closed_ago(1, facts(sittings=(YESTERDAY,)))).text
-    assert "the last lessons, the latest first:" in listed and "none in the last" not in listed
+    assert "the last sittings, the latest first:" in listed and "none in the last" not in listed
 
 
 def test_a_calls_review_gets_the_stage_the_words_due_and_the_open_wishes():
     text = _summary(facts(STAGE, PACE, WISH, OVER, sittings=(YESTERDAY,), words_due=7), RunKind.CALL_REVIEW).text
     assert text.endswith("\n".join([
         "the course now:", "- stage: learning-sentences (since 2027-02-27)", "- words due today: 7",
-        "how the learner wants to be taught:", '- wish-1: "toy wish one"']))
-    assert "wants to be taught" not in _summary(facts(OVER), RunKind.CALL_REVIEW).text
+        'HOW → client/about.md · wants to be coached: wish-1 "toy wish one"']))
+    assert "wants to be coached" not in _summary(facts(OVER), RunKind.CALL_REVIEW).text
 
 
 @pytest.mark.parametrize("kind", [RunKind.DAY_MESSAGE, RunKind.REMINDER])
 def test_the_daily_message_and_a_reminder_carry_no_section_of_the_course(kind):
     text = _summary(facts(STAGE, PACE, WISH, sittings=(YESTERDAY,), words_due=7), kind).text
     assert "words due" not in text and "lessons" not in text and "wish-1" not in text
+    assert "WORDS" not in text and "due today" not in text and "last sittings" not in text
 
 
 def test_two_full_lessons_fit_their_section_and_a_longer_text_is_cut_in_its_own_line():
     full = [lesson(DAY - timedelta(days=d), items=tuple(f"G{d}{n}" for n in range(6)), can_dos=("CD001", "CD002"),
                    phrases="toy " * 40, homework="toy " * 500) for d in (2, 1)]
     summary = _summary(facts(sittings=tuple(full), words_due=7))
-    assert "learning:last_lessons" not in summary.cut
+    assert "the last sittings" not in summary.cut
     assert summary.text.count("homework \"toy toy") == 2

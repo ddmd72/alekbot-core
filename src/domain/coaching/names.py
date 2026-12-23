@@ -147,7 +147,7 @@ COUNTERS_COLLECTION: Final[str] = "counters"                             # coach
 # newest note, a coaching call of its own the step at work follows (COACHING_PLATFORM_RFC §5.3.7 item 3).
 EXIT_DOCUMENTS: Mapping[RecordKind, str] = {RecordKind.PLAN: "_exit_plan", RecordKind.SITTING: "_exit_sitting",
                                             RecordKind.NOTE: "_last_note"}
-PROJECTION_FIELDS: Tuple[str, ...] = ("attribute", "key", "values", "anchors")
+PROJECTION_FIELDS: Tuple[str, ...] = ("attribute", "key", "values", "anchors", "due")
 ANCHORS_FIELDS: Tuple[str, ...] = ("by_step", "by_value")                # `anchors` of a projection or exit document
 ANCHOR_FIELDS: Tuple[str, ...] = ("id", "on", "at")                      # one anchor (by_step: step -> anchor)
 ANCHOR_VALUE_FIELDS: Tuple[str, ...] = ("field", "value", "id", "on", "at")   # one entry of `by_value`

@@ -50,6 +50,8 @@ attributes:
       - {name: next_check, kind: date}
       - {name: check}
       - {name: excused, kind: flag}
+    due_field: next_check
+    due_unless: excused
     page: programme.md
   # What the learner can do; the key is the can-do's id in the pack, which also holds its skill.
   - key: "learning:can_do"

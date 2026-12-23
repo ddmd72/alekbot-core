@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from src.domain.coaching.descriptor import TypeDescriptor
+from src.domain.coaching.extension.boxes import Answer
 from src.domain.coaching.extension.dues import DueKind
 from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepUse
 from src.domain.coaching.extension.views import Views
@@ -137,3 +138,40 @@ def test_a_descriptor_exports_its_boxes_by_id():
     assert CLEAN.box(toy.SESSION).held and not CLEAN.box(toy.CHECKIN).presence
     with pytest.raises(KeyError):
         TypeDescriptor.box(CLEAN, "toy:none")
+
+
+def _naming(**fields):
+    named = toy.named_descriptor()
+    box = replace(named.boxes[0], named=replace(toy.NAMED, **fields))
+    return replace(named, boxes=(box, *named.boxes[1:]))
+
+
+@pytest.mark.parametrize("fields, problem", [
+    ({"line_fields": ("arms",)}, "box toy:session: named: 'arms' is no field of a plan line"),
+    ({"pages": ("arms.md",)}, "box toy:session: named: no page 'arms.md'"),
+    ({"pages": ("arms/",)}, "box toy:session: named: no page 'arms/'"),
+    ({"answers": (Answer("toy:drill", "side", ("up",)),)},
+     "box toy:session: named: 'side' of 'toy:drill' does not take up"),
+    ({"evidence_fields": ("side", "arm")}, "box toy:session: named: 'arm' is no field of an evidence kind that answers"),
+    ({"answers": (Answer("toy:hop"),)}, "state: reads: undeclared evidence kind 'toy:hop'"),
+])
+def test_startup_refuses_named_things_the_type_does_not_declare(fields, problem):
+    assert descriptor_problems(toy.named_descriptor(), ASSETS) == ()
+    assert descriptor_problems(_naming(**fields), ASSETS) == (problem,)
+
+
+@pytest.mark.parametrize("change, problem", [
+    ({"due_field": "label"}, "attribute toy:skill_label: due: 'label' is no date of it"),
+    ({"due_field": "again", "due_unless": "again"}, "attribute toy:skill_label: due: 'again' is no flag of it"),
+    ({"due_field": ""}, "attribute toy:skill_label: due: only a value of an open key falls due, on a date of it"),
+])
+def test_startup_refuses_a_falling_due_the_attribute_does_not_hold(change, problem):
+    attributes = CLEAN.vocabulary.attributes
+    changed = tuple(replace(a, **change) if a.key == "toy:skill_label" else a for a in attributes)
+    assert descriptor_problems(_vocab(attributes=changed), ASSETS) == (problem,)
+
+
+def test_startup_refuses_an_ending_field_the_record_does_not_hold():
+    boxes = (replace(CLEAN.boxes[0], ending_field="toy ending"), *CLEAN.boxes[1:])
+    assert descriptor_problems(replace(CLEAN, boxes=boxes), ASSETS) == (
+        "box toy:session: ending field 'toy ending' is no field of its record",)

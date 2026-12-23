@@ -30,8 +30,8 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 import yaml
 
-from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
-    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone,
+from src.domain.coaching.api import (COMMON_TEXT, NEXT_LINE_FIELD, Answer, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
+    ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, Flag, Milestone, NamedThings,
     Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, parse_vocabulary)
 
@@ -181,6 +181,19 @@ def descriptor() -> TypeDescriptor:
 
 def cover_descriptor() -> TypeDescriptor:
     return replace(descriptor(), boxes=(COVER_BOX, BOXES[1]))
+
+
+# The toy whose lines name things: the sides of a drill. A drill shows its side; a swing shows it was tried, no more.
+NAMED = NamedThings(line_fields=("sides",), evidence_fields=("side",),
+                    answers=(Answer("toy:drill", "side", ("left", "right")), Answer("toy:swing", right=())),
+                    pages=("gear.md",))
+
+
+def named_descriptor() -> TypeDescriptor:
+    plans = replace(VOCABULARY.plan_fields, line_fields=VOCABULARY.plan_fields.line_fields + (
+        FieldSpec("what"), FieldSpec("sides", FieldKind.IDS)))
+    return replace(descriptor(), vocabulary=replace(VOCABULARY, plan_fields=plans),
+                   boxes=(replace(COVER_BOX, named=NAMED, ending_field="ran"), BOXES[1]))
 
 
 def _sides_page(facts: Facts, extra: PageExtra) -> str:

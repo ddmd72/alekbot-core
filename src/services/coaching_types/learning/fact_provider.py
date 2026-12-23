@@ -14,7 +14,8 @@ pack, so a run's start costs the same in the first week and in the third year.
 A course with no words file yet has no words due. A failed read raises: the kernel then says the facts were not
 computed, or keeps the day's message for a retry.
 
-`rows` is the ledger a page reads (`words`): each line's fields with its `id`, in file order.
+`rows` is the ledger a page reads (`words`): each line's fields with its `id`, in file order. The facts carry the same
+rows, so a chat's strands read the file no second time.
 
 Public interface:
     FACT_NAMES, WORDS_LEDGER
@@ -23,7 +24,7 @@ Public interface:
         .rows(programme, limit) -> rows of the words ledger
 """
 from datetime import date
-from typing import Any, Dict, Final, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Final, List, Mapping, Optional, Sequence, Tuple
 
 from ....domain.coaching.api import Facts, ProgrammeRef, TypeFacts
 from ....domain.coaching_types.learning.steps import INTAKE_COMPLETE, intake_complete
@@ -37,6 +38,10 @@ from ....ports.workspace_store_port import WorkspaceStorePort
 FACT_NAMES: Final[Tuple[str, ...]] = ("content_due", "words_due", "word_ids_due", "words_stuck", INTAKE_COMPLETE)
 
 
+def _rows(records: Sequence[RegistryRecord]) -> Tuple[Mapping[str, Any], ...]:
+    return tuple({"id": r.record_id, **(r.fields or {})} for r in records)
+
+
 class LearningFacts:
     """See the module docstring."""
 
@@ -48,17 +53,19 @@ class LearningFacts:
         self._registry_template = registry_template
 
     async def facts(self, programme: ProgrammeRef, kernel_facts: Facts, day: date) -> TypeFacts:
-        words = words_today(await self._records(programme), day)
+        records = await self._records(programme)
+        words = words_today(records, day)
         typed: Dict[str, Any] = {"content_due": words.due > 0, "words_due": words.due,
                                  "word_ids_due": words.round_ids, "words_stuck": words.stuck_ids}
         complete = intake_complete(kernel_facts)
         if complete is not None:
             typed[INTAKE_COMPLETE] = complete
-        return TypeFacts(content_due=words.due > 0, smaller=words.smaller_ids, typed=typed)
+        return TypeFacts(content_due=words.due > 0, smaller=words.smaller_ids, typed=typed,
+                         ledgers={WORDS_LEDGER: _rows(records)})
 
     async def rows(self, programme: ProgrammeRef, limit: int) -> Tuple[Mapping[str, Any], ...]:
         """The words file's lines in file order; one that does not parse has its id alone, so that a page names it."""
-        return tuple({"id": r.record_id, **(r.fields or {})} for r in await self._records(programme))[:limit]
+        return _rows(await self._records(programme))[:limit]
 
     async def _records(self, programme: ProgrammeRef) -> List[RegistryRecord]:
         """The words ledger's lines, read once; none for a project without the ledger or whose file is not there,

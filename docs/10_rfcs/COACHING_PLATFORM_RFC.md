@@ -67,7 +67,7 @@ and phrase is invented. Code paths are alekbot-core at `0483c37`.
  │ ENGINE  the day · dues · agenda · waits · the reminders gate    │
  │ SWITCHES one list, with defaults                                │
  └───────────────────────────────┬─────────────────────────────────┘
-                                 │ CoachingHooks: six host-called hooks, each injected alone
+                                 │ CoachingHooks: seven host-called hooks, each injected alone
                                  ▼
           THE HOST: project channels, clock, reminders, skills, fold, tools, voice
 ```
@@ -180,7 +180,7 @@ injected alone into the one host service that calls it (§5.7). It never imports
 | Status, break kinds, ladder, sitting rule, day plan, sitting day, client day | `src/domain/coaching/{status,breaks,ladder,sittings,day_plan,sitting_day,client_day}.py` | domain |
 | Facts, due kinds, agenda, return entry, gate decision | `src/domain/coaching/{facts,due_kinds,coaching_agenda,return_entry,gate}.py` | domain |
 | Switches (defaults, a type's overrides) | `src/domain/coaching/switches.py` (a frozen `Switches` dataclass) | domain |
-| Pages and the summary (kernel sections) | `src/domain/coaching/pages/*.py`, `summary.py` | domain |
+| Pages and the summary (kernel sections, the strands of §5.3.4) | `src/domain/coaching/pages/*.py`, `summary.py`, `strands.py`, `standing.py` | domain |
 | What the kernel puts into the project block (hook 7), and what the summary says of an older block | `src/domain/coaching/prompt_block.py`; the reads `src/services/coaching/prompt_parts.py` | domain, services |
 | The store port | `src/ports/coaching_store_port.py` (`CoachingStorePort`) | ports |
 | The Firestore store | `src/adapters/firestore_coaching_store.py` (`FirestoreCoachingStore`) | adapters |
@@ -347,6 +347,8 @@ project's `(user_id, slug)`, except the client-day methods, which take the user.
 | `commit(apply)` | one transaction: `apply(reads) -> writes` reads the projection documents it names and appends log records; the only write path of the five ops; anchors are updated in the same transaction |
 | `read_projection(attributes, keys=None)` | the current documents with their anchors; a `keyed: open` attribute's key documents only when asked; unknown keys kept |
 | `values_by_key(attribute, limit)` | the values in force of a `keyed: open` attribute, by key, to a limit: a page's read (§5.3.3), never a run's (P16d) |
+| `values_of(attribute, keys)` | the values in force of these keys of a `keyed: open` attribute, in one round: a chat's read of the open sitting's line (§5.3.4) |
+| `values_due(attribute, limit)` | the values in force of a `keyed: open` attribute that fall due (`due_field` in the vocabulary, but for those its `due_unless` flag rests), the earliest first, to a limit: a chat's read (§5.3.4), so what is overdue shows however long ago it was set |
 | `history(attribute, key=None, since=None)` | the log of one attribute, newest first (pages, `rebuild_projection`) |
 | `evidence_since(day, kinds=None, page_by=None)`, `notes_since(day)`, `plans(kind, for_)` | page reads |
 | `open_sittings()` / `sittings_since(day)` / `sitting_conditional(key, expected, change)` | sittings: equality on `status`, range on `performed_on`, a transition only from the stored state |
@@ -366,6 +368,8 @@ an in-memory fake and on the adapter against the test database (`make test-cloud
   anchor value (`anchor_values` in the vocabulary, e.g. `check_progress: no_gain`) the latest record with that value.
   They are written in the write's transaction, and a record that `supersedes` another takes its place, so a
   superseded record is never an anchor and same-day order is `at`. No run re-reads the growing log.
+- **A projection document carries `due`**, the day its value falls due (null for none), written in the same transaction:
+  `values_due` is a range and an order on that one field, which needs no composite index.
 - **One composite index:** `coaching_values` on (`attribute` asc, `on` desc, `at` desc), for `history` and
   `rebuild_projection` only, never on a run's path.
 - **Field overrides** exempt the large text fields from single-field indexing: `answer_text`, `asked_text`, `note`,
@@ -583,7 +587,7 @@ changing command, and is not searched by a grep of the project folder; the kerne
   cited makes the write `uncited_conclusion`, shown on the gate page.
 - **Type pages** come from `views` (Learning: `levels.md`, `words.md`, `can-dos.md`, `programme-items/<part>.md`, `check-<skill>.md`).
   A page that shows more than the facts hold declares it (P16d, `Page.reads`; the table is in `extension/views.py`): the values of a
-  `keyed: open` attribute, an evidence kind's last days, a part of the pack copy in force, a ledger of the type's own.
+  `keyed: open` attribute, those written in the last days, an evidence kind's last days, a part of the pack copy in force, a ledger of the type's own.
   The kernel reads them only when that page is opened, each to a bound, and a page cut at its bound says so.
 - **Verbs** are the workspace's own: `view` (a long page gives an outline with line numbers), `grep`, and
   `history <page> pattern=…` (changes grouped by attribute and key, newest first; kept because the owner asked to "see
@@ -602,17 +606,57 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
-| chat | the agenda whole (or "dues not computed"), position (phase, bound for, unit, attempt), the next line whole on every day a unit is in progress, or, with none left, that the unit's end comes next and by which text (P16h), the open sitting's section, **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first), the per-reply thread note never hidden, the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over), with-client lines (open wishes, directions, engagement), coming up, today, ids, **policies in force** (the current values of the switches the texts read, §5.5.6), "n records this version cannot show" | stage, words due today, `return_pace` when on, the last two lessons (day, line, outcome, taught, homework; with none in two weeks, the day of the last one and its page), the voice-note note when the turn is spoken |
+| chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines; engagement | words due and the words of the last two lessons, in the event (the practice box's `compose`, P16e), so no section repeats them |
-| call review | status; today's sittings | stage, words due, open teaching wishes (the call's task comes from the kept file; rendered from P16e) |
+| call review | status; today's sittings; the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
 
 Each type section has a byte budget declared in `views`; the kernel cuts a type section that exceeds it, says so in one
 line and logs it.
 
+**The strands** (`strands.py`) say how the programme goes, where the lines around them say where it stands: numbers,
+which way they move and what is stuck, as facts that hint at the next move and never as tasks, each with the page that
+holds more. The kernel's stand in this order, and a type gets all of them by its declarations alone:
+
+| Strand | What it says | Whose |
+|---|---|---|
+| programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
+| the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), what its record holds; with none in two weeks, the day of the last one and its page | kernel |
+| the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
+| life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
+| how | how the client wants to be coached; their engagement | kernel |
+
+**With a sitting open** only what touches its line stands: the line whole, how each thing it names was answered today or
+before, the type's sections that ask to stand there, and how the client wants to be coached. A type's section
+(`SummarySection`, §5.5.5) says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
+placed among the kernel's strands and can take the place of none.
+
+**What a line names** is the type's declaration on the box that makes sittings (`named`: `NamedThings`): the fields of
+a plan line that hold ids, the evidence that answers one and what counts as a success, the pages where an id is looked
+up. A type that declares none gets every strand, with no word on what was answered. **The latest answer decides** how a
+thing stands, right or missed; an evidence kind with no rule of success says "answered" and no more; what a sitting's
+record names and no evidence shows is said to be answered with its result not read, never to be right.
+
+**A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
+moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
+of a version share tell neither: such a sitting is told by the words alone, and no line is called passed over that may be
+the one done. In a unit
+longer than the look-back, what was done before it was not read, so no line is called passed over there. (The rule that
+closes a sitting, §5.5.5, still counts the earlier sittings of the same id and version alone.)
+
+**What a chat reads for them, beside the facts** (`Facts.standing`; no other run's start reads it): the sittings of the
+running unit back to its first plan, at most the 140 days of the look-back (§5.4.2), in the one sittings query; the
+unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
+kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
+declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
+stands on (`line_keys`) is of those keys instead: nothing due on the line is lost to the limit. So the cost grows with the unit, never with the course. These reads run at the same time as the
+type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
+fails alone: "not computed" stands in its place and the rest of the summary is whole.
+
 **As built: what stands in the cached prompt instead, and how the summary keeps it true.** The unit's plan in force is
 whole in the project block (hook 7, §5.7), for any type: its unit and version, its page, its prose, every line with
-every field, and where the ids are explained (the type's words). The block is frozen for a generation, so a plan version,
+every field, and where the ids are explained (the type's words). The strands still give the next line whole and name the
+one after it: which line is next moves within a generation, and the block does not say it. The block is frozen for a generation, so a plan version,
 another unit or a type's section that came later is told by the summary, in every run kind: its last lines name what is
 in force and its page, or say that the unit whose plan the block holds has ended. These lines come on top of the summary's bound, only
 between the change and the next fold. A block that holds what the records hold gets none.
@@ -770,7 +814,8 @@ progress section or any stored shape (§14 item 7).
 `EngineReader.facts(programme, day, run_kind)` (`src/services/coaching/engine_reader.py`) builds one frozen `Facts`:
 the projection's current values and their anchors (§5.2.5); `latest_evidence` per evidence kind (so a call that
 arrives after a check concluded "not shown" puts that check back, F9); the sitting records within the look-back, and
-those of the last 14 days again as `recent_sittings`, which the summary's reader gives too (P16d); the
+those of the last 14 days again as `recent_sittings`, which the summary's reader gives too (P16d; for a chat it adds
+`standing`, where the unit stands, §5.3.4); the
 spans with their break kinds; the engine's marks; the inbound contact days within the look-back (§5.4.5); then the
 **type facts** from the type's provider under its contract (§5.5.8). The kernel side is closed: a new kind of kernel
 read is a kernel change; a type's computed fact is declared in its vocabulary and needs none. A read that fails yields
@@ -948,15 +993,16 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 #### 5.5.5 `boxes` (4) and `views` (5)
 
 `Box(id, texts, held, slice, evidence_kinds, makes_sittings, activity, presence, origins, closers, record_fields, rule,
-compose)`; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
+compose, named)`; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
 values of a sitting's `closed_by`, beside the kernel's (`day_end`, `pause`). The sitting rule:
 `opens_on` (the openers the type's services raise, each with its origin), `judge(view) -> Verdict(outcome, record,
 flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2, and `takes(line_fields, evidence)
 -> bool`, whether a closed sitting's line keeps an evidence from a later sitting of the day (by default everything;
 Learning's: what names an id of the line, or none). `compose(facts, row) -> lines` writes
-the content of the practice rows (the ladder's "smaller" and a span's practice included).
+the content of the practice rows (the ladder's "smaller" and a span's practice included); `named` says what a plan line
+of the box names and which evidence answers it (§5.3.4, "What a line names").
 
-`Views`: page renderers under `client/` (`render(facts, extra)`, `extra` what the page declares it `reads`, §5.3.3), the summary's type sections with their byte budgets, `page_by` (the field gate
+`Views`: page renderers under `client/` (`render(facts, extra)`, `extra` what the page declares it `reads`, §5.3.3), the summary's type sections with their byte budgets and where each stands (§5.3.4), `state` (what they read in a chat beside the facts, by the same rules as a page's reads), `page_by` (the field gate
 pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
 hook 6 (Learning: the voice call config).
 
@@ -1014,7 +1060,8 @@ built by `services(deps)` in composition with the host ports it needs):
   P16d: the services are one object for every programme): the fact provider. **Contract:** called once per run by the fixed reader,
   after the kernel's facts and before any due kind or the day plan; inputs only the kernel's facts and the type's own
   ledgers through its own port; outputs `content_due` (flag), `smaller` (item ids for the ladder), `typed` (only the
-  names declared in the vocabulary, each of its declared type); pure for the same inputs and day; a failure renders
+  names declared in the vocabulary, each of its declared type), `ledgers` (the ledgers it read whole for them, so a chat
+  reads none twice); pure for the same inputs and day; a failure renders
   "dues not computed"; startup and a runtime check refuse an undeclared name. The kernel reads only `content_due` and
   `smaller`;
 - `ledger_names`, `ledger(programme, name, limit)`: the type's own ledgers a page may read (P16d);
@@ -1061,7 +1108,7 @@ subscribes to known attributes.
 | `…/steps.py` | `learning:early_check` (EC, maps to `not_counted`), `learning:skill_check` (S9, concluding the current and the next half-level's can-dos), `learning:level_check` (LC, `not_counted`), `learning:level_change` (D10, four routes; a cell met by `learning.cell_met_share`), `learning:homework_load` (a sub-step of `unit_plan`); milestones `learning:next_level` (a full level certified: the programme plan) and `learning:re_aim` (a half-level change of one skill: the unit plan); one checker input for these and the kernel's four (goals, events, situations, span, rhythm, availability, agreed dates, time outside, levels, labels, can-dos); client waits (`intake`, `learning:sample`) and (`learning:level_change`, `learning:call_result`); each step's skill and exit write, the checklists of `start` and `intake` (§5.3.7) | new |
 | `…/dues.py` | EC due (placement + 14 days, time exit + 28), skill check (40 h `conv`, 12-week cap), level check, level change pending, homework load (PP-30); the leech card; `return_sign` (an item not yet due at the return failed since the mark) | new; the leech from `word_leech.py`, `learning_signal_finders.py` |
 | `…/boxes.py` | the three boxes; the lesson's record (`items`, `can_dos`, `words`, `phrases`, `homework`, `ran`, `next_line`) and its closers `sheet` and `tutor`; the lesson box's rule (start slip; phrase add and sheet as fallback openers, origin `fallback`; the call review as an opener with origin `learning:sent_call` when a call is the day's lesson; line ran yes · cut short · unknown → `done` · `partial` · `unknown`, with the floor: a tutor's yes counts only if every item of the line has evidence from the sitting; closed at the day's end; `advance` takes the line the record names, else the next); the sent-call box (activity yes, presence no); the daily practice box (activity yes, presence no; `compose` over words due, PP-8's practice, the ladder's "smaller" = 15 most overdue) | new; the three-phrase shape from `lang-lesson` |
-| `…/views.py`, `pages.py`, `word_lists.py`, `practice.py` | pages `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md` (P20), `can-dos.md`; summary sections; the learner's three lists; the daily practice's content; the call config feed; the phrase sheet | `phrase_sheet.py`, `tutor_call_block.py` |
+| `…/views.py`, `strands.py`, `pages.py`, `word_lists.py`, `practice.py` | pages `levels.md`, `words.md`, `programme-items/<part>.md`, `check-<skill>.md` (P20), `can-dos.md`; summary sections; the learner's three lists; the daily practice's content; the call config feed; the phrase sheet | `phrase_sheet.py`, `tutor_call_block.py` |
 | `…/pack.py`, `pack_parse.py`, `pack_use.py` | `parse(files)` of `packs/<code>/` (§5.6.4), `select(facts)` by `learning:language`, `part_for` (the current and next half-level per skill, the `uk_ru` layer by `learning:first_language`), the copy diff (`assumed` labels) | `course_pack.py`, the parse part of `course_map.py` |
 | `…/item_clock.py` | the clock's rule as one table: the ladder of `word_schedule.py` (`STEP_DAYS` 1, 4, 10, 25, 60, 150) with the corrected-phrase hold, as functions (P16e: no `ItemClock` protocol while the ladder is the one implementation); beside it `…/ledger_rules.py` (from P5b2): the words line's fields, code fields, a new line's values and the clock check, named by `template.yaml`'s `rules: words` and resolved by the template loader (§6.2 row 11) | `word_schedule.py`, `project_template.py`'s WORDS rows |
 | `…/learner_record_write.py`, `…/topic_map.py` | the words ledger's pure rules (code-owned fields, word origin, the lesson cap) and the topic blocks | the same files (moved in P6, after P5b1's and P5b2's cuts) |
@@ -1869,7 +1916,7 @@ each here: listed and justified, or removed (ruling 25).
 |---|---|---|
 | the day tick on the existing clock job (CK §10.2) | a new job `alek-bot-dev-coaching-day` | the old name is Learning's and deploy never deletes; a rename would leave the old job firing |
 | the hooks contract inside the kernel package | `src/domain/coaching_hooks.py`, outside it | host files must not import the kernel package; wall rule 6 |
-| one bundle of seven hooks | six host-called hooks, each injected alone; the day tasks registered in composition | interface segregation; the cap (AR F14, F18) |
+| one bundle of seven hooks | seven host-called hooks (the seventh, `prompt_parts`, came later), each injected alone; the day tasks registered in composition | interface segregation; the cap (AR F14, F18) |
 | the run-start hook answers the summary and cards | also the return gap and the run's handlers; the declarations come from `project_tools` once per generation | Smart has no other path for a type's tools; the prefix is frozen per generation (ruling 23) |
 | nine extension points | eight: `texts` folded into `steps` and `boxes` | its content was resource ids those points already carry (ruling 20) |
 | switches with text substitution (CK §7, §8.7) | policy overrides as a Python mapping; texts name the policy, the summary carries its value | ruling 20 |

@@ -1,10 +1,13 @@
 """What a type's page reads beside the facts (COACHING_PLATFORM_RFC §5.3.3, §5.5.5; the table is
 `domain/coaching/extension/views.py`'s): its declared reads, run only when that page is opened, each with its bound.
-No run's start comes here: hook 1 builds the facts and never a page.
+Hook 1 builds no page.
 
 A page that declares nothing reads nothing. A limited read asks one more than it may give, so what is left out is
 known without counting it. The page's evidence kinds share one query, at the longest of their windows and never
 before the programme's first day, and each kind keeps its own window. A failed read raises, as every read of a page.
+
+What a chat's summary needs of the type (`strands.state_reads`) is read by the same rules at the run's start
+(`ProgrammeReader`), but all at once, since the client waits for it, and each read fails alone (`read_state`).
 
 **One call may open many pages** (a search of a folder). What its pages share is read once: they are given one `Once`,
 which keeps each read's answer until the call ends; a page opened alone has a `Once` of its own. Nothing is kept from
@@ -12,18 +15,21 @@ one call to the next, so a page always shows what is stored now.
 
 Public interface:
     Once()                                       `await once(name, read)`: the answer of `read`, asked for once
-    read_page_extra(store, services, programme, reads, facts, start_on, once) -> PageExtra
+    read_page_extra(store, services, programme, reads, facts, start_on, once) -> PageExtra       raises
+    read_state(store, services, programme, reads, facts, start_on) -> PageExtra                  a failed read: `unread`
 """
+import asyncio
 from datetime import date, timedelta
 from functools import partial
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple, TypeVar
 
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
-from ...domain.coaching.extension.views import PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
+from ...domain.coaching.extension.views import DUE_READ_LIMIT, PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import FRAME
 from ...domain.coaching.records import EvidenceRecord, ValueRecord
 from ...ports.coaching_store_port import CoachingStorePort
+from ...utils.logger import logger
 from .pack_reads import read_copy, read_parts
 
 T = TypeVar("T")
@@ -48,11 +54,18 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     values: Dict[str, Tuple[ValueRecord, ...]] = {}
     ledgers: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
     cut: List[str] = []
-    for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE):
+    for read in (r for r in reads if r.keys is not None):       # a line's own: it cannot be cut
+        values[read.name] = (await store.values_of(programme.user_id, programme.slug, read.name, read.keys or ())).records
+    for name in (r.name for r in reads if r.source is PageSource.ATTRIBUTE and r.keys is None):
         found = await once(("values", name), partial(
             store.values_by_key, programme.user_id, programme.slug, name, PAGE_READ_LIMIT + 1))
         values[name] = found.records[:PAGE_READ_LIMIT]
         if len(found.records) + found.skipped > PAGE_READ_LIMIT:
+            cut.append(name)
+    for name in (r.name for r in reads if r.source is PageSource.DUE_VALUES):
+        due = await store.values_due(programme.user_id, programme.slug, name, DUE_READ_LIMIT + 1)
+        values[name] = due.records[:DUE_READ_LIMIT]
+        if len(due.records) + due.skipped > DUE_READ_LIMIT:
             cut.append(name)
     for name in (r.name for r in reads if r.source is PageSource.LEDGER):
         if services is None:            # startup refuses such a type (`validation.page_ledgers`)
@@ -66,6 +79,29 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut),
                      evidence=await _evidence(store, programme, windows, facts.day, start_on) if windows else {},
                      parts=await _parts(store, programme, parts, facts, once) if parts else {})
+
+
+async def read_state(store: CoachingStorePort, services: Optional[TypeServices], programme: ProgrammeRef,
+                     reads: Tuple[PageRead, ...], facts: Facts, start_on: date) -> PageExtra:
+    """The reads of a chat's strands, at once; the evidence kinds share one query, so they fail together."""
+    evidence = tuple(r for r in reads if r.source is PageSource.EVIDENCE)
+    groups = [*([evidence] if evidence else []), *((r,) for r in reads if r.source is not PageSource.EVIDENCE)]
+
+    async def alone(group: Tuple[PageRead, ...]) -> PageExtra:
+        try:
+            return await read_page_extra(store, services, programme, group, facts, start_on, Once())
+        except Exception as e:      # its strand says so; the others, and the rest of the summary, still show
+            names = tuple(r.name for r in group)
+            logger.error("[CoachingRead] %s:%s %s not read: %s: %s", programme.user_id[:8], programme.slug,
+                         ", ".join(names), type(e).__name__, e, exc_info=True)
+            return PageExtra(unread=names)
+
+    found = await asyncio.gather(*(alone(group) for group in groups))
+    return PageExtra(values={k: v for e in found for k, v in e.values.items()},
+                     evidence={k: v for e in found for k, v in e.evidence.items()},
+                     parts={k: v for e in found for k, v in e.parts.items()},
+                     ledgers={k: v for e in found for k, v in e.ledgers.items()},
+                     cut=tuple(n for e in found for n in e.cut), unread=tuple(n for e in found for n in e.unread))
 
 
 async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: Mapping[str, int], day: date,

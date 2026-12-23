@@ -2,7 +2,8 @@
 
 `descriptor_problems` returns every problem it finds, each a line naming the piece; composition refuses to start on
 any (the pattern of `load_project_packages`). The checks, in the RFC's order:
-- every attribute's page exists (a kernel page or one of the type's views);
+- every attribute's page exists (a kernel page or one of the type's views), and the date its values fall due on is a
+  date of it;
 - every `ends_with` names a known attribute or kind;
 - every step's and box's text exists, and every step's skill is in the catalog for the type (or `common`);
 - every checklist item names a declared attribute (and a key it has), evidence kind (and, where the kind has the
@@ -50,6 +51,7 @@ from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK
                     PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser,
                     Modality, RecordKind)
 from .prompt_block import UNIT_PLAN_PART
+from .strands import state_reads
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
@@ -78,6 +80,17 @@ def _key_problem(attribute: Attribute, key: Optional[str]) -> Optional[str]:
     return f"{attribute.key} takes no key ({key!r})"
 
 
+def _due_problems(a: Attribute) -> List[str]:
+    """What an attribute's falling due (`Attribute.due_field`, `due_unless`) names that it cannot be read by."""
+    kinds = {f.name: f.kind for f in a.fields}
+    asked = [(a.due_field, FieldKind.DATE), (a.due_unless, FieldKind.FLAG)]
+    problems = [f"attribute {a.key}: due: {name!r} is no {kind.value} of it" for name, kind in asked
+                if name and kinds.get(name) is not kind]
+    if (a.due_field and a.key_kind is not KeyKind.KEYED_OPEN) or (a.due_unless and not a.due_field):
+        problems.append(f"attribute {a.key}: due: only a value of an open key falls due, on a date of it")
+    return problems
+
+
 def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
     if item.kind is ChecklistKind.ATTRIBUTE:
@@ -100,14 +113,48 @@ def _fits(part: str, shapes: Tuple[str, ...]) -> bool:
     return any(re.fullmatch(pattern, part) for pattern in patterns)
 
 
+def _reads(d: TypeDescriptor) -> Tuple[Tuple[str, Tuple[PageRead, ...]], ...]:
+    """What the type's views read beside the facts, by who asks: each page, and the chat's strands."""
+    return *((f"page {p.name}", p.reads) for p in d.views.pages), ("state", state_reads(d))
+
+
+def _named_problems(d: TypeDescriptor) -> List[str]:
+    """What a box's named things (`boxes.NamedThings`) and its ending field name that the type does not declare; the
+    evidence kinds that answer one are checked with the reads."""
+    v, problems = d.vocabulary, []
+    for box in d.boxes:
+        if box.ending_field and box.ending_field not in {f.name for f in box.record_fields}:
+            problems.append(f"box {box.id}: ending field {box.ending_field!r} is no field of its record")
+        problems += [f"box {box.id}: named: {name!r} is no field of a plan line" for name in box.named.line_fields
+                     if name not in {f.name for f in v.plan_fields.line_fields}]
+        kinds = [v.evidence_kind(a.kind) for a in box.named.answers]
+        shown = {f.name for kind in kinds if kind is not None for f in kind.fields}
+        problems += [f"box {box.id}: named: {name!r} is no field of an evidence kind that answers"
+                     for name in box.named.evidence_fields if name not in shown and None not in kinds]
+        for answer in box.named.answers:
+            found = v.evidence_kind(answer.kind)
+            spec = next((f for f in found.fields if f.name == answer.field), None) if found is not None else None
+            if found is not None and answer.right and (spec is None or set(answer.right) - set(spec.values)):
+                problems.append(f"box {box.id}: named: {answer.field!r} of {answer.kind!r} does not take "
+                                f"{', '.join(answer.right)}")
+        problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
+                     if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
+    return problems
+
+
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
+    if read.keys is not None or (read.line_keys is not None and read.source is not PageSource.DUE_VALUES):
+        return f"{read.name!r}: the keys of a line are for a read of what falls due, and made by the kernel"
     if read.source is PageSource.EVIDENCE:
         if v.evidence_kind(read.name) is None:
             return f"undeclared evidence kind {read.name!r}"
         return None if 0 < read.days <= LOOKBACK_DAYS else f"{read.name!r}: a window of 1 to {LOOKBACK_DAYS} days"
     if read.days:
         return f"{read.name!r}: a window of days is for evidence alone"
+    if read.source is PageSource.DUE_VALUES:
+        due = any(a.key == read.name and a.due_field for a in _attributes(v))
+        return None if due else f"{read.name!r} declares no date its values fall due on"
     if read.source is PageSource.ATTRIBUTE:
         keyed = any(a.key == read.name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v))
         return None if keyed else f"{read.name!r} is no attribute of open keys (the facts hold every other)"
@@ -191,6 +238,7 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     for a in v.attributes:
         if a.page not in pages:
             say(f"attribute {a.key}: page {a.page!r} does not exist")
+        found.extend(_due_problems(a))
     for kind in d.dues.due_kinds:
         if kind.ends_with not in attributes | evidence | _RECORD_KINDS:
             say(f"due kind {kind.id}: ends_with {kind.ends_with!r} is no known attribute or kind")
@@ -257,13 +305,15 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
                 say(f"evidence kind {e.id}: unknown modality {modality!r}")
         for problem in _sources_by_problems(e):
             say(f"evidence kind {e.id}: {problem}")
-    for page in d.views.pages:
-        for read in page.reads:
+    for where, reads in _reads(d):
+        for read in reads:
             problem = _page_read_problem(read, d)
             if problem:
-                say(f"page {page.name}: reads: {problem}")
-        for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in page.reads)):
-            say(f"page {page.name}: reads: {name!r} is read twice")
+                say(f"{where}: reads: {problem}")
+        for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in reads)):
+            say(f"{where}: reads: {name!r} is read twice")
+    for problem in _named_problems(d):
+        say(problem)
     for problem in _prompt_problems(d):
         say(f"prompt: {problem}")
     for wait in s.client_waits:
@@ -300,8 +350,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
 
 
 def page_ledgers(d: TypeDescriptor) -> Tuple[str, ...]:
-    """The type's own ledgers its pages read, which its services must name."""
-    return tuple(sorted({r.name for p in d.views.pages for r in p.reads if r.source is PageSource.LEDGER}))
+    """The type's own ledgers its pages and its chat's strands read, which its services must name."""
+    return tuple(sorted({r.name for _, reads in _reads(d) for r in reads if r.source is PageSource.LEDGER}))
 
 
 def services_problems(d: TypeDescriptor, services: TypeServices) -> Tuple[str, ...]:

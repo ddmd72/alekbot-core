@@ -147,6 +147,8 @@ class Attribute:
     source: str = "store"                              # the store, or a named type ledger
     id_prefix: str = ""                                # a list attribute's entry ids
     part_fields: Tuple[Tuple[str, Tuple[FieldSpec, ...]], ...] = ()   # a part's own fields, else `fields`
+    due_field: str = ""                                # keyed_open: the date a value is due again, kept for a query
+    due_unless: str = ""                               # keyed_open: the flag that takes a value out of what falls due
 
     def fields_for(self, part: Optional[str] = None) -> Tuple[FieldSpec, ...]:
         """The typed fields of a value of this attribute, or of one of its parts."""

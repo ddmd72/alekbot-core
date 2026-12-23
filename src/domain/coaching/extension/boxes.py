@@ -17,6 +17,13 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
   pointer moves at all, and where it may move to, is `sittings.py`'s (its table);
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
 
+**What a line works on** (`named`, of the box that makes sittings). A line may name things by id, as an exercise or an
+item of a list; `NamedThings` says which fields hold them and what answers one, so that the kernel can say of a line
+what was answered and what still lacks an answer (`strands.py`). Nothing is asked of a type that declares none.
+
+**How a sitting ended** is its outcome and its closer, the kernel's. A type whose record keeps what the closer said of
+it names that field `ending_field`, so that a summary does not say one thing twice; the pages of the sittings show it.
+
 **The view** (`SittingView`) is everything the rule sees, built by code, so a rule reads nothing itself: the box, the
 origin and the client day; the line the sitting runs with its fields and the ids of its plan's lines, in order; the
 evidence that belongs to the sitting; what the closing call reported and what the record holds so far, the report
@@ -96,6 +103,33 @@ class SittingRule:
     takes: Callable[[Mapping[str, Any], SittingEvidence], bool] = _everything
 
 
+@dataclass(frozen=True)
+class Answer:
+    """An evidence kind that answers a named thing; `right`: the values of `field` that are a success (empty: none is).
+    None: the kind has no rule of success (a score alone, say), so a record shows that the thing was answered and never
+    how well."""
+
+    kind: str
+    field: str = ""
+    right: Optional[Tuple[str, ...]] = None
+
+    def success(self, fields: Mapping[str, Any]) -> Optional[bool]:
+        """Whether the record is a success; None when the kind has no rule."""
+        return None if self.right is None else fields.get(self.field) in self.right
+
+
+@dataclass(frozen=True)
+class NamedThings:
+    """The things a line names (module docstring): the fields of a plan line, and of a sitting's record, that hold their
+    ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
+    is looked up in."""
+
+    line_fields: Tuple[str, ...] = ()
+    evidence_fields: Tuple[str, ...] = ()
+    answers: Tuple[Answer, ...] = ()
+    pages: Tuple[str, ...] = ()
+
+
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     return ()
 
@@ -114,4 +148,6 @@ class Box:
     closers: Tuple[str, ...] = ()
     rule: Optional[SittingRule] = None
     record_fields: Tuple[FieldSpec, ...] = ()
+    ending_field: str = ""                      # the record field that says how the sitting ended (module docstring)
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing
+    named: NamedThings = NamedThings()
