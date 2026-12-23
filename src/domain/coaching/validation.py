@@ -21,6 +21,9 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
   the block, declared once, with one line on what it is for;
 - every named predicate has a function;
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
+- a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
+  of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
+  lines name things in, and no record field the rule brings itself;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
   are the kernel's two, and it is chosen by attributes that keep one document each;
 - no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
@@ -40,6 +43,7 @@ from dataclasses import dataclass
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
+from .extension.boxes import Box
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.views import PageRead, PageSource
@@ -134,12 +138,31 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
         for answer in box.named.answers:
             found = v.evidence_kind(answer.kind)
             spec = next((f for f in found.fields if f.name == answer.field), None) if found is not None else None
+            if found is not None and answer.kind not in box.evidence_kinds:
+                problems.append(f"box {box.id}: named: {answer.kind!r} answers and the box takes no such evidence")
             if found is not None and answer.right and (spec is None or set(answer.right) - set(spec.values)):
                 problems.append(f"box {box.id}: named: {answer.field!r} of {answer.kind!r} does not take "
                                 f"{', '.join(answer.right)}")
         problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
                      if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
+        problems += _line_rule_problems(box)
     return problems
+
+
+def _line_rule_problems(box: Box) -> Iterable[str]:
+    """What a box under the kernel's rule of a line declares that the rule cannot go by."""
+    declared = box.rule.by_line if box.rule is not None else None
+    if declared is None:
+        return
+    for closer in declared.run_by:
+        if closer not in box.closers:
+            yield f"box {box.id}: line rule: {closer!r} is no closer of the box"
+    fields = tuple(f.name for f in box.record_fields)
+    for name in declared.nameless.things:
+        if name not in fields:
+            yield f"box {box.id}: line rule: {name!r} is no field a line names things in"
+    for name in _repeated(fields):
+        yield f"box {box.id}: record field {name!r} is the line rule's own"
 
 
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:

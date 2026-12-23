@@ -18,8 +18,15 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
 
 **What a line works on** (`named`, of the box that makes sittings). A line may name things by id, as an exercise or an
-item of a list; `NamedThings` says which fields hold them and what answers one, so that the kernel can say of a line
-what was answered and what still lacks an answer (`strands.py`). Nothing is asked of a type that declares none.
+item of a list; `NamedThings` says which fields hold them, what answers one and which page explains one. From this one
+declaration the kernel says of a line what was answered and what still lacks an answer (`strands.py`), closes a sitting
+of it (`line_rule.py`), and tells the coach where an id is looked up, under a message (`pages`) and beside the unit's
+plan in the project block (`where`). Nothing is asked of a type that declares none.
+
+**The kernel's rule of a line** (`LineRule`, built into a box by `line_rule.with_line_rule`). When a sitting may end as
+done is the same question for every type whose lines name things, so a type declares and the kernel decides: the
+openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
+nothing (`NamelessLine`). A type with a rule of its own gives `rule` whole instead, and its `by_line` is None.
 
 **How a sitting ended** is its outcome and its closer, the kernel's. A type whose record keeps what the closer said of
 it names that field `ending_field`, so that a summary does not say one thing twice; the pages of the sittings show it.
@@ -95,12 +102,37 @@ def _everything(line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bo
     return True
 
 
+def _any_evidence(view: SittingView) -> bool:
+    return bool(view.evidence)
+
+
+@dataclass(frozen=True)
+class NamelessLine:
+    """What counts for a line that names nothing, the trial included. `things`: what every such line works on unless it
+    names others, by the field a line would name them in. With none, `worked` says whether the sitting holds work on the
+    line: any evidence of it, unless the type says otherwise."""
+
+    things: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    worked: Callable[[SittingView], bool] = _any_evidence
+
+
+@dataclass(frozen=True)
+class LineRule:
+    """What a type declares of the kernel's rule of a line (module docstring); `run_by`: those of the box's closers by
+    which the coach says that the line was run, whatever else the closing call says."""
+
+    opens_on: Tuple[Opener, ...]
+    run_by: Tuple[str, ...] = ()
+    nameless: NamelessLine = NamelessLine()
+
+
 @dataclass(frozen=True)
 class SittingRule:
     opens_on: Tuple[Opener, ...]
     judge: Callable[[SittingView], Verdict]
     advance: Callable[[SittingView, Verdict], Optional[str]]
     takes: Callable[[Mapping[str, Any], SittingEvidence], bool] = _everything
+    by_line: Optional[LineRule] = None                          # what the kernel built it from; None: the type's own
 
 
 @dataclass(frozen=True)
@@ -118,16 +150,44 @@ class Answer:
         return None if self.right is None else fields.get(self.field) in self.right
 
 
+def listed(value: Any) -> Tuple[str, ...]:
+    """The ids of a field: of a list, or the one a text is."""
+    return (value,) if isinstance(value, str) and value else tuple(map(str, value or ()))
+
+
 @dataclass(frozen=True)
 class NamedThings:
     """The things a line names (module docstring): the fields of a plan line, and of a sitting's record, that hold their
     ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
-    is looked up in."""
+    is looked up in. `addresses`, for a type whose ids are of several sorts, says in words which page holds which, by
+    what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all."""
 
     line_fields: Tuple[str, ...] = ()
     evidence_fields: Tuple[str, ...] = ()
     answers: Tuple[Answer, ...] = ()
     pages: Tuple[str, ...] = ()
+    addresses: Optional[Callable[[Facts], str]] = None
+
+    def ids(self, fields: Mapping[str, Any]) -> Tuple[str, ...]:
+        """The things a line, or a sitting's record, names, each once."""
+        return tuple(dict.fromkeys(i for name in self.line_fields for i in listed(fields.get(name))))
+
+    def told(self, evidence: Mapping[str, Any]) -> Tuple[str, ...]:
+        """The things the fields of a piece of evidence name."""
+        return tuple(str(evidence[name]) for name in self.evidence_fields if evidence.get(name))
+
+    def answered(self, kind: str, evidence: Mapping[str, Any]) -> Tuple[str, ...]:
+        """The things a piece of evidence of `kind` answers: those it names, when its kind is one that answers."""
+        return self.told(evidence) if any(a.kind == kind for a in self.answers) else ()
+
+    @property
+    def look_up(self) -> str:
+        """Where an id is looked up, in a few words: the pages. "" when there are none."""
+        return ", ".join(f"client/{page}" for page in self.pages)
+
+    def where(self, facts: Facts) -> str:
+        """The same for the project block, which has room to say which page holds which sort of id."""
+        return self.addresses(facts) if self.addresses is not None else f"grep it in {self.look_up}" if self.pages else ""
 
 
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:

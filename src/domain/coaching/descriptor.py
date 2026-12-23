@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Tuple
 
-from .extension.boxes import Box
+from .extension.boxes import Box, NamedThings
 from .extension.dues import DuesSpec
 from .extension.pack import PackSpec
 from .extension.steps import StepsSpec
@@ -38,3 +38,8 @@ class TypeDescriptor:
         if found is None:
             raise KeyError(f"no box {box_id!r} in {self.package}")
         return found
+
+    @property
+    def named(self) -> NamedThings:
+        """The things the lines of its unit plans name: those of the box that makes sittings."""
+        return next((b.named for b in self.boxes if b.makes_sittings), NamedThings())

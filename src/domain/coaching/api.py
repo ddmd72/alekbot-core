@@ -10,7 +10,8 @@ may refer to.
 from .bound_programme import BoundProgramme
 from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
-from .extension.boxes import NEXT_LINE_FIELD, Answer, Box, NamedThings, Opener, SittingEvidence, SittingRule, SittingView, Verdict
+from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, LineRule, NamedThings, NamelessLine, Opener, SittingEvidence,
+                              SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, DueKind, DueLine, DuesSpec, RankedCard
 from .extension.pack import PackContent, PackRecords, PackSpec
 from .extension.services import ProgrammeRef, TypeServices
@@ -22,6 +23,7 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_plan import DayPlan, DayRow
 from .facts import RECENT_DAYS, Facts, TypeFacts
+from .line_rule import missing_things, with_line_rule
 from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, TRIAL_LINE, CheckProgress,
                     EntryStatus, Flag,
                     Outcome, Practice)
@@ -39,8 +41,8 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "MergeRule", "Milestone",
-    "NEXT_LINE_FIELD", "NamedThings", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MergeRule", "Milestone",
+    "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
@@ -48,5 +50,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "modality_refusals", "page_lines", "parse_vocabulary", "type_page",
+    "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "type_page", "with_line_rule",
 ]
