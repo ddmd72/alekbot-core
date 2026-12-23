@@ -90,7 +90,7 @@ from datetime import date, datetime
 from typing import AbstractSet, Any, Callable, Dict, Final, List, Mapping, Optional, Tuple, Union
 
 from . import coaching_tool_texts as texts
-from . import check_run, unit_end
+from . import check_run, known_marks, unit_end
 from ..code_signal import signal_value
 from .breaks import SPAN_FORM, SPAN_NEEDS, PauseSpan, overlap, parse_span, registered_break_kinds
 from .evidence_sources import modality_taken, source_taken, sources_for
@@ -157,8 +157,9 @@ class PreRead:
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
-    (`sittings`); what letting a point go is judged by (`letting`); and what the type counts a programme plan over, None when
-    it was not read (`counted`)."""
+    (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
+    it was not read (`counted`); and what a thing called known is held against, the evidence that may speak against it and
+    the log of its key, newest first, None when it was not read (`against`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -176,6 +177,7 @@ class PreRead:
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
     letting: LetGoRead = LetGoRead()
     counted: Optional[Tuple[Facts, PackRecords]] = None
+    against: Optional[Tuple[Tuple[EvidenceRecord, ...], Tuple[ValueRecord, ...]]] = None
 
 
 @dataclass(frozen=True)
@@ -545,8 +547,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                 attribute, Standing(current.standing, current.epoch, current.envelope.by),
                 Standing(kept, epoch, ctx.step)):
             text = texts.not_applied(what, rid, texts.STANDING_WEAKER)
-        elif kept != standing:
-            text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
+        else:
+            if kept != standing:
+                text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
+            text += _against(ctx, name, key, values, supersedes)
         text += texts.sittings_closed(tuple(s.envelope.id for s in closed))
         text += texts.uncited_tail(uncited) if uncited else ""
         text += _unlinked(ctx, args.get("cites"), again=not adding)
@@ -563,6 +567,21 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                             answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
     return Prepared(names, apply, exact, loose)
+
+
+def _against(ctx: WriteContext, name: str, key: Optional[str], values: Mapping[str, Any],
+             supersedes: Optional[str]) -> str:
+    """What the record holds against the thing this write calls known (`known_marks.py`); `supersedes`: the record of the
+    day that it corrects."""
+    mark = known_marks.known_mark(ctx.descriptor, name, values)
+    if mark is None:
+        return ""
+    if ctx.pre.against is None:
+        return texts.WRONG_NOT_READ
+    evidence, history = ctx.pre.against
+    judged = known_marks.last_judged(history, supersedes)
+    found = known_marks.went_wrong(ctx.descriptor, mark, key or "", evidence, judged)
+    return texts.went_wrong([(e.envelope.id, e.envelope.on.isoformat(), e.answer_text) for e in found], judged is None)
 
 
 def _plan_moved(read: LetGoRead, reads: CommitReads) -> bool:

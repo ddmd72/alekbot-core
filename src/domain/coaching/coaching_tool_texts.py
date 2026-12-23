@@ -13,8 +13,9 @@ Public interface:
 """
 from __future__ import annotations
 
-from typing import Final, Iterable, Optional, Sequence
+from typing import Final, Iterable, Optional, Sequence, Tuple
 
+from ..code_signal import cut_at_word, signal_value
 from .names import MAX_EVIDENCE_NOTE, TURN, TURN_QUOTE
 
 COACHING_TOOL: Final[str] = "coaching"
@@ -177,6 +178,23 @@ def unlinked_tail(refused: Sequence[str], unknown: Sequence[str], again: bool) -
     how = ("; once that record is written, set this again naming it, its why starting with the word correction"
            if again else "")
     return f"; one of its references points at no record: {' and '.join(why)}{how}"
+
+
+WRONG_NOT_READ: Final[str] = "; whether it went wrong since it was last judged is not known: a read failed"
+
+
+def went_wrong(records: Sequence[Tuple[str, str, str]], first: bool, shown: int = 3, words: int = 80) -> str:
+    """What the record holds against a thing just called known: (id, client day, the client's words) of each, oldest
+    first; `first`: it was never judged before. The newest `shown` are named."""
+    if not records:
+        return ""
+    named = "; ".join(f"{id} of {day}" + (f", {signal_value(cut_at_word(said, words), words)}" if said.strip() else "")
+                      for id, day, said in reversed(records[-shown:]))
+    count = "1 record says" if len(records) == 1 else f"{len(records)} records say"
+    earlier = f"; and {len(records) - shown} before them" if len(records) > shown else ""
+    return (f"; {'before this, its first judgement,' if first else 'since it was last judged'} {count} that it went wrong "
+            f"({named}{earlier}). It stands as you wrote it: where that weighs more than what went right, set it again, its why "
+            "starting with the word correction")
 
 
 def of_nothing(fields: Sequence[str]) -> str:

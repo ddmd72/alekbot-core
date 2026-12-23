@@ -1174,7 +1174,12 @@ of the box names, which evidence answers it and where an id is looked up (§5.3.
 check_keys)`, §5.3.4) and `own_ledger(id) -> bool`, which ids a type answers in a ledger of its own: a sitting's plan may
 work on them (`known`, §5.3.2), the kernel asks for no answer to them and calls none of them unanswered, and the type's
 own section says how they went. `other_names` are the fields in which evidence names something no line does; an answer that
-fills neither those nor the fields that name a line's things is written, and told that it counts toward nothing.
+fills neither those nor the fields that name a line's things is written, and told that it counts toward nothing. `known`
+(as built: a `KnownMark(attribute, values, of)`, `known_marks.py`) says by which values of an attribute of open keys the
+coach calls a thing known, and which evidence is of the thing a key names. The answer to a write of one names what went
+wrong with the thing since the key was last judged (a value that a correction replaces is no judgement), by the evidence's own rule of success: how many records, the newest
+three with their day and the client's words. It is told and never a refusal, since only the coach can weigh a wrong answer
+against a right one; a read that fails costs the telling alone. Nothing goes back further than the summary's look-back.
 
 **As built: the kernel's rule of a line** (`line_rule.py`). When a sitting may end as `done` is one question for every
 type whose lines name things, so the kernel answers it and a type only declares (`LineRule`, over the box's `named`):
@@ -1354,6 +1359,10 @@ subscribes to known attributes.
   - *An error that names neither an item nor a typical mistake* is kept and counts against nothing; the answer to its write
     says so (`other_names`: `mistake`). One that names the mistake alone is followed by it and is no miss of the item the
     mistake belongs to: the tutor leaves the item out on purpose on a point taught that evening.
+  - *Called known* (`known`, §5.5.5) is a label `known_paper` or `known_use` of one skill. Against it stand a wrong verdict and an
+    error that names the item, and an error that names a typical mistake of it, in that skill or in none named. The last is
+    no miss of the item for the lesson's line; at the label it is told, since a mistake written down without the item is
+    the one a label written from memory leaves out.
   - *Open points* rest on the pack's own `uses`: the items a can-do needs. The packs do not say what an item or a check
     task rests on, so nothing is declared for them. The day an item is checked again stands in `learning:item_label`,
     one a skill.
