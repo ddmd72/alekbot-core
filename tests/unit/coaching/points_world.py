@@ -3,13 +3,18 @@ the real write service, sitting service, reader, pages and hooks. A plan names s
 and says how its parts stand. A drill is a success, a swing a miss. Every value is invented."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
+from src.adapters.firestore_coaching_store import FirestoreCoachingStore
 from src.domain.answer_field import AnswerOutcome, FieldAnswer
+from src.domain.coaching.extension.boxes import Answer
+from src.domain.coaching.line_rule import with_line_rule
 from src.domain.coaching.open_points import OpenPoint, open_points
 from src.domain.coaching.records import SittingLine
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.store_schema import StoreSchema
 from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets
 from src.domain.coaching_hooks import RunEnd
@@ -19,7 +24,7 @@ from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.sitting_service import SittingService
 from src.services.coaching.write_service import CoachingWriteService
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import SLUG, USER
+from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER
 from tests.unit.coaching.test_coaching_sitting_plan_service import part
 from tests.unit.coaching.test_coaching_sitting_state_run import Runs
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, item
@@ -35,10 +40,25 @@ def line(what: str, *sides: str) -> Mapping[str, Any]:
     return {"what": what, "sides": list(sides)}
 
 
+def named_type(*things: str, rests: Optional[Mapping[str, Tuple[str, ...]]] = None,
+               right: Optional[Tuple[str, ...]] = None) -> Any:
+    """The toy that declares open points, over `things` in place of its two sides: a drill of any of them, or of those in
+    `right` alone, is a success."""
+    d = toy.pointed_descriptor(rests)
+    kinds = tuple(replace(k, fields=tuple(replace(f, values=things) if f.name == "side" else f for f in k.fields))
+                  for k in d.vocabulary.evidence_kinds)
+    box = d.sitting_box
+    named = replace(box.named, answers=(Answer("toy:drill", "side", right or things), Answer("toy:swing", right=())))
+    held = with_line_rule(replace(box, named=named, rule=None, record_fields=toy.BOXES[0].record_fields), toy.COVER_RULE)
+    return replace(d, vocabulary=replace(d.vocabulary, evidence_kinds=kinds), boxes=(held, d.boxes[1]))
+
+
 class PointsWorld(Runs):
     def __init__(self, kit_db: Any, descriptor: Any = None) -> None:
         super().__init__(kit_db)
         self.type = descriptor or toy.pointed_descriptor()
+        self.kit.store = self.store = FirestoreCoachingStore(self.kit.db, PROJECTS, CLIENT_DAYS, StoreSchema.of([self.type]),
+                                                             meter=self.kit.meter)
         self.registry = registry(self.type)
         self.attempts = {"u1": 1}
         self.plan: Tuple[str, str, int] = ("", "", 0)           # its id, its unit, its version

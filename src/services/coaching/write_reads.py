@@ -27,7 +27,8 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 - **the pack copies** (an `observe` of a kind that names a pack version): the `pack_copy` records, never their parts; one
   at the start and one per frame;
 - **an open point let go** (a write of `let_go`, of a type that declares open points): the projection of the non-keyed
-  attributes and every saved unit plan version, for the lines ahead and what they need (`open_points.py`);
+  attributes, every saved unit plan version with the log of `unit`, and the open sitting, for the lines ahead and what they
+  need (`open_points.py`);
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
   which is the day of what the file holds, so the same file read again finds what it already gave.
 
@@ -45,7 +46,7 @@ from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
                                       UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind, RecordKind)
-from ...domain.coaching.open_points import LetGoRead, lines_ahead, planned_things
+from ...domain.coaching.open_points import LetGoRead, lines_ahead, open_line, planned_things
 from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
@@ -187,9 +188,11 @@ class WriteReads:
     async def _letting_go(self, run: CoachingRun, d: TypeDescriptor, day: date) -> LetGoRead:
         facts, pointer = await self._facts(run, d, day)
         unit = await unit_lines(self._store, run.user_id, run.slug, facts, pointer, always=True, every=True)
+        held = (await self._store.open_sittings(run.user_id, run.slug)).records
         plan = facts.value(UNIT_PLAN_ATTR)
-        return LetGoRead(lines_ahead(d, facts, unit.plan, unit.line[0] if unit.line is not None else None),
-                         planned_things(d, unit.plans), str(plan.fields.get("plan") or "") if plan is not None else "",
+        return LetGoRead(lines_ahead(d, facts, unit.plan, unit.line[0] if unit.line is not None else None,
+                                     open_line(held[-1] if held else None, unit.plans)),
+                         planned_things(d, unit.plans, unit.units), str(plan.fields.get("plan") or "") if plan is not None else "",
                          pointer)
 
     async def _sittings(self, run: CoachingRun, args: Mapping[str, Any],

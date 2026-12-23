@@ -57,6 +57,19 @@ async def test_what_the_course_went_past_may_be_let_go_and_what_the_line_it_goes
     assert "right is still planned" in await world.let_go("right")
 
 
+async def test_the_line_an_open_practice_runs_is_ahead_in_an_older_version_too(world):
+    await world.opens("left")
+    await world.planned(HOP, REST)
+    assert "left is still planned: line u1:l1" in await world.let_go("left")
+    await world.shuts()
+    assert "letgo-1" in await world.let_go("left")
+
+
+async def test_a_thing_only_a_saved_version_names_is_not_let_go(world):
+    await world.planned(line("toy leap", "leap"), in_force=False)
+    assert "no unit plan names 'leap'" in await world.let_go("leap")
+
+
 async def test_once_the_unit_is_concluded_nothing_of_it_is_ahead(world):
     await world.ended()
     assert "letgo-1" in await world.let_go("right") and "letgo-2" in await world.let_go("under")

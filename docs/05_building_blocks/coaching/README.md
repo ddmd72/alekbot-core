@@ -84,11 +84,11 @@ stored for a moment, the client gets the answer all the same.
 
 Sittings end before everything is done, and plans change. What was planned and not reached used to live in the coach's
 memory only. Now code works it out from the records, for a type that asks for it: which things the plans named and no
-sitting settled, why each is open (never taught, never tried, or tried without success), and how many sittings have
-already passed it on. The coach sees the short form under the first message of a talk and the whole list on a page. It is a
-hint for the next plan and not a debt, so the client is never shown it and nothing is refused because of it. A thing that
-comes back a third time is the coach's to decide: do it tonight, put it into the unit's final task, or let it go with a
-reason. Code only refuses to let go of what the plan still needs. No type asks for it yet.
+sitting settled, why each is open (never taught, never tried, or tried without success), and on how many days a sitting
+passed it on. What once went well stays settled after a break; whether it held is asked another way. The coach sees the short form under the first message of a talk and the whole list on a page. It is a
+hint for the next plan and not a debt, so the client is never shown it and nothing is refused because of it. For a thing
+that comes back a third time the coach is told what is open to the next plan: a part of its own, a place in the unit's
+closing line, or letting it go with a reason. Units too long ago to be read whole are counted and not judged. Code only refuses to let go of what the plan still needs. No type asks for it yet.
 
 ## Why the boundary is where it is
 

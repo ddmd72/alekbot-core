@@ -24,7 +24,7 @@ a unit longer than the look-back (not `whole`) what was done before `since` was 
 over.
 
 Public interface:
-    PointsRead(since, plans, units, sittings, counting, checks)
+    PointsRead(since, plans, units, sittings, checks)
     Standing(...)
         .open_sitting, .held, .whole, .done, .passed_over, .after
         .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
@@ -53,14 +53,12 @@ from .sittings import SittingRead, counted, loose, toward
 class PointsRead:
     """Read for the open points of a programme: every saved version of its unit plans, by unit and version; the log of
     `unit`, oldest first, which names every version that came into force with the unit's attempt; the sittings
-    from `since` to today, oldest first, and the closed ones that no long gap put behind (`sittings.unlapsed`), the latest
-    first; and the values that hold the day a thing is checked on (`OpenPoints.checks`), None when they could not be read."""
+    from `since` to today, oldest first; and the values that hold the day a thing is checked on (`OpenPoints.checks`), None when they could not be read."""
 
     since: date
     plans: Tuple[PlanRecord, ...] = ()
     units: Tuple[ValueRecord, ...] = ()
     sittings: Tuple[SittingRecord, ...] = ()
-    counting: Tuple[SittingRecord, ...] = ()
     checks: Optional[Tuple[ValueRecord, ...]] = ()
 
 

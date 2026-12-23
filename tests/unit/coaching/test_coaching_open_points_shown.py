@@ -56,35 +56,29 @@ async def test_the_needed_ones_come_first_with_why_each_is_open(world):
         "  left: never tried, carried once, from u1:l1 of plan version 1")
 
 
-async def test_at_the_third_time_the_coach_is_told_that_it_is_his_to_decide(world):
+async def test_from_the_third_day_on_it_says_what_is_open_to_the_next_plan_as_a_fact(world):
     await world.planned(HOP, REST)
     for day in range(2):
-        await world.evening("right", days=day, missed=["right"])
-    assert "decide" not in await world.strand(1)
-    await world.evening("right", days=2, missed=["right"])
+        await world.evening("left", "right", days=day, missed=["right"])
+    assert "Open to the next plan" not in await world.strand(1)
+    await world.evening("left", "right", days=2, missed=["right"])
     text = await world.strand(2)
     assert "  right: tried without success, carried 3 times, " in text and text.endswith(
-        "  carried three times or more: right. The same plan again is unlikely to do it, so decide now: tonight, inside the "
-        "final task, or let go (add `let_go`, with the reason; not right, which a line ahead needs)")
+        "\n  carried three times or more: right · left: the same plan has not brought it. Open to the next plan are a part of "
+        "its own, taken another way; a place in the unit's closing line; or letting go, by `let_go` with the reason, though "
+        "not for right, which a line ahead needs")
 
 
-async def test_one_that_a_line_ahead_needs_is_not_offered_to_be_let_go(world):
-    await world.planned(HOP, REST)
-    for day in range(3):
-        await world.evening("left", "right", days=day)
-    text = await world.strand(2)
-    assert "carried three times or more: right · left. " in text
-    assert text.endswith("or let go (add `let_go`, with the reason; not right, which a line ahead needs)")
-
-
-async def test_one_of_an_earlier_unit_is_his_to_decide_too_though_it_is_only_counted(world):
+async def test_one_of_an_earlier_unit_is_told_too_and_one_no_plan_took_up_apart(world):
     await world.planned(HOP, REST)
     for day in range(3):
         await world.evening("left", days=day)
     await world.ended(days=2)
     await world.planned(line("toy turn", "turn"), unit="u2", days=3)
     text = await world.strand(3)
-    assert text.startswith(HEAD + "this unit none · unit u1: 4\n  carried three times or more: left · hop. ") and "\n  left:" not in text
+    assert text.startswith(
+        HEAD + "this unit none · unit u1: 4\n  carried three times or more: left: the same plan has not brought it; in the line "
+        "on three days or more and in no sitting's plan: hop. Open to the next plan") and "\n  left:" not in text
 
 
 async def test_the_points_of_earlier_units_are_a_count_but_for_what_a_line_ahead_needs(world):
@@ -120,6 +114,19 @@ async def test_inside_a_practice_only_what_its_plan_takes_up_is_shown(world):
     await world.shuts(days=1)
     await world.opens("hop", days=2)
     assert await world.strand(2) == ""
+
+
+async def test_inside_a_practice_a_thing_stands_once_and_nothing_is_said_of_the_next_plan(world):
+    await world.planned(HOP, REST)
+    for day in range(3):
+        await world.evening("left", "right", days=day, missed=["right"])
+    await world.opens("hop", "left", "right", days=3)
+    text = await world.says(3)
+    assert "\n  no answer yet: hop →" in text and "\n  right: tried without success, carried 3 times, " in text
+    assert "missed on an earlier day" not in text and "Open to the next plan" not in text
+    await world.shows("right", hit=False, days=3)
+    text = await world.says(3)
+    assert "\n  missed today: right · no answer yet: hop →" in text and "\n  right:" not in text and "\n  left: never" in text
 
 
 async def test_only_a_chat_shows_them(world):
@@ -184,7 +191,7 @@ async def test_the_clients_own_page_holds_nothing_of_them(world):
 
 
 async def test_a_failed_read_says_not_computed_and_the_rest_still_shows(world, monkeypatch):
-    await world.evening("left", "right", missed=["right"])
+    await world.evening("left", "right", missed=["right"], begun=["left"])      # `left` may have a day it is checked on
     await world.planned(HOP, REST, days=1)
     values_of = world.store.values_of
 

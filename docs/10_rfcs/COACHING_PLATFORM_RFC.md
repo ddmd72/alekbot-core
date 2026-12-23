@@ -670,7 +670,7 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | Strand | What it says | Whose |
 |---|---|---|
 | programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
-| the open points | of a type that declares them (below): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried, at most six; those of the units before as a count, but for what a line ahead needs; those carried three times named for a decision | kernel |
+| the open points | of a type that declares them (below): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried, at most six; those of the units before as a count, but for what a line ahead needs; from the third day on, what is open to the next plan; how many units were not read whole | kernel |
 | the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), how many parts of its plan were finished and what the others came to, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
@@ -682,7 +682,7 @@ under the type's own word for a sitting, the times on the client's clock; the li
 stands** (§5.3.2): the parts finished, with their marks and "no answer recorded" where there is none, those that did not
 come right, in work and not reached, in the first line when that was said and whether the last reply left it out; how
 each thing the line names or the plan works on was answered today or before; the key and the parts due in the coach's
-answer; the open points its plan works on; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
+answer; the open points its plan works on, each there alone until it is answered in this sitting; the type's sections that ask to stand there, and how the client wants to be coached. A type's section
 (`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
 placed among the kernel's strands and can take the place of none.
 
@@ -698,24 +698,31 @@ sitting sees what is still open, and why, with no need of notes: a thing never t
 an occasion, a thing tried without success gets another way. It is a hint for the next plan: the client is shown no list,
 code makes no task or card of it, and nothing is refused because of it. A type switches it on beside what its lines name
 (`NamedThings.open_points`, an `OpenPoints`); for one that does not, nothing is read, shown or stored:
-- **the point**: a thing a line works on in any version of a unit's plan that came into force, unanswered or tried
-  without success by the one reckoning (below, "What counts as answered", here over every sitting whichever line it ran),
-  and in no line still ahead. An answer from before a long gap does not count, by the rule that is there; so what was
-  settled before one stands here again, and the point says that it was not tried since;
+- **the point**: a thing a line works on in any version of a unit's plan that came into force, that nothing settled and no
+  line still ahead holds. Answers go by the one reckoning (below, "What counts as answered"), here over every sitting
+  whichever line it ran. The long gap after which the line at hand starts again takes nothing from this list: a success
+  stands through a break, and so do a miss and its count. Whether a thing held is what the return and the check days ask;
 - **the mark**: `never taught` (in no part of a sitting's plan that was begun, and never answered), `never tried`, `tried
-  without success`. A sitting that kept no plan, or closed with a part whose state was never said, cannot tell what it
-  taught: those things are never tried;
-- **how often it was carried**: the closed sittings that took it on, by their line or by a part of their plan, and ended
-  without its success, over units, since the last success, long gap or letting go. Sittings and not lines, because a sitting is
-  the occasion on which it is put off, and a revision renames and moves lines. At the third the summary says that the
-  coach decides: tonight, inside the final task, or let go, and which of them may not be let go;
-- **settled** by a success, before the plan named it too; by a place in a line ahead; by a day set for its check, when it
-  was taught (`checks`: the type's attribute that holds the day, `check_keys`: its keys for a thing); or let go, an entry
-  of `let_go` with the reason. Letting go is refused, with the line, for what a line ahead names or what such a line's
-  things rest on, and for a thing no plan names. It holds until a later sitting takes the thing on or a later version
-  names it in a line that did not name it before;
+  without success`, `missed since its last success`, `answered outside a sitting only` (such an answer does not count toward
+  a line, and "never" would be untrue). A sitting that kept no plan, or closed with a part whose state was never said,
+  cannot tell what it taught: those things are never tried;
+- **how often it was carried**: the days with a closed sitting that took it on, by its line or by a part of its plan, and
+  ended without its success, over units, since the last success or letting go. Days of sittings and not lines, because a
+  sitting is the occasion on which it is put off, and a revision renames and moves lines; two sittings of one day put it off
+  once. One that stood in the line and in no sitting's plan is told apart, since no plan has tried it. From the third day on
+  the summary states what is open to the next plan: a part of its own, a place in the unit's closing line, or letting go,
+  and which of them may not be let go. It is a fact and not an order, and it is left out of an open sitting;
+- **settled** by a success, before the plan named it too; by a place in a line ahead; by a day set for its check that has
+  not passed, when it was taught (`checks`: the type's attribute that holds the day, `check_keys`: its keys for a thing); or let
+  go, an entry of `let_go` with the reason. Letting go is refused, with the line, for what a line ahead names (an open sitting's
+  line too) or what such a line's things rest on, and for a thing no plan in force has named. It holds until a later sitting
+  takes the thing on or a later version names it in a line that did not name it before;
 - **what rests on what** (`rests_on(facts)`, optional): for a thing, all the others it uses. What a line ahead needs comes
-  first, of an earlier unit too. Without it the order is the plan's.
+  first, of an earlier unit too, and neither a letting go nor a check day hides it. Without it the order is the plan's;
+- **how far back**: the look-back of a chat, 140 days, so that the read stays bounded. An attempt at a unit that began before that was
+  not read whole, and nothing is said of its things but of what a line ahead needs: the summary counts such units in a few
+  words, and the page names each with its plan. Of a thing that such an attempt names too, the point says "no answer
+  since" the first day read, never "never taught".
 
 **A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
 moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
@@ -738,8 +745,7 @@ unit's plan versions, which the next line's read brings anyway; the evidence of 
 kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
 declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
 stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. So the cost grows with the unit, never with the course. **For a type that declares open points** the same queries reach
-further, since a point outlives its unit: the sittings go back to the look-back, the evidence that answers to the first of
-them that still counts, and the plan versions are those of every unit. The log of `unit`, which tells the versions that came into
+further, since a point outlives its unit: the sittings and the evidence that answers go back to the look-back, and the plan versions are those of every unit. The log of `unit`, which tells the versions that came into
 force, is read beside them, and the days its taught things are checked on beside the last reads: more documents, and no
 round trip more. That cost grows with the last 140 days, and by the plan versions, a few a unit, with the course. These reads run at the same time as the
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each

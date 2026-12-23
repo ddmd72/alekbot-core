@@ -214,7 +214,8 @@ def notes_page(notes: Sequence[NoteRecord], descriptor: TypeDescriptor) -> str:
 
 
 def open_points_page(points: Optional[Points], descriptor: TypeDescriptor) -> str:
-    """Every open point, whole, by unit, the one in progress first; then those let go, with the reason."""
+    """Every open point, whole, by unit, the one in progress first; then those let go, with the reason; then the units not
+    read whole, each with the page of its plan."""
     if points is None:
         return _page(OPEN_POINTS_PAGE, [texts.OPEN_POINTS_NOT_READ])
     body: List[str] = []
@@ -226,12 +227,17 @@ def open_points_page(points: Optional[Points], descriptor: TypeDescriptor) -> st
                                                points.since.isoformat()))
         months_ = dict.fromkeys(f"client/evidence/{e.envelope.on:%Y-%m}.md" for e in point.answers)
         body.extend(page_lines(point.thing, "open point", " · ".join((
-            *point_words(point), *([f"the line: {point.words}"] if point.words else []),
+            *point_words(point, points.since), *([f"the line: {point.words}"] if point.words else []),
             *([f"answers {', '.join(e.envelope.id for e in point.answers)} → {', '.join(months_)}"] if months_ else [])))))
     if points.let_go:
         body.append(texts.OPEN_POINTS_LET_GO)
         for value in points.let_go:
             body.extend(record_lines(value, descriptor))
+    if points.left_out:
+        body.append(texts.open_points_not_whole(points.since.isoformat()))
+        for left in points.left_out:
+            body.append(f"{unit_words(left.unit, left.attempt, points.running)} unit begun on {left.begun.isoformat()} → "
+                        f"client/plans/{plan_page_name(left.plan)}")
     return _page(OPEN_POINTS_PAGE, body if points.here or points.earlier else [texts.NO_OPEN_POINTS, *body])
 
 

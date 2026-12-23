@@ -21,7 +21,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 (`sitting_plan.py`); the line whole; where the sitting stands, part by part as the coach last said it, with "no answer
 recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
 names, or a part of the plan works on, was answered today or before, but for the client's own goals, situations and
-events, which no answer is of; the open points its plan works on; the key and the parts due in the coach's answer; the
+events, which no answer is of; the open points its plan works on, each there and not among the answers until it is answered in this sitting; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -75,7 +75,7 @@ from .facts import RECENT_DAYS, Facts
 from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, SITUATIONS, UNIT,
                     UNIT_RESULT,
                     EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
-from .open_points import DECIDE_AT, open_points, point_words, unit_words
+from .open_points import DECIDE_AT, OpenPoint, open_points, point_words, unit_words
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
@@ -313,34 +313,52 @@ def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: T
 # ----------------------------------------------------------------------------- the open points
 
 
+def _rows(shown: Sequence[OpenPoint], since: date, uncut: bool) -> List[str]:
+    cap = len(shown) if uncut else _POINTS_NAMED
+    return [*(f"  {p.thing}: {', '.join(point_words(p, since))}" for p in shown[:cap]),
+            f"  {len(shown) - cap} more" if len(shown) > cap else ""]
+
+
 def points(d: TypeDescriptor, facts: Facts, next_line: Optional[str], uncut: bool) -> Tuple[Strand, ...]:
-    """What was planned and not reached (`open_points.py`); with a sitting open, only what its plan works on."""
-    standing = facts.standing
-    if d.open_points is None or standing is None:
+    """What was planned and not reached (`open_points.py`), with no sitting open."""
+    if d.open_points is None or facts.standing is None:
         return ()
-    found, held = open_points(d, facts, next_line), standing.open_sitting
+    found = open_points(d, facts, next_line)
     if found is None:
         return _strand("open points", POINTS_MAX, [texts.OPEN_POINTS_UNREAD])
-    shown = [*(p for p in found.earlier if p.needed_by), *found.here]
-    if held is not None:
-        shown = [p for p in (*found.here, *found.earlier) if p.thing in (standing.touched or ())]
-        head = texts.open_points_inside(_word(d, held)) if shown else ""
-    else:
-        earlier: Dict[str, int] = {}
-        for p in found.earlier:
-            unit = unit_words(p.unit, p.attempt, found.running)
-            earlier[unit] = earlier.get(unit, 0) + 1
-        counts = [*([f"this unit {len(found.here) or texts.NONE}"] if found.running is not None else []),
-                  *(f"unit {unit}: {count}" for unit, count in earlier.items())]
-        head = texts.open_points_header(" · ".join(counts)) if found.here or found.earlier else ""
-    cap = len(shown) if uncut else _POINTS_NAMED
-    rows = [f"  {p.thing}: {', '.join(point_words(p))}" for p in shown[:cap]]
-    long = [p for p in (shown if held is not None else (*found.here, *found.earlier)) if p.carried >= DECIDE_AT]
-    things, needed = (_some([p.thing for p in chosen], _POINTS_NAMED, uncut) for chosen in (
-        long, [p for p in long if p.needed_by]))
+    if not found.here and not found.earlier and not found.left_out:
+        return ()
+    earlier: Dict[str, int] = {}
+    for p in found.earlier:
+        unit = unit_words(p.unit, p.attempt, found.running)
+        earlier[unit] = earlier.get(unit, 0) + 1
+    counts = [*([f"this unit {len(found.here) or texts.NONE}"] if found.running is not None and found.running not in (
+                  (left.unit, left.attempt) for left in found.left_out) else []),
+              *(f"unit {unit}: {count}" for unit, count in earlier.items()),
+              *([texts.open_points_left_out(len(found.left_out), found.since.isoformat())] if found.left_out else [])]
+    long = [p for p in (*found.here, *found.earlier) if p.carried >= DECIDE_AT]
+    planned, passed_by, needed = (_some([p.thing for p in chosen], _POINTS_NAMED, uncut) for chosen in (
+        [p for p in long if p.in_plan], [p for p in long if not p.in_plan], [p for p in long if p.needed_by]))
     return _strand("open points", POINTS_MAX, [
-        head, *rows, f"  {len(shown) - cap} more" if len(shown) > cap else "",
-        f"  {texts.open_points_decide(things, needed)}" if long else ""])
+        texts.open_points_header(" · ".join(counts)),
+        *_rows([*(p for p in found.earlier if p.needed_by), *found.here], found.since, uncut),
+        f"  {texts.open_points_long(planned, passed_by, needed)}" if long else ""])
+
+
+def _taken_up(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Optional[str],
+              uncut: bool) -> Tuple[Tuple[str, ...], Tuple[Strand, ...]]:
+    """The open points the open sitting's plan works on, by id, and their strand. One answered in this sitting stands
+    with its answers and not here, so nothing is said twice."""
+    standing = facts.standing
+    if d.open_points is None or standing is None:
+        return (), ()
+    found, view = open_points(d, facts, next_line), _toward(d, facts, standing, held.line)
+    if found is None:
+        return (), _strand("open points", POINTS_MAX, [texts.OPEN_POINTS_UNREAD])
+    told = d.named.here(view) if view is not None else frozenset()
+    shown = [p for p in (*found.here, *found.earlier) if p.thing in (standing.touched or ()) and p.thing not in told]
+    return tuple(p.thing for p in shown), _strand("open points", POINTS_MAX, [
+        texts.open_points_inside(_word(d, held)), *_rows(shown, found.since, uncut)]) if shown else ()
 
 
 # ----------------------------------------------------------------------------- the last sittings
@@ -531,13 +549,15 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
         fields = (standing.fields_of(held.line) if standing is not None else None) or {}
     ids = tuple(dict.fromkeys((*named.ids(fields),
                                *(_answerable(facts, held.plan.touches) if held.plan is not None else ()))))
+    open_ids, taken_up = _taken_up(d, facts, held, next_line, uncut)
+    ids = tuple(i for i in ids if i not in open_ids)
     asked = standing is not None and bool(ids and named.answers)
     first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {_line_name(held)}",
                      f"opened {clock_words(held.opened_at, zone)}", *_words(fields, uncut, named.line_fields if asked else ())])
     answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True, held.line))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
     return (*_plan(d, held, uncut, zone), Strand((first,)), *_stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),
-            *_strand("this sitting", LINE_MAX, [answers]), *points(d, facts, next_line, uncut), *_due(held, uncut))
+            *_strand("this sitting", LINE_MAX, [answers]), *taken_up, *_due(held, uncut))
 
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:

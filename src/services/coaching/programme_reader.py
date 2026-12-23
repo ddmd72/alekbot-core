@@ -19,8 +19,7 @@ one sittings query; that unit's plan versions, which the next line's read brings
 its named things need (`strands.state_reads`), each read with its own bound (`page_reads.py`), the evidence that answers
 the line at hand back to the day the line was begun. For a type that declares open points (`open_points.py`) the same
 queries reach further, and no round trip is added: the plan versions are those of every unit, with the log of `unit` read
-beside them; the sittings go back to the look-back, the evidence that answers a thing to the first sitting that still
-counts; and the values that hold the days its taught things are checked on are read beside the last ones. `recent_sittings` stays the last two weeks. No other kind of run
+beside them; the sittings and the evidence that answers a thing go back to the look-back; and the values that hold the days its taught things are checked on are read beside the last ones. `recent_sittings` stays the last two weeks. No other kind of run
 reads any of it. These reads, the type's facts and the check in force run at the same time, and a ledger the type's
 facts were made of comes with them, so a chat waits no longer than another run while the type gives its ledgers so. A
 failed read of the type's is logged and named in `standing.extra.unread`.
@@ -53,7 +52,6 @@ from ...domain.coaching.projection import DocName, ProjectionDoc
 from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.sitting_day import missed_days
-from ...domain.coaching.sittings import unlapsed
 from ...domain.coaching.standing import PointsRead, Standing
 from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
@@ -125,10 +123,9 @@ class ProgrammeReader:
             open_line = None if standing.open_sitting is None else (
                 standing.fields_of(standing.line) if standing.line is not None else None) or {}
             first = [s.performed_on for s in standing.begun[:1]]
-            if d.open_points is not None:
-                points = self._points(d, entry.switches, unit, every, wide, day)
-                first += [s.performed_on for s in points.counting[-1:]]
-                standing = replace(standing, points=points)
+            if d.open_points is not None:       # all but the days their checks fall on
+                standing = replace(standing, points=PointsRead(wide, unit.plans, unit.units, every))
+                first.append(wide)
             reads = state_reads(d, (day - min(first)).days if first else 0, open_line, standing.touched)
             ledgers = tuple(r for r in reads if r.source is PageSource.LEDGER)
             taught = taught_things(d, replace(facts, standing=standing), unit.line[0] if unit.line is not None else None)
@@ -197,13 +194,6 @@ class ProgrammeReader:
             since=since, sittings=window, unit=name, attempt=attempt, plan=unit.plan, versions=unit.versions, line=line,
             missed=missed_days(replace(facts, sittings=facts.recent_sittings), start_on, missed_from))
         return replace(standing, begun=standing.begun_in(box, facts.day, switches.return_line_only_below))
-
-    @staticmethod
-    def _points(d: TypeDescriptor, switches: Switches, unit: UnitLines, sittings: Tuple[SittingRecord, ...], since: date,
-                day: date) -> PointsRead:
-        """What the open points rest on (`open_points.py`), but for the days their checks fall on."""
-        box = d.sitting_box.id if d.sitting_box is not None else ""
-        return PointsRead(since, unit.plans, unit.units, sittings, unlapsed(sittings, box, day, switches.return_line_only_below))
 
     async def _check_days(self, programme: ProgrammeRef, d: TypeDescriptor,
                           things: Tuple[str, ...]) -> Optional[Tuple[ValueRecord, ...]]:

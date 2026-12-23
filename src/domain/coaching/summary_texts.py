@@ -152,11 +152,18 @@ def open_points_inside(word: str) -> str:
 OPEN_POINTS_UNREAD: Final[str] = "OPEN POINTS: not computed"
 
 
-def open_points_decide(things: str, needed: str) -> str:
-    """`needed`: those of them a line ahead needs, which are not let go."""
-    kept = f"; not {needed}, which a line ahead needs" if needed else ""
-    return (f"carried three times or more: {things}. The same plan again is unlikely to do it, so decide now: tonight, inside "
-            f"the final task, or let go (add `let_go`, with the reason{kept})")
+def open_points_left_out(count: int, day: str) -> str:
+    return f"not read whole, begun before {day}: {count} unit{'s' if count > 1 else ''}, told only of what a line ahead needs"
+
+
+def open_points_long(planned: str, passed_by: str, needed: str) -> str:
+    """What stands open on the third day or later: `planned` by a sitting's plan, or in the line alone (`passed_by`); and
+    the `needed` ones among them, which are not let go."""
+    found = [*([f"carried three times or more: {planned}: the same plan has not brought it"] if planned else []),
+             *([f"in the line on three days or more and in no sitting's plan: {passed_by}"] if passed_by else [])]
+    kept = f", though not for {needed}, which a line ahead needs" if needed else ""
+    return (f"{'; '.join(found)}. Open to the next plan are a part of its own, taken another way; a place in the unit's closing "
+            f"line; or letting go, by `let_go` with the reason{kept}")
 
 
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
@@ -267,10 +274,13 @@ PAGE_WHAT: Final = {
     "open-points.md": (
         "what the unit plans named and no sitting reached, for whoever plans the next one: a hint, not a debt to work off, "
         "and nothing to show the client. The mark says what it still needs: never taught, it is to be taught; never "
-        "tried, it wants an occasion; tried without success, another way. Carried is the number of sittings that took it "
-        "on and ended without its success; at the third time the coach decides: tonight, inside the final task, or let go. "
-        "A point leaves the page by a success, by a place in a line ahead, by a day set for its check once it was taught, "
-        "or let go (add let_go with its id, and why); one that a line ahead names or needs is not let go."),
+        "tried, it wants an occasion; tried without success, or missed since its last success, another way; answered "
+        "outside a sitting only, a sitting that asks it. Carried is the number of days a sitting took it on and ended "
+        "without its success; one that was in the line and never in a sitting's plan had no try yet. From the third day on "
+        "it is worth a decision: a part of its own in the next plan, a place in the unit's closing line, or letting go. A "
+        "point leaves the page by a success, by a place in a line ahead, by a coming day set for its check once it was "
+        "taught, or let go (add let_go with its id, and why); what a line ahead needs stays here through both, and what a "
+        "line ahead names or needs is not let go."),
     "sittings": "the sittings of one month.",
     "evidence": "the evidence of one month.",
     "gate": "the evidence a unit's gate judges, from the fields the gate reads; a window of the unit's attempt.",
@@ -291,7 +301,7 @@ def index_attribute(name: str, page: str, form: str) -> str:
     return f"- {name} · on {page} · {form}"
 
 
-NO_OPEN_POINTS: Final[str] = "none: every thing the unit plans named was answered, is planned ahead, or was let go."
+NO_OPEN_POINTS: Final[str] = "none: every thing the plans of the units read whole named was settled, is planned ahead, or was let go."
 OPEN_POINTS_NOT_READ: Final[str] = "not computed: what they rest on could not be read; try the page again later."
 
 
@@ -300,6 +310,10 @@ def open_points_unit(unit: str, running: bool, day: str) -> str:
 
 
 OPEN_POINTS_LET_GO: Final[str] = "## let go"
+
+
+def open_points_not_whole(day: str) -> str:
+    return f"## begun before {day}, so not read whole and told only of what a line ahead needs; each with its plan"
 
 
 def not_a_page(path: str) -> str:
