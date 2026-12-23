@@ -72,6 +72,7 @@ from .memory_inbox_setup import MemoryInbox
 from .owner_inbox_setup import OwnerInbox
 from .project_fold_setup import ProjectFold
 from .project_keepalive_setup import ProjectKeepalive
+from .tutor_call_setup import tutor_review_cutoff
 
 
 def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRepository,
@@ -218,9 +219,9 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
             store=project_keepalive.store, users=user_repo, long_turns=project_keepalive.long_turns,
             scheduler=project_keepalive.scheduler, run_ping=project_keepalive.run_ping)
     if project_store is None or workspace_store is None:
-        tasks["tutor_call_review"] = DisabledTask(
-            "tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})
+        tasks["tutor_call_review"] = DisabledTask("tutor_call_review: projects or workspace not configured", 501, {"error": "projects not configured"})
     else:
-        tasks["tutor_call_review"] = TutorCallReviewTask(users=user_repo, projects=project_store, workspace=workspace_store,
-                                                         notification_service=notification_service, ensure_agents=ensure_agents)
+        tasks["tutor_call_review"] = TutorCallReviewTask(
+            users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service,
+            ensure_agents=ensure_agents, course_cutoff=tutor_review_cutoff(coaching))
     return tasks

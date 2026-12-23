@@ -10,7 +10,7 @@ return (P19, P21).
   with a `Tool error` and writes nothing. Otherwise it runs `settle` (a failure is logged and the run goes on: a sitting
   left open is closed by the next settle) and binds the handler to a `CoachingRun` built from what the host told it:
   the user, project and type, the user's zone and the run's origin, the client day the run's records are dated by
-  (`RECORD_DAY_KEY`, else the client day of the run's start), the turn it serves (`TURN_ID_CONTEXT_KEY`, with this
+  (the day of the run's file, else `RECORD_DAY_KEY`, else the client day of the run's start), the turn it serves (`TURN_ID_CONTEXT_KEY`, with this
   run's attempt), and the client's words of the turn when the owner is in the run (a voice note's transcript is
   `spoken`), and the file the run quotes the client from, when the host gives one (`RUN_FILE_KEY`; one that does not
   read is logged, without its text, and the run has none). The host's `serial` binding puts the handler under the run's workspace lock.
@@ -301,10 +301,11 @@ class KernelRunHooks:
         if file is None and context.get(RUN_FILE_KEY) is not None:
             logger.warning("[CoachingRun] %s:%s the run's file has no id or no text; the run goes on without it",
                            run.user_id[:8], project.slug)
+        record_day = file.day if file is not None and file.day is not None else record_day_of(context.get(RECORD_DAY_KEY))
         return CoachingRun(user_id=run.user_id, slug=project.slug, package=project.project_type, zone=run.zone,
                            now=self._clock(), origin=run.run_origin,
                            modality=Modality.SPOKEN if spoken else Modality.TYPED, turn=turn,
                            turn_text=_turn_text(context) if run.owner_present else "",
-                           record_day=record_day_of(context.get(RECORD_DAY_KEY)),
+                           record_day=record_day,
                            file_id=file.id if file is not None else "",
                            file_text=file.text if file is not None else "")

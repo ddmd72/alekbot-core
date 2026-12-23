@@ -34,11 +34,14 @@ except for their import paths, but for the first group (P16a):
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
-  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the lists
-  spoken by the voice partner (P16g), the dues (P19–P22).
+  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
+  (P19–P22).
 - **The lesson** (P16f): `lesson_rule.py` (what a close decides about the line, and the line after it: its docstring is
   the table), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
   `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
+- **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
+  judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
+  the part with the call's task). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones), `practice.py` (what the
   daily message practises, by the day plan's row), `views.py` (the summary's sections) and `pages.py` (`levels.md`,
@@ -109,6 +112,33 @@ desk per run; its docstring is the table of every action in every state of the e
 
 The tests run whole evenings over the real hooks, kernel and ledger: `test_lesson_desk.py` on `lesson_world.py`.
 
+**How a call of a course goes** (P16g). Everything here is reached only once Learning is a registered coaching type and
+the project has a programme; before that a call, its file and its review are what
+[project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
+- **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
+  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
+  and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
+  the day taught; on a day with no lesson, of the line that comes next; and none in a pause. The block is then
+  `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
+  and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
+  `next_phrases` says that it does not know.
+- **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
+  ends a hold: `call_word_lists.py`'s docstring is the table.
+- **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under
+  `**The call's task**`, before the must-say part, with the plan line it belongs to (plan, version, unit, attempt).
+- **Whose words they are.** The review's run gets `RUN_FILE_KEY` with the learner's lines alone (`learner_lines`), so the
+  kernel's quote check cannot find what the voice partner said, and `span` counts within those lines. A partner's reply
+  that begins with `>` is written with a backslash before it in every call file, so it never reads as the learner's.
+  The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request.
+- **What the review writes** is `call_desk.py`'s table: evidence always; a lesson (origin `learning:sent_call`) only for a
+  call that was given a line's task, and only when the review says how the line ran. It never closes a lesson that is
+  open in the chat, and never lowers one that is closed. A call that was never sent starts no review, so nothing can
+  count it as missed.
+- **`learning:call_result` is written once a call**, by code, beside the first sample of speech; the client wait for a
+  sample of speech ends by it, so a call without one leaves the wait standing.
+- **Its day.** The course's records take the client's day of the call's start (a call at half past midnight is of the
+  evening before), its word results the calendar day, as the words ledger counts.
+
 `learning_signal_finders.py` and `voice_lesson_note.py` have no production importer left (only
 their tests import them); the RFC keeps them for the type's later steps (§5.6.1), so they
 moved with the rest.
@@ -121,7 +151,7 @@ rows the page `words.md` shows). The rest moved here in P7 unchanged in content,
 paths (a host service they name is imported under `TYPE_CHECKING` only, as before):
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
-  `tutor_call_review` worker task), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
+  `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
 - `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type.
 - `words_ledger_service.py` (P8): `learner_record`'s writes and reads (`WordsLedgerService.learner_record`: a word or a
   block written by kind, `due_today` with each word's asking direction from the project's mode, `topic_map`,
@@ -169,7 +199,8 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
 `tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations and the
 owed texts), `test_learning_steps.py` (the milestones, the exit writes and the checker's input over records) and
 `test_learning_records.py` (a course's first records through the write service and the store). The pages are opened
-through the kernel's page service in `test_learning_pages.py`.
+through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the
+store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 
 ## Invariants and traps
 

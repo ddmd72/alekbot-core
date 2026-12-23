@@ -1614,7 +1614,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
   refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
-  words) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
+  words, and `task` in a call of a course alone) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
   carries it as the neutral `call_opening.CallOpening` (it never reads inside it), so `call_text_file` names no Learning
   module. A lesson
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
@@ -1698,8 +1698,10 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   call's results in one `learner_record` `records` batch, dated by the call's day: the task reads it from the kept
   file's name (`call_project_file_day`, the learner's zone) and hands it to `notify(record_day=)`, which puts it in
   the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
-  run's own day. A second key beside it, `RUN_FILE_KEY` (the call's text a coaching run quotes from), is read by the coaching
-  kernel alone and set by nothing yet. Nothing on this path writes `words.md` but that run.
+  run's own day. A second key beside it, `RUN_FILE_KEY` (the learner's own lines a coaching run quotes from), is read by the coaching
+  kernel and set for a call of a coaching programme alone. What such a call and its review get beyond this section is
+  Learning's map, "How a call of a course goes" ([coaching_learning](../coaching_learning/ENGINEERING.md)); no project is
+  one until the type is registered. Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,

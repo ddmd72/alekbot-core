@@ -8,7 +8,9 @@ from src.domain.messaging import SmartResponse
 from src.domain.notification import NotificationChannel
 from src.domain.notification_kind import NotificationKind
 from src.domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY
+from src.domain.project_turn_keys import RUN_FILE_KEY, RunFile, run_file_of
 from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.infrastructure.notification_sla import NOTIFICATION_SLA
 from src.ports.notification_channel_factory_port import NotificationChannelFactoryPort
 from src.ports.notification_state_port import NotificationStatePort
@@ -102,3 +104,16 @@ async def test_a_record_day_reaches_the_run_context_and_is_absent_otherwise():
     assert _context(coordinator)[RECORD_DAY_KEY] == "2026-03-01"
     await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call")
     assert RECORD_DAY_KEY not in _context(coordinator)
+
+
+async def test_the_file_a_run_may_quote_and_its_turns_id_reach_the_context_and_are_absent_otherwise():
+    file = RunFile("projects/toy/calls/call-1.md", "Toy line one", {"line": "u1:l7"})
+    service, coordinator = _service()
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call")
+    before = _context(coordinator)
+    assert RUN_FILE_KEY not in before and TURN_ID_CONTEXT_KEY not in before
+    await service.notify("u1", "a1", "alert", kind=NotificationKind.EXTERNAL_TASK, origin_detail="tutor_call",
+                         run_file=file, turn_id="call:call-1.md")
+    after = _context(coordinator)
+    assert run_file_of(after[RUN_FILE_KEY]) == file and after[TURN_ID_CONTEXT_KEY] == "call:call-1.md"
+    assert set(after) - set(before) == {RUN_FILE_KEY, TURN_ID_CONTEXT_KEY}

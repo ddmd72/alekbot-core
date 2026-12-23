@@ -35,6 +35,7 @@ from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, 
 from ..domain.notification_kind import NotificationKind
 from ..domain.notify_result import NotifyResult
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
+from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
@@ -43,8 +44,8 @@ from ..domain.project_close_reminders import CloseReminder, close_reminders_fram
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, RUN_FILE_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant
@@ -707,6 +708,8 @@ class UserNotificationService:
         project_slug: Optional[str] = None,
         turn_event: Optional[TurnEvent] = None,
         record_day: Optional[str] = None,
+        run_file: Optional[RunFile] = None,
+        turn_id: Optional[str] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -751,6 +754,10 @@ class UserNotificationService:
                 (`domain.turn_event`): the orchestrator adds it to this turn's request, its header keyed; never stored.
             record_day: the day (`YYYY-MM-DD`) the run's project record writes are dated by, in place of the run's
                 own day (context `RECORD_DAY_KEY`): a tutor call's review dates its results by the call's day.
+            run_file: the one file whose words the run may quote as a person's (context `RUN_FILE_KEY`): a sent call's
+                own lines, in a project that is a coaching programme.
+            turn_id: the id the run's records name their turn by (context `TURN_ID_CONTEXT_KEY`); the same for a retry
+                of the same event. None: the run has none, as every notification before it.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -869,6 +876,8 @@ class UserNotificationService:
                 **({PROJECT_RUN_SLUG_KEY: project_slug} if project_slug else {}),
                 **({TURN_EVENT_KEY: turn_event.to_context()} if turn_event is not None else {}),
                 **({RECORD_DAY_KEY: record_day} if record_day else {}),
+                **({RUN_FILE_KEY: run_file.to_context()} if run_file is not None else {}),
+                **({TURN_ID_CONTEXT_KEY: turn_id} if turn_id else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
                 # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
                 **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),

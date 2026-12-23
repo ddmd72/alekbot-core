@@ -2,6 +2,7 @@
 own exact match; known again by the file, the kind, the fields and the words, whatever turn or process reads the file; the
 file's text in no record, no log and no context a specialist gets. Every value is invented."""
 import logging
+from datetime import date
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ from src.domain.coaching.store_schema import StoreSchema
 from src.domain.coaching.validation import TypeAssets
 from src.domain.coaching_hooks import ProjectRun, ProjectView
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile, run_file_of
+from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.infrastructure.agent_coordinator import _specialist_context
 from src.services.coaching.write_service import CoachingWriteService
@@ -193,3 +195,18 @@ async def test_a_file_that_does_not_read_is_logged_without_its_text_and_the_run_
 def test_no_specialist_and_no_task_body_gets_the_file(intent):
     context = {"user_id": "u", RUN_FILE_KEY: {"id": FILE, "text": FILE_TEXT}}
     assert _specialist_context(intent, context) == {"user_id": "u"} and RUN_FILE_KEY in context
+
+
+@pytest.mark.parametrize("intent", ["search_web", "open_drive_file"])
+def test_no_specialist_and_no_task_body_gets_the_event_that_started_the_run(intent):
+    context = {"user_id": "u", TURN_EVENT_KEY: TurnEvent("a call was sent", (FILE_TEXT,)).to_context()}
+    assert _specialist_context(intent, context) == {"user_id": "u"} and TURN_EVENT_KEY in context
+
+
+async def test_the_day_of_the_runs_file_dates_the_course_before_the_projects_own_day(world):
+    """A programme's day ends hours after midnight, the project's records at midnight."""
+    file = RunFile(FILE, FILE_TEXT, day=date(2027, 3, 7))
+    await _review(world, file.to_context(), _swing())
+    assert world.raw("coaching_evidence")["ev-1"]["on"] == "2027-03-07"
+    assert run_file_of(file.to_context()) == file and "day" not in RunFile(FILE, FILE_TEXT).to_context()
+    assert run_file_of({"id": FILE, "text": FILE_TEXT, "day": "no day"}).day is None

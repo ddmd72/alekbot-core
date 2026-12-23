@@ -15,6 +15,10 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.agent import AgentStatus
+from src.domain.coaching.api import SittingLine
+from src.domain.coaching_types.learning.call_course import CallCourse
+from src.domain.coaching_types.learning.call_word_lists import NEXT_UNREAD
+from src.domain.coaching_types.learning.kept_call import CallTask, task_of
 from src.domain.coaching_types.learning.learner_record_write import write_learner_record
 from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
@@ -23,6 +27,7 @@ from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES
+from src.domain.coaching_types.learning.word_lists import NextUp
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from src.composition.coaching_setup import learning_feed
 from src.services.voice_call_setup_service import VoiceCallSetupService
@@ -617,3 +622,68 @@ async def test_learnings_feed_answers_only_a_tutor_call_and_never_reads_for_anot
     assert await feed(OPEN, VoiceMode.TUTOR.value) is None and reads == ["u1"]
     from src.domain.coaching_hooks import no_feed
     assert learning_feed(None) is no_feed
+
+
+# -- the call of a course (COACHING_PLATFORM_RFC §5.6.2) -------------------------------------------------------------
+
+TASK = CallTask("Toy task one", SittingLine("plan-1", 1, "u1", 1, "u1:l1"))
+COURSE = CallCourse(language="Toylang", first_language="Otherlang", how_to_talk="Toy wish", task=TASK,
+                    next_up=NextUp(phrases=("toy next",)))
+
+
+def _course_service(course, asked=None):
+    async def of(user_id, slug, zone):
+        if asked is not None:
+            asked.append((user_id, slug, zone))
+        if isinstance(course, Exception):
+            raise course
+        return course
+
+    service = _service(files=_lesson_files())
+    service._course = of
+    return service
+
+
+async def test_a_courses_call_has_its_languages_its_task_and_the_three_lists():
+    asked = []
+    context = await _course_service(COURSE, asked).call_context(OPEN)
+
+    assert asked == [("u1", "vokabeln", "UTC")] and context is not None
+    assert context.task == TASK and context.opening == LessonOpening("vokabeln", (), TASK)
+    for line in ('language: "Toylang"', 'first_language: "Otherlang"', 'how_to_talk: "Toy wish"', 'task: "Toy task one"'):
+        assert f"    {line}\n" in context.block
+    assert context.learnt is None
+    assert [t.name for t in context.course_tools] == [LEARNT_PHRASES, "phrases_under_review", "next_phrases"]
+
+
+async def test_a_courses_call_that_cannot_read_the_course_runs_without_its_task_and_says_so_when_asked():
+    context = await _course_service(RuntimeError("down")).call_context(OPEN)
+
+    assert context is not None and context.task is None and '    task: ""\n' in context.block
+    assert context.course_tools[-1].texts["none"] == NEXT_UNREAD
+
+
+async def test_a_project_that_is_no_course_gets_the_call_it_always_got():
+    plain, asked = await _service(files=_lesson_files()).call_context(OPEN), await _course_service(None).call_context(OPEN)
+
+    assert asked == plain and asked is not None and asked.learnt is not None
+    assert asked.course_tools == () and "task" not in asked.opening.to_record()
+
+
+async def test_a_courses_ticket_carries_the_three_tools_and_its_record_the_task():
+    setup, store = _setup(_course_service(COURSE))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    tools = [tool_from_config(t) for t in store.data[ticket_key("t1")][CALL_LOCAL_TOOLS_FIELD]]
+    assert [t.name for t in tools] == [LEARNT_PHRASES, "phrases_under_review", "next_phrases"]
+    assert LessonOpening.from_record(store.data[call_kind_key("t1")][OPENING_FIELD]).task == TASK
+
+
+async def test_a_sent_call_is_kept_with_the_task_it_was_given():
+    w = sending_world()
+
+    await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=LessonOpening("vokabeln", (), TASK))
+
+    kept = w.store.live_text("u1", KEPT)
+    assert task_of(kept) == TASK and kept.startswith(CALL_TEXT.rstrip("\n"))

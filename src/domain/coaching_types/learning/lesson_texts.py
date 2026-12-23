@@ -10,6 +10,7 @@ Public interface:
     LESSON_DESCRIPTION, LESSON_PARAMS, KIND_WITH_LESSON, OP_WITH_LESSON, RECORDS_ITEM_WITH_LESSON     the declaration's texts
     SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_FACTS`
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
+    CALL_*, call_*                                          what the lesson of a sent call is answered with
 """
 from typing import Dict, Final, Mapping, Optional, Sequence
 
@@ -284,3 +285,39 @@ SHEET_CLOSED_ALREADY: Final[str] = "Today's lesson was closed before, so the she
 SHEET_OF_ANOTHER_DAY: Final[str] = ("It holds the phrases of an earlier lesson, so it closed none; close today's with "
                                     "lesson, action close.")
 LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right now; close it with lesson, action close."
+
+# ----------------------------------------------------------------------------- the lesson of a sent call (`call_desk`)
+
+CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
+CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
+CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, so it was practice, and practice is no "
+                                "lesson; its evidence is what the course keeps of it")
+CALL_OPENS_NONE: Final[str] = ("a call that was sent is over, so no lesson is opened for it: send close, with line_ran, and "
+                               "the call's lesson is written whole")
+
+
+def call_other_day(day: str) -> str:
+    return f"this run records the call of {day} alone; leave day out"
+
+
+def call_other_line(line: str, named: str) -> str:
+    return (f"the call was given the task of {line}, so it can be the lesson of that line alone, and not of {named}; leave "
+            "line out")
+
+
+def call_fed_open(line: str) -> str:
+    """The line's lesson is open in the chat: the call's evidence is in it, and the call does not close it."""
+    return (f"It counts for the lesson on {line} that is open in the chat. That lesson is closed there, when it ends, "
+            "and not by the call.")
+
+
+def call_beside_open(line: str) -> str:
+    return f" Today's lesson on {line} is still open in the chat, and is closed there."
+
+
+def call_recorded(line: str) -> str:
+    return (f"The call was given the task of {line}. If the task was held in the call, send close with line_ran, and the "
+            "call is on record as a lesson of that line, resting on this evidence.")
+
+
+CALL_RECORDED_ALONE: Final[str] = "The call was given no task of a lesson line, so its evidence stands on no lesson."

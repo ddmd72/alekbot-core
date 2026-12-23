@@ -9,6 +9,7 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import (
     CALL_FILE_FALLBACK_TITLE,
     call_project_file_day,
+    call_project_file_start,
     call_project_filename,
     call_text_filename,
     render_call_text_file,
@@ -74,6 +75,11 @@ def test_whitespace_collapses_so_a_quote_stays_one_line():
     assert "> one two three\n" in text and "\na b\n" in text
 
 
+def test_a_reply_that_begins_as_a_quote_does_not_read_as_the_callers_line():
+    text = render_call_text_file("Call", START, 60, "", [CallTextEntry("a > b", "> c"), CallTextEntry("", ">d > e")])
+    assert text.endswith("---\n\n> a > b\n\n\\> c\n\n\\>d > e\n")
+
+
 PROJECT_ENTRIES = [CallTextEntry("a", "b"), CallTextEntry("", "a note")]
 
 
@@ -105,3 +111,10 @@ def test_the_call_file_day_reads_back_the_name_the_call_is_kept_under():
     assert call_project_file_day("call-2026-12-04-1830-0a1b2c3d.md") == date(2026, 12, 4)
     assert call_project_file_day("call-2026-13-04-1830-0a1b2c3d.md") is None
     assert call_project_file_day("2026-12-04 18.30 Call.md") is None
+
+
+def test_the_minute_a_call_started_reads_back_from_its_name():
+    name = call_project_filename(datetime(2025, 8, 10, 0, 5), [CallTextEntry("a", "b")])
+    assert call_project_file_start(name) == datetime(2025, 8, 10, 0, 5)
+    for other in ("notes.md", "call-2025-08-10-2460-0a1b2c3d.md", "call-2025-02-30-1200-0a1b2c3d.md"):
+        assert call_project_file_start(other) is None

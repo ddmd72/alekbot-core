@@ -12,14 +12,18 @@ Two moments:
   `learnt_phrases` from (`domain/coaching_types/learning/voice_learnt_phrases`). The block's learner fields (language,
   minutes, how to talk)
   are empty: the profile they were read from went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3
-  P5b2), and the call config's feed fills them from the store's facts from P16. A failure is logged and answers None:
-  a call is never refused for a missing block.
+  P5b2). A failure is logged and answers None: a call is never refused for a missing block.
+  When the project is a coaching programme (`course`, a reader composition gives) the call takes more
+  (COACHING_PLATFORM_RFC §5.6.2, `call_course`): the learner's languages and wishes, the task the lesson plan has for a
+  call, a must_say_today that takes in the phrases on hold, and three lists to ask for (`call_word_lists`) in place of
+  the learnt one. The reader's failure is logged, and the call then runs as a course's without what could not be read.
+  Without a reader, and for a project that is no programme, the call is built as before, byte for byte.
 - `send_call(...)`, when the learner sends a kept lesson call to its project (the call page's button, asking Lelik
   during the call, or Send on its Cabinet card; all through the owner inbox's `send_one`): the call goes to the project
   it opened with (`opening.slug`), never to whatever the tutor is bound to now, and only while that project is open and
   has its channel (else `no_project`). The call's file (the whole call verbatim, rendered by the caller from the call's
-  reported turns; no model summary) gets the opening's must_say_today as its last part
-  (`tutor_call_review_texts.with_must_say`), is kept in the project's workspace under `calls/` FIRST, then posted in the
+  reported turns; no model summary) gets the opening's task, when it had one (`kept_call.with_task`), and its
+  must_say_today as its last part (`tutor_call_review_texts.with_must_say`), is kept in the project's workspace under `calls/` FIRST, then posted in the
   project's Slack channel, and one `tutor_call_review` worker task is queued for the project's own run "call review"
   (`TutorCallReviewTask`, which reads the kept file). Kept first, so a send is idempotent: a file this call already
   kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again; a post that
@@ -31,23 +35,30 @@ The module also holds the two small value objects of the service's moments (`Tut
 one-public-class rule is waived on purpose, they are the service's own arguments and answers.
 
 Public interface:
-    TutorCallService(projects, template_of, workspace, users, *, delivery, now=...)
+    TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None)
+        course(user_id, slug, zone) -> Optional[CallCourse]      None: the project is no programme
     call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
+from ....domain.call_local_tool import ServeList
 from ....domain.call_opening import CallOpening
 from ....domain.call_text_file import CallTextFileOutcome
 from ....domain.project import Project
 from ....domain.project_awaiting_answers import local_today
 from ....domain.project_fold_inputs import project_file_path
-from ....domain.project_template import ProjectTemplate, RegistryRole
-from ....domain.coaching_types.learning.tutor_call_block import MustSayWord, lesson_lists, render_tutor_block
+from ....domain.project_template import LedgerFile, ProjectTemplate, RegistryRole
+from ....domain.coaching_types.learning.call_course import CallCourse
+from ....domain.coaching_types.learning.call_word_lists import course_must_say, course_tools
+from ....domain.coaching_types.learning.kept_call import CallTask, with_task
+from ....domain.coaching_types.learning.tutor_call_block import (MustSayWord, lesson_lists, render_course_block,
+                                                                 render_tutor_block)
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ....domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from ....domain.coaching_types.learning.voice_learnt_phrases import LearntList, learnt_from_words
@@ -64,20 +75,28 @@ if TYPE_CHECKING:
     from ...workspace_service import WorkspaceService
 
 
+CourseOf = Callable[[str, str, str], Awaitable[Optional[CallCourse]]]
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
 class TutorCallContext:
+    """`learnt`: the learnt list of a project that is no course; a course has `course_tools` in its place, and `task`
+    when its line asks something of a call."""
+
     slug: str
     block: str
     words: Tuple[MustSayWord, ...] = ()
     learnt: Optional[LearntList] = None
+    task: Optional[CallTask] = None
+    course_tools: Tuple[ServeList, ...] = ()
 
     @property
     def opening(self) -> LessonOpening:
-        return LessonOpening(self.slug, self.words)
+        return LessonOpening(self.slug, self.words, self.task)
 
 
 @dataclass(frozen=True)
@@ -103,6 +122,7 @@ class TutorCallService:
         *,
         delivery: CallDelivery,
         now: Callable[[], datetime] = _utcnow,
+        course: Optional[CourseOf] = None,
     ) -> None:
         self._projects = projects
         self._template_of = template_of
@@ -110,6 +130,7 @@ class TutorCallService:
         self._users = users
         self._delivery = delivery
         self._now = now
+        self._course = course
 
     async def _open_project(self, user_id: str, slug: Optional[str]) -> Optional[Project]:
         if not slug:
@@ -136,21 +157,56 @@ class TutorCallService:
                                user_id[:8], project.slug)
                 return None
             user = await self._users.get_user(user_id)
-            today = local_today(self._now(), user.config.timezone if user is not None else "UTC")
-            words_text = await self._text(user_id, project.slug, words.path)
+            zone = user.config.timezone if user is not None else "UTC"
+            today = local_today(self._now(), zone)
             blocks = next(iter(template.ledgers_with_role(RegistryRole.BLOCKS)), None) if template else None
-            blocks_text = await self._text(user_id, project.slug, blocks.path) if blocks is not None else ""
+            files = self._files(user_id, project.slug, words, blocks)
+            if self._course is None:
+                words_text, blocks_text = await files
+            else:
+                (words_text, blocks_text), course = await asyncio.gather(
+                    files, self._course_of(self._course, user_id, project.slug, zone))
+                if course is not None:
+                    return self._of_course(project, course, words, words_text, blocks, blocks_text, today)
             lists = lesson_lists(words, words_text, today, blocks, blocks_text)
             # The must-say words are what the call is judged on: the learnt list never holds one (the tool would give it away).
             learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text,
                                                          exclude={w.record_id for w in lists.must_say}))
-            mode = project.modes[-1].mode if project.modes else ""
-            block = render_tutor_block({}, mode, lists.must_say, lists.practise, lists.new, lists.topics)
+            block = render_tutor_block({}, self._mode(project), lists.must_say, lists.practise, lists.new, lists.topics)
             return TutorCallContext(project.slug, block, lists.must_say, learnt)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
                          exc_info=True)
             return None
+
+    @staticmethod
+    def _mode(project: Project) -> str:
+        return project.modes[-1].mode if project.modes else ""
+
+    async def _files(self, user_id: str, slug: str, words: LedgerFile,
+                     blocks: Optional[LedgerFile]) -> Tuple[str, str]:
+        words_text = await self._text(user_id, slug, words.path)
+        return words_text, await self._text(user_id, slug, blocks.path) if blocks is not None else ""
+
+    @staticmethod
+    async def _course_of(course: CourseOf, user_id: str, slug: str, zone: str) -> Optional[CallCourse]:
+        try:
+            return await course(user_id, slug, zone)
+        except Exception:
+            logger.error("[TutorCall] %s: the course of project %s could not be read; the call runs without its task",
+                         user_id[:8], slug, exc_info=True)
+            return CallCourse(read=False)
+
+    def _of_course(self, project: Project, course: CallCourse, words: LedgerFile, words_text: str,
+                   blocks: Optional[LedgerFile], blocks_text: str, today: date) -> TutorCallContext:
+        lists = lesson_lists(words, words_text, today, blocks, blocks_text,
+                             must_say=course_must_say(words, words_text, today))
+        profile = {"language": course.language, "first_language": course.first_language,
+                   "how_to_talk": course.how_to_talk}
+        block = render_course_block(profile, self._mode(project), lists, course.task.text if course.task else "")
+        return TutorCallContext(
+            project.slug, block, lists.must_say, task=course.task,
+            course_tools=course_tools(words, words_text, blocks, blocks_text, today, lists.must_say, course))
 
     async def send_call(self, user_id: str, account_id: str, text: str, name: str, title: str,
                         opening: Optional[CallOpening] = None) -> CallTextFileOutcome:
@@ -170,7 +226,7 @@ class TutorCallService:
         if project is None or not project.bound_channel:
             logger.info("[TutorCall] %s: the call's project is not open with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
-        text = with_must_say(text, opening.words)
+        text = with_must_say(with_task(text, opening.task), opening.words)
         path = call_file_path(project.slug, name)
         kept, problem = await self._keep(user_id, path, text)
         if kept is BackgroundWrite.REUSED:

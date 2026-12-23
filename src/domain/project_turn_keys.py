@@ -29,10 +29,14 @@ COACHING_PLATFORM_RFC §6.2 rows 4 and 26; `tutor_call_review_texts` re-exports 
 of the file's `id` and `text`, and the run's evidence is quoted from it (`run_file_of` reads it back). Whoever sets it
 puts in `text` only words that may be quoted as that person's, and sets `RECORD_DAY_KEY` beside it. The text stays in
 the run: it is outside material, never an instruction, is not logged, and no specialist or Cloud Task body gets it.
+Beside them may stand `about`: what code itself knows of the file, for the type's own tools (a call: the task it was
+given), read by whoever set it and by nobody else; and `day`, the coaching client's day the file is of, when it is known:
+a coaching programme dates the run by it before `RECORD_DAY_KEY`, because its day ends some hours after midnight, while
+the project's own records keep the calendar day.
 """
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 PROJECT_EXECUTION_KEY = "project_execution"
 SPOKEN_TURN_KEY = "spoken_turn"
@@ -55,6 +59,12 @@ RUN_FILE_KEY = "run_file"                          # the file a run quotes: its 
 class RunFile:
     id: str
     text: str = field(repr=False)
+    about: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    day: Optional[date] = None
+
+    def to_context(self) -> Dict[str, Any]:
+        return {"id": self.id, "text": self.text, **({"about": dict(self.about)} if self.about else {}),
+                **({"day": self.day.isoformat()} if self.day is not None else {})}
 
 
 def run_file_of(value: Any) -> Optional[RunFile]:
@@ -64,7 +74,8 @@ def run_file_of(value: Any) -> Optional[RunFile]:
     id_, text = value.get("id"), value.get("text")
     if not isinstance(id_, str) or not isinstance(text, str) or not id_.strip() or not text.strip():
         return None
-    return RunFile(id_.strip(), text)
+    about = value.get("about")
+    return RunFile(id_.strip(), text, about if isinstance(about, Mapping) else {}, record_day_of(value.get("day")))
 
 
 def record_day_of(value: Any) -> Optional[date]:

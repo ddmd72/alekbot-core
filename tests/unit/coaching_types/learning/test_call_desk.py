@@ -1,0 +1,309 @@
+"""The review of a sent call (COACHING_PLATFORM_RFC §5.6.2; `call_desk.py`): what the run stores in the course, over the
+real hooks, kernel and store kit (`lesson_world.py`), from the file the review task gives it. Every line is a marker."""
+from datetime import date, timedelta
+
+import pytest
+
+from src.domain.coaching.api import SittingLine
+from src.domain.coaching_types.learning import lesson_texts as texts
+from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from tests.unit.coaching.write_world import DAY, item
+from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+
+SAID = "Line marker one\nLine marker number two\nLine marker one"
+TASK = "Toy task one"
+
+
+@pytest.fixture
+async def world(kit_db):
+    return await LessonWorld(kit_db).begin()
+
+
+def line(world, named="u1:l1"):
+    pointer = world.kit.raw("coaching_current")["_pointer"]
+    return SittingLine(pointer["plan"], pointer["version"], "u1", 1, named)
+
+
+async def review(world, task="u1:l1", *, name="call-a", said=SAID, day=None):
+    """The run that reviews one call (the same name: the same call again)."""
+    day = day or world.today()
+    about = {TASK_FIELD: CallTask(TASK, line(world, task)).to_record()} if task else {}
+    file = RunFile(f"projects/toy/calls/{name}.md", said, about, day)
+    return await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
+        TURN_ID_CONTEXT_KEY: f"call:{name}", RECORD_DAY_KEY: day.isoformat(), RUN_FILE_KEY: file.to_context()})
+
+
+def said(item_id, mark="right", quote="marker number two", **extra):
+    found = verdict(item_id, mark, quote, **extra)
+    return {**found, "fields": {**found["fields"], "skill": "speaking"}}
+
+
+def sample(quote="marker number two", help_="alone", skill="speaking"):
+    return {"kind": "sample", "fields": {"skill": skill, "help": help_}, "quote": quote}
+
+
+ALL = [said("G01"), said("G02", "wrong"), said("G03")]
+
+
+def outcome(lesson):
+    return getattr(lesson["outcome"], "value", lesson["outcome"])
+
+
+def kinds(world):
+    return [e["evidence_kind"].split(":")[1] for e in world.evidence()]
+
+
+# ----------------------------------------------------------------------------- the call and its line
+
+
+async def test_a_call_that_held_the_lines_task_is_that_days_lesson_and_the_course_goes_on(world):
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
+    assert not done.failed and "is closed: done. The next line is u1:l2." in done.result_str
+    [lesson] = world.lessons()
+    assert (lesson["origin"], lesson["closed_by"], outcome(lesson), lesson["record"]["items"], lesson["performed_on"]) == (
+        "learning:sent_call", "tutor", "done", ["G01", "G02", "G03"], DAY.isoformat())
+    assert world.next_line() == "u1:l2"
+    assert [(e["source"]["kind"], e["answer_text"]) for e in world.evidence()] == [("file_quote", "marker number two")] * 3
+
+
+async def test_a_call_broken_off_leaves_the_line_to_go_on_from_there(world):
+    cut = await (await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")])
+    assert "is closed: partial" in cut.result_str and world.next_line() == "u1:l1"
+    world.night()
+    opened = await (await world.turn()).lesson("open")
+    assert "begun on 2027-03-08" in opened.result_str and "no answer yet: G02, G03." in opened.result_str
+
+
+async def test_a_close_must_say_how_the_line_ran(world):
+    unsaid = await (await review(world)).lesson("report", evidence=[said("G01")])
+    assert unsaid.failed and texts.REASON_SAY_LINE_RAN in unsaid.result_str
+    assert world.lessons() == [] and kinds(world) == ["verdict"]
+
+
+async def test_a_call_without_a_task_is_practice_and_no_lesson(world):
+    turn = await review(world, task=None)
+    kept = await turn.lesson("record", evidence=[said("G01")])
+    assert not kept.failed and texts.CALL_RECORDED_ALONE in kept.result_str
+    refused = await turn.lesson("close", line_ran="yes")
+    assert refused.failed and texts.CALL_HAS_NO_TASK in refused.result_str
+    assert world.lessons() == [] and kinds(world) == ["verdict"] and world.next_line() == "u1:l1"
+
+
+async def test_a_record_before_the_close_rests_the_calls_lesson_on_its_evidence(world):
+    turn = await review(world)
+    first = await turn.lesson("record", evidence=ALL)
+    assert not first.failed and "send close with line_ran" in first.result_str and world.lessons() == []
+    done = await turn.lesson("close", line_ran="yes")
+    assert "is closed: done" in done.result_str and world.next_line() == "u1:l2"
+
+
+@pytest.mark.parametrize("action, given, reason", [
+    ("open", {}, texts.CALL_OPENS_NONE),
+    ("close", {"line": "u1:l2", "line_ran": "yes"}, "the task of u1:l1"),
+    ("report", {"day": "2027-03-07", "line_ran": "yes"}, "the call of 2027-03-08 alone"),
+    ("close", {"day": "2027-03-07", "line_ran": "yes"}, texts.REASON_DAY),
+    ("toy", {}, texts.REASON_ACTION)])
+async def test_what_a_review_may_not_say_of_a_lesson_is_refused_and_its_evidence_stays(world, action, given, reason):
+    refused = await (await review(world)).lesson(action, evidence=[said("G01")], **given)
+    assert refused.failed and reason in refused.result_str
+    assert world.lessons() == [] and kinds(world) == ["verdict"]
+
+
+async def test_a_record_with_no_evidence_is_refused(world):
+    refused = await (await review(world)).lesson("record")
+    assert refused.failed and texts.REASON_NO_EVIDENCE in refused.result_str
+
+
+# ----------------------------------------------------------------------------- the call beside the day's lessons
+
+
+async def test_a_lesson_open_in_the_chat_takes_the_calls_evidence_and_is_closed_there(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
+    fed = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G02"), said("G03")])
+    assert not fed.failed and texts.call_fed_open("u1:l1") in fed.result_str
+    [held] = world.lessons()
+    assert held["outcome"] is None and world.next_line() == "u1:l1"
+    done = await (await world.turn()).lesson("close", line_ran="yes")
+    assert "is closed: done" in done.result_str and len(world.lessons()) == 1 and world.next_line() == "u1:l2"
+
+
+async def test_a_lesson_closed_before_the_call_is_judged_again_with_what_the_call_adds(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02")]))
+    await world.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy homework"))
+    run = await review(world)
+    kept = await run.lesson("record", evidence=[said("G03")])
+    assert "is judged again: partial" in kept.result_str
+    done = await run.lesson("close", line_ran="yes", homework="Toy other", next_line="u1:l3")
+    assert "is judged again: done" in done.result_str and world.next_line() == "u1:l2"
+    [lesson] = world.lessons()
+    assert (lesson["record"]["ran"], lesson["record"]["homework"], lesson["origin"]) == ("yes", "Toy homework", "chat")
+
+
+async def test_a_call_takes_nothing_from_a_lesson_that_was_done(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
+    await world.wrote(turn.lesson("close", line_ran="yes"))
+    run = await review(world)
+    none = await run.lesson("close", line_ran="cut_short")
+    assert not none.failed and texts.NOTHING_TO_ADD in none.result_str
+    await world.wrote(run.lesson("close", line_ran="cut_short", evidence=[said("G01", "wrong")]))
+    [lesson] = world.lessons()
+    assert (outcome(lesson), lesson["record"]["ran"], world.next_line()) == ("done", "yes", "u1:l2")
+
+
+async def test_a_lesson_open_on_another_line_stays_open_beside_the_calls(world):
+    await world.wrote((await world.turn()).lesson("open", line="u1:l2", evidence=[verdict("G04")]))
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
+    assert "is closed: done" in done.result_str
+    assert texts.call_beside_open("u1:l2") in done.result_str and texts.still_open("u1:l2") not in done.result_str
+    found = {lesson["line"]["line"]: lesson["outcome"] and outcome(lesson) for lesson in world.lessons()}
+    assert found == {"u1:l1": "done", "u1:l2": None}
+
+
+async def test_the_calls_answers_count_for_the_line_that_names_them_whatever_lesson_is_open(kit_db):
+    world = await LessonWorld(kit_db).begin(({"items": ["G01", "G02"]}, {"what": "Toy line two"}))
+    await world.wrote((await world.turn()).lesson("open", line="u1:l2"))
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G01"), said("G02")])
+    assert "is closed: done" in done.result_str
+    [call] = [lesson for lesson in world.lessons() if lesson["origin"] == "learning:sent_call"]
+    assert (call["line"]["line"], outcome(call), call["record"]["items"]) == ("u1:l1", "done", ["G01", "G02"])
+    assert [outcome(lesson) for lesson in world.lessons() if lesson is not call] == [None]
+
+
+async def test_a_call_on_a_line_begun_the_evening_before_is_a_lesson_of_its_own_day(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01"), verdict("G02")]))
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    world.night()
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G03")])
+    assert "is closed: done" in done.result_str and world.next_line() == "u1:l2"
+    assert [(lesson["performed_on"], lesson["origin"], outcome(lesson)) for lesson in world.lessons()] == [
+        ("2027-03-08", "chat", "partial"), ("2027-03-09", "learning:sent_call", "done")]
+
+
+async def test_a_call_counts_for_the_plan_version_it_was_given_and_not_for_the_same_line_of_a_newer_one(world):
+    run = await review(world)                                       # the call had the first version's line
+    await world.plan(({"items": ["G04", "G05"]},))
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G04")]))
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    await world.wrote(run.lesson("close", line_ran="yes", evidence=ALL))
+    chat, call = world.lessons()
+    assert (chat["line"]["version"], outcome(chat), chat["record"]["items"]) == (2, "partial", ["G04"])
+    assert (call["line"]["version"], outcome(call), call["record"]["items"]) == (1, "done", ["G01", "G02", "G03"])
+    assert world.next_line() == "u1:l1"                             # the newer plan's course did not move
+
+
+async def test_two_calls_of_a_day_on_one_line_make_one_lesson(world):
+    await world.wrote((await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")]))
+    second = await (await review(world, name="call-b")).lesson("close", line_ran="yes", evidence=[said("G02"), said("G03")])
+    assert "is judged again: done" in second.result_str and len(world.lessons()) == 1 and world.next_line() == "u1:l2"
+
+
+async def test_the_same_call_reviewed_again_writes_nothing_twice(world):
+    evidence = [*ALL, sample()]
+    await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=evidence))
+    lessons, before = world.lessons(), world.evidence()
+    again = await (await review(world)).lesson("close", line_ran="yes", evidence=evidence)
+    assert not again.failed and world.lessons() == lessons and world.evidence() == before
+
+
+async def test_a_call_held_in_a_pause_is_kept_as_a_lesson(world):
+    fields = {"start": str(world.today()), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
+    await world.wrote((await world.turn()).coaching("start", item("add", attribute="pauses", fields=fields)))
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
+    assert "is closed: done" in done.result_str and len(world.lessons()) == 1
+
+
+async def test_a_call_reviewed_the_next_day_is_dated_by_the_day_it_was_held(world):
+    world.night()
+    await world.wrote((await review(world, day=DAY)).lesson("close", line_ran="yes", evidence=ALL))
+    assert [lesson["performed_on"] for lesson in world.lessons()] == ["2027-03-08"]
+    assert {e["on"] for e in world.evidence()} == {"2027-03-08"}
+
+
+async def test_the_file_dates_the_course_and_a_chat_lesson_that_runs_past_midnight_stays_open(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
+    world.clock.now += timedelta(hours=7)                                    # 01:00, still the same evening of the course
+    file = RunFile("projects/toy/calls/call-a.md", SAID, {TASK_FIELD: CallTask(TASK, line(world)).to_record()}, DAY)
+    turn = await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
+        RECORD_DAY_KEY: (DAY + timedelta(days=1)).isoformat(), RUN_FILE_KEY: file.to_context()})
+    fed = await turn.lesson("close", line_ran="yes", evidence=[said("G02")])
+    [held] = world.lessons()
+    assert "open in the chat" in fed.result_str and held["outcome"] is None
+
+
+# ----------------------------------------------------------------------------- whose words they are
+
+
+async def test_words_that_are_not_the_learners_are_refused_and_the_call_stands_on_the_rest(world):
+    turn = await review(world)
+    refused = await turn.lesson("close", line_ran="yes", evidence=[said("G01", quote="Partner marker")])
+    assert refused.failed is False and world.evidence() == []       # the lesson is told, with no answer in it
+    [lesson] = world.lessons()
+    assert outcome(lesson) == "partial" and world.next_line() == "u1:l1"
+
+
+async def test_a_refused_piece_alone_changes_no_lesson(world):
+    refused = await (await review(world)).lesson("record", evidence=[said("G01", quote="Partner marker")])
+    assert refused.failed and world.evidence() == [] and world.lessons() == []
+
+
+async def test_a_call_in_which_the_learner_said_nothing_gives_no_evidence(world):
+    turn = await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={RECORD_DAY_KEY: DAY.isoformat()})
+    refused = await turn.lesson("record", evidence=[said("G01")])
+    assert refused.failed and world.evidence() == [] and world.lessons() == []
+
+
+# ----------------------------------------------------------------------------- the call's own result
+
+
+async def test_the_first_sample_of_speech_brings_the_calls_result_once(world):
+    turn = await review(world)
+    await world.wrote(turn.lesson("record", evidence=[said("G01")]))
+    assert kinds(world) == ["verdict"]
+    await world.wrote(turn.lesson("record", evidence=[sample()]))
+    await world.wrote(turn.lesson("record", evidence=[sample("Line marker number")]))
+    assert kinds(world) == ["verdict", "sample", "call_result", "sample"]
+    [result] = [e for e in world.evidence() if e["evidence_kind"] == "learning:call_result"]
+    assert result["fields"] == {"task": TASK} and result["answer_text"] == "Line marker number two"
+
+
+async def test_a_call_without_a_task_has_a_result_that_names_none(world):
+    await world.wrote((await review(world, task=None)).lesson("record", evidence=[sample()]))
+    assert world.evidence()[-1]["fields"] == {} and kinds(world) == ["sample", "call_result"]
+
+
+@pytest.mark.parametrize("evidence, stored", [
+    ([said("G01"), sample("Partner marker")], ["verdict"]),                              # the only sample is refused
+    ([said("G01", quote="Partner marker"), sample()], ["sample", "call_result"]),        # another piece is
+    (["no object", sample(skill="writing"), said("G01")], ["verdict"])])                 # no sample of speech
+async def test_only_a_sample_that_was_written_brings_the_result(world, evidence, stored):
+    await (await review(world)).lesson("record", evidence=evidence)
+    assert kinds(world) == stored
+
+
+# ----------------------------------------------------------------------------- a store that fails
+
+
+async def test_the_evidence_stands_when_the_lessons_cannot_be_read(world, monkeypatch):
+    async def down(*args, **kwargs):
+        raise RuntimeError("down")
+
+    turn = await review(world)
+    monkeypatch.setattr(type(world.kernel.sittings), "standing", down)
+    failed = await turn.lesson("close", line_ran="yes", evidence=[said("G01")])
+    assert failed.failed and texts.REASON_STORE in failed.result_str and kinds(world) == ["verdict"]
+
+
+async def test_the_evidence_stands_when_the_lesson_cannot_be_written(world, monkeypatch):
+    async def down(*args, **kwargs):
+        raise RuntimeError("down")
+
+    turn = await review(world)
+    monkeypatch.setattr(type(world.kernel.sittings), "report", down)
+    failed = await turn.lesson("close", line_ran="yes", evidence=[said("G01")])
+    assert failed.failed and texts.REASON_STORE in failed.result_str and kinds(world) == ["verdict"]
+    assert world.lessons() == [] and date.fromisoformat(world.evidence()[0]["on"]) == DAY

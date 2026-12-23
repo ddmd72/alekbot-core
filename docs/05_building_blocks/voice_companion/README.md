@@ -112,6 +112,11 @@ the call goes when it ends, and the call goes on. A lesson never reaches the pro
 project's review judges who said a phrase first, which only the call's own text shows. An unbound tutor call keeps
 the errand to the chat.
 
+A Learning project that is a coaching course gives its call more; this is built and not in use yet, since no project is
+such a course. Lelik then also gets the task the day's lesson has for a call, the phrases the learner once said wrongly
+join the ones he listens for, and he can tell apart what the learner has learnt, what is still being learnt and what
+comes next. The review of such a call stores only what the learner said themselves as theirs.
+
 **Tools the relay answers itself.** Some tools of a call never leave the relay: going over the phrases the learner has
 already learnt, and the notebook below. The main service puts everything such a tool needs into the call's setup when
 the call starts: what the tool is, the list it serves with its filters, how many items one answer gives, and every

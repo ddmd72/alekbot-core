@@ -3,12 +3,14 @@ The call's text as one Markdown file (VOICE_CALL_LIVE_TEXT_RFC §4.11): pure fun
 
 Layout: `# <title>`, the call's local time span, the summary paragraph if there is one, `---`, then each entry as a
 quoted `> <source>` line and the reply under it (` …` after an interrupted one); a Lelik block is preceded by a
-`**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line.
+`**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line. A line that opens with `> ` is always
+the caller's: a reply that itself begins with `>` is written with a backslash before it, which reads the same, so what
+the companion said can never pass for the caller's words (a call review quotes those lines alone).
 
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
 and the review task's dedup key. `call_project_file_day` reads the call's day back from that name: the one stored
-trace of the day a call reached its project (the call review reads it).
+trace of the day a call reached its project (the call review reads it); `call_project_file_start` reads the minute too.
 """
 import hashlib
 import json
@@ -39,7 +41,7 @@ def call_project_filename(started: datetime, entries: Sequence[CallTextEntry]) -
     return f"call-{started.strftime('%Y-%m-%d-%H%M')}-{digest}{CALL_FILE_EXTENSION}"
 
 
-_PROJECT_FILENAME = re.compile(r"call-(\d{4}-\d{2}-\d{2})-\d{4}-[0-9a-f]{8}" + re.escape(CALL_FILE_EXTENSION))
+_PROJECT_FILENAME = re.compile(r"call-(\d{4}-\d{2}-\d{2})-(\d{4})-[0-9a-f]{8}" + re.escape(CALL_FILE_EXTENSION))
 
 
 def call_project_file_day(name: str) -> Optional[date]:
@@ -50,6 +52,17 @@ def call_project_file_day(name: str) -> Optional[date]:
         return None
     try:
         return date.fromisoformat(found.group(1))
+    except ValueError:
+        return None
+
+
+def call_project_file_start(name: str) -> Optional[datetime]:
+    """The minute such a call started, on the wall clock of the user's zone; None where the name holds none."""
+    found = _PROJECT_FILENAME.fullmatch(name)
+    if found is None:
+        return None
+    try:
+        return datetime.strptime(" ".join(found.groups()), "%Y-%m-%d %H%M")
     except ValueError:
         return None
 
@@ -75,5 +88,5 @@ def render_call_text_file(title: str, started: datetime, duration_s: float, summ
         if entry.interrupted:
             reply = f"{reply} …" if reply else "…"
         if reply:
-            parts += [reply, ""]
+            parts += [f"\\{reply}" if reply.startswith(">") else reply, ""]
     return "\n".join(parts)
