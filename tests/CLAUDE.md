@@ -167,6 +167,9 @@ Extending the fake with a new Firestore feature = a new scenario in `tests/suppo
     or the test is `h1_only`. One database per test: a second `kit_db()` call in a test raises (share the db, or mark it). `collections()`, `recursive_delete()` and an
     `indexes=` other than `None` or the repository file raise. Building an `EvalDb` anywhere in a kit (import time, any fixture scope)
     fails, and every Firestore client a kit test builds must be on the test database.
+    A raw write from inside a transaction's body never returns there (the transaction holds what it read, an empty query result
+    too, and the body waits for the write: `504 Deadline Exceeded`): race two calls of the store, as
+    `test_a_sitting_written_since_the_days_were_read_runs_the_commit_again_over_it` does.
   - **`h1_only`.** A test that drives a fake-only hook (`interfere_on_txn_*`, `raise_on_txn_read`, a patched `EvalDocRef`, `versions`,
     `txn_versions`, `cols`, `commits`, `executed`, `_check_index`, the collection's `fail =` switch, the drive fake's `transactions[...]`
     log and its `contended(...)` stand-in, `EvalDb(`, `indexes=[]`, a naive datetime written raw

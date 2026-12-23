@@ -173,7 +173,8 @@ async def test_the_values_of_an_open_keyed_attribute_are_read_by_key_to_a_limit(
     assert kit.meter.take() == 2 and every.skipped == 0
     first = await kit.store.values_by_key(USER, SLUG, "toy:skill_label", 1)
     assert [v.key for v in first.records] == ["heel-walk"] and kit.meter.take() == 1      # billed by the limit
-    kit.raw("coaching_current/toy:skill_label/keys")["one-leg"]["values"][0]["kind"] = "a later kind"
+    stored = kit.raw("coaching_current/toy:skill_label/keys")["one-leg"]
+    stored["values"] = [{**stored["values"][0], "kind": "a later kind"}]
     later = await kit.store.values_by_key(USER, SLUG, "toy:skill_label", 5)
     assert [v.key for v in later.records] == ["heel-walk"] and later.skipped == 1
     with pytest.raises(ValueError, match="'toy:level' is no keyed attribute of the schema"):
@@ -511,16 +512,21 @@ async def test_the_store_writes_its_documents_under_the_pinned_names(kit):
     await kit.store.count_client_day(USER, DAY, SLUG, 1)
     current = kit.raw("coaching_current")
     projection = current["toy:check_result"]
-    assert tuple(projection) == n.PROJECTION_FIELDS and tuple(projection["anchors"]) == n.ANCHORS_FIELDS
-    assert tuple(projection["anchors"]["by_step"]["toy:retest_check"]) == n.ANCHOR_FIELDS
-    assert tuple(projection["anchors"]["by_value"][0]) == n.ANCHOR_VALUE_FIELDS
-    assert tuple(current[n.EXIT_DOCUMENTS[RecordKind.PLAN]]) == n.EXIT_FIELDS
-    assert tuple(current["_latest_evidence"]) == n.LATEST_EVIDENCE_FIELDS
-    assert tuple(current["_pointer"]) == n.POINTER_FIELDS and tuple(current["_mirror"]) == n.MIRROR_FIELDS
-    assert tuple(current["_claims"]) == n.CLAIMS_FIELDS
-    assert tuple(kit.raw(f"{n.CURRENT_COLLECTION}/{n.ID_COUNTERS}/{n.COUNTERS_COLLECTION}")["value"]) == \
-        n.COUNTER_FIELDS
-    assert tuple(kit.db.collection(CLIENT_DAYS).docs[f"{USER}:2027-03-08"]) == n.CLIENT_DAY_FIELDS
+    # A stored map has no order of its keys (Firestore gives them back in its own), so each document is compared by its
+    # names; sorted, not as a set, so a name pinned twice fails too.
+    for document, pinned in (
+            (projection, n.PROJECTION_FIELDS),
+            (projection["anchors"], n.ANCHORS_FIELDS),
+            (projection["anchors"]["by_step"]["toy:retest_check"], n.ANCHOR_FIELDS),
+            (projection["anchors"]["by_value"][0], n.ANCHOR_VALUE_FIELDS),
+            (current[n.EXIT_DOCUMENTS[RecordKind.PLAN]], n.EXIT_FIELDS),
+            (current["_latest_evidence"], n.LATEST_EVIDENCE_FIELDS),
+            (current["_pointer"], n.POINTER_FIELDS),
+            (current["_mirror"], n.MIRROR_FIELDS),
+            (current["_claims"], n.CLAIMS_FIELDS),
+            (kit.raw(f"{n.CURRENT_COLLECTION}/{n.ID_COUNTERS}/{n.COUNTERS_COLLECTION}")["value"], n.COUNTER_FIELDS),
+            (kit.db.collection(CLIENT_DAYS).docs[f"{USER}:2027-03-08"], n.CLIENT_DAY_FIELDS)):
+        assert sorted(document) == sorted(pinned)
     assert set(n.RECORD_COLLECTIONS.values()) | {n.PROGRAMME_COLLECTION, n.CURRENT_COLLECTION,
                                                  n.CLIENT_DAYS_COLLECTION} == set(n.COLLECTIONS)
 
@@ -676,21 +682,49 @@ async def test_a_sittings_flags_may_change_when_it_is_judged_and_nothing_else_of
     assert kept.envelope.flags == () and kept.amendments[0].turn == "t-10"
 
 
-async def test_a_sitting_written_since_the_days_were_read_runs_the_commit_again_over_it(kit):
-    seen = []
-    raw = {}
-    await kit.open(sitting(1))
-    raw.update(kit.raw("coaching_sittings").pop(sitting(1).envelope.id))
+@pytest.mark.parametrize("late", [False, True], ids=["both-at-once", "one-after-the-other-committed"])
+async def test_a_sitting_written_since_the_days_were_read_runs_the_commit_again_over_it(kit, monkeypatch, late):
+    """Two openers of one empty day, both past their reading of it before either writes: one opens the sitting, the
+    other's commit runs again and is fed the day as it is now. The other sitting comes from a second commit, never from a
+    write inside `apply`: on the real database the open transaction holds the day it read, empty or not, so such a write
+    waits for the transaction and the transaction for `apply`. For the same reason the late opener cannot hold its
+    reading there until the first has committed (the fake locks no empty query result): it goes on after a second."""
+    key = sitting(1).envelope.id
+    arrived, both, committed = [], asyncio.Event(), asyncio.Event()
+    read = kit.db.get_all
 
-    def apply(reads):
-        seen.append(tuple(s.envelope.id for s in reads.day_sittings))
-        if len(seen) == 1:                  # another opener's sitting lands after the query found none
-            kit.raw("coaching_sittings")[sitting(1).envelope.id] = raw
-            return CommitWrites(sittings=(sitting(1),))
-        return CommitWrites(answer="fed")
+    async def held(refs, **kwargs):             # the one read after `apply`: the new sitting's own key
+        arrived.append(key)
+        last = late and len(arrived) == 2
+        found = [] if last else [snap async for snap in read(refs, **kwargs)]
+        if len(arrived) >= 2:
+            both.set()
+        await asyncio.wait_for(both.wait(), 20)
+        if last:
+            await asyncio.wait([asyncio.ensure_future(committed.wait())], timeout=1)
+            found = [snap async for snap in read(refs, **kwargs)]
+        for snap in found:
+            yield snap
 
-    done = await kit.store.commit(USER, SLUG, CommitNames(sittings_on=DAY), apply)
-    assert done.answer == "fed" and seen == [(), (sitting(1).envelope.id,)]
+    monkeypatch.setattr(kit.db, "get_all", held)
+    seen = {1: [], 2: []}
+    theirs = {n: replace(sitting(1), opened_at=at(DAY, n)) for n in seen}
+
+    async def opener(n):
+        def apply(reads):
+            seen[n].append(tuple(s.envelope.id for s in reads.day_sittings))
+            return CommitWrites(answer="fed") if reads.day_sittings else CommitWrites(sittings=(theirs[n],), answer="opened")
+
+        done = await kit.store.commit(USER, SLUG, CommitNames(sittings_on=DAY), apply)
+        committed.set()
+        return done.answer
+
+    answers = dict(zip(seen, await asyncio.gather(*(opener(n) for n in seen))))
+    assert sorted(answers.values()) == ["fed", "opened"]
+    opened, fed = sorted(answers, key=answers.get, reverse=True)
+    assert set(seen[opened]) == {()}
+    assert len(seen[fed]) > 1 and seen[fed] == [()] * (len(seen[fed]) - 1) + [(key,)]
+    assert (await kit.store.sittings_since(USER, SLUG, DAY)).records == (theirs[opened],)
 
 
 async def test_a_sitting_closed_in_a_commit_keeps_the_keys_a_later_version_wrote(kit):
