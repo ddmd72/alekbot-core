@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 
 from src.domain.coaching_types.learning.topic_map import read_phrases
+from src.domain.coaching_types.learning.word_leech import LeechFinding, LeechReason
 from src.domain.coaching_types.learning.word_lists import (DIRECTION_DAYS, NEW_DAYS, NextUp, WordsToday, learnt, next_up,
                                                               under_review, words_going, words_today)
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
@@ -106,7 +107,8 @@ def test_how_many_stood_due_some_days_ago_is_worked_out_from_each_words_own_hist
     assert (going.before, going.before_on) == (stood, None if stood is None else _ago(DIRECTION_DAYS))
 
 
-def test_a_word_that_keeps_failing_is_named_with_its_misses_among_its_latest_results():
+def test_a_word_that_keeps_failing_is_named_with_the_misses_its_rule_counted():
     days = [HistoryEntry(_ago(20 - 2 * n), result) for n, result in enumerate((PASS, FAIL, PASS, FAIL, FAIL))]
     [failing] = _going(word("W1", due=DAY, history=tuple(days)), word("W2", history=tuple(days[:2]))).failing
-    assert (failing.word.record_id, failing.misses, failing.of) == ("W1", 3, 5)
+    assert failing.word.record_id == "W1"
+    assert failing.finding == LeechFinding(LeechReason.FAILS_AFTER_PASS, 3)

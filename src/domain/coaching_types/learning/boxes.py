@@ -33,7 +33,8 @@ PRACTICE: Final[str] = "learning:practice"
 
 _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 
-# What a lesson's line works on and what shows it. A check task has a score and no verdict, so an answer to one counts.
+# What a lesson's line works on and what shows it. A check task has a score and no verdict, so an answer to one says that
+# it was answered and not how well.
 _MANAGED = ("alone", "with_help")
 _NAMED = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
@@ -48,7 +49,7 @@ BOXES: Tuple[Box, ...] = (
         record_fields=(FieldSpec("items", FieldKind.IDS), FieldSpec("can_dos", FieldKind.IDS),
                        FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
                        FieldSpec("ran", FieldKind.ENUM, (YES, CUT_SHORT)), FieldSpec("next_line")),
-        named=_NAMED),
+        ending_field="ran", named=_NAMED),
     Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
     Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False, compose=compose),
 )

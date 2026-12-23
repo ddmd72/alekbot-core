@@ -606,6 +606,7 @@ field:programme_plan plan
 field:programme_plan version
 field:projection anchors
 field:projection attribute
+field:projection due
 field:projection key
 field:projection values
 field:projection.anchors by_step

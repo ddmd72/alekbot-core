@@ -12,7 +12,7 @@ Layout (§5.2.2), under the project record `{prefix}projects/{user_id}:{slug}` (
 | `coaching_code_findings`, `…_pack_copies`, `…_epochs` (`{find-N}`, `{pc-N}`, `{epoch-N}`), `…_return_marks/{entry}`, `…_contacts_in/{day}:{origin}` | the code kinds, create-only |
 | `coaching_code_pack_copies/{pc-N}/parts/{part}` | a copy's parts (`part`, `records`: maps as the type gave them), written with the copy, create-only |
 | `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim, its forward-only states |
-| `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force and the anchors (one document per attribute, per key for `keyed: open`) |
+| `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force, the anchors and `due`, the day a value falls due (one document per attribute, per key for `keyed: open`) |
 | `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror` | the small documents |
 | `coaching_current/_exit_plan`, `_exit_sitting`, `_last_note` | the record kinds' anchors per step: the exits (the plan record, a sitting's close) and the newest note (a coaching call the step at work follows) |
 | `coaching_current/_ids/counters/{counter}` | an id counter (`next`): a record kind's value, or a list attribute's key |
@@ -64,6 +64,7 @@ from ..domain.coaching.extension.vocabulary import FieldKind, FieldSpec, KeyKind
 from ..domain.coaching.ids import day_key, record_id
 from ..domain.coaching.names import (CODE_KINDS, COUNTERS_COLLECTION, CURRENT_COLLECTION,
                                      ENGINE, EXIT_DOCUMENTS, ID_COUNTERS, KEYS_COLLECTION, PROGRAMME_COLLECTION,
+                                     PROJECTION_FIELDS,
                                      PARTS_COLLECTION, RECORD_COLLECTIONS, ROOT_DOCUMENT, Actor, ClaimState, PlanKind, RecordKind,
                                      SittingStatus)
 from ..domain.coaching.projection import (DocName, ProjectionDoc, doc_name, exit_of, fold_value, with_evidence,
@@ -357,7 +358,7 @@ def _anchors(raw: Any) -> Anchors:
                    by_value={(e["field"], e["value"]): _anchor(e) for e in (raw.get("by_value") or [])})
 
 
-_PROJECTION_KEYS = ("attribute", "key", "values", "anchors")
+_PROJECTION_KEYS = PROJECTION_FIELDS
 # Two keys of `ProjectionDoc.kept` the adapter reserves, named after document fields it writes itself, so no stored key
 # this version keeps can take them: the stored entries this version cannot read, and the stored keys of a readable
 # entry this version does not know (by record id). Both are written back as they were.
@@ -402,13 +403,23 @@ def _projection(name: DocName, raw: Optional[Mapping[str, Any]], schema: StoreSc
     return ProjectionDoc(name, tuple(values), anchors, kept), len(unread)
 
 
+def _due(doc: ProjectionDoc, schema: StoreSchema) -> Optional[str]:
+    """The day the key's value falls due, for `values_due`'s query; None when it does not."""
+    spec = schema.attribute(doc.name.attribute)
+    if spec is None or not spec.due_field:
+        return None
+    days = [v.fields[spec.due_field].isoformat() for v in doc.values
+            if isinstance(v.fields.get(spec.due_field), date) and not v.fields.get(spec.due_unless)]
+    return min(days, default=None)
+
+
 def _projection_doc(doc: ProjectionDoc, schema: StoreSchema) -> Dict[str, Any]:
     kept = dict(doc.kept)
     raw_values = list(kept.pop(_RAW_VALUES, []))
     extras: Mapping[str, Mapping[str, Any]] = kept.pop(_ENTRY_EXTRAS, {})
     return {**kept, "attribute": doc.name.attribute, "key": doc.name.key,
             "values": [{**extras.get(v.envelope.id, {}), **_record_doc(v, schema)} for v in doc.values] + raw_values,
-            "anchors": _anchors_doc(doc.anchors)}
+            "anchors": _anchors_doc(doc.anchors), "due": _due(doc, schema)}
 
 
 def _pointer(raw: Optional[Mapping[str, Any]]) -> Optional[PointerMark]:
@@ -769,9 +780,20 @@ class FirestoreCoachingStore(CoachingStorePort):
 
     async def values_by_key(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
         listing = self._keys(self._base(user_id, slug), attribute)
+        return await self._in_force(attribute, listing.limit(limit))        # by document id, which is the key
+
+    async def values_due(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
+        spec = self._schema.attribute(attribute)
+        if spec is None or not spec.due_field:
+            raise ValueError(f"{attribute!r} declares no date its values fall due on")
+        dated = self._keys(self._base(user_id, slug), attribute).where(     # none with nothing due (null)
+            filter=FieldFilter("due", ">", "")).order_by("due")
+        return await self._in_force(attribute, dated.limit(limit))
+
+    async def _in_force(self, attribute: str, query: Any) -> Page[ValueRecord]:
         values: List[ValueRecord] = []
         skipped = 0
-        for raw in await self._query(listing.limit(limit)):         # by document id, which is the key
+        for raw in await self._query(query):
             doc, unread = _projection(DocName(attribute, raw.get("key")), raw, self._schema)
             values.extend(doc.values)
             skipped += unread

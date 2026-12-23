@@ -7,9 +7,12 @@ from datetime import timedelta
 import pytest
 
 from src.domain.coaching import summary_texts as texts
+from src.domain.coaching.extension.boxes import Answer
 from src.domain.coaching.extension.views import PageExtra, PageRead, PageSource, StateView, SummarySection
+from src.domain.coaching.extension.vocabulary import FieldSpec
 from src.domain.coaching.facts import RECENT_DAYS, Facts
 from src.domain.coaching.names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, UNIT,
+                                       UNIT_RESULT,
                                        WEEKDAYS, EntryStatus, Outcome)
 from src.domain.coaching.records import SittingLine
 from src.domain.coaching.standing import Standing
@@ -66,12 +69,55 @@ def test_the_programme_says_what_was_done_what_comes_next_and_what_it_still_lack
     assert '  done: "toy stand"' in lines
     [line] = [x for x in lines if x.startswith("next line of the unit plan in force: u1:l2")]
     assert 'what: "toy walk" · sides: "left, right, both"' in line and line.endswith("begun on 1 day: Fri 2027-03-05")
-    assert "  answered: left · tried, not right yet: right · no answer yet: both → grep the id in client/gear.md" in lines
-    assert '  then: u1:l3 "toy turn"' in lines
+    at = lines.index(line)                      # its answers stand right under it, then the line after, then its text
+    assert lines[at + 1] == "  right: left · missed: right · no answer yet: both → grep the id in client/gear.md"
+    assert lines[at + 2] == '  then: u1:l3 "toy turn"' and "toy-session" in lines[at + 3]
 
 
-def test_an_answer_older_than_the_evidence_read_is_known_from_its_sittings_record():
-    assert "  answered: left · no answer yet: right, both" in _chat(_whole(evidence=()))
+def test_an_answer_no_evidence_read_shows_is_never_called_right():
+    """The sitting's record says that the thing was answered, and not how."""
+    text = _chat(_whole(evidence=()))
+    assert "  answered, result not read: left · no answer yet: right, both" in text
+
+
+def _swing(id_, days, minute=0):
+    return replace(drill(id_, DAY - timedelta(days=days), minute, side="left"), evidence_kind="toy:swing")
+
+
+@pytest.mark.parametrize("evidence, said", [
+    ((drill("ev-1", DAY - timedelta(days=3)), _swing("ev-2", 1)), "missed: left"),                 # right, then missed
+    ((_swing("ev-2", 3), drill("ev-3", DAY - timedelta(days=1))), "right: left"),
+    ((_swing("ev-9", 1), drill("ev-10", DAY - timedelta(days=1))), "right: left"),       # one moment: the later written
+])
+def test_the_latest_answer_says_how_a_thing_was_answered(evidence, said):
+    assert f"  {said} · no answer yet: right, both" in _chat(_whole(evidence=evidence))
+
+
+def test_a_kind_with_no_rule_of_success_says_answered_and_no_more():
+    scored = replace(toy.NAMED, answers=(Answer("toy:drill"),))
+    d = replace(NAMED, boxes=(replace(NAMED.boxes[0], named=scored), *NAMED.boxes[1:]))
+    text = _chat(replace(_whole(), descriptor=d))
+    assert "  answered: left · no answer yet: right, both" in text and "right: left" not in text
+    assert "answered today: right · answered on an earlier day: left" in _chat(_inside(d=d))
+
+
+def test_a_thing_right_before_and_missed_today_is_missed_today():
+    text = _chat(_inside(answers=(drill("ev-1", DAY - timedelta(days=3)), _swing("ev-2", 0))))
+    assert "  missed today: left · no answer yet: right, both" in text
+
+
+def test_a_line_begun_twice_on_a_day_was_begun_on_one_day():
+    twice = (ONCE, replace(ONCE, envelope=replace(ONCE.envelope, id="toy-again")), replace(ONCE, performed_on=DAY))
+    [line] = [x for x in _chat(_whole(begun=twice)).split("\n") if x.startswith("next line of")]
+    assert line.endswith("begun on 2 days: Fri 2027-03-05, Mon 2027-03-08")
+
+
+def test_a_unit_longer_than_the_look_back_says_from_which_day_its_done_lines_were_read_and_accuses_none():
+    old = replace(PLAN, envelope=replace(PLAN.envelope, on=DAY - timedelta(days=200)))
+    text = _chat(_whole(plan=old, versions=(old,), sittings=(ONCE,)))
+    assert "passed over" not in text and "done since" not in text                      # none of those read was done
+    text = _chat(_whole(plan=old, versions=(old,)))
+    assert '  done since 2027-02-16: "toy stand"' in text
 
 
 def test_a_line_not_begun_is_shown_with_where_its_ids_are_and_a_second_attempt_is_named():
@@ -83,9 +129,20 @@ def test_a_line_not_begun_is_shown_with_where_its_ids_are_and_a_second_attempt_i
     assert '  passed over, not done: u1:l1 "toy stand"' in text
 
 
+def test_with_no_unit_running_the_one_concluded_last_is_named_with_its_result():
+    result = value("val-3", UNIT_RESULT, {"result": "not_met", "unit": "u1", "attempt": 1, "part": "toy part"}, DAY)
+    held = _standing(unit="", attempt=0, line=None, begun=())
+    text = _chat(_input(OPENED, result, standing=held))
+    assert ('PROGRAMME · no unit is running: unit u1 was concluded on Mon 2027-03-08, not_met ("toy part") → '
+            "client/plans/unit_plan-u1-v1.md") in text.split("\n")
+    assert "passed over" not in text and "done:" not in text and 'u1:l2 "toy walk"' in text
+    assert "PROGRAMME" not in _chat(_input())                                       # before the first unit
+
+
 def test_a_failed_read_says_not_computed_and_the_rest_stands():
-    text = _chat(_whole(extra=None))
-    assert "  answers: not computed" in text and "the last sittings" in text
+    for extra in (None, PageExtra(unread=("toy:swing",))):
+        text = _chat(_whole(extra=extra))
+        assert "  answers: not computed" in text and "the last sittings" in text
 
 
 def test_a_type_that_names_nothing_gets_its_strands_with_no_word_on_the_answers():
@@ -100,8 +157,36 @@ def test_the_last_two_sittings_stand_with_what_their_record_holds_the_latest_fir
     older = replace(DONE, performed_on=DAY - timedelta(days=12))
     rows = _chat(_whole(sittings=(older, DONE, ONCE))).split("\n")
     at = rows.index("the last sittings, the latest first: → client/sittings/2027-03.md, client/sittings/2027-02.md")
-    assert rows[at + 1:at + 3] == ["  Fri 2027-03-05 · u1:l2 · partial · felt shaky · sides left",
-                                   "  Sat 2027-02-27 · u1:l1 · done · closed by the day's end · drills 3 · felt steady"]
+    assert rows[at + 1:at + 3] == ['  Fri 2027-03-05 · u1:l2 · partial · felt shaky · sides left',
+                                   '  Sat 2027-02-27 · u1:l1 "toy stand" · done · drills 3 · felt steady']
+
+
+@pytest.mark.parametrize("closer, outcome, said", [
+    ("day_end", Outcome.PARTIAL, "cut off by the day's end"), ("pause", Outcome.PARTIAL, "cut off by a pause"),
+    ("day_end", Outcome.UNKNOWN, "outcome unknown"), ("toy:close", Outcome.PARTIAL, "partial"),
+])
+def test_how_a_sitting_ended_is_said_once(closer, outcome, said):
+    held = replace(ONCE, closed_by=closer, outcome=outcome, record={"ran": "cut_short", "sides": ("left",)})
+    [row] = [r for r in _chat(_whole(sittings=(held,))).split("\n") if r.startswith("  Fri 2027-03-05 · u1:l2")]
+    assert row == f"  Fri 2027-03-05 · u1:l2 · {said} · sides left"
+
+
+def test_after_a_revision_a_sitting_keeps_its_line_by_words_with_the_id_the_line_has_now():
+    """A line put first moves every id after it: the old id would name another line."""
+    revised = replace(plan("plan-2", 2), plan_kind="unit_plan", for_="u1", outline=({"what": "toy warm-up"}, *PLAN.outline[1:]))
+    text = _chat(_whole(plan=revised, versions=(PLAN, revised), line=replace(AT, plan="plan-2", version=2)))
+    assert ' · u1:l2 · partial' in text and ' · "toy stand" (not in the plan in force) · done' in text
+    moved = replace(revised, outline=({"what": "toy warm-up"}, *PLAN.outline))
+    text = _chat(_whole(plan=moved, versions=(PLAN, moved), line=SittingLine("plan-2", 2, "u1", 1, "u1:l3")))
+    assert ' · u1:l3 · partial' in text and ' · u1:l2 "toy stand" · done' in text      # the line at hand by its id alone
+
+
+def test_a_records_text_keeps_two_hundred_and_forty_characters():
+    said = " ".join(f"toy{n}" for n in range(60))
+    noted = replace(NAMED.boxes[0], record_fields=(FieldSpec("task"),))
+    d = replace(NAMED, boxes=(noted, *NAMED.boxes[1:]))
+    text = _chat(replace(_whole(sittings=(replace(ONCE, record={"task": said}),)), descriptor=d))
+    assert said[:230] in text and said not in text
 
 
 # ----------------------------------------------------------------------------- life, and how
@@ -147,10 +232,12 @@ def test_how_holds_the_open_wishes_and_the_engagement():
 OPEN = replace(sitting(2, DAY), line=AT)
 
 
-def _inside(*values, d=NAMED, line=AT, **over):
+TWO = (drill("ev-1", DAY - timedelta(days=3)), drill("ev-3", DAY, side="right"))
+
+
+def _inside(*values, d=NAMED, line=AT, answers=TWO, **over):
     now = replace(OPEN, line=line)
-    given = _standing(drill("ev-1", DAY - timedelta(days=3)), drill("ev-3", DAY, side="right"),
-                      sittings=(DONE, ONCE, now), **over)
+    given = _standing(*answers, sittings=(DONE, ONCE, now), **over)
     return _input(OPENED, AGREED, *values, standing=given, unit_in_progress=True, next_line=("u1:l2", PLAN.outline[1]),
                   open_sittings=(now,), today=(now,), d=d)
 
@@ -158,7 +245,7 @@ def _inside(*values, d=NAMED, line=AT, **over):
 def test_an_open_sitting_shows_its_line_and_what_was_answered_today_and_leaves_the_other_strands_out():
     text = _chat(_inside(_entry("ev-near", EVENTS, 3)))
     assert f'THIS SITTING {OPEN.envelope.id} · line u1:l2 · opened ' in text and 'what: "toy walk"' in text
-    assert ("  right today: right · answered on an earlier day: left · no answer yet: both → "
+    assert ("  right today: right · right on an earlier day: left · no answer yet: both → "
             "client/evidence/2027-03.md; grep the id in client/gear.md") in text
     for gone in ("PROGRAMME", "the last sittings", "LIFE", "next line of"):
         assert gone not in text
@@ -204,6 +291,13 @@ def test_a_chat_reads_the_evidence_that_answers_and_each_kind_once():
     asked = replace(NAMED, views=replace(NAMED.views, state=StateView(reads=(own,))))
     assert [(r.name, r.days) for r in state_reads(asked)] == [("toy:drill", 30), ("toy:swing", RECENT_DAYS)]
     assert state_reads(toy.descriptor()) == ()
+
+
+def test_the_evidence_that_answers_is_read_back_to_the_day_the_line_was_begun():
+    shown = PageRead(PageSource.EVIDENCE, "toy:remark", days=3)
+    asked = replace(NAMED, views=replace(NAMED.views, state=StateView(reads=(shown,))))
+    assert {r.name: r.days for r in state_reads(asked, 30)} == {"toy:remark": 3, "toy:drill": 30, "toy:swing": 30}
+    assert {r.days for r in state_reads(NAMED, 3)} == {RECENT_DAYS}
 
 
 # ----------------------------------------------------------------------------- the fixed lines under them

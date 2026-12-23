@@ -1,11 +1,13 @@
 """`Facts.recent_sittings` (COACHING_PLATFORM_RFC §5.4.2): the sittings of the last two weeks and today, oldest first,
 from both fact readers, at no read of their own in the day task's; and what a chat's longer read adds to them
 (`Facts.standing`, §5.3.4)."""
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from src.domain.coaching.extension.views import PageRead, PageSource, StateView
 from src.domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS
 from src.domain.coaching.names import Outcome, SittingStatus
 from src.domain.coaching.records import ProgrammeRoot, SittingLine
@@ -139,8 +141,54 @@ async def test_a_failed_read_of_what_answers_leaves_the_rest_of_the_standing(wor
         raise RuntimeError("toy store down")
 
     monkeypatch.setattr(world.store, "evidence_since", down)
+    due = PageRead(PageSource.DUE_VALUES, "toy:skill_label")
+    asked = replace(toy.named_descriptor(), views=replace(toy.VIEWS, state=StateView(reads=(due,))))
+    registry = CoachingRegistry.build([TypeRegistration(asked, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    await world.kit.append(value("val-901", "toy:skill_label", {"label": "new", "again": DAY}, key="one-leg"))
+    held = (await _standing(world, registry)).standing
+    assert held.unit == "u1" and held.sittings
+    assert held.extra.unread == ("toy:drill", "toy:swing") and held.extra.evidence == {}
+    assert [v.key for v in held.extra.values["toy:skill_label"]] == ["one-leg"]             # the other read stands
+
+
+async def test_a_line_begun_long_ago_brings_the_answers_of_that_day(world):
+    """How a thing was answered is read, not guessed from the sitting's record, however long the line was left."""
+    await _unit(world.kit, revised=UNIT_DAY)
+    record = replace(sitting(2, DAY - timedelta(days=20)), line=SittingLine("plan-92", 2, "u1", 1, "u1:l2"))
+    await world.kit.open(record)
+    await world.store.sitting_conditional(USER, SLUG, record.envelope.id, SittingStatus.OPEN, lambda s, _: (
+        SittingChange(replace(closed(s), outcome=Outcome.PARTIAL, record={"sides": ("left",)}))))
+    missed = replace(drill("ev-901", DAY - timedelta(days=20)), evidence_kind="toy:swing")
+    await world.kit.append(missed)
     held = (await _standing(world)).standing
-    assert held.extra is None and held.unit == "u1" and held.sittings
+    assert _days(held.begun) == [20] and [e.envelope.id for e in held.extra.evidence["toy:swing"]] == ["ev-901"]
+
+
+async def test_a_chat_waits_no_round_longer_than_another_run_when_the_facts_bring_the_ledger(world, monkeypatch):
+    """The client waits for every one of these reads, so they may not stand in a row."""
+    await _unit(world.kit)
+    due, log = PageRead(PageSource.DUE_VALUES, "toy:skill_label"), PageRead(PageSource.LEDGER, "log")
+    asked = replace(toy.named_descriptor(), views=replace(toy.VIEWS, state=StateView(reads=(due, log))))
+    registry = CoachingRegistry.build([TypeRegistration(asked, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    assert (await _standing(world, registry)).standing.extra.ledgers == {"log": ()}         # given by no facts: read
+    together = asyncio.Barrier(3)
+
+    def met(read):
+        async def waits(*args, **kwargs):
+            await asyncio.wait_for(together.wait(), 1)              # each goes on only once all three were asked for
+            return await read(*args, **kwargs)
+        return waits
+
+    class Bringing(toy.ToyServices):
+        async def facts(self, programme, kernel_facts, day):
+            return replace(await super().facts(programme, kernel_facts, day), ledgers={"log": ({"id": "toy-1"},)})
+
+    services = Bringing()
+    services.facts = met(services.facts)
+    monkeypatch.setattr(world.store, "values_due", met(world.store.values_due))
+    monkeypatch.setattr(world.store, "evidence_since", met(world.store.evidence_since))
+    held = (await _standing(world, registry, services)).standing
+    assert services.log_asked == [] and held.extra.ledgers == {"log": ({"id": "toy-1"},)} and held.extra.unread == ()
 
 
 @pytest.mark.slow

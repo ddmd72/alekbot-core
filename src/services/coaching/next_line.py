@@ -6,7 +6,7 @@ line the pointer names in that plan's version (the plan's versions of the unit, 
 version or a pointer outside it: in progress, with no next line.
 
 `unit_lines` gives the versions too, which that read brought anyway: a chat that shows the lines done needs them, and
-asks for them also when the pointer names no line (`always`).
+asks for them also when the pointer names no line, and of the unit concluded last, whose sittings it names (`always`).
 
 Public interface:
     UnitLines(line, in_progress, plan, versions)
@@ -43,15 +43,16 @@ async def unit_lines(store: CoachingStorePort, user_id: str, slug: str, facts: F
         return UnitLines()
     result = facts.value(UNIT_RESULT)
     unit_id, attempt = str(unit.fields.get("id")), unit.fields.get("attempt")
-    if result is not None and result.fields.get("unit") == unit_id and result.fields.get("attempt") == attempt:
-        return UnitLines()
-    if not pointer and not always:
-        return UnitLines(in_progress=True)
+    running = not (result is not None and result.fields.get("unit") == unit_id
+                   and result.fields.get("attempt") == attempt)
+    if not always and not (running and pointer):
+        return UnitLines(in_progress=running)
     versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit_id)).records
     record = next((p for p in versions if p.envelope.id == plan.fields.get("plan")), None)
     ids = line_ids(record.for_, record.outline) if record is not None else ()
-    line = (pointer, dict(record.outline[ids.index(pointer)])) if record is not None and pointer in ids else None
-    return UnitLines(line, True, record, versions)
+    line = (pointer, dict(record.outline[ids.index(pointer)])
+            ) if running and record is not None and pointer in ids else None
+    return UnitLines(line, running, record, versions)
 
 
 async def next_line(store: CoachingStorePort, user_id: str, slug: str, facts: Facts,

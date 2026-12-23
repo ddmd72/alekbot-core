@@ -185,14 +185,15 @@ def cover_descriptor() -> TypeDescriptor:
 
 # The toy whose lines name things: the sides of a drill. A drill shows its side; a swing shows it was tried, no more.
 NAMED = NamedThings(line_fields=("sides",), evidence_fields=("side",),
-                    answers=(Answer("toy:drill"), Answer("toy:swing", right=())), pages=("gear.md",))
+                    answers=(Answer("toy:drill", "side", ("left", "right")), Answer("toy:swing", right=())),
+                    pages=("gear.md",))
 
 
 def named_descriptor() -> TypeDescriptor:
     plans = replace(VOCABULARY.plan_fields, line_fields=VOCABULARY.plan_fields.line_fields + (
         FieldSpec("what"), FieldSpec("sides", FieldKind.IDS)))
     return replace(descriptor(), vocabulary=replace(VOCABULARY, plan_fields=plans),
-                   boxes=(replace(COVER_BOX, named=NAMED), BOXES[1]))
+                   boxes=(replace(COVER_BOX, named=NAMED, ending_field="ran"), BOXES[1]))
 
 
 def _sides_page(facts: Facts, extra: PageExtra) -> str:

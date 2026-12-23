@@ -49,3 +49,22 @@ def test_a_done_line_whose_version_was_not_read_goes_by_its_id():
 def test_past_the_last_line_nothing_comes_after_and_every_line_not_done_was_passed_over():
     now = standing(held("u1:l1"), line=None, plans=(FIRST,))
     assert now.after is None and [line for line, _ in now.passed_over] == ["u1:l2", "u1:l3"]
+
+
+def test_a_lines_beginnings_are_found_by_its_words_over_the_versions():
+    """The new version put a line first, so `u1:l2` of the first is `u1:l3` now."""
+    before, after = held("u1:l2", outcome=Outcome.PARTIAL), held("u1:l3", 2, days=1, outcome=Outcome.PARTIAL)
+    other = held("u1:l2", 2, days=2, outcome=Outcome.PARTIAL)                       # the id of another line now
+    now = standing(before, after, other, line="u1:l3")
+    assert now.begun_in(before.box, DAY + timedelta(days=3), 30) == (before, after)
+    assert now.begun_in(before.box, DAY + timedelta(days=40), 30) == ()             # too long ago to count
+    assert (now.id_now(before.line), now.id_now(after.line)) == ("u1:l3", "u1:l3")
+    gone = standing(held("u1:l1"), plans=(FIRST, unit_plan("plan-2", 2, "toy extra")))
+    assert gone.id_now(gone.sittings[0].line) is None
+
+
+def test_with_the_units_first_weeks_beyond_the_look_back_no_line_is_called_passed_over():
+    now = replace(standing(plans=(FIRST,)), line=SittingLine("plan-1", 1, "u1", 1, "u1:l3"))
+    assert now.whole and len(now.passed_over) == 2
+    later = replace(now, since=DAY + timedelta(days=1))
+    assert not later.whole and later.passed_over == ()

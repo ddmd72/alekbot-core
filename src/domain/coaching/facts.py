@@ -44,6 +44,8 @@ class TypeFacts:
     content_due: bool = False
     smaller: Tuple[str, ...] = ()
     typed: Mapping[str, Any] = field(default_factory=dict)
+    # The type's own ledgers these were made of, whole, by name: a chat's strands do not read them again.
+    ledgers: Mapping[str, Tuple[Mapping[str, Any], ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

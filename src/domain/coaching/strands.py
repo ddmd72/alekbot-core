@@ -10,7 +10,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 
 | Strand | Whose | What it says |
 |---|---|---|
-| programme | the kernel | the unit with its plan's page, the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
+| programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
 | the last sittings | the kernel | the last two: the day, the line, how it ended, what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
 | life | the kernel | the near dates with the days and the agreed sitting days left, the past ones whose outcome nobody recorded, a moved sitting, a pause to come |
@@ -23,10 +23,13 @@ page away and would pull at the sitting.
 **What a type declares**: the things its lines name (`boxes.NamedThings`, of the box that makes sittings). A type that
 declares nothing gets every strand, with no word on how each thing was answered.
 
-**What an answer counts as.** With a success on a day that counts toward the line, the thing is answered; with answers
-and none of them a success, it was tried and is not right yet. An answer older than the evidence read (`RECENT_DAYS`) is
-known from its sitting's record, which does not say how it went: it counts as answered. The days are those that count
-toward the line (`sittings.counted`).
+**How a thing was answered** is what its latest answer says, on the days that count toward the line
+(`Standing.begun_in`): right, or missed, by the type's rule of the evidence kind (`boxes.Answer`); "answered" alone for a
+kind that has no such rule. The evidence is read back to the day the line was begun. What a sitting's record names and
+no evidence read answers is said to be answered with its result not read, never to be right.
+
+**One line over the versions of a plan** goes by its words (`standing.py`): a sitting is named by the line's words and,
+while the plan in force holds that line, by the id it has there now.
 
 **What is not here, because no record holds it**: why a sitting stopped; what of a line was never taught, as against
 never tried; an outcome of a date that was asked about and not written down.
@@ -40,11 +43,12 @@ Public interface:
     programme(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
     sitting(...)                                                the open sitting
     wishes(...)                                                 the wishes alone, for the review of a call
-    state_reads(d) -> the reads of a chat beside the facts: the type's (`views.state`) and those of the answers
+    state_reads(d, back=0) -> the reads of a chat beside the facts: the type's (`views.state`) and those of the
+                              answers, the latter at least `back` days back
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -56,7 +60,8 @@ from .extension.views import PageRead, PageSource
 from .extension.vocabulary import FieldKind
 from .facts import RECENT_DAYS, Facts
 from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, SITUATIONS, UNIT,
-                    EntryStatus, GoalOutcome, KernelCloser, SittingStatus)
+                    UNIT_RESULT,
+                    EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
@@ -70,8 +75,9 @@ PROGRAMME_MAX, LINE_MAX, LAST_SITTINGS_MAX, LIFE_MAX, HOW_MAX = 1400, 1200, 1400
 _NAME_CAP: Final[int] = 120                 # a line named, not worked on: enough to know it by
 _OVER_NAMED: Final[int] = 3
 _NOT_READ: Final[str] = "not computed"
-_CLOSED_BY: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "closed by the day's end",
-                                        KernelCloser.PAUSE.value: "closed by a pause"}
+_TEXT_CAP: Final[int] = 240                 # a text of a sitting's record: a task set, the phrases as they were seen
+_CUT_OFF: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "cut off by the day's end",
+                                      KernelCloser.PAUSE.value: "cut off by a pause"}
 
 
 @dataclass(frozen=True)
@@ -87,8 +93,12 @@ def _day(day: date) -> str:
     return f"{day.strftime('%a')} {day.isoformat()}"
 
 
+def _clip(text: str, cap: int, uncut: bool) -> str:
+    return quoted(text, uncut=True) if uncut else signal_value(text, cap)
+
+
 def _name(text: str, uncut: bool) -> str:
-    return quoted(text, uncut=True) if uncut else signal_value(text, _NAME_CAP)
+    return _clip(text, _NAME_CAP, uncut)
 
 
 def _some(shown: Sequence[str], cap: int, uncut: bool) -> str:
@@ -122,12 +132,15 @@ def _named_things(d: TypeDescriptor) -> NamedThings:
     return next((b.named for b in d.boxes if b.makes_sittings), NamedThings())
 
 
-def state_reads(d: TypeDescriptor) -> Tuple[PageRead, ...]:
+def state_reads(d: TypeDescriptor, back: int = 0) -> Tuple[PageRead, ...]:
     """What a chat reads of the type's own beside the facts: its sections' reads, and the evidence that answers a named
-    thing, each kind once."""
+    thing, each kind once; that evidence at least `back` days back, to the day the line at hand was begun."""
     own = {r.name for r in d.views.state.reads if r.source is PageSource.EVIDENCE}
-    return (*d.views.state.reads, *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
-                                    for a in _named_things(d).answers if a.kind not in own))
+    answers = {a.kind for a in _named_things(d).answers}
+    asked = (*d.views.state.reads, *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
+                                     for a in _named_things(d).answers if a.kind not in own))
+    return tuple(replace(r, days=max(r.days, back)) if r.source is PageSource.EVIDENCE and r.name in answers else r
+                 for r in asked)
 
 
 def _listed(value: Any) -> Tuple[str, ...]:
@@ -157,27 +170,33 @@ def _named(line_id: str, fields: Fields, uncut: bool) -> str:
 
 def _evidence(standing: Standing, kinds: Iterable[str]) -> List[EvidenceRecord]:
     found = [e for kind in kinds for e in (standing.extra.evidence.get(kind, ()) if standing.extra else ())]
-    return sorted(found, key=lambda e: (e.envelope.on, e.envelope.at))
+    return sorted(found, key=lambda e: (e.envelope.on, e.envelope.at, len(e.envelope.id), e.envelope.id))
 
 
 def _by_answer(named: NamedThings, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool) -> List[str]:
-    """`ids` by how each was answered on the days that count toward the line at hand (module docstring); `inside` a
+    """`ids` by how each was answered last on the days that count toward the line at hand (module docstring); `inside` a
     sitting an answer of today is told from an earlier one."""
-    if standing.extra is None:
+    rules = {a.kind: a for a in named.answers}
+    if standing.extra is None or set(rules) & set(standing.extra.unread):
         return [f"answers: {_NOT_READ}"]
     since = standing.begun[0].performed_on if standing.begun else facts.day
-    right = {a.kind: a for a in named.answers}
-    answers = [e for e in _evidence(standing, right) if e.envelope.on >= since]
+    latest: Dict[str, EvidenceRecord] = {}
+    for e in _evidence(standing, rules):
+        if e.envelope.on >= since:
+            latest.update((str(e.fields[n]), e) for n in named.evidence_fields if e.fields.get(n))
     recorded = {i for s in standing.begun for name in named.line_fields for i in _listed(s.record.get(name))}
-    before = "answered on an earlier day" if inside else "answered"
-    order = ("right today", before, "tried, not right yet", "no answer yet")
+    how = {True: "right", False: "missed", None: "answered"}
+    whens = (" today", " on an earlier day") if inside else ("",)
+    unread, none = "answered, result not read", "no answer yet"
     groups: Dict[str, List[str]] = {}
     for id_ in ids:
-        own = [e for e in answers if id_ in {str(e.fields[n]) for n in named.evidence_fields if e.fields.get(n)}]
-        well = [e for e in own if right[e.evidence_kind].success(e.fields)]
-        name = (order[0] if inside and any(e.envelope.on == facts.day for e in well) else order[1] if well
-                else order[2] if own else order[1] if id_ in recorded else order[3])
+        last = latest.get(id_)
+        if last is None:
+            name = unread if id_ in recorded else none
+        else:
+            name = how[rules[last.evidence_kind].success(last.fields)] + whens[inside and last.envelope.on < facts.day]
         groups.setdefault(name, []).append(id_)
+    order = (*(word + when for when in whens for word in how.values()), unread, none)
     return [f"{name}: {', '.join(groups[name])}" for name in order if name in groups]
 
 
@@ -190,33 +209,50 @@ def _look_up(named: NamedThings, *before: str) -> str:
 # ----------------------------------------------------------------------------- the programme
 
 
+def _plan_page(standing: Optional[Standing]) -> str:
+    return f" → client/plans/{plan_page_name(standing.plan)}" if standing and standing.plan else ""
+
+
+def _concluded(facts: Facts, standing: Optional[Standing]) -> str:
+    """With no unit running, the one concluded last and what came of it; nothing before the first unit."""
+    unit, result = facts.value(UNIT), facts.value(UNIT_RESULT)
+    if unit is None or result is None or result.fields.get("unit") != unit.fields.get("id"):
+        return ""
+    part = f" ({quoted(result.fields['part'])})" if result.fields.get("part") else ""
+    return (f"no unit is running: unit {unit.fields.get('id')} was concluded on {_day(result.envelope.on)}, "
+            f"{result.fields.get('result')}{part}{_plan_page(standing)}")
+
+
 def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fields]], in_progress: bool,
               text: Tuple[str, ...], uncut: bool) -> Tuple[Strand, ...]:
-    """`text`: the lines after the next line, on where the text of a sitting is."""
+    """`text`: the lines after the next line and its answers, on where the text of a sitting is."""
     standing = facts.standing
     unit = facts.value(UNIT) if in_progress else None
     head: List[str] = []
     below: List[str] = []
-    if unit is not None:
+    if unit is None:
+        head.append(_concluded(facts, standing))
+    else:
         attempt = int(unit.fields.get("attempt") or 1)
-        page = f" → client/plans/{plan_page_name(standing.plan)}" if standing and standing.plan else ""
-        head.append(f"unit {unit.fields.get('id')}{f', attempt {attempt}' if attempt > 1 else ''}{page}")
+        head.append(f"unit {unit.fields.get('id')}{f', attempt {attempt}' if attempt > 1 else ''}{_plan_page(standing)}")
     if standing is not None:
         if unit is not None:
             first = max([standing.since, *(p.envelope.on for p in standing.versions[:1])])
             head.append(f"sittings held in it since {first.isoformat()}: {len(standing.held)}")
         if standing.missed:
             head.append(f"agreed days with no sitting in {RECENT_DAYS} days: {', '.join(map(_day, standing.missed))}")
+    if standing is not None and unit is not None:
         done, over = standing.done, standing.passed_over
-        below = [f"  done: {' · '.join(_name(w, uncut) for w in done)}" if done else "",
+        read = "" if standing.whole else f" since {standing.since.isoformat()}"
+        below = [f"  done{read}: {' · '.join(_name(w, uncut) for w in done)}" if done else "",
                  "  passed over, not done: " + " · ".join(_named(i, f, uncut) for i, f in over) if over else ""]
-    top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if head else "", *below])
+    top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "", *below])
     return (*top, *(_next(_named_things(d), facts, standing, next_line, text, uncut) if next_line is not None else ()))
 
 
 def _next(named: NamedThings, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],
           text: Tuple[str, ...], uncut: bool) -> Tuple[Strand, ...]:
-    begun = [_day(s.performed_on) for s in standing.begun] if standing is not None else []
+    begun = [_day(on) for on in dict.fromkeys(s.performed_on for s in standing.begun)] if standing is not None else []
     said = f"begun on {len(begun)} day{'s' if len(begun) > 1 else ''}: {', '.join(begun)}" if begun else ""
     ids = _ids(named, line[1])
     first = _joined([f"{texts.NEXT_LINE} {line[0]}", *_words(line[1], uncut), said])
@@ -228,22 +264,46 @@ def _next(named: NamedThings, facts: Facts, standing: Optional[Standing], line: 
     if standing is not None and standing.after is not None:
         more.append("  " + _joined([f"then: {_named(*standing.after, uncut)}",
                                     ", ".join(_ids(named, standing.after[1]))]))
-    return Strand((first, *text)), *_strand("the next line", LINE_MAX, more)
+    return Strand((first,)), *_strand("the next line", LINE_MAX, more), *((Strand(text),) if text else ())
 
 
 # ----------------------------------------------------------------------------- the last sittings
 
 
 def _record(d: TypeDescriptor, held: SittingRecord, uncut: bool) -> List[str]:
-    """What a sitting's record holds, in the order its box declares the fields."""
+    """What a sitting's record holds, in the order its box declares the fields, but for how it ended (`_ended`)."""
     shown = []
-    for spec in (f for b in d.boxes if b.id == held.box for f in b.record_fields if f.name != NEXT_LINE_FIELD):
+    for spec in (f for b in d.boxes if b.id == held.box for f in b.record_fields
+                 if f.name not in (NEXT_LINE_FIELD, b.ending_field)):
         value = held.record.get(spec.name)
         if value not in (None, "", (), []):
             text = (", ".join(map(str, value)) if isinstance(value, (list, tuple))
-                    else quoted(value, uncut) if spec.kind is FieldKind.TEXT else str(value))
+                    else _clip(str(value), _TEXT_CAP, uncut) if spec.kind is FieldKind.TEXT else str(value))
             shown.append(f"{spec.name.replace('_', ' ')} {text}")
     return shown
+
+
+def _ended(held: SittingRecord) -> str:
+    """How a sitting ended, once: what cut it off says that it is partial."""
+    if held.outcome in (None, Outcome.UNKNOWN):
+        return "outcome unknown"
+    cut_off = _CUT_OFF.get(held.closed_by or "") if held.outcome is Outcome.PARTIAL else None
+    return cut_off or held.outcome.value
+
+
+def _line_of(held: SittingRecord, standing: Optional[Standing], uncut: bool) -> str:
+    """The line a sitting ran, by its words and the id it has now (module docstring); the id alone for the line at hand,
+    whose words stand above; the id it had when its version of the plan was not read."""
+    if not isinstance(held.line, SittingLine):
+        return str(held.line)
+    fields = standing.fields_of(held.line) if standing is not None else None
+    if standing is None or fields is None:
+        return held.line.line
+    now, words = standing.id_now(held.line), str(fields.get("what") or "")
+    if now is not None and standing.line is not None and now == standing.id_now(standing.line):
+        return now
+    return " ".join(p for p in (now or "", _name(words, uncut) if words else "",
+                                "" if now else "(not in the plan in force)") if p)
 
 
 def last_sittings(d: TypeDescriptor, facts: Facts, uncut: bool) -> Tuple[Strand, ...]:
@@ -254,9 +314,7 @@ def last_sittings(d: TypeDescriptor, facts: Facts, uncut: bool) -> Tuple[Strand,
                   key=lambda s: (s.performed_on, s.closed_at), reverse=True)[:LAST_SITTINGS]
     if held:
         pages = dict.fromkeys(f"client/sittings/{s.performed_on:%Y-%m}.md" for s in held)
-        rows = [_joined([f"  {_day(s.performed_on)}", s.line.line if isinstance(s.line, SittingLine) else str(s.line),
-                         s.outcome.value if s.outcome is not None else "outcome unknown",
-                         _CLOSED_BY.get(s.closed_by or "", ""), *_record(d, s, uncut)])
+        rows = [_joined([f"  {_day(s.performed_on)}", _line_of(s, standing, uncut), _ended(s), *_record(d, s, uncut)])
                 for s in held]
         return _strand("the last sittings", LAST_SITTINGS_MAX, [
             f"{texts.LAST_SITTINGS} → {', '.join(pages)}", *rows])

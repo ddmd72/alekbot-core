@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
+from functools import lru_cache
 from typing import Final, List, Mapping, Optional, Sequence, Tuple
 
 from ...project_template import FieldKind, LedgerRules
@@ -65,6 +66,7 @@ class HistoryEntry:
         return f"{self.day.isoformat()} {self.result.value}"
 
 
+@lru_cache(maxsize=4096)        # a turn asks for one word's history several times, and it changes once a day at most
 def parse_history(text: str) -> Optional[Tuple[HistoryEntry, ...]]:
     """The entries of a `history` field ("" -> none), oldest first; None when an entry does not parse or two entries
     are not in strictly increasing days (one result per day)."""

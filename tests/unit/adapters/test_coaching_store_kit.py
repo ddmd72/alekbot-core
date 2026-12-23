@@ -180,6 +180,28 @@ async def test_the_values_of_an_open_keyed_attribute_are_read_by_key_to_a_limit(
         await kit.store.values_by_key(USER, SLUG, "toy:level", 5)
 
 
+async def test_the_values_that_fall_due_come_the_earliest_first_until_they_are_moved_or_rested(kit):
+    again = {"heel-walk": 9, "one-leg": 2, "side-step": 4}
+    await kit.append(*(value(f"val-{n}", "toy:skill_label", {"label": "new", "again": DAY + timedelta(days=days)},
+                             minute=n, key=key) for n, (key, days) in enumerate(again.items(), 1)),
+                     value("val-7", "toy:skill_label", {"label": "steady"}, minute=7, key="toe-stand"))
+    kit.meter.take()
+
+    async def due(limit=9):
+        return [v.key for v in (await kit.store.values_due(USER, SLUG, "toy:skill_label", limit)).records]
+
+    assert await due() == ["one-leg", "side-step", "heel-walk"] and kit.meter.take() == 3
+    assert await due(1) == ["one-leg"] and kit.meter.take() == 1
+    assert kit.raw("coaching_current/toy:skill_label/keys")["one-leg"]["due"] == "2027-03-10"
+    await kit.append(value("val-8", "toy:skill_label", {"label": "steady", "again": DAY + timedelta(days=30)}, minute=8,
+                           key="one-leg"),
+                     value("val-9", "toy:skill_label", {"label": "new", "again": DAY, "rested": True}, minute=9,
+                           key="side-step"))
+    assert await due() == ["heel-walk", "one-leg"]
+    with pytest.raises(ValueError, match="'toy:level' declares no date its values fall due on"):
+        await kit.store.values_due(USER, SLUG, "toy:level", 5)
+
+
 async def test_a_list_keeps_its_open_entries_and_the_latest_closed_ones(kit):
     total = CLOSED_KEPT + 5
     for n in range(1, total + 1):

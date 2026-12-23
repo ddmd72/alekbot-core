@@ -10,6 +10,7 @@ from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching.extension.views import PageExtra
 from src.domain.coaching.standing import Standing
 from src.domain.coaching_types.learning import strands
+from src.domain.coaching_types.learning.boxes import BOXES as LEARNING_BOXES
 from src.domain.coaching_types.learning.views import SECTIONS
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from src.domain.project_registry import read_registry
@@ -54,8 +55,34 @@ def test_the_words_say_how_many_wait_which_way_it_moves_and_what_is_stuck():
     head, stuck, due = text.split("\n")
     assert head == ("WORDS → client/words.md · 2 due today · 2 on Thu 2027-03-04 · new in two weeks: 0 · "
                     'answered today: 1, 0 right; missed: W3 "toy W3"')
-    assert stuck == '  keep failing, 1: W2 "toy W2", missed 3 of the last 4'
+    assert stuck == '  keep failing, 1: W2 "toy W2", missed 3 times since it was first recalled'
     assert due == '  longest due first: W1 "toy W1" · W2 "toy W2"'
+
+
+@pytest.mark.parametrize("marks, measure, said", [
+    ((FAIL, FAIL, FAIL, PASS, FAIL, FAIL), "", "missed 5 of the last 6"),
+    ((FAIL,) * 5 + (PASS,) * 7, "", None),                                      # five of the last ten once, none now
+    ((PASS, FAIL, FAIL, FAIL) + (PASS,) * 10, "", None),                        # an old story: no miss among the last ten
+    ((PASS, FAIL, FAIL, FAIL, PASS, FAIL, FAIL), str(_ago(5)), "missed 2 times since the last measure"),
+])
+def test_a_word_that_keeps_failing_shows_the_misses_its_rule_counted_and_an_old_story_is_not_told(marks, measure, said):
+    history = tuple(HistoryEntry(_ago(2 * (len(marks) - n)), mark) for n, mark in enumerate(marks))
+    measure = f"{measure} toy measure" if measure else ""
+    text = strands.words(_facts(word("W1", due=_ago(1), history=history, measure=measure)))
+    assert (f'  keep failing, 1: W1 "toy W1", {said}' in text) if said else "keep failing" not in text
+
+
+def test_a_result_given_past_midnight_is_of_the_courses_day():
+    """The course's day ends at 04:00, and a result is dated by the calendar: one summary speaks of one day."""
+    text = strands.words(_facts(word("W1", due=_ago(-2), history=(HistoryEntry(_ago(-1), PASS),)),
+                                word("W2", due=_ago(-1), history=(HistoryEntry(DAY, FAIL),))))
+    assert 'answered today: 2, 1 right; missed: W2 "toy W2"' in text
+
+
+def test_with_no_word_kept_nothing_is_said_of_the_words():
+    opened = replace(sitting(1, DAY, box="learning:lesson"))
+    for lines in ((), (word("W1", due=_ago(4), dropped=_ago(1)),)):
+        assert strands.words(_facts(*lines)) == "" and strands.lesson(_facts(*lines, sittings=(opened,))) == ""
 
 
 def test_a_long_list_names_the_first_and_counts_the_rest():
@@ -69,6 +96,9 @@ def test_the_forms_say_the_checks_that_came_due_and_the_next_one():
     assert text == ("FORMS → client/programme-items/ · checks due, 2: G2 (writing) shaky, since Sun 2027-03-07 · "
                     "G1 secure, since Mon 2027-03-08 · next check: G3 shaky, on Fri 2027-03-12")
     assert strands.forms(_facts()) == ""
+    many = _facts(labels=tuple(_label(f"v{n}", f"G{n}", -n) for n in range(1, 31)))
+    many = replace(many, standing=replace(many.standing, extra=replace(many.standing.extra, cut=("learning:item_label",))))
+    assert "checks due, 30 or more: G30 " in strands.forms(many)
 
 
 def test_the_kinds_of_work_name_the_last_day_of_each_skill_and_those_left_out():
@@ -78,7 +108,9 @@ def test_the_kinds_of_work_name_the_last_day_of_each_skill_and_those_left_out():
     assert strands.kinds_of_work(first) == ""                                       # no lesson was held yet
     begun = replace(held, anchors={"sitting": Anchors(by_step={"sitting": Anchor("s-1", _ago(1), at(_ago(1)))})})
     assert strands.kinds_of_work(begun) == ("KINDS OF WORK · last: writing Sat 2027-03-06, reading Wed 2027-03-03 · "
-                                            "nothing in 14 days: listening, speaking · no call yet")
+                                            "nothing in 14 days: listening, speaking · no call reviewed yet")
+    far = replace(begun, standing=_facts(evidence=(_evidence("learning:verdict", 20, "writing"),)).standing)
+    assert "writing Tue" not in strands.kinds_of_work(far)                          # read for its line, not for this
 
 
 def test_what_was_not_read_is_said_and_never_shown_as_nothing():
@@ -99,10 +131,31 @@ def test_an_open_lesson_keeps_its_own_words_and_the_checks_of_its_line():
         'WORDS → client/words.md · added in this lesson: W2 "toy W2" · answered today: none')
     assert strands.lesson(_facts(*lines)) == ""
     unread = replace(inside, standing=replace(inside.standing, extra=None))
-    assert strands.lesson(unread) == "WORDS → client/words.md · today: not computed"
+    assert strands.lesson(unread) == ("FORMS → client/programme-items/ · checks: not computed\n"
+                                      "WORDS → client/words.md · today: not computed")
+
+
+@pytest.mark.parametrize("name, section", [("words", "WORDS"), ("learning:item_label", "FORMS"),
+                                           ("learning:verdict", "KINDS OF WORK")])
+def test_a_read_that_failed_is_said_by_its_own_section_and_the_others_stand(name, section):
+    held = _facts(word("W1", due=_ago(1)), labels=(_label("v1", "G2", -1),), evidence=(_evidence("learning:sample", 2, "writing"),))
+    held = replace(held, anchors={"sitting": Anchors(by_step={"sitting": Anchor("s-1", _ago(1), at(_ago(1)))})})
+    held = replace(held, standing=replace(held.standing, extra=replace(held.standing.extra, unread=(name,))))
+    shown = {text.split(" ·")[0].split(" →")[0]: text for text in (strands.words(held), strands.forms(held),
+                                                                   strands.kinds_of_work(held))}
+    assert [title for title, text in shown.items() if "not computed" in text] == [section] and len(shown) == 3
+
+
+def test_a_check_task_answered_badly_is_answered_and_never_called_right():
+    [rule] = [a for b in LEARNING_BOXES for a in b.named.answers if a.kind == "learning:check_task"]
+    assert rule.success({"task": "T1", "score": 0, "max": 10}) is None
 
 
 # ----------------------------------------------------------------------------- the course as it runs
+
+
+def _check_set(key, on):
+    return item("set", attribute="learning:item_label", key=key, fields={"value": "shaky", "next_check": str(on)})
 
 
 async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_inside_one(kit_db):
@@ -126,12 +179,12 @@ async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_ins
     note = turn.note
     assert '  done: "Toy line one"' in note and "agreed days with no sitting in 14 days: Wed 2027-03-10" in note
     assert "next line of the unit plan in force: u1:l2" in note and "begun on 1 day: Tue 2027-03-09" in note
-    assert "  answered: G02 · tried, not right yet: G03 · no answer yet: CD001" in note
+    assert "  right: G02 · missed: G03 · no answer yet: CD001" in note
     assert "WORDS → client/words.md · 1 due today" in note and "Toy fair" in note and "Toy wish" in note
     assert "the course now" not in note                                             # nothing of it was written yet
     await world.wrote(turn.lesson("open", evidence=[verdict("G03")]))
     note = (await world.turn()).note
-    assert "THIS SITTING" in note and "  right today: G03 · answered on an earlier day: G02 · no answer yet: CD001" in note
+    assert "THIS SITTING" in note and "  right today: G03 · right on an earlier day: G02 · no answer yet: CD001" in note
     assert "Toy wish" in note and "answered today: none" in note
     assert "Toy fair" not in note and "PROGRAMME" not in note and "the last sittings" not in note
 
@@ -139,16 +192,81 @@ async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_ins
 @pytest.mark.parametrize("failing", ["ledger", "evidence"])
 async def test_a_failed_read_of_the_strands_leaves_the_turn_its_summary(kit_db, monkeypatch, failing):
     world = await LessonWorld(kit_db).begin()
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    await world.wrote(turn.coaching("sitting", _check_set("G01:writing", KIT_DAY)))
 
     async def down(*args, **kwargs):
         raise RuntimeError("toy store down")
 
-    monkeypatch.setattr(world.store, "evidence_since", down) if failing == "evidence" else monkeypatch.setattr(
-        world.words, "read", down, raising=False)
+    monkeypatch.setattr(*((world.store, "evidence_since") if failing == "evidence" else (world.host.store, "read")), down)
     note = (await world.turn()).note
     assert "PROGRAMME · unit u1" in note and "next line of the unit plan in force: u1:l1" in note
-    if failing == "evidence":
-        assert "FORMS · checks: not computed" in note
+    assert "checks due, 1: G01 (writing) shaky" in note                             # its own read, which did not fail
+    assert ("answers: not computed" in note, "KINDS OF WORK · not computed" in note) == (failing == "evidence",) * 2
+    assert ("due today: not computed" in note) == (failing == "ledger")
+
+
+async def test_a_check_long_overdue_is_still_due_after_a_break(kit_db):
+    """The check matters most when the learner comes back, however long ago it was set."""
+    world = await LessonWorld(kit_db).begin()
+    await world.wrote((await world.turn()).coaching(
+        "sitting", _check_set("G01:writing", KIT_DAY + timedelta(days=5)), _check_set("G02:writing", KIT_DAY + timedelta(days=80))))
+    world.night(43)
+    note = (await world.turn()).note
+    assert "checks due, 1: G01 (writing) shaky, since Sat 2027-03-13 · next check: G02 (writing)" in note
+
+
+async def test_a_line_begun_before_the_plan_was_revised_is_still_begun_and_named_by_its_words(kit_db):
+    one, two = {"what": "Toy line one", "items": ["G01"]}, {"what": "Toy line two", "items": ["G02", "G03"]}
+    world = await LessonWorld(kit_db).begin([two])
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G02")]))
+    await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    world.night(1)
+    await world.plan([one, two])
+    turn = await world.turn()
+    assert 'Mon 2027-03-08 · u1:l2 "Toy line two" · partial' in turn.note
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    await world.wrote(turn.lesson("close", line_ran="yes"))
+    note = (await world.turn()).note
+    assert "in force: u1:l2 " in note and "begun on 1 day: Mon 2027-03-08" in note
+    assert "  right: G02 · no answer yet: G03" in note
+
+
+async def test_a_unit_concluded_with_none_begun_is_said_and_its_lessons_keep_their_lines(kit_db):
+    world = await LessonWorld(kit_db).begin([{"what": "Toy line one", "items": ["G01"]}])
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    await world.wrote(turn.lesson("close", line_ran="yes"))
+    await world.wrote(turn.coaching("unit_end", item("set", attribute="unit_result", fields={"result": "met"}, why="toy")))
+    world.night(1)
+    note = (await world.turn()).note
+    assert "no unit is running: unit u1 was concluded on Mon 2027-03-08, met" in note and "next line" not in note
+    assert 'u1:l1 "Toy line one" · done' in note
+
+
+async def test_past_midnight_the_words_and_the_course_speak_of_one_day(kit_db):
+    world = await LessonWorld(kit_db).begin()
+    await world.wrote(world.phrase(await world.turn(), "Toy phrase one"))
+    world.clock.now += timedelta(hours=7)                                           # 01:00 of the next calendar day
+    await world.wrote((await world.turn()).tool(kind="word", op="update", id="W1", result="pass"))
+    note = (await world.turn()).note
+    assert "today: 2027-03-08" in note and "answered today: 1, 1 right" in note
+
+
+async def test_a_run_reads_the_words_file_once(kit_db, monkeypatch):
+    world = await LessonWorld(kit_db).begin()
+    read, seen = world.host.store.read, []
+
+    async def counted(user_id, path):
+        seen.append(path)
+        return await read(user_id, path)
+
+    monkeypatch.setattr(world.host.store, "read", counted)
+    assert "PROGRAMME" in (await world.turn()).note
+    assert len([path for path in seen if path.endswith("words.md")]) == 1
 
 
 # ----------------------------------------------------------------------------- the stage, the levels, the pace
