@@ -133,7 +133,8 @@ the project has a programme; before that a call, its file and its review are wha
   kernel's quote check cannot find what the voice partner said, and `span` counts within those lines. A partner's reply
   that begins with `>` is written with a backslash before it in every call file, so it never reads as the learner's.
   The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request,
-  and that what the learner repeated after the partner is no recall: no right verdict, no sample, an attempt with help.
+  and that the form asked for, repeated after the partner said it, is no recall: no right verdict, no sample, an attempt
+  with help.
 - **What the review writes** is `call_desk.py`'s table: evidence always; a lesson (origin `learning:sent_call`) only for a
   call that was given a line's task, and only when the review says how the line ran. It never closes a lesson that is
   open in the chat, and never lowers one that is closed. A call that was never sent starts no review, so nothing can

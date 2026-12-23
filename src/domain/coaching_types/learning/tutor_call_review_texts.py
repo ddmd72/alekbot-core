@@ -122,7 +122,7 @@ def course_event_header(path: str) -> str:
         "and the task's words. What the learner did in the call is this course's evidence, recorded with "
         "learner_record, op lesson, action record, one item per answer, each quoting the learner's own words from their "
         "lines, the ones starting with >: code finds the quote there and takes nothing Lelik said for theirs. Given first "
-        "is not recall here either: an answer that repeats what Lelik had said before it, his mended form too, gets no "
+        "is not recall here either: an answer that repeats the form asked for once Lelik has said or mended it gets no "
         "verdict right and no sample, and an attempt that rests on it is with_help. With a "
         "task, action close with line_ran then says whether the task was held to its end, and the call is on record as "
         "a lesson of that line; without one the call was practice, and no lesson. "
