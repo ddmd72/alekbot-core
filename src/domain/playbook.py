@@ -156,13 +156,19 @@ class PlaybookEvent(str, Enum):
     """The code events of the pilot (owner: a worker's result, a delegated agent's result, the first run after a fold;
     owner 2026-12-07: a new project's first owner run, the owner's return after a long gap, many outside items at once).
     The run-start events are decided by `run_events.events_for_run`; the old tree's `EVENT_POINTERS` points only the
-    first three."""
+    first three. The last four are named by the run's start itself (`coaching_hooks.RunStart.events`): what a run of a
+    coaching programme was started for. They have no general entry, so a project type gets a text for one only by a row
+    of its own (`moment_index.MOMENT_EVENT_OVERRIDES`)."""
     WORKER_RESULT = "worker_result"
     DELEGATED_RESULT = "delegated_result"
     FOLD = "fold"
     PROJECT_OPENED = "project_opened"
     OWNER_RETURNS = "owner_returns"
     MANY_ITEMS = "many_items"
+    COMEBACK = "comeback"               # the last message into a silence, before the days stay quiet
+    PAUSE_NOTE = "pause_note"           # the one note a long open pause gets
+    WELCOME_BACK = "welcome_back"       # the day a dated pause ends
+    CALL_REPORT = "call_report"         # the report of a call the client spoke in
 
 
 # The event -> pointer table. The paths are the entries the texts lane wrote under `common/events/` (code-placed only,
@@ -355,3 +361,6 @@ class PlaybookTrace:
     # other run.
     learning_state: Tuple[str, ...] = field(default=(), repr=False)
     signals: List[str] = field(default_factory=list)
+    # The run was started for an event whose entry the project's type gives (`begin(events=...)`): that entry is the
+    # run's one hint, so its start is not ranked.
+    start_settled: bool = False

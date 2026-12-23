@@ -723,7 +723,7 @@ class SmartResponseAgent(BaseAgent):
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
-                    signals=run_start.cards, return_gap_days=run_start.return_gap_days,
+                    signals=run_start.cards, return_gap_days=run_start.return_gap_days, events=run_start.events,
                     # Where the course stands, for the ranker too; a run with no programme has no such state. Not
                     # `summary_beside`: what that adds is about the block of this request, which the ranker never sees.
                     learning_state=run_start.summary if run_start.programme is not None else ())

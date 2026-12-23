@@ -40,6 +40,9 @@ TREE = {
     "moments/felt-ordered_by_owner-message_for_learning.md": "When: a word for the roof is asked\n\nGive the word.\n",
     **{f"events/{name}.md": f"When: {name} came\n\nRead it.\n" for name in (
         "worker-result", "specialist-answer", "after-fold", "project-opened", "owner-returns", "many-items")},
+    # a course's own event entries, which the installed pilot asks of every tree: the golden holds that a goal gets none
+    **{f"events/{name}_for_learning.md": f"When: {name} came\n\nSay a line.\n" for name in (
+        "week-of-silence", "long-pause-note", "the-agreed-day-back", "call-report-in")},
 }
 
 

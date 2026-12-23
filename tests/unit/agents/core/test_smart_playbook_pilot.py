@@ -865,6 +865,18 @@ class TestRunStartReachesThePilot:
         assert _carried(request).count("## Behaviour hints for the day's message") == 1
         assert SHED_CHAINS[0].moment.path in _carried(request)
 
+    async def test_what_the_run_was_started_for_reaches_the_pilot_and_gives_a_project_without_a_text_for_it_nothing(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+        from src.domain.playbook import PlaybookEvent
+
+        async def run_start(project, run):
+            return RunStart(events=(PlaybookEvent.COMEBACK,))
+        kwargs, trace = await self._begin_kwargs(lambda signal: ProjectRunHooks(run_start=run_start))
+        assert tuple(kwargs["events"]) == (PlaybookEvent.COMEBACK,) and "comeback" in trace.events
+        assert trace.event_pointers == [] and not trace.start_settled
+        kwargs, trace = await self._begin_kwargs()
+        assert tuple(kwargs["events"]) == () and "comeback" not in trace.events
+
     async def test_the_no_op_hook_hands_no_card_and_no_gap(self):
         kwargs, trace = await self._begin_kwargs()
         assert tuple(kwargs["signals"]) == () and kwargs["return_gap_days"] is None and trace.signals == []

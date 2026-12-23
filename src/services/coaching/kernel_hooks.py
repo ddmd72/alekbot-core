@@ -31,6 +31,9 @@ the return (P21).
   with every other card of the turn: of the kinds found, the few whose facts began last (`cards.foremost`), the others
   named in the log. They cost no read. Each is evaluated apart and for `CARD_SECONDS` at most: one that
   fails or is late is logged and left out, and the run goes on without it. A run whose record was not read has none.
+- **The event** (`cards.events_of`): a run that is one moment and no other (the comeback, a pause's note, the welcome
+  back, the report of a call the client spoke in) is named to the host (`RunStart.events`), which places the type's own
+  entry for it.
 - **The day's message** (`domain/coaching/day_message.py`): the day run's event says which row the day has and which day
   lines; they are read back from it into `Facts.day_message`, for the type's sections and cards. The day is planned once.
 - **What the frozen project block is behind on** (`domain/coaching/prompt_block.py`) ends the summary's own text, from
@@ -80,7 +83,7 @@ from ...domain.answer_field import AnswerField, AnswerOutcome
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.bound_programme import BoundProgramme
-from ...domain.coaching.cards import Found, foremost, found_in, kinds_of
+from ...domain.coaching.cards import Found, events_of, foremost, found_in, kinds_of
 from ...domain.coaching.day_message import day_message_of
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
@@ -257,7 +260,7 @@ class KernelRunHooks:
 
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write),
-                        summary_for=beside)
+                        summary_for=beside, events=events_of(kind, inp.facts, bool(coaching.file_text)))
 
     async def _cards(self, run: ProjectRun, package: str, kind: RunKind,
                      facts: Facts) -> Tuple[Tuple[CodeSignal, ...], Tuple[str, ...]]:

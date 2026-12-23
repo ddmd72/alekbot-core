@@ -14,9 +14,10 @@ inputs are never cut here, the input is known only when the owner's message arri
 file gets a generated `index.md` with one line per child.
 
 Events are typed: an event points to its general entries (`MOMENT_EVENT_POINTERS`), and a project type may have its own
-variant of an event (`MOMENT_EVENT_OVERRIDES`: an `events/<event>_for_<type>.md` entry or a moment card). A run of that
-type gets its variant and never the general entries (`event_paths`): the general texts are written for a project
-manager and its team, and a type like Learning, whose bot is a tutor, would read them as its own job.
+variant of an event (`MOMENT_EVENT_OVERRIDES`: an `events/<moment>_for_<type>.md` entry, a moment card, or no entry at
+all). A run of that type gets its variant and never the general entries (`event_paths`): the general texts are written for
+a project manager and its team, and a type like Learning, whose bot is a tutor, would read them as its own job. An event
+without general entries (what a coaching programme's own run was started for) brings a text to such a type alone.
 
 Public interface:
     INDEX_INPUT_PHRASES, INDEX_MODE_PHRASES           value -> the phrase an index line prints
@@ -47,6 +48,7 @@ INDEX_INPUT_PHRASES: Mapping[str, str] = MappingProxyType({
     "web-search": "when a web search result brought it",
     "specialist-answer": "when the answer of one of your own specialists inside this turn brought it",
     "checkpoint-due": "when a reminder you set for yourself fell due and started the run",
+    "day-message": "when you write first, with the day's message of a programme",
     "code-signal": "when code counted a fact in the project's records at the start of the run",
 })
 INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
@@ -86,10 +88,24 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.OWNER_RETURNS: (PLAYBOOK_ROOT + "events/owner-returns.md",),
     PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
-# A project type's own variant of an event, placed instead of the general entries (`event_paths`). No type has one
-# today: Learning's variants (its new project, its fold, its return after a pause and its lesson's own event) left
-# with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1). A row names `ContourType` -> paths under its event.
-MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({})
+def _own(*names: str) -> Mapping[ContourType, tuple[str, ...]]:
+    return MappingProxyType({ContourType.LEARNING: tuple(f"{PLAYBOOK_ROOT}events/{n}_for_learning.md" for n in names)})
+
+
+# A project type's own variant of an event, placed instead of the general entries (`event_paths`). A row names
+# `ContourType` -> paths under its event; no path means that the event brings that type no text at all.
+# Learning's: the general texts of a new project, an owner's return and a worker's result speak to the manager of a
+# project, and a course meets those moments with its own steps, its hints on the learner's message and what the result's
+# alert says. The last four events are the runs a course itself starts, one hint each.
+MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
+    PlaybookEvent.WORKER_RESULT: _own(),
+    PlaybookEvent.PROJECT_OPENED: _own(),
+    PlaybookEvent.OWNER_RETURNS: _own(),
+    PlaybookEvent.COMEBACK: _own("week-of-silence"),
+    PlaybookEvent.PAUSE_NOTE: _own("long-pause-note"),
+    PlaybookEvent.WELCOME_BACK: _own("the-agreed-day-back"),
+    PlaybookEvent.CALL_REPORT: _own("call-report-in"),
+})
 
 
 def event_paths(event: PlaybookEvent, project_type: str,

@@ -414,6 +414,12 @@ facts began last (`RankedCard.since`; a card that names no day began today), in 
 are found again in the next run, for as long as they hold. A day run's event is read back first (`day_message.day_message_of`), so
 `Facts.day_message` tells a card or a section which row and which day lines the message was given; the day is planned once.
 
+**What the run was started for** (`cards.events_of`). A run the kernel starts for one moment names it to the host in
+`RunStart.events`: the comeback, a pause's note, the welcome back (from the row of the day's event) and the report of a call
+the client spoke in (from the run's file; a call without their words names none). An ordinary day, a pause's practice, a
+reminder and a chat name none. Whether the type has a text for an event, and which, is the host's table
+(`project_channels/ENGINEERING.md` § 13): the kernel names no text and a type without a row gets nothing.
+
 Held, each to its PR: the agenda (P19), the return gap (P21), the sentence that a grep of the project folder never searches `client/`
 (P17). The plans pages, `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` are
 P14's (below).

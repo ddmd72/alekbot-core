@@ -5,6 +5,7 @@ The pilot (`infrastructure/playbook_pilot.py`, `begin`) gathers the facts from w
 origin, whether the owner's message started it, the generation, the stored session, the context) and points each
 event's entries (`moment_index.event_paths`: the project type's own variant, else the general entries). No service
 learns about the playbook: the code that starts a run never names an event.
+What a coaching programme's own run was started for is not decided here: its run-start hook names it (`RunStart.events`).
 
 - worker result: the run `notify` starts for an outside worker's final task (`WORKER_RESULT_RUN_ORIGIN`);
 - after a fold: the first run of a generation above 0 (the pilot decides it from storage, else from process memory);

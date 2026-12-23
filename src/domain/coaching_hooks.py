@@ -32,7 +32,7 @@ Public interface:
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
                skills_loaded, programme)
                                                   the run hook 1 starts (hook 1)
-    RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for)        hook 1's answer
+    RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events)        hook 1's answer
     RunEnd(skills_loaded, answers)                what the host tells `RunStart.finish` when the run ends
     ProjectRunHooks(run_start, project_tools, answer_fields)
                                                   the pair Smart carries (hooks 1 and 2) and the types' answer keys
@@ -63,7 +63,7 @@ from .agent_note import AgentNote
 from .answer_field import AnswerField, AnswerOutcome, FieldAnswer, check_answer_fields
 from .call_local_tool import CallLocalTool
 from .code_signal import CodeSignal
-from .playbook import Playbook
+from .playbook import Playbook, PlaybookEvent
 from .project import Project
 from .project_template import LedgerFile
 
@@ -161,7 +161,9 @@ class RunStart:
     or its record could not be read; the host reads nothing in it. `summary_for` gives the summary's lines beside the
     project block the run sends: that block is frozen for a generation and may be behind the records, which the summary
     then says. The host asks `summary_beside` once the run's prefix is known, with what that prefix's block holds, and
-    the answer takes the place of `summary` (None: the summary is the same beside any block)."""
+    the answer takes the place of `summary` (None: the summary is the same beside any block). `events` are what the run
+    was started for, in the playbook's words (`PlaybookEvent`): the host knows a day's message and a call's report only
+    as runs without the owner, and which entry an event brings is the playbook's table, never said here."""
 
     summary: Tuple[str, ...] = ()
     cards: Tuple[CodeSignal, ...] = ()
@@ -170,6 +172,7 @@ class RunStart:
     finish: RunFinish = _no_finish
     programme: Optional[Any] = None
     summary_for: Optional[SummaryFor] = None
+    events: Tuple[PlaybookEvent, ...] = ()
 
     def summary_beside(self, holds: Tuple[str, ...]) -> Tuple[str, ...]:
         return self.summary if self.summary_for is None else self.summary_for(holds)
@@ -209,7 +212,7 @@ class ProjectRunHooks:
 def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> ProjectRunHooks:
     """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
     declarations of `first`, then of `second`, and so each type's answer keys (a name both declare for one type is
-    refused); hook 1 asks both, in that order, and joins their answers: the summary lines and the cards in order, the
+    refused); hook 1 asks both, in that order, and joins their answers: the summary lines, the cards and the events in order, the
     first return gap given, the handlers of both (`first`'s for a tool both bind), the programme `first` bound
     (`second` is told of it as `ProjectRun.programme`), the summaries of both beside the run's block, and a `finish`
     that awaits both, in that order: a raising first one does not skip the second, and its error reaches the host (which
@@ -231,7 +234,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
         return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
                         handlers={**b.handlers, **a.handlers}, finish=finish, programme=a.programme,
-                        summary_for=lambda holds: a.summary_beside(holds) + b.summary_beside(holds))
+                        summary_for=lambda holds: a.summary_beside(holds) + b.summary_beside(holds),
+                        events=a.events + b.events)
 
     types = dict.fromkeys((*first.answer_fields, *second.answer_fields))
     fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}

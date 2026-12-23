@@ -140,5 +140,5 @@ def test_a_coaching_day_run_has_its_event_as_one_piece_and_none_without_lines():
         event = TurnEvent(header="h", lines=lines).to_context()
         return run_start_pieces({TURN_EVENT_KEY: event}, "[System: toy]", COACHING_DAY_RUN_ORIGIN, owner)
     [piece] = pieces("row: practice", "", "toy practice")
-    assert (piece.shape, piece.value, piece.text) == (InputShape.DAY_TASK, None, "row: practice\ntoy practice")
+    assert (piece.shape, piece.value, piece.text) == (InputShape.DAY_TASK, "day-message", "row: practice\ntoy practice")
     assert pieces("", " ") == () == run_start_pieces({}, "[System: toy]", COACHING_DAY_RUN_ORIGIN, False)

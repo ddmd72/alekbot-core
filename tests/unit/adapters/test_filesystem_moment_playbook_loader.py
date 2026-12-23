@@ -92,6 +92,7 @@ SHIPPED_MOMENTS = (
     "life-goes-quiet_by_code-signal_for_learning",
     "long-unseen_by_code-signal_for_learning",
     "looking-back-together_by_code-signal_for_learning",
+    "message-lands-in-unfinished-talk_by_day-message_for_learning",
     "mistake-only-in-the-transcript_by_code-signal_for_learning",
     "needs-less-help-than-before_by_code-signal_for_learning",
     "new-form-begins_by_code-signal_for_learning",
@@ -155,6 +156,9 @@ SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
     "events/project-opened.md", "events/owner-returns.md", "events/many-items.md",
+    # Learning's own, one for each run a course starts for one moment
+    "events/week-of-silence_for_learning.md", "events/long-pause-note_for_learning.md",
+    "events/the-agreed-day-back_for_learning.md", "events/call-report-in_for_learning.md",
 )
 
 
@@ -262,18 +266,18 @@ def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_with
         assert "how to" not in line and "it applies when" not in line
 
 
-def test_a_learning_slice_serves_the_general_event_texts_like_any_type():
-    # Learning's own variants of the events left with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1): its slice
-    # serves the general texts, as a goal's does, and no type variant of an event is shipped.
+def test_a_learning_slice_serves_its_own_event_texts_without_a_managers_and_a_goals_slice_the_general_ones_alone():
     from src.domain.moment_cut import Contour
     from src.domain.moment_vocabulary import ContourType
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
     goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
-    general = {"playbook/events/project-opened.md", "playbook/events/after-fold.md", "playbook/events/owner-returns.md"}
-    assert general <= learning.keys() and general <= goal.keys()
-    assert "playbook/events/worker-result.md" in learning and "playbook/events/specialist-answer.md" in learning
-    assert not [p for p in learning if p.startswith("playbook/events/") and "_for_" in p]
+    general, own = ({f"playbook/{p}" for p in SHIPPED_EVENTS if ("_for_" in p) is typed} for typed in (False, True))
+    silenced = {f"playbook/events/{name}.md" for name in ("project-opened", "owner-returns", "worker-result")}
+
+    def events(served):
+        return {p for p in served if p.startswith("playbook/events/")} - {"playbook/events/index.md"}
+    assert events(goal) == general and events(learning) == (general - silenced) | own
 
 
 # --- Learning's cards: the listed ones, and every other project without them ------------------------------------------

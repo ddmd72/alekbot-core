@@ -1196,13 +1196,19 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   Both knobs are optional `os.getenv` reads on each run (unset or not a positive integer: the default, an invalid value
   logged). Without the stored-session read (the selector mode, or a failed read) the first two never fire.
 - **Typed events.** An event may have a project type's own variant (`moment_index.MOMENT_EVENT_OVERRIDES`: an
-  `events/<event>_for_<type>.md` entry or a moment card), placed instead of the general entries in a run of that type
+  `events/<moment>_for_<type>.md` entry, a moment card, or no entry at all), placed instead of the general entries in a run of that type
   (`moment_index.event_paths`, at `begin` and in `result_guidance`; the pilot's `event_overrides`, passed by
   `install_playbook_pilot` in ranked mode, and checked against the tree at start like the general pointers). A type
   with a variant never gets the general entries; goal, area, work and case have none. `moment_tree` keeps an event
   restricted in mode only in a slice where it applies (the moment cut), and drops a general event from a slice whose
-  every contour's type has its own variant of it. The table is empty: Learning's four entries and their cards were
-  deleted with its session (COACHING_PLATFORM_RFC §6.3 P5b1, § 16), and the mechanism is kept for a type's own texts.
+  every contour's type has its own variant of it. Learning alone has rows (§ 16, "The runs a course starts itself").
+- **Events the run's start names.** Four events are not decided from `run_events`' facts: `comeback`, `pause_note`,
+  `welcome_back` and `call_report` say what a coaching programme's own run was started for, and hook 1 names them
+  (`RunStart.events` → `begin(events=)`, § 17). They have no general entry, so a type without a row of its own gets
+  nothing. In a run without the owner, an event so named that has an entry of the run's type settles the start
+  (`PlaybookTrace.start_settled`): that entry is certain and alone: no
+  other event's text comes with it (a fold's included, which the run may also be the first after), and `rank_run_start`
+  asks the ranker nothing.
 - **Ranked mode (`PROJECT_PLAYBOOK_RANKING`, under the pilot; on by default in the deploy).** Off, everything above is unchanged: the
   selector and the `src/skills/playbook/` tree. On, `install_playbook_pilot` serves the moment tree
   `src/skills/playbook_moments/` instead (a missing Gemini key fails startup, never a silent fall back to the selector;
@@ -1223,8 +1229,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     the ranking's side from what the run already carries (`src/domain/run_start_pieces.py`, pure): the owner's text and
     the inbox items the turn takes, a project reminder's alert (a checkpoint), a draft press or a `$project` command
     (done or refused), the daily email review's batch into a workroom, the event of a coaching programme's daily message
-    (`COACHING_DAY_RUN_ORIGIN`, one `DAY_TASK` piece; that run's tool results are not ranked, so it costs one ranking at
-    most, and none when no card fits its input or no fact is pending) (`run_inputs.py` holds the piece builders). The
+    (`COACHING_DAY_RUN_ORIGIN`, one `DAY_TASK` piece, input `day-message`; that run's tool results are not ranked, so it
+    costs one ranking at most, and none when its event settled the start or no card fits its input) (`run_inputs.py` holds the piece builders). The
     producers (reminder, draft, email review) know nothing of ranking, and a guard test forbids a service importing the
     ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
     read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
@@ -1766,6 +1772,14 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     coaching type whose record could not be read included.
   - **One road.** A card comes by this ranking and this placement alone. No hook, summary section or type writes a card,
     or a text that does a card's work; what is Learning's own is the cut (COACHING_PLATFORM_RFC §5.3.7).
+  - **The runs a course starts itself.** A run that is one moment and no other gets its one hint for certain, through the
+    typed events of § 13: the last message into a silence (`week-of-silence`), the note in a long open pause
+    (`long-pause-note`; the day task starts no such run yet, since Learning's box has no line for that row), the day a
+    dated pause ends (`the-agreed-day-back`), the report of a call the learner spoke in (`call-report-in`). An ordinary
+    day's message names no event: `message-lands-in-unfinished-talk_by_day-message_for_learning.md` is ranked there with
+    the day's counted cards. A reminder gets no hint and costs no ranking. The general texts of a new project, an owner's
+    return and a worker's result are silenced in a course (they speak to the manager of a project); after a fold, on a
+    specialist's answer and on many items the general ones come as everywhere.
   - **The form of a card.** `When:`, `Rank:`, `List:`, a blank line, one paragraph. Neither the text nor the When line
     names a file, a tool or a skill, or leans on one language; what a sentence holds is a possibility, never an order.
   Other projects are not touched: no goal, area, work or case project can meet a listed card
@@ -1775,8 +1789,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 - **The lesson card and Learning's own event texts are deleted** (COACHING_PLATFORM_RFC §6.3 P5b1, with the session
   they read): `PlaybookEvent.LESSON_OPEN`, its card `events/lesson-open_for_learning.md`, and the type's variants
   `events/project-opened_for_learning.md`, `events/after-fold_for_learning.md` and
-  `moments/back-after-pause_by_owner-message_for_learning.md` left `MOMENT_EVENT_OVERRIDES`, which is empty (§ 13,
-  typed events), so a Learning run would get the general event texts. No Learning run happens in the gap: a Learning
+  `moments/back-after-pause_by_owner-message_for_learning.md` left `MOMENT_EVENT_OVERRIDES`. No Learning run happens in the gap: a Learning
   project is refused at creation and at reopen while no coaching programme is registered (§ 17).
 - **The project block of a Learning project.** The generation-0 line names "the first session in project_skill" only
   when the skill text has a `## The first session` heading (`project_prompt._first_session_line`; Learning's has none).
@@ -1793,7 +1806,7 @@ host call site (the first six since P8):
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
@@ -1820,7 +1833,7 @@ host call site (the first six since P8):
   once the prefix is known, Smart puts `RunStart.summary_beside(block_holds)` of the frame it sends in their place, so a
   type whose keys stand in the project block (hook 7) can say in its summary what is newer than that block; none of it is
   stored or cached.
-  `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
+  `events` are what the run was started for, in the playbook's words (§ 13); `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
   failure there is logged.
