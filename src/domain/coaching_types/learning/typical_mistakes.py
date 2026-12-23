@@ -29,13 +29,14 @@ generation, `newer` says so under the message, with the pages of the pack that h
 Public interface:
     Cover = (pack code, first language, layer)
     prompt_view(covers) -> PromptView
+    addresses(covers) -> what `NamedThings.addresses` of the course's box says
 """
 from __future__ import annotations
 
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...coaching.api import Facts, PackRecords, PromptSection, PromptView
 from .pack import HALVES, SHOWS_IN, SPEECH, half_slug
@@ -200,10 +201,14 @@ class _Addresses:
         return ADDRESSES.format(grammar=grammar, items=items, can_dos=f"client/{CAN_DOS_PAGE}", words=f"client/{WORDS_PAGE}")
 
 
+def addresses(covers: Iterable[Cover]) -> Callable[[Facts], str]:
+    """Which page holds which id (`NamedThings.addresses`), for the languages of `covers`."""
+    return _Addresses(tuple(dict.fromkeys(code for code, _, _ in covers)))
+
+
 def prompt_view(covers: Iterable[Cover]) -> PromptView:
     """`covers`: for each pack of the record layout, each first language it covers and the layer that does."""
     kept = tuple(covers)
     return PromptView(
         attributes=(LANGUAGE, FIRST_LANGUAGE, LEVEL, "frame"),
-        addresses=_Addresses(tuple(dict.fromkeys(code for code, _, _ in kept))),
         sections=(PromptSection(TYPICAL_MISTAKES, ABOUT, _Holds(kept), _Parts(kept), _Render(kept), _Newer(kept)),))

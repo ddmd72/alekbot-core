@@ -247,6 +247,17 @@ class KernelCloser(str, Enum):
     PAUSE = "pause"
 
 
+# What the kernel's rule of a line keeps in a sitting's record (`line_rule.py`, §5.5.5): the coach's word on whether the
+# line was run to its end, and why a sitting that ended short stopped: too much for once, stuck on something, something
+# from outside; or words of the coach's own, alone or beside one of these.
+RAN_FIELD: Final[str] = "ran"
+RAN: Tuple[str, ...] = ("yes", "cut_short")
+RAN_YES: Final[str] = "yes"
+STOPPED_FIELD: Final[str] = "stopped"
+STOPPED: Tuple[str, ...] = ("too_much", "stuck", "outside")
+STOPPED_WORDS_FIELD: Final[str] = "stopped_words"
+
+
 class ClaimState(str, Enum):
     """The day claim's states (§5.4.1): forward-only, a released claim may be taken again."""
 

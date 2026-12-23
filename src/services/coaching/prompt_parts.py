@@ -47,7 +47,8 @@ class PromptPartsReader:
         root = await self._store.read_root(user_id, project.slug)
         if root is None:
             return PromptParts()
-        view = self._registry.entry(project.template).descriptor.views.prompt
+        descriptor = self._registry.entry(project.template).descriptor
+        view = descriptor.views.prompt
         read = await self._store.read_projection(user_id, project.slug, tuple(dict.fromkeys(_OWN + view.attributes)))
         facts = Facts(day=root.start_on, values={n.attribute: tuple(doc.values) for n, doc in read.docs.items()})
         found: List[PromptPart] = []
@@ -55,7 +56,7 @@ class PromptPartsReader:
         plan = await self._unit_plan(user_id, project.slug, facts)
         if plan is not None:
             title = await self._unit_title(user_id, project.slug, facts, plan.for_)
-            found.append(PromptPart(UNIT_PLAN_PART, UNIT_PLAN_ABOUT, unit_plan_text(plan, title, view.addresses(facts))))
+            found.append(PromptPart(UNIT_PLAN_PART, UNIT_PLAN_ABOUT, unit_plan_text(plan, title, descriptor.named.where(facts))))
             holds.append(plan_state(plan.envelope.id))
         shown = [(section, state) for section in view.sections if (state := section_state(section, facts))]
         records = await self._records(ProgrammeRef(user_id, project.slug), facts, view) if shown else {}

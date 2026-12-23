@@ -10,9 +10,9 @@ pure function the descriptor exports under that name in `predicates`; startup re
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
 
-from .extension.boxes import Box
+from .extension.boxes import Box, NamedThings
 from .extension.dues import DuesSpec
 from .extension.pack import PackSpec
 from .extension.steps import StepsSpec
@@ -38,3 +38,13 @@ class TypeDescriptor:
         if found is None:
             raise KeyError(f"no box {box_id!r} in {self.package}")
         return found
+
+    @property
+    def named(self) -> NamedThings:
+        """The things the lines of its unit plans name: those of the box that makes sittings."""
+        return self.sitting_box.named if self.sitting_box is not None else NamedThings()
+
+    @property
+    def sitting_box(self) -> Optional[Box]:
+        """The box that makes sittings."""
+        return next((b for b in self.boxes if b.makes_sittings), None)

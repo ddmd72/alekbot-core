@@ -13,6 +13,7 @@ Public interface:
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Mapping, Tuple
 
 from ...coaching.api import DuesSpec, TypeData, TypeDescriptor, Vocabulary
@@ -21,6 +22,7 @@ from .course_pack import AnyPack, parse_packs
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
+from .typical_mistakes import addresses
 from .views import views
 from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
@@ -43,6 +45,9 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     _check_first_languages(vocabulary, packs)
     covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
                    for layer in pack.layers for language in layer.languages)
-    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=BOXES,
+    # Which page explains an id depends on the packs, so the boxes' own declaration of it is completed here.
+    boxes = tuple(replace(box, named=replace(box.named, addresses=addresses(covers))) if box.makes_sittings else box
+                  for box in BOXES)
+    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES)

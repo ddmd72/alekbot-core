@@ -1,0 +1,136 @@
+"""The rule by which a sitting may end as done, one for every coaching type (COACHING_PLATFORM_RFC §5.3.2, §5.5.5).
+Pure.
+
+A line of a unit plan names what a sitting works on: exercises, items of a list. The rule asks two things of the line
+before it is done: the coach's own word that it was run to its end, and an answer to everything it names. `done` says
+that the line was gone through, never that the client has learnt it: "not done" is an answer, so failing never holds a
+line back, and a weak thing comes back by its own check.
+
+A type only declares (`boxes.NamedThings`, `boxes.LineRule`), and `with_line_rule` builds the box's `SittingRule` and
+the record fields it needs. A sitting may always be closed: what is missing decides the outcome, never whether the close
+is taken.
+
+**What a close decides.** A thing is answered when evidence of a kind that answers names it, given in this sitting or in
+an earlier one that counts toward the same line (`NamedThings.toward`, the one reckoning, which the chat's summary shows
+too; `sittings.py`, "Which earlier sittings count"). An answer given in another line's sitting, or in none, is not of
+them. The line is covered when every thing it names is answered, at least one of them in this sitting.
+
+| Who closes, and what was said | Outcome |
+|---|---|
+| the coach, `ran: yes`, or a closer that itself says so (`LineRule.run_by`, kept as `ran: yes`); the line covered | `done` |
+| the same, the line not covered | `partial`, flagged `yes_kept_partial`; `missing_things` names what has no answer |
+| the coach, `ran: cut_short`, or not saying, with something recorded or reported | `partial` |
+| a pause | `partial` (the kernel's) |
+| the day's end, something recorded or fed | `partial` |
+| nothing recorded and nothing reported | `unknown`: whether there was a sitting is asked, never guessed |
+| an amendment | judged as the coach's close, with everything the sitting holds now |
+
+**A line that names nothing**, the trial included, works on what the type says every such line works on
+(`NamelessLine.things`), and is then judged as if it named that; with nothing said, it is covered by work on it in this
+sitting (`NamelessLine.worked`).
+
+**What the record keeps**, beside the type's own fields: the things of the line answered in this sitting, in the
+fields a line names them in; `ran`, the coach's word; and why a sitting that ended short stopped, when the coach says it:
+`stopped` (too much for once, stuck on something, something from outside) and `stopped_words`. Nobody is there to say it
+when the day's end or a pause closes a sitting, so those give no reason. A line that is done did not end short: a
+reason given with it is not kept. What a call says in a field of things, the closing one or one that fed the open
+sitting, is not taken: an answer is evidence, and a second list of answered things beside it would drift from it.
+
+**What a line takes** of the day's evidence (`SittingRule.takes`): what names no thing, and what names things of the
+line alone. An answer to another line's thing stays free for the line that names it, whichever sitting was open then.
+
+**The line after** is the one the coach names in this call (`next_line`), else the next of the plan; none after the last.
+A line named by an earlier call was taken then: an addition that turns the line done goes on from it, never back to it.
+When the pointer moves at all is `sittings.py`'s.
+
+Public interface:
+    with_line_rule(box, declared) -> the box with the rule, its record fields and its ending field
+    missing_things(box, view) -> the things of the view's line with no answer in this sitting or an earlier one that counts
+    RECORD_FIELDS: the kernel's own fields of such a box's record
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Final, Mapping, Optional, Tuple
+
+from .extension.boxes import (NEXT_LINE_FIELD, Box, LineRule, NamedThings, SittingEvidence, SittingRule, SittingView, Verdict,
+                              listed)
+from .extension.vocabulary import FieldKind, FieldSpec
+from .names import RAN, RAN_FIELD, RAN_YES, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, Flag, Outcome
+from .records import SittingLine
+
+RECORD_FIELDS: Final[Tuple[FieldSpec, ...]] = (
+    FieldSpec(RAN_FIELD, FieldKind.ENUM, RAN), FieldSpec(STOPPED_FIELD, FieldKind.ENUM, STOPPED),
+    FieldSpec(STOPPED_WORDS_FIELD), FieldSpec(NEXT_LINE_FIELD))
+
+Things = Dict[str, Tuple[str, ...]]             # by the field of a line that names them
+
+
+def _things(named: NamedThings, declared: LineRule, line_fields: Mapping[str, Any]) -> Things:
+    """What a line works on: what it names, else what every line that names nothing does."""
+    found = {name: listed(line_fields.get(name)) for name in named.line_fields if line_fields.get(name)}
+    return found or {name: listed(ids) for name, ids in declared.nameless.things.items()}
+
+
+def _ids(things: Things) -> Tuple[str, ...]:
+    return tuple(dict.fromkeys(i for ids in things.values() for i in ids))
+
+
+def _unanswered(named: NamedThings, view: SittingView, things: Things) -> Tuple[str, ...]:
+    known = named.toward(view)
+    return tuple(i for i in _ids(things) if i not in known)
+
+
+def _held(view: SittingView) -> bool:
+    """Whether anything is known of the sitting: evidence, or a field with something in it."""
+    return bool(view.evidence) or any(value not in (None, "", (), []) for value in view.record.values())
+
+
+def missing_things(box: Box, view: SittingView) -> Tuple[str, ...]:
+    declared = box.rule.by_line if box.rule is not None else None
+    return () if declared is None else _unanswered(box.named, view, _things(box.named, declared, view.line_fields))
+
+
+@dataclass(frozen=True)
+class _Line:
+    """The rule over one type's declarations."""
+
+    named: NamedThings
+    declared: LineRule
+
+    def takes(self, line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bool:
+        return set(self.named.told(evidence.fields)) <= set(_ids(_things(self.named, self.declared, line_fields)))
+
+    def judge(self, view: SittingView) -> Verdict:
+        things, here = _things(self.named, self.declared, view.line_fields), self.named.here(view)
+        answered = {name: [i for i in ids if i in here] for name, ids in things.items()}
+        record: Dict[str, Any] = {**{name: None for name in self.named.line_fields if name in view.record}, **answered}
+        said = view.closer in self.declared.run_by
+        if said:
+            record[RAN_FIELD] = RAN_YES
+        if said or view.record.get(RAN_FIELD) == RAN_YES:
+            covered = (any(answered.values()) and not _unanswered(self.named, view, things) if things
+                       else self.declared.nameless.worked(view))
+            if covered:
+                return Verdict(Outcome.DONE, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})   # None: cleared
+            return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
+        return Verdict(Outcome.PARTIAL if _held(view) else Outcome.UNKNOWN, record)
+
+    def advance(self, view: SittingView, verdict: Verdict) -> Optional[str]:
+        named = view.report.get(NEXT_LINE_FIELD)
+        if named:
+            return str(named)                           # one that is no line of the plan moves nothing (`sittings.advance`)
+        if not isinstance(view.line, SittingLine) or view.line.line not in view.lines:
+            return None
+        return next(iter(view.lines[view.lines.index(view.line.line) + 1:]), None)
+
+
+def with_line_rule(box: Box, declared: LineRule) -> Box:
+    """`box` closed by the kernel's rule over its own named things. The record gets the fields its lines name things in
+    and the kernel's (`RECORD_FIELDS`), so the type declares neither."""
+    rule = _Line(box.named, declared)
+    return replace(
+        box, ending_field=RAN_FIELD,
+        rule=SittingRule(declared.opens_on, judge=rule.judge, advance=rule.advance, takes=rule.takes, by_line=declared),
+        record_fields=(*box.record_fields, *(FieldSpec(name, FieldKind.IDS) for name in box.named.line_fields),
+                       *RECORD_FIELDS))

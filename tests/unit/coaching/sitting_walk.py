@@ -271,7 +271,7 @@ class Walk:
                 if self.sittings[k].outcome is Outcome.DONE:
                     break
                 if self.sittings[k].outcome is Outcome.PARTIAL:
-                    covered |= set(self.sittings[k].record["sides"])
+                    covered |= self.books[k].sides      # what its closing turn wrote after the close is its own too
         done = book.yes and bool(book.sides) and covered == set(toy.SIDES)
         self._need((record.outcome is Outcome.DONE) == done, f"{key} is done exactly on what its line's sittings hold")
         self._need(book.sides <= set(record.record.get("sides", ())), f"{key} keeps every side shown")

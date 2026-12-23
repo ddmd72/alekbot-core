@@ -108,6 +108,9 @@ def open_triggers(entries: Sequence[str]) -> str:
 PROGRAMME: Final[str] = "PROGRAMME"
 OPEN_SITTING: Final[str] = "THIS SITTING"
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
+ANSWERED_LOOSE: Final[str] = (
+    "answered today outside this line's sittings, counts only once a sitting of it is opened today")
+ANSWERED_ELSEWHERE: Final[str] = "answered outside this line's sittings, so not counted"
 COMING_UP: Final[str] = "LIFE → client/about.md"
 WITH_CLIENT: Final[str] = "HOW"
 IDS: Final[str] = "ids in force:"

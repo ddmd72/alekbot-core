@@ -11,6 +11,7 @@ import pytest
 
 from src.composition.coaching_setup import coaching_prompt_parts, coaching_run_hooks
 from src.domain.coaching import validation
+from src.domain.coaching.extension.boxes import NamedThings
 from src.domain.coaching.extension.views import PromptSection, PromptView
 from src.domain.coaching.names import PlanKind, RecordKind
 from src.domain.coaching.prompt_block import UNIT_ENDED, UNIT_PLAN_ABOUT, UNIT_PLAN_PART
@@ -38,8 +39,9 @@ SECTION = PromptSection(
     parts=lambda facts, held: tuple(name for name in held if name == "drills-left"),
     render=lambda facts, parts: "\n".join(f"- {r['id']}" for r in parts.get("drills-left", ())),
     newer=lambda facts: f"The drills of grade {facts.value('toy:level').fields['grade']:g} are on sides.md.")
-TYPED = replace(toy.descriptor(), views=replace(toy.VIEWS, prompt=PromptView(
-    attributes=("toy:level",), addresses=lambda facts: "client/gear.md", sections=(SECTION,))))
+HELD = replace(toy.BOXES[0], named=NamedThings(addresses=lambda facts: "client/gear.md"))
+TYPED = replace(toy.descriptor(), boxes=(HELD, *toy.BOXES[1:]), views=replace(toy.VIEWS, prompt=PromptView(
+    attributes=("toy:level",), sections=(SECTION,))))
 SECTIONED = CoachingRegistry.build([TypeRegistration(TYPED, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
 
 

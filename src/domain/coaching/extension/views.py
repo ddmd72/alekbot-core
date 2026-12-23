@@ -28,9 +28,9 @@ would have shown is said to be not computed, and the turn goes on.
 
 **What the type shows in the project block** (`Views.prompt`, hook 7): the block is part of the cached prompt and frozen
 for a generation of the conversation, so it holds what the coach needs on every turn and what changes rarely. The
-kernel puts the unit's plan in force there, whole; the type says where the ids such a plan names are explained
-(`PromptView.addresses`) and gives sections of its own (`PromptSection`), from the facts it names and the parts of the
-programme's pack copy it chooses. Each section names its state (`holds`): when the records' state is another one later in
+kernel puts the unit's plan in force there, whole, with where the ids such a plan names are explained
+(`boxes.NamedThings.where`); the type gives sections of its own (`PromptSection`), from the facts it names and the parts
+of the programme's pack copy it chooses. Each section names its state (`holds`): when the records' state is another one later in
 the generation, the coach is told by `newer`, under the message. Nothing here may depend on the day.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
@@ -116,10 +116,6 @@ class FeedRender:
     render: Callable[[Facts], str]
 
 
-def _no_addresses(facts: Facts) -> str:
-    return ""
-
-
 @dataclass(frozen=True)
 class PromptSection:
     """One key of the project block (module docstring). `holds` names the state the section is in (empty: the type has
@@ -136,10 +132,10 @@ class PromptSection:
 
 @dataclass(frozen=True)
 class PromptView:
-    """The type's half of the project block (module docstring); `attributes` are the ones its callables read."""
+    """The type's half of the project block (module docstring); `attributes` are the ones its callables, and
+    `boxes.NamedThings.addresses`, read."""
 
     attributes: Tuple[str, ...] = ()
-    addresses: Callable[[Facts], str] = _no_addresses
     sections: Tuple[PromptSection, ...] = ()
 
 
