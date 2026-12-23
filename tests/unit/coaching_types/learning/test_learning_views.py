@@ -31,8 +31,8 @@ def test_the_chat_opens_knowing_the_stage_the_words_due_and_the_last_two_lessons
     text = _summary(facts(STAGE, PACE, WISH, sittings=(BEFORE, YESTERDAY), words_due=7)).text
     assert "\n".join([
         "the last sittings, the latest first: → client/sittings/2027-03.md",
-        '  Sun 2027-03-07 · u1:l4 · partial · items G01, F02 · can dos CD001 · phrases "toy one, toy two" · '
-        'homework "toy task"',
+        '  Sun 2027-03-07 · u1:l4 · partial · phrases "toy one, toy two" · homework "toy task" · '
+        'items G01, F02 · can dos CD001',
         "  Thu 2027-03-04 · trial · done",
         "the course now:", "- stage: learning-sentences (since 2027-02-27)", "- return pace: on since 2027-03-06",
         "WORDS → client/words.md · 7 due today"]) in text

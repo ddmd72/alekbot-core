@@ -402,15 +402,18 @@ def _with_a_lesson():
 
 
 def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it_was():
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_UNCAPPED
     from src.domain.coaching_types.learning.lesson_texts import LESSON_DESCRIPTION, LESSON_PARAMS
     plain = build_learner_record_declaration(_learning_registries())
     course, _ = _with_a_lesson()
     before, props = plain["parameters"]["properties"], course["parameters"]["properties"]
-    assert course["description"] == plain["description"] + LESSON_DESCRIPTION
+    assert course["description"] == LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION
     assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
-    added = {"action", "evidence", "line_ran", "line", "homework", "next_line", "day", "why"}
+    added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework", "next_line",
+             "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
-    assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records"})
+    assert set(before) - set(props) == {"asked_for_more"}         # the lesson's plan says how much is new
+    assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records", "asked_for_more"})
     assert before["records"]["items"]["properties"] == {n: p for n, p in before.items() if n != "records"}
     assert set(props["records"]["items"]["properties"]) == set(props) - {"records"}     # described once: see below
     assert props["action"]["enum"] == ["open", "record", "close", "report"]

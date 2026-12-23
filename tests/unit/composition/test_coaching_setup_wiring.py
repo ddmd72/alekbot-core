@@ -126,6 +126,20 @@ async def test_a_learning_project_with_no_course_keeps_its_spoken_note_and_is_re
     assert answer.failed and REASON_NO_COURSE in answer.text and world.lessons() == []
 
 
+async def test_a_learning_project_keeps_the_cap_of_new_phrases_until_the_type_is_registered(kit_db):
+    """The hooks of a project without the registered type, with no lessons: the fourth phrase of a block that day is refused, as before."""
+    from src.composition.coaching_setup import learning_run_hooks
+    from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+    world = await LessonWorld(kit_db).begin()
+    world.hooks = learning_run_hooks(world.words, None, None)
+    turn = await world.turn()
+    for n in range(1, 4):
+        await world.wrote(world.phrase(turn, f"Toy phrase {n}"))
+    fourth = await world.phrase(turn, "Toy phrase 4")
+    assert fourth.failed and "asked_for_more" in fourth.result_str
+    assert not (await world.phrase(turn, "Toy phrase 4", asked_for_more=True)).failed
+
+
 async def test_a_course_of_another_type_gets_no_lesson_desk_though_its_run_is_bound_to_a_programme():
     from src.composition.coaching_setup import learning_lessons, learning_run_hooks
     from src.domain.coaching_types.learning.lesson_texts import REASON_NO_COURSE

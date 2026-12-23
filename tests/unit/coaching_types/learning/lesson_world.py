@@ -31,7 +31,8 @@ from src.domain.coaching.store_schema import StoreSchema
 
 EVENING = datetime(2027, 3, 8, 17, 0, tzinfo=timezone.utc)      # 18:00 in Berlin, on DAY
 TYPED = "Línea uno de prueba. Línea dos de prueba. Línea tres de prueba."
-LINES = ({"items": ["G01", "G02", "G03"], "can_dos": ["CD001"]}, {"items": ["G04", "G05"]}, {"what": "Toy line three"})
+LINES = ({"items": ["G01", "G02", "G03"]}, {"items": ["G04", "G05"]}, {"what": "Toy line three"})
+WITH_CAN_DO = ({**LINES[0], "can_dos": ["CD001"]}, *LINES[1:])          # the same, its first line with a can-do as well
 
 
 # What a lesson is opened with when a test is not about its plan: one part that works on nothing with an id.
