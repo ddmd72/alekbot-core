@@ -327,10 +327,13 @@ def test_the_plan_is_shown_to_a_chat_and_to_the_review_of_a_call_and_whole_on_th
     assert "p1 warm stand: stands on both feet, eyes closed · left, right" in render_summary(_open(), RunKind.CHAT, uncut=True).text
 
 
-def test_a_sitting_with_no_plan_reads_as_it_does_for_a_type_that_plans_none():
+def test_a_sitting_with_no_plan_reads_as_it_does_for_a_type_that_plans_none_but_for_the_line_that_says_so():
     without = replace(D, boxes=toy.cover_descriptor().boxes)
-    assert render_summary(_open(None), RunKind.CHAT) == render_summary(_open(None, d=without), RunKind.CHAT)
-    assert "PLAN OF THIS" not in render_summary(_open(None), RunKind.CHAT).text
+    has_none = texts.sitting_unplanned("practice", "u1:l2") + "\n"
+    kept, other = (render_summary(_open(None, d=d), RunKind.CHAT) for d in (D, without))
+    assert kept.text.count(has_none) == 1 and "HAS NO PLAN" not in other.text       # the one line between them
+    assert replace(kept, text=kept.text.replace(has_none, "")) == other
+    assert "PLAN OF THIS" not in kept.text
 
 
 def test_an_open_sitting_with_no_plan_is_said_to_have_none_of_a_type_that_plans_alone():
