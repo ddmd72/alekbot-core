@@ -343,6 +343,7 @@ def _wish(id_, attribute, days_ago=0, key=None, **over):
 
 
 def test_with_no_sitting_open_a_chat_names_what_was_asked_for_the_newest_first_and_nothing_when_nothing_was():
+    """And, of the other runs, the one that makes the next plan alone: a plan is where a wish is taken up (§5.4.8)."""
     asked = (_wish("req-1", REQUESTS, key="req-1", status="open"), _wish("situ-1", SITUATIONS, 3, "situ-1", status="open"),
              _wish("situ-2", SITUATIONS, 1, "situ-2", status="open"),
              _wish("like-1", INTERESTS, key="like-1", status="open"))
@@ -350,7 +351,9 @@ def test_with_no_sitting_open_a_chat_names_what_was_asked_for_the_newest_first_a
             'situ-1 "toy situ-1"; interests: like-1 "toy like-1"')
     assert _chat(_input(*asked)).split("\n")[-2] == line
     assert "ASKED FOR" not in _chat(_input()) and "ASKED FOR" not in _chat(_inside(*asked))
-    assert all("ASKED FOR" not in render_summary(_input(*asked), kind).text for kind in RunKind if kind is not RunKind.CHAT)
+    shown = {kind for kind in RunKind if line in render_summary(_input(*asked), kind).text.split("\n")}
+    named = {kind for kind in RunKind if "ASKED FOR" in render_summary(_input(*asked), kind).text}
+    assert shown == named == {RunKind.CHAT, RunKind.PLANNING}
 
 
 def test_what_ended_was_answered_or_has_its_day_is_not_asked_for():

@@ -57,6 +57,7 @@ from ...domain.coaching.extension.vocabulary import field_problems
 from ...domain.coaching.facts import RECENT_DAYS
 from ...domain.coaching.merge import merge_fields
 from ...domain.coaching.line_versions import same_line
+from ...domain.coaching.plan_run_texts import NO_SITTING_IN_A_PLAN_RUN
 from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, REQUESTS, SITTING, SITUATIONS,
                                       TRIAL_LINE, UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
@@ -152,6 +153,8 @@ class SittingService:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
+        if run.planning:
+            return NO_SITTING_IN_A_PLAN_RUN
         problem = self._opening_problem(run, spec, origin, line, performed_on) or (
             KEEPS_NO_PLAN.format(box=box) if plan and spec.plan is None else "")
         if problem:

@@ -67,4 +67,4 @@ and let its first call set `bound_for`. On the third miss it asks for a `replan_
 write it in the first call of the review, for the way there is wrong, not the learner.
 
 What this unit did not reach is no debt: what the next one's task or a goal of theirs needs gets a place there, the
-rest may be let go (`let_go`). If the evening can hold it, plan the next unit now.
+rest may be let go (`let_go`). The next unit is planned once your reply is out, in a run of your own.

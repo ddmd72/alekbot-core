@@ -56,6 +56,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   unit plan in force again without the mark, and a `replan_trigger` too when it is neither the checked version nor
   derived from it (§5.3.6 item 5; code's records, by the engine, so they are no value of the call's step).
   A unit plan whose check failed comes into force marked `unchecked` (`plan_check.failed_gate`).
+  In the plan run (`CoachingRun.planning`, §5.4.8) a unit plan sent with `in_force` is refused whole while the client has
+  a sitting open, read in the same transaction: its lines are the ones the sitting runs on.
 - **set finding** answers one finding of an open plan check, keyed by its id; a key that names none is refused. The
   last answer, with none accepted, ends the `unchecked` mark of the unit plan in force past that check.
 - **set plan_check** has one form, `status=retry` (X11): it writes `retry` for the check `check_run.retry_target`
@@ -112,6 +114,7 @@ from .names import (BOUND_FOR, ENGINE, FILE_QUOTE, FINDING, FRAME, INTAKE, LAST_
                     PlanKind, RecordKind)
 from .open_points import LetGoRead, letting_go_problem
 from .pack_copies import copy_point, names_version, version_in_force, with_copy
+from .plan_run_texts import PLAN_SITTING_OPEN
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
 from .projection import DocName, ProjectionDoc
@@ -953,8 +956,11 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     docs = (DocName(kind), DocName(BOUND_FOR), DocName(LAST_REPLAN)) + _check_docs(ctx)
     docs += tuple(n for n in _in_force_docs(kind) if n not in docs)
     counters = (_PLAN, version_counter) + _in_force_counters(kind)
+    aside = ctx.run.planning and in_force and kind == PlanKind.UNIT_PLAN.value      # planned beside the client's talk
 
     def apply(reads: CommitReads) -> CommitWrites:
+        if aside and any(not s.by_code_alone for s in reads.open_sittings):
+            return _refused(PLAN_SITTING_OPEN)
         supersedes: Optional[str] = None
         if in_force:            # the in-force value is a code-read `set` of the plan's kind: I2 holds for it
             same = _same_day(ctx, reads, kind, why)
@@ -1003,7 +1009,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         return CommitWrites(records=tuple(records), pointer=pointer, answer=answer)
 
     exact = (Op.PLAN.value, kind, for_, normalised(list(outline)), normalised(text), derived_from, in_force, cites)
-    return Prepared(CommitNames(docs=docs, counters=counters), apply, exact, loose=(Op.PLAN.value, kind, for_))
+    return Prepared(CommitNames(docs=docs, counters=counters, open_sittings=aside), apply, exact,
+                    loose=(Op.PLAN.value, kind, for_))
 
 
 def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:

@@ -722,6 +722,7 @@ class UserNotificationService:
         record_day: Optional[str] = None,
         run_file: Optional[RunFile] = None,
         turn_id: Optional[str] = None,
+        post: bool = True,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -770,6 +771,9 @@ class UserNotificationService:
                 own lines, in a project that is a coaching programme.
             turn_id: the id the run's records name their turn by (context `TURN_ID_CONTEXT_KEY`); the same for a retry
                 of the same event. None: the run has none, as every notification before it.
+            post: False for a run made for its own work alone (a coaching programme's plan run): whatever it answers,
+                nothing is sent and no turn is stored, and it may end with no answer; what a project's run noted for the
+                next one is kept as a silent run's is. The result says ``delivered=False`` with the agent's status.
             project_slug: the run is a project's own (a project reminder, PROJECT_CHANNELS_RFC §5.8): it fires in the
                 project's bound channel on the project session with the project's setting; with no channel it goes the
                 ordinary way (primary). A failed read of the project or its binding is not delivered and the turn never
@@ -891,8 +895,9 @@ class UserNotificationService:
                 **({RUN_FILE_KEY: run_file.to_context()} if run_file is not None else {}),
                 **({TURN_ID_CONTEXT_KEY: turn_id} if turn_id else {}),
                 # A reminder may end with no reply (its framing says so); the agent then keeps text beside an empty
-                # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent.
-                **({"silence_allowed": True} if kind is NotificationKind.REMINDER else {}),
+                # answer from becoming the reply and logs the empty end at INFO. No other kind may end silent, but a run
+                # of which nothing is posted (`post`).
+                **({"silence_allowed": True} if kind is NotificationKind.REMINDER or not post else {}),
             },
             timeout_ms=effective_timeout_ms,
         )
@@ -916,6 +921,11 @@ class UserNotificationService:
                     error=getattr(response, "error", None),
                     turn_started=True,
                 )
+            if not post:
+                if save_history:
+                    await self._keep_silent_note(project, response, run_started_at)
+                logger.info("[Notification] run of %s ended, nothing posted (%s)", user_id[:8], origin_detail or kind.value)
+                return NotifyResult(delivered=False, agent_status=AgentStatus.SUCCESS, turn_started=True)
 
             result = response.result
             text = ""

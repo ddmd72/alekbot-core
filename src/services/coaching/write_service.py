@@ -110,7 +110,7 @@ class CoachingWriteService:
         lines: List[str] = []
         written: List[str] = []
         refused = 0
-        counts = [0, 0, 0]              # flagged, corrected, unresolved (the run line's)
+        counts = [0, 0, 0, 0]           # flagged, corrected, unresolved (the run line's), bindings written
         broken = False
         for item in call.items:
             op = item.op.value if item.op is not None else "?"
@@ -129,7 +129,7 @@ class CoachingWriteService:
         done = len(lines) - refused
         return WriteAnswer(texts.call_answer(call.step, lines, done, refused), failed=refused > 0,
                            written=tuple(written), refused=refused, flagged=counts[0], corrected=counts[1],
-                           unresolved=counts[2])
+                           unresolved=counts[2], bound=counts[3] > 0)
 
     async def recorded(self, run: CoachingRun) -> Tuple[str, ...]:
         """What the turn's earlier attempts recorded (the re-run note's ids, §5.3.1), in written order."""
@@ -186,6 +186,7 @@ class CoachingWriteService:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False
         await self._keep(run, prepared, applied)
         counts[2] += unresolved
+        counts[3] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.attribute == BOUND_FOR)
         counts[0] += sum(1 for r in committed.written if r.envelope.flags)
         counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
                          and is_correction(r.envelope.why))

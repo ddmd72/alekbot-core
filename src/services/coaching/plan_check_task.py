@@ -16,6 +16,8 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
    ran over; a plan check or a unit plan in force that changed meanwhile is read again and the rule is asked again
    (`STALE_ATTEMPTS`), never the model. A result that is no longer due is dropped: a late result of an older version
    never replaces the current check. The type's own mirrors follow at the programme's next run (`settle` replays them).
+   Findings written ask for the plan run that answers them (`on_findings`, §5.4.8), a check without one included: the
+   plan is still to be brought into force.
 5. **A failure** (the input not read, no prompt, the provider, an answer that cannot be read) answers 503 and the
    queue delivers again; the `MAX_CHECK_DELIVERIES`-th writes `failed` with the count and answers 200. From there the
    summary's failed line and the coach's `status=retry` go on. A store that cannot be read or written before or after
@@ -26,7 +28,7 @@ Public interface:
     RunChecker(user_id, account_id, slug, setting, text) -> tuple of CheckFinding       raises for no answer
     ReadText(user_id, skill) -> str                                                     raises for no such text
     PlanChecker(run_checker, read_text)
-    PlanCheckTask(users, projects, store, registry, reader, checker, clock)
+    PlanCheckTask(users, projects, store, registry, reader, checker, clock, on_findings)
     __call__(payload, headers) -> (answer, status)
 """
 from dataclasses import dataclass
@@ -64,6 +66,7 @@ STALE_ATTEMPTS = 3
 Answer = Tuple[Dict[str, Any], int]
 RunChecker = Callable[[str, str, str, ProjectExecutionSetting, str], Awaitable[Tuple[CheckFinding, ...]]]
 ReadText = Callable[[str, str], Awaitable[str]]
+OnFindings = Callable[[str, str, str], Awaitable[Any]]                # (user, slug, the check's status record)
 
 
 @dataclass(frozen=True)
@@ -114,7 +117,7 @@ class _Check:
 class PlanCheckTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, reader: EngineReader, checker: PlanChecker,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, on_findings: Optional[OnFindings] = None) -> None:
         self._users = users
         self._projects = projects
         self._store = store
@@ -122,6 +125,7 @@ class PlanCheckTask:
         self._reader = reader
         self._checker = checker
         self._clock = clock
+        self._on_findings = on_findings
 
     async def __call__(self, payload: Dict[str, Any], headers: Mapping[str, Any]) -> Answer:
         try:
@@ -142,9 +146,12 @@ class PlanCheckTask:
                 found = await self._found(check)
             except Exception as e:
                 return await self._failed(check, retries + 1, e)
-            return await self._written(check, lambda reads, c, stamps: result_writes(
+            answer, status = await self._written(check, lambda reads, c, stamps: result_writes(
                 reads, c.log, status_of(c.log, c.pending), found, reads.doc(DocName(UNIT_PLAN_ATTR)).value(), stamps),
                 {"findings": len(found)})
+            if "findings" in answer and self._on_findings is not None:
+                await self._on_findings(user_id, slug, f"check:{record}")
+            return answer, status
         except Exception as e:          # the store: no failure of the checker, the queue delivers again
             logger.error("[CoachingPlanCheck] %s:%s:%s not run: %s: %s", user_id[:8], slug, record,
                          type(e).__name__, e, exc_info=True)

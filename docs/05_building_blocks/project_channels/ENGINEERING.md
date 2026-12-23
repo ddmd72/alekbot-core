@@ -152,7 +152,7 @@ clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_pr
 it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
 a model switch's `new` fold included. A run that may end with no reply (a reminder, a programme's daily message) and does
 keeps its note beside the record, in `notes/silent` (`note_after_silence`, `ProjectStorePort.keep_silent_note`): Smart hands it over
-with the empty answer, no turn is stored, and the turn note stays, since the owner may still answer that reply. The next
+with the empty answer (a run made with `notify(post=False)`, a coaching programme's plan run, with any answer), no turn is stored, and the turn note stays, since the owner may still answer that reply. The next
 runs get it as one more keyed turn-local part (`render_silent_note`), until a reply of a run that started later is stored
 or the owner's `$new`. Decision: `decisions/project_turn_note.md`. A project type may add required keys
 of its own beside the three (§ 17, the answer keys of a type).

@@ -51,7 +51,7 @@ except for their import paths, but for the first group (P16a):
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
-  they go), `views.py` (the summary's sections and the runs each stands in), `strands.py` (what they
+  they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
   say: the words, the checks of forms, the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
@@ -343,6 +343,8 @@ rules the texts share:
   the answers it would leave that step at work.
 - **`bound_for` stays `plan_check` while a level's first map is checked**, so that the summary shows the findings when
   they arrive; the first unit is planned and run meanwhile.
+- **The map and a unit's plan are made after the reply** (RFC §5.4.8): the texts that end the intake and a unit bind the
+  course for the next step and leave the plan to the plan run, which loads the map's or the unit plan's text itself.
 - **A reason that is gone** (a goal or situation the plan rests on) is a `replan_trigger` with `bound_for` review: the
   kernel's text has the coach ask once what takes its place (the same evening, or at the next message when it was told
   with a goodbye), `coach-review` redraws the lines still to run when the lesson is over, and a check still awaited keeps `bound_for` until its findings are answered. Nothing starts that

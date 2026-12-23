@@ -477,8 +477,8 @@ P14's (below).
 Composition: `coaching_setup.coaching_kernel` builds the write service, the one sitting service, the contact service,
 the status mirror and hook 1-2's kernel part once (`CoachingKernel`); `coaching_engine_setup.build_coaching_wiring`,
 called in `build_application_graph` after the project commands (the mirror writes through their Passport writer),
-returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate, the kernel's `write` for what code itself records,
-the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask` and `DayTask` from them (501 without
+returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate, the plan run's queue, the kernel's `write` for what code itself records,
+the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask`, `DayTask` and `PlanRunTask` from them (501 without
 the engine, the task queue or the project store) and gives `ExecuteReminderTask` the gate.
 
 Rules the engine keeps:
@@ -616,6 +616,27 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   `review`; three, a re-plan trigger the coach adds; unscored, once more, on the lineage's first unscored
   attempt alone, then decided on the evidence there is; a part missing because a call was never sent stays unscored and
   goes into the next unit, each time. Nothing of the count is stored.
+
+## The plan run (RFC §5.4.8)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/plan_due.py` | `plan_due(facts, descriptor)`: findings, map or unit, and the record the need rests on; `DUE_ATTRIBUTES`, what a caller with no facts reads for it |
+| `src/domain/coaching/plan_run.py` | the mark's states, their lifetimes and the moves `queued`, `taken`, `left` |
+| `src/domain/coaching/plan_run_texts.py` | the run's frame and event, the refusal of a sitting and of a unit plan under one |
+| `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings), `look_again`, `before_day` |
+| `src/services/coaching/plan_run_task.py` | `PlanRunTask` (`coaching_plan_run`): whether it runs, the run through `notify(post=False)`, what came of it |
+| `src/services/coaching/at_run_end.py` | what hook 1 hands on when a run ends: the sitting's state and the plan run |
+
+- **The records decide, not the task:** a task finds what is due when it starts and again when its run ended. The chat may
+  have made the plan, a pause may have begun, an earlier try may have written half.
+- **Each delivery is a turn of its own** (`turn_id` with the try's number): under one id the write ledger would take a second
+  try's plan for the first's.
+- **The mark is only a hold.** Lost, unread or lapsed, it leads to the chat's planning as before; it never blocks a write.
+- **Its sitting rule is a transaction's:** the open sittings are read in the commit of a unit plan in force
+  (`CoachingRun.planning`), so one that opens while the plan is written still stands on its own lines.
+- **A card for this run** names `RunKind.PLANNING`; none is declared.
+- **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
 
 ## The toy type and the kernel suite
 

@@ -45,6 +45,19 @@ def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str, 
             f"{resume}, as step `{PAUSE}`; its steps go on from that day.")
 
 
+PLAN_AHEAD: Final[str] = (
+    "the programme's next plan is being made right now by another run of yours, which reads these records, posts nothing and "
+    "takes a few minutes. So plan nothing in this reply and answer no finding of the "
+    "check: two plans of one thing would stand side by side, and the client would wait for the second. Until the plan is "
+    "in force there is no line to run, so no sitting opens. The client need not wait for that: recall with them what they "
+    "learned, or talk, and write down what they say as always. Nothing of this is told to them; if they want to begin, "
+    "begin with recall and talk.")
+PLAN_AHEAD_IN_UNIT: Final[str] = (
+    "a plan of the programme is being made right now by another run of yours, which reads these records, posts nothing and "
+    "takes a few minutes. So plan nothing in this reply and answer no finding of the check. The "
+    "unit in progress goes on with its next line as always, and nothing of this is told to the client.")
+
+
 # ----------------------------------------------------------------------------- the summary
 
 SUMMARY_HEADER: Final[str] = (

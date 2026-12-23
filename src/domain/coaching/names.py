@@ -121,12 +121,14 @@ COLLECTIONS: Tuple[str, ...] = (
     "coaching_client_days",
 )
 ROOT_DOCUMENT: Final[str] = "root"                                       # coaching_programme/root
-SMALL_DOCUMENTS: Tuple[str, ...] = ("_latest_evidence", "_pointer", "_claims", "_mirror")   # under coaching_current/
+SMALL_DOCUMENTS: Tuple[str, ...] = ("_latest_evidence", "_pointer", "_claims", "_mirror",   # under coaching_current/
+                                    "_plan_run")
 ID_COUNTERS: Final[str] = "_ids"                                         # coaching_current/_ids/{kind}
 ROOT_FIELDS: Tuple[str, ...] = ("package", "form_version", "created_at", "start_on")
 CLIENT_DAY_FIELDS: Tuple[str, ...] = ("sent",)
 CLAIMS_FIELDS: Tuple[str, ...] = ("last_claimed_on",)                    # _claims: the day tick's guard (§5.4.1)
 MIRROR_FIELDS: Tuple[str, ...] = ("mode", "generation", "day")            # _mirror: the stage mirror's last write
+PLAN_RUN_FIELDS: Tuple[str, ...] = ("state", "at", "task", "cause")      # _plan_run: the plan run's mark (§5.4.8)
 
 # The store's own documents (P10, §5.2.5, §5.2.6). The log collection of each record kind; a projection document's
 # fields (one per attribute, or per key of a `keyed: open` attribute under `keys/`), its anchors, and the small

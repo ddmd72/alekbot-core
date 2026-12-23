@@ -117,7 +117,8 @@ they want pull apart and only they can say which comes first.
 - Weigh the goals against the week in lessons. If a date cannot be met, plan what can be useful by it and say so in
   one plain sentence. How long the whole way is, they hear when the map is in force.
 
-End with `phase` goals, last `bound_for` plan, and go on to the map in the same evening if it can hold that.
+End with `phase` goals, last `bound_for` plan. The map and the first unit are made once your reply is out, in a run of
+your own, so nobody waits for them.
 
 ## The early check (`learning:early_check`)
 

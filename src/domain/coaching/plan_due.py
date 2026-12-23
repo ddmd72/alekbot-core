@@ -1,0 +1,91 @@
+"""Whether the course's next plan is to be made now (COACHING_PLATFORM_RFC §5.4.8): the one question behind the plan run,
+a run of the coach's own that plans with the client away. Pure: stdlib and domain.
+
+Read from the values in force alone, so that every reader of a programme can ask it and nothing new is stored. The first
+row that holds:
+
+| Need | When |
+|---|---|
+| `FINDINGS` | the plan check in force has its findings in, and no plan of the kind it checks came into force since: they wait to be answered, and the checked plan, mended or as it was, to be brought into force |
+| `MAP` | the programme is bound for `plan`, and since that binding no programme plan came into force and none went to its check |
+| `UNIT` | the programme is bound for `unit_plan`, and since that binding no unit plan came into force and none went to its check; or it is bound for `plan_check` over a frame's first programme plan, no unit is in progress and none was opened since: that first unit runs under the check |
+
+A plan that waits for its check is not due: only its findings are. Nothing is due in a pause or after an end
+(`status_span`): a plan is made for the way the client comes back. An open sitting does not end the need, it only holds
+the run (`services/coaching/plan_run_task.py`).
+
+`PlanDue.cause` is the id of the record the need rests on (the binding, or the check's findings): a need whose runs failed
+is not run again until another record asks for it.
+
+Public interface:
+    DUE_ATTRIBUTES                          the attributes `plan_due` reads
+    PlanNeed                                FINDINGS | MAP | UNIT
+    PlanDue(need, cause)
+    unit_in_progress(facts) -> bool         a unit plan is in force and its unit has no result yet
+    plan_due(facts, descriptor) -> PlanDue | None
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Optional, Tuple
+
+from .descriptor import TypeDescriptor
+from .facts import Facts
+from .names import (BOUND_FOR, PAUSES, PLAN, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR,
+                    UNIT_RESULT)
+from .plan_check import FIRST_PLAN, CheckState, milestone_kind
+from .records import ValueRecord
+from .status import status_span
+
+DUE_ATTRIBUTES: Tuple[str, ...] = (BOUND_FOR, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT_PLAN_ATTR, UNIT, UNIT_RESULT, PAUSES)
+
+
+class PlanNeed(str, Enum):
+    FINDINGS = "findings"
+    MAP = "map"
+    UNIT = "unit"
+
+
+@dataclass(frozen=True)
+class PlanDue:
+    need: PlanNeed
+    cause: str
+
+
+def unit_in_progress(facts: Facts) -> bool:
+    plan, unit, result = facts.value(UNIT_PLAN_ATTR), facts.value(UNIT), facts.value(UNIT_RESULT)
+    if plan is None or unit is None:
+        return False
+    return result is None or (result.fields.get("unit"), result.fields.get("attempt")) != (
+        unit.fields.get("id"), unit.fields.get("attempt"))
+
+
+def _since(value: Optional[ValueRecord], start: ValueRecord) -> bool:
+    """Whether `value` was written after `start`."""
+    return value is not None and (value.envelope.on, value.envelope.at) > (start.envelope.on, start.envelope.at)
+
+
+def plan_due(facts: Facts, descriptor: TypeDescriptor) -> Optional[PlanDue]:
+    """What is to be planned now, or None (module docstring)."""
+    if status_span(facts.spans, facts.day) is not None:
+        return None
+    check = facts.value(PLAN_CHECK_ATTR)
+    state = CheckState(value=check)
+    checks = milestone_kind(descriptor, state.milestone)
+    if check is not None and state.findings_in and checks and not _since(facts.value(checks), check):
+        return PlanDue(PlanNeed.FINDINGS, check.envelope.id)
+    bound = facts.value(BOUND_FOR)
+    if bound is None:
+        return None
+    step, cause = bound.fields.get("value"), bound.envelope.id
+    waits = _since(check, bound)            # a version saved since the binding went to its check
+    if step == PLAN:
+        done = _since(facts.value(PROGRAMME_PLAN), bound) or (waits and checks == PROGRAMME_PLAN)
+        return None if done else PlanDue(PlanNeed.MAP, cause)
+    opened = _since(facts.value(UNIT), bound)
+    if step == UNIT_PLAN and not opened and not (waits and checks == UNIT_PLAN_ATTR):
+        return PlanDue(PlanNeed.UNIT, cause)
+    if step == PLAN_CHECK and not opened and state.milestone == FIRST_PLAN and not unit_in_progress(facts):
+        return PlanDue(PlanNeed.UNIT, cause)
+    return None

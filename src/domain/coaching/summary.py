@@ -24,6 +24,10 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   lines, progress, ids or policies: that run records nothing. The day plan's row and lines reach the run as its event
   (`day_message.day_event`), which the day task computed before it started the run, so the summary does not plan the day
   a second time; what a type's section needs of them it finds in `Facts.day_message`.
+- **planning** (the run that makes the next plan, `COACHING_PLAN_RUN_ORIGIN`, §5.4.8): the chat's row whole, since it decides
+  as a chat does, but for where a sitting's text is: it opens none.
+While that run is under way (`SummaryInput.plan_ahead`), a chat's planning steps (`MADE_AHEAD`) are not at work in it: one
+line says who makes the plan and what the client can do meanwhile, in place of their anchor lines and progress.
 The agenda joins the chat row with its due kinds (P19).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
@@ -77,6 +81,8 @@ TRIGGERS_MAX = 600
 RERUN_MAX = 400
 # The steps that write by the direction and the ids in force.
 PLANNING = frozenset({GOALS, PLAN, PLAN_CHECK, UNIT_PLAN, UNIT_END, PLATEAU, REVIEW})
+# The steps a plan run takes off the chat while it is under way.
+MADE_AHEAD = frozenset({PLAN, PLAN_CHECK, UNIT_PLAN})
 CHARACTERS, BYTES = "characters", "bytes"
 
 
@@ -96,6 +102,7 @@ class SummaryInput:
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
     zone: str = "UTC"                                   # the client's, for a time of day
     check: Optional[CheckState] = None                  # the plan check in force, its findings and answers (P14)
+    plan_ahead: bool = False                            # a run of the coach's own is making the next plan (§5.4.8)
 
 
 @dataclass(frozen=True)
@@ -330,7 +337,7 @@ def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
 def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool, kind: RunKind = RunKind.CHAT) -> List[_Block]:
     """How the programme goes (`strands.py`): whole with no sitting open, else what touches the open one. A type's
     section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is."""
-    chat = kind is RunKind.CHAT
+    chat = kind in (RunKind.CHAT, RunKind.PLANNING)
     facts, d, next_line = inp.facts, inp.descriptor, inp.next_line[0] if inp.next_line is not None else None
     if inp.open_sittings:
         return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone, chat)),
@@ -402,11 +409,15 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     span = status_span(facts.spans, facts.day)          # while one covers the day, no step is at work: they wait
     steps = () if span is not None else steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                                       str(bound) if bound else None, inp.descriptor)
+    if inp.plan_ahead:
+        steps = tuple(s for s in steps if s not in MADE_AHEAD)
     anchors = [] if uncut else _anchor_lines(inp, steps)
     first = [texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown) if a.name.startswith("box:")
              else texts.anchor_line(a.name, a.skill, a.shown) for a in anchors]
     if span is not None and not uncut:
         first.append(_steps_wait(inp, span, _status(inp), facts.day))
+    if inp.plan_ahead:
+        first.append(texts.PLAN_AHEAD_IN_UNIT if inp.unit_in_progress and inp.next_line is not None else texts.PLAN_AHEAD)
     blocks: List[_Block] = [_Block(tuple(first)), _Block((texts.SUMMARY_HEADER,))]
     if inp.recorded:
         blocks.append(_Block((texts.rerun_note(inp.recorded),), "re-run note", RERUN_MAX))
@@ -419,7 +430,8 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         blocks.append(_Block(tuple(_progress_lines(inp, step)), f"progress of {step}", PROGRESS_MAX))
     blocks.append(_Block(tuple(_open_triggers(inp, uncut)), "open re-plan triggers", TRIGGERS_MAX))
     # Where the text of a sitting is: in a pause none opens, and a page knows nothing of the conversation.
-    blocks.extend(_strand_blocks(inp, () if span is not None or uncut else tuple(_sitting_text(inp)), uncut))
+    opens = span is None and not uncut and kind is RunKind.CHAT and not (inp.plan_ahead and inp.next_line is None)
+    blocks.extend(_strand_blocks(inp, tuple(_sitting_text(inp)) if opens else (), uncut, kind))
     planning = bool(PLANNING & set(steps))
     tail = [*(_direction(inp, uncut) if planning else ()), _today(inp, _agreed(facts)),
             *(_ids(inp) if planning or _in_check(facts) else ()), *_policies(inp.switches)]

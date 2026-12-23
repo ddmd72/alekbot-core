@@ -11,3 +11,4 @@ class RunKind(str, Enum):
     CALL_REVIEW = "call_review"
     REMINDER = "reminder"           # and any other run without the client
     DAY_MESSAGE = "day_message"     # the kernel's own day run
+    PLANNING = "planning"           # the coach's own run that makes the next plan, the client away and nothing posted

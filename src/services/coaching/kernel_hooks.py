@@ -22,10 +22,14 @@ the return (P21).
   Passport's line through the host's writer (`mirror`), which writes only when the line says otherwise.
 - **The summary** (`summary.render_summary`) is read after `settle` (`read`, the programme reader) for the run's
   kind: chat when the owner is in the run, the day message for the kernel's day run (`COACHING_DAY_RUN_ORIGIN`), a
-  reminder's run, a call review (a run whose records carry the call's day), and any other run without the owner as a
-  reminder's. Its anchor lines read the skill names the host saw in this
+  reminder's run, a call review (a run whose records carry the call's day), the kernel's plan run
+  (`COACHING_PLAN_RUN_ORIGIN`), and any other run without the owner as a reminder's. Its anchor lines read the skill names the host saw in this
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
+- **The next plan** (§5.4.8, `plan_due.py`): a chat in which a plan is due reads the plan run's mark, and while a run is
+  under way its summary says so in place of the planning steps' lines. A run that ends with a plan due at its start and
+  none under way, or that wrote `bound_for`, asks for the plan run (`plan_ahead`, the queue's `start`), within
+  `PLAN_SECONDS` and after which whatever fails is logged and passed over; the day's message and the plan run ask for none.
 - **The cards** (`domain/coaching/cards.py`): the card kinds the type declares for this kind of run are evaluated on the
   facts just read, and what they found goes to the host as code signals (`RunStart.cards`), which ranks and places them
   with every other card of the turn: of the kinds found, the few whose facts began last (`cards.foremost`), the others
@@ -66,11 +70,12 @@ the return (P21).
 
 Collaborators come in as callables (REQ-ARCH-22: no service imports another; REQ-ARCH-14: no service imports
 infrastructure): the write service's `write`, the sitting service's `settle`, the contact service's `record`, the
-status mirror's `mirror`, the sitting service's `keep_state`, and the tool's declaration and handler builders.
+status mirror's `mirror`, the sitting service's `keep_state`, the plan run queue's `start`, and the tool's declaration and
+handler builders.
 
 Public interface:
     KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, contact, mirror,
-                   state)
+                   at_end)
     .hooks() -> ProjectRunHooks
 """
 import asyncio
@@ -89,14 +94,16 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import COMMON_TEXT, Modality
+from ...domain.coaching.plan_due import PlanDue, plan_due
+from ...domain.coaching.plan_run import under_way
 from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.run_kind import RunKind
-from ...domain.coaching.sitting_state import SITTING_STATE, StateOutcome, StateStep, state_field
+from ...domain.coaching.sitting_state import SITTING_STATE, StateOutcome, state_field
 from ...domain.coaching.summary import Summary, SummaryInput, render_summary
 from ...domain.coaching.write_call import WriteAnswer
-from ...domain.coaching_hooks import (COACHING_DAY_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart,
+from ...domain.coaching_hooks import (COACHING_DAY_RUN_ORIGIN, COACHING_PLAN_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart,
                                      ToolHandler)
 from ...domain.code_signal import CodeSignal
 from ...domain.external_task_entry import REMINDER_RUN_ORIGIN
@@ -105,6 +112,7 @@ from ...domain.turn_event import TurnEvent
 from ...domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
+from .at_run_end import AtRunEnd
 
 Write = Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]
 BoundWrite = Callable[[Mapping[str, Any]], Awaitable[WriteAnswer]]
@@ -117,9 +125,10 @@ Recorded = Callable[[CoachingRun], Awaitable[Tuple[str, ...]]]
 Contact = Callable[[str, str, date, str, str], Awaitable[Any]]
 Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
 # (run, the key's value or None, whether the client's own message was answered) -> what came of it
-KeepState = Callable[[CoachingRun, Optional[str], bool], Awaitable[StateStep]]
 CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
+PLANS_NEXT = (RunKind.CHAT, RunKind.DAY_MESSAGE, RunKind.PLANNING)      # those that decide what comes next
 STATE_SECONDS = 2.0             # the longest a reply waits for its state to be kept
+PLAN_SECONDS = 2.0              # the longest a reply waits for the plan run to be asked for
 CARD_SECONDS = 1.0              # the longest a run waits for one card kind; it computes over facts already read
 TURNS_COUNTED = 256
 RUN_LINE = "coaching.run"
@@ -140,6 +149,7 @@ class _Tally:
     flagged: int = 0
     corrected: int = 0
     unresolved: int = 0
+    bound: bool = False
 
     def add(self, answer: WriteAnswer) -> None:
         self.calls += 1
@@ -148,6 +158,7 @@ class _Tally:
         self.flagged += answer.flagged
         self.corrected += answer.corrected
         self.unresolved += answer.unresolved
+        self.bound = self.bound or answer.bound
 
 
 def run_kind(run: ProjectRun) -> RunKind:
@@ -156,6 +167,8 @@ def run_kind(run: ProjectRun) -> RunKind:
         return RunKind.CHAT
     if run.run_origin == COACHING_DAY_RUN_ORIGIN:
         return RunKind.DAY_MESSAGE
+    if run.run_origin == COACHING_PLAN_RUN_ORIGIN:
+        return RunKind.PLANNING
     if run.run_origin == REMINDER_RUN_ORIGIN:
         return RunKind.REMINDER
     return RunKind.CALL_REVIEW if run.context.get(RECORD_DAY_KEY) else RunKind.REMINDER
@@ -175,11 +188,11 @@ class KernelRunHooks:
     def __init__(self, registry: CoachingRegistry, store: CoachingStorePort, write: Write, settle: Settle,
                  declare: Declare, handler: MakeHandler, read: Read, recorded: Recorded = _nothing_recorded,
                  clock: Callable[[], datetime] = _utc_now, contact: Optional[Contact] = None,
-                 mirror: Optional[Mirror] = None, state: Optional[KeepState] = None) -> None:
+                 mirror: Optional[Mirror] = None, at_end: AtRunEnd = AtRunEnd()) -> None:
         self._registry = registry
         self._contact = contact
         self._mirror = mirror
-        self._state = state
+        self._state, self._plan_ahead = at_end.state, at_end.plan_ahead
         self._read = read
         self._recorded = recorded
         self._store = store
@@ -190,7 +203,7 @@ class KernelRunHooks:
         self._declarations = {d.package: declare(d) for d in registry.descriptors()}
         words = {d.package: [b.plan.word for b in d.boxes if b.plan is not None] for d in registry.descriptors()}
         self._answer_fields: Dict[str, Tuple[AnswerField, ...]] = {
-            package: (state_field(said),) for package, said in words.items() if said and state is not None}
+            package: (state_field(said),) for package, said in words.items() if said and at_end.state is not None}
         self._attempts: "OrderedDict[Tuple[str, str, str], int]" = OrderedDict()
         self._lock = asyncio.Lock()
 
@@ -215,7 +228,7 @@ class KernelRunHooks:
             return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
         if root is None:
             return self._refusing(run, texts.NO_PROGRAMME, summary_texts.NO_PROGRAMME, package, kind)
-        coaching = await self._run(project, run)
+        coaching = replace(await self._run(project, run), planning=kind is RunKind.PLANNING)
         day = coaching.day(self._registry.entry(package).switches.day_cutoff_hour)
         await self._contact_in(run, coaching, kind, day)
         try:
@@ -225,7 +238,7 @@ class KernelRunHooks:
                          type(e).__name__, e, exc_info=True)
         try:
             inp = await self._read(run.user_id, project.slug, package, day, root.start_on,
-                                   state=kind in (RunKind.CHAT, RunKind.DAY_MESSAGE))       # the two that decide what comes next
+                                   state=kind in PLANS_NEXT)
         except Exception as e:      # §9: "record not read"; no write is attempted
             logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
@@ -237,7 +250,10 @@ class KernelRunHooks:
             inp = replace(inp, facts=replace(inp.facts, day_message=day_message_of(event.lines if event else ())))
         cards, cards_failed = await self._cards(run, package, kind, inp.facts)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
-        summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone), kind)
+        due = plan_due(inp.facts, self._registry.entry(package).descriptor)
+        ahead = kind is RunKind.CHAT and due is not None and await self._under_way(run, project.slug)
+        summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone,
+                                         plan_ahead=ahead), kind)
         tally = _Tally()
         noted: Set[str] = set()         # the steps this run was told of
 
@@ -254,6 +270,7 @@ class KernelRunHooks:
         async def finish(end: RunEnd) -> None:
             said = await self._keep_state(coaching, kind, end)
             self._run_line(run, package, kind, summary, inp.skipped, tally, end, said, cards, cards_failed)
+            await self._ask_for_plan(run, coaching, kind, None if ahead else due, tally.bound)
 
         def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
@@ -261,6 +278,30 @@ class KernelRunHooks:
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write),
                         summary_for=beside, events=events_of(kind, inp.facts, bool(coaching.file_text)))
+
+    async def _under_way(self, run: ProjectRun, slug: str) -> bool:
+        """Whether a plan run is making the plan that is due; an unread mark reads as none, and the chat plans."""
+        try:
+            return under_way(await self._store.plan_run(run.user_id, slug), self._clock())
+        except Exception as e:
+            logger.error("[CoachingHooks] %s:%s the plan run's mark is not read: %s: %s", run.user_id[:8], slug,
+                         type(e).__name__, e)
+            return False
+
+    async def _ask_for_plan(self, run: ProjectRun, coaching: CoachingRun, kind: RunKind, due: Optional[PlanDue],
+                            bound: bool) -> None:
+        """The plan run asked for at a run's end (module docstring). `due`: what was due at its start with none under way.
+        After a new binding the need is another, so no failed one holds it back."""
+        if self._plan_ahead is None or kind in (RunKind.DAY_MESSAGE, RunKind.PLANNING) or not (bound or due):
+            return
+        turn = coaching.turn
+        key = f"{turn.id}:{turn.attempt}" if turn is not None else f"run:{coaching.now.isoformat()}"
+        try:
+            await asyncio.wait_for(self._plan_ahead(run.user_id, coaching.slug, key,
+                                                    "" if bound or due is None else due.cause), PLAN_SECONDS)
+        except Exception as e:      # the next run or the day's own look asks again
+            logger.error("[CoachingHooks] %s:%s the plan run is not asked for: %s: %s", run.user_id[:8], coaching.slug,
+                         type(e).__name__, e, exc_info=True)
 
     async def _cards(self, run: ProjectRun, package: str, kind: RunKind,
                      facts: Facts) -> Tuple[Tuple[CodeSignal, ...], Tuple[str, ...]]:

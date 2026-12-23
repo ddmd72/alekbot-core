@@ -20,14 +20,15 @@ Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's forme
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
 no-op defaults. The pair also carries the keys a type adds to the answer object (`answer_fields`,
 `domain/answer_field.py`), whose values `RunStart.finish` is told. A run the kernel's day task starts (the client's
-daily message, §5.4.1) carries the run origin `COACHING_DAY_RUN_ORIGIN`: the host stamps it from the notification's
-origin, and the kernel reads it to know the run.
+daily message, §5.4.1) carries the run origin `COACHING_DAY_RUN_ORIGIN`, one its plan-run task starts (§5.4.8)
+`COACHING_PLAN_RUN_ORIGIN`: the host stamps it from the notification's origin, and the kernel reads it to know the run.
 
 This module holds the seam's shapes on purpose (one concept: the host seam), waiving the one-public-class rule (RFC
 §4.1).
 
 Public interface:
     COACHING_DAY_RUN_ORIGIN                       the run origin of the kernel's day run (`background:coaching_day`)
+    COACHING_PLAN_RUN_ORIGIN                      the run origin of the kernel's plan run (`background:coaching_plan`)
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
                skills_loaded, programme)
@@ -69,6 +70,8 @@ from .project_template import LedgerFile
 
 # The day run's origin: `notify` stamps `background:<origin_detail>`, and the day task passes `coaching_day`.
 COACHING_DAY_RUN_ORIGIN = "background:coaching_day"
+# The plan run's origin, of the plan-run task: a run that makes the next plan with the client away and posts nothing.
+COACHING_PLAN_RUN_ORIGIN = "background:coaching_plan"
 
 # A local tool's handler, as the delegation engine runs it (`LocalToolHandler`): a `ToolCall` in, its `ToolResult`
 # out (both typed by the engine; `Any` here keeps the seam's imports to what it names).
