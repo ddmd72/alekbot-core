@@ -296,10 +296,48 @@ know about a moment of a course, in three lists (`List: learner | answer | tutor
 message and shown to the tutor for that run only. They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The type's other cards are
-those whose moment code counts (`*_by_code-signal_for_learning.md`, `cards.py`): `word-keeps-failing` in a chat and the
-daily message, and in the daily message alone `daily-words-in-a-new-dress`, `nothing-due-today` and `lesson-offer`. A word
-keeps failing while it fails now (`learning_signal_finders.failing_now`: a miss among its last two answers); those missed
-last take the three places, and stand first in the chat's line.
+those whose moment code counts (`*_by_code-signal_for_learning.md`): 33 kinds, on the unit and what is to be planned, the lesson, the checks, the
+learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
+runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
+course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact
+stands. A chat's start reads all they need already, so none of them costs a read. A word keeps failing while it fails now
+(`learning_signal_finders.failing_now`: a miss among its last two answers); those missed last take the three places, and
+stand first in the chat's line.
+
+**The numbers of the counted cards** are first guesses, to be judged together after the first ten to twenty real lessons.
+
+| Constant | Value | Decides | Cards |
+|---|---|---|---|
+| `card_facts.STANDS` | 14 days | how long a fact stands on lesson days | all "lesson days" rows of `cards.py` |
+| `card_facts.COMES_BACK` | 7 days | how long one counted in whole weeks stands each time | the "weekly" rows |
+| `card_facts.FRESH` | 3 days | how long the learner's own date, or a second lesson missed in a row, stands | the "three days" rows, `long-unseen` |
+| `coaching/cards.MOST_KINDS` | 6 kinds | how many kinds of a run reach the ranker | all |
+| `learning_signal.MAX_FACTS_PER_KIND` | 3 facts | how many facts one kind brings | all that can name several things |
+| `course_cards.FIRST_LESSONS` | lessons 3 to 5 | when to ask how the course suits them; to the first of the two, when a missing rhythm is said | `first-weeks-over`, `rhythm-not-agreed` |
+| `course_cards.UNITS_TO_REVIEW` | 2 units | units closed since the last review | `looking-back-together` |
+| `course_cards.DAYS_TO_REVIEW` | 56 days | days since the last review | `looking-back-together` |
+| `course_cards.QUIET_LIFE` | 21 days | nothing of the learner's own life recorded | `life-goes-quiet` |
+| `course_cards.MISSED` | 2 lessons | agreed lessons missed in a row | `words-but-no-lessons` |
+| `card_facts.GONE` | 28 days | longer without a lesson is an absence: a break for every count, and no last lesson to speak of | all that judge or count weeks; `lesson-begins`, `words-but-no-lessons` |
+| `card_facts.LESSONS_BACK` | 2 lessons | the first evenings back, on which no card judges | all that judge |
+| `course_cards.RIGHT_BEFORE` | 2 rounds | right in the rounds before a talk put it right | `knows-it-only-there` |
+| `answer_cards.RECENT` | 56 days | how far back misses in speech count | `right-on-paper-not-in-speech`, `sound-stays-wrong` |
+| `answer_cards.RIGHT_WRITTEN`, `LOST_SPOKEN` | 2 and 2 days | right in writing, and missed in speech | `right-on-paper-not-in-speech` |
+| `answer_cards.NOT_COME`, `WEEKS_OF_WORK` | 4 days, over 21 days | the days it was missed, and the time between the first and the last | `form-does-not-come` |
+| `answer_cards.ALTERNATES` | 28 days | how far back the turns are looked for | `now-right-now-wrong` |
+| `answer_cards.TURN_DAYS`, `TURNS` | 3 days, 2 turns | the days with an answer, and the turns of the result | `now-right-now-wrong` |
+| `answer_cards.SOUND_DAYS` | 3 days | days a sound was missed on | `sound-stays-wrong` |
+| `answer_cards.OLD`, `OLD_THINGS`, `NOTHING_NEW` | 60 days, 3 things, 28 days | a mistake's age, how many such, and the time with nothing new | `stuck-at-getting-by` |
+| `answer_cards.CHECK_FALL` | 0.3 of the points | a check task's fall | `check-came-out-worse` |
+| `answer_cards.WORSE_TONIGHT` | 3 things | right last time and missed today | `check-came-out-worse` |
+| `answer_cards.HELP_WEEKS` | 14 days | between not managed even with help and managed with it | `needs-less-help-than-before` |
+| `answer_cards.UNSEEN` | 42 days | without an answer | `long-unseen` |
+| `answer_cards.SILENT`, `WRITTEN_DAYS` | 21 days, 3 days | with nothing spoken, and the days with writing in them | `writes-but-does-not-speak` |
+| `course_cards.LESSONS_GO_ON` | 2 lessons in 2 weeks | that lessons go on | `life-goes-quiet` |
+| `course_cards.PARTS_TO_END`, `PARTS_LEFT` | 2 parts, 1 left | a plan's least size, and what may be left | `lesson-ends`; the second, `new-form-begins`, `new-words-begin` |
+
+The smaller day's message (`nudge-unanswered`) and the rule of a word that keeps failing have their numbers in the kernel's
+ladder and in `word_leech.py`.
 
 ## Invariants and traps
 
@@ -309,6 +347,17 @@ last take the three places, and stand first in the chat's line.
   quote of a call's text, writing only from the learner's typed turns, reading and listening from either. Every kind with
   a `skill` also takes typed turns alone (`modalities`): a spoken chat turn is a request, never evidence. Whether the
   homework was done may be said aloud.
+- **A counted card says when it is over.** A record holds for months, a card must not: an old fact would stand in every
+  chat and take the place of tonight's. So a fact stands on the day it began and then on lesson days alone (a lesson is
+  open, or agreed for today and not held yet), for `STANDS` days; one counted in whole weeks stands for `COMES_BACK` days
+  and comes again when the weeks are full once more. A chat between two lessons, about the words say, brings none of the
+  course's cards. The exceptions: `word-keeps-failing`, which stands until something is done about the word, and what is
+  over within three days by itself. A day inside a pause is no lesson day. After a break (a pause, or `GONE` days without a
+  lesson: all that a project closed and opened again leaves in the records) weeks of silence are counted anew, and until
+  `LESSONS_BACK` lessons were held no card judges: `coach-pause-return` lets checks and the review wait too. A new kind gives its first day (`card_facts.counted`, `since`), because the kernel
+  hands over the few that began last. `test_learning_counted_cards.py` holds each kind's beginning and end.
+- **One thing shows one pattern.** An item's answers may fit several cards; `answer_cards.py` takes the first that fits
+  (right on paper and not in speech, does not come, now right and now wrong, only in the transcript).
 - **A plan's line keeps what holds and says what it lost** (P16h). `items`, `can_dos` and `check_tasks` hold bare ids:
   an object, or words beside an id, is left out and named in the answer, with the ids beside it kept; so is a `call`
   over 400 characters, a length the tool's declaration states from `vocabulary.yaml`. What is said about an id goes in

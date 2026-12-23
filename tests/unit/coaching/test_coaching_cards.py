@@ -4,6 +4,7 @@ nothing from the run. On the toy; every value is invented."""
 import logging
 import time
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -105,3 +106,21 @@ async def test_a_card_that_fails_is_late_or_names_another_is_left_out_logged_and
     assert all(any(name in r.getMessage() and r.levelno == logging.ERROR for r in caplog.records) for name in refused)
     [line] = [f for r in caplog.records if (f := getattr(r, "json_fields", {})).get("event") == "coaching.run"]
     assert line["cards"] == ["toy:streak"] and line["cards_failed"] == list(refused)
+
+
+def _since(name, *days):
+    """A kind whose facts began so many days ago; None: a fact of the run's own day, which names none."""
+    return _kind(name, lambda facts: tuple(RankedCard(f"toy:{name}", f"cards/{name}.md", since=(
+        None if ago is None else facts.day - timedelta(days=ago))) for ago in days))
+
+
+async def test_of_many_kinds_the_few_whose_facts_began_last_are_handed_over_in_the_order_declared(start, caplog):
+    """The newest fact of a kind speaks for it, and of two kinds of one day the one declared first."""
+    with caplog.at_level(logging.INFO):
+        run = await start(_since("old", 9), _since("two", 30, 1), _since("none"), _since("three", 3), _since("three_too", 3),
+                          _since("today", None), _since("first", 2), _since("second", 2), _since("newest", 1))
+    assert [c.kind for c in run.cards] == ["toy:two", "toy:two", "toy:three", "toy:today", "toy:first",
+                                            "toy:second", "toy:newest"]
+    assert any("2 cards wait" in r.getMessage() and "toy:old, toy:three_too" in r.getMessage() for r in caplog.records)
+    few = await start(_since("old", 9), _since("three", 3))
+    assert [c.kind for c in few.cards] == ["toy:old", "toy:three"]                     # nothing is held back needlessly

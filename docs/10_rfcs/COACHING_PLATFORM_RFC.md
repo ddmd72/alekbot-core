@@ -1134,8 +1134,9 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 is the kind's sentence, filled from `fields`; `runs` are the kinds of run it is counted in (the chat when none is named).
 Hook 1 evaluates them on the facts of the run and hands them over in `RunStart.cards`; one that fails or is late never
 stops a run. The day's message has its event as its one ranked piece (`InputShape.DAY_TASK`), so a card can come to it
-by the same ranking and placement, and its tool results are not ranked. Learning declares four: `word-keeps-failing`,
-`daily-words-in-a-new-dress`, `nothing-due-today`, `lesson-offer`; the other counted cards follow. A word keeps failing
+by the same ranking and placement, and its tool results are not ranked. Learning declares 33; the table in its
+`cards.py` says of each when it begins, how long it stands and when it is over. `RankedCard.since` is the day the fact
+began: of many pending kinds hook 1 hands over the six whose facts began last. A word keeps failing
 while it fails now: the misses its rule needs lie among its last ten answers and one among its last two; those missed
 last come first. The card of the daily words does not come on the smaller day, whose last rounds went unanswered.
 

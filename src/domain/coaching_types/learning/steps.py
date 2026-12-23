@@ -119,7 +119,8 @@ def _certified(facts: Facts) -> Optional[_Moment]:
     return (done.on, done.at) if done is not None else None
 
 
-def _level_moved(facts: Facts) -> Optional[_Moment]:
+def level_moved(facts: Facts) -> Optional[_Moment]:
+    """The last write of a level by the step that moves it."""
     anchors = facts.anchors.get(LEVEL)
     moved = anchors.by_step.get(LEVEL_CHANGE) if anchors is not None else None
     return (moved.on, moved.at) if moved is not None else None
@@ -133,7 +134,7 @@ def level_certified_moved(facts: Facts) -> bool:
 def half_level_moved(facts: Facts) -> bool:
     """A level change moved a skill since the unit plan came into force, and it is not part of a full-level change: the
     certified level and the frame have not moved since that plan either."""
-    moved, plan = _level_moved(facts), _in_force_since(facts, "unit_plan")
+    moved, plan = level_moved(facts), _in_force_since(facts, "unit_plan")
     if moved is None or plan is None or moved <= plan:
         return False
     full = (_certified(facts), _in_force_since(facts, "frame"))
