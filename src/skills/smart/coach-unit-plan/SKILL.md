@@ -63,9 +63,9 @@ hears that they are invented.
   the latest in the rehearsal; the rest is no debt and may be let go (`let_go`).
 - **Balance, read over the lines**: understanding something read, speaking or writing to get something done, work on
   form, and growing quick with what is known.
-- **Calls** are where speaking is real. A call line has `call`, what Lelik gets for it: the scene, who is who, the
-  facts, the surprise and what to draw out, never the learner's answer. What can only be shown in talk is planned for
-  a call, and nothing that comes after depends on it if calls are rare.
+- **Calls** are where speaking is real. A call line has the scene for Lelik (`call`) and how he talks in it (`talk`,
+  `pace`): load `coach-call-brief` before you write them. What can only be shown in talk is planned for a call, and
+  nothing that comes after depends on it if calls are rare.
 - **Checks** that fall within the unit, one that is due and the evidence it needs, have lines of their own: the tasks
   by id in `check_tasks`, on prompts the lessons never used; speaking needs a call. A skill check due before the unit
   begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level check's tasks.

@@ -45,6 +45,7 @@ SIZE = {
     "coach-review": 5_500,
     "coach-pause-return": 5_000,
     "coach-lesson": 10_500,
+    "coach-call-brief": 5_300,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 

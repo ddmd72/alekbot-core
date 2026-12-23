@@ -149,6 +149,7 @@ record_kind sitting
 record_kind value
 span_kind end
 span_kind pause
+evidence_kind learning:call_pace
 evidence_kind learning:call_result
 evidence_kind learning:call_task
 evidence_kind learning:call_unread
@@ -313,6 +314,10 @@ value:goals.outcome past
 value:goals.outcome reached
 value:last_replan.mode review
 value:last_replan.mode triggered
+value:learning:call_pace.value natural
+value:learning:call_pace.value slow
+value:learning:call_pace.value unhurried
+value:learning:call_pace.value very_slow
 value:learning:call_task.outcome done
 value:learning:call_task.outcome partly
 value:learning:can_do.value alone
@@ -427,6 +432,10 @@ value:learning:verdict.skill speaking
 value:learning:verdict.skill writing
 value:learning:verdict.verdict right
 value:learning:verdict.verdict wrong
+value:line.pace natural
+value:line.pace slow
+value:line.pace unhurried
+value:line.pace very_slow
 value:pack_copy.serves start
 value:patterns.standing confirmed
 value:patterns.standing provisional
@@ -561,6 +570,8 @@ field:last_replan triggers
 field:last_return conclusion
 field:last_return entry
 field:last_return exit
+field:learning:call_pace text
+field:learning:call_pace value
 field:learning:call_result task
 field:learning:call_task outcome
 field:learning:can_do excused
@@ -624,6 +635,8 @@ field:line call
 field:line can_dos
 field:line check_tasks
 field:line items
+field:line pace
+field:line talk
 field:material text
 field:note about
 field:note text

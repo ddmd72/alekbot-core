@@ -8,6 +8,7 @@ call asks of the next lesson, by their ids, and each points to the page that hol
 | What | Its record |
 |---|---|
 | whether the task was held to its end | `learning:call_task`, written by the call's desk whatever became of that day's lesson |
+| how fast Lelik spoke, when it was not as asked or a wish about it was not met | `learning:call_pace`, written by code once the review is over (`call_pace.py`) |
 | what went wrong | the evidence quoted from the call's file: an error, a wrong verdict, an attempt not managed; one of each id |
 | the phrases missed | the words file: a miss on the call's calendar day, not answered since. The file keeps a day's first answer and not where it was given, so the line speaks of the day and says that it may have been outside the call |
 
@@ -36,7 +37,7 @@ from .boxes import LESSON, SENT_CALL
 from .learning_signal_finders import known_records
 from .pages import WORDS_LEDGER
 from .strands import WORKED, last_call
-from .vocabulary import CALL_TASK, ERROR, TASK_DONE
+from .vocabulary import CALL_PACE, CALL_TASK, ERROR, TASK_DONE
 from .word_lists import word_records
 from .word_schedule import WordResult
 
@@ -99,10 +100,13 @@ def call_found(facts: Facts, run_kind: str) -> str:
         return ""
     file, on, task = call.source.file or "", call.envelope.on, facts.latest_evidence.get(CALL_TASK)
     held = task.fields.get("outcome") if task is not None and task.source.file == file else None
+    pace = facts.latest_evidence.get(CALL_PACE)
     wrong = _went_wrong(e for e in evidence if e.source.file == file) if evidence is not None else None
     missed = _missed(facts, call_project_file_day(file.rsplit("/", 1)[-1]) or on)
     parts = [
         "" if held is None else f"its task was {'held to its end' if held == TASK_DONE else 'broken off'}",
+        f"{pace.fields.get('text')}; weigh it before the next call's pace; a line already planned keeps its own until you change it (coach-call-brief)"
+        if pace is not None and pace.source.file == file else "",
         "what went wrong: not computed" if wrong is None else
         f"went wrong → client/evidence/{on:%Y-%m}.md: {_some(wrong, _WENT_WRONG)}" if wrong else "",
         "phrases missed: not computed" if missed is None else

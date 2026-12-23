@@ -44,7 +44,8 @@ review, in the second call too, when a reason of theirs has gone meanwhile; then
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
   unit_plan for a unit (`coach-unit-plan`): the checked version whole, `derived_from` it, mended only where an
-  accepted finding or its consequences reach, with each accepted finding in `cites` and `in_force` true. Written by
+  accepted finding or its consequences reach, with each accepted finding in `cites` and `in_force` true. Every line
+  with a `call` says how Lelik talks in it, `talk` and `pace` (`coach-call-brief`). Written by
   plan_check, it would leave this step open.
 - **Nothing accepted**: a map comes into force by `set` `programme_plan` to the checked version's id, the last item of
   the same call. A unit plan is saved once more as it was by unit_plan, derived from the checked one, with `in_force`;

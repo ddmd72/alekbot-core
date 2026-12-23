@@ -7,7 +7,7 @@ The mapping mirrors the shapes of `extension/vocabulary.py`, key for key: `attri
 `{name, kind, values}` (`kind` defaults to text; a number may add `minimum` and `maximum`, a text `maximum`); an
 enumeration is written by its value (`layer: belief`, `key_kind: keyed_open`, `merge: standing`, `practice: none`); a
 pair (`anchor_values`) is a two-item list; a standing scheme is `{levels, epoch_steps, override_steps}`; `part_fields`
-maps a part to its fields; an evidence kind's `sources_by` is `{field: <name>, <value>: [sources], ...}`. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`
+maps a part to its fields; the plan's `line_needs` maps a line field to the fields it needs beside it; an evidence kind's `sources_by` is `{field: <name>, <value>: [sources], ...}`. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`
 naming where, so a type's data fails at startup.
 
 Public interface:
@@ -129,8 +129,13 @@ def _evidence_kind(data: Any, where: str) -> EvidenceKind:
                                                "sources_by": _sources_by})
 
 
+def _line_needs(data: Any, where: str) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+    return tuple((str(name), _strings(needed, f"{where}.{name}")) for name, needed in _mapping(data, where).items())
+
+
 def _plan_fields(data: Any, where: str) -> PlanFields:
-    return _build(PlanFields, data, where, {"unit_kinds": _strings, "line_fields": _fields})
+    return _build(PlanFields, data, where, {"unit_kinds": _strings, "line_fields": _fields,
+                                             "line_needs": _line_needs})
 
 
 def _origin(data: Any, where: str) -> Origin:

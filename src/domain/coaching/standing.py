@@ -29,6 +29,7 @@ Public interface:
     Standing(...)
         .open_sitting, .held, .whole, .done, .passed_over, .after
         .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
+        .ahead -> the lines in force from the one at hand on, each (id, fields); none with no line at hand
         .fields_of(line) -> its fields, None: not found         .id_now(line) -> its id in the plan in force, or None
         .held_now(line) -> whether its words stand in the plan in force
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
@@ -178,6 +179,11 @@ class Standing:
             now = self.id_now(line)
             done.update((now,) if now is not None else self._like(line))    # which of them is unsaid: none is accused
         return tuple((line_id, fields) for line_id, fields in self._in_force()[:self._at()] if line_id not in done)
+
+    @property
+    def ahead(self) -> Tuple[Tuple[str, Fields], ...]:
+        """The line at hand and those after it."""
+        return self._in_force()[self._at():]
 
     @property
     def after(self) -> Optional[Tuple[str, Fields]]:

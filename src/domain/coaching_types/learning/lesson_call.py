@@ -5,7 +5,8 @@ button, Lelik's `send_call_to_project`, or Send on its Cabinet card). Pure: stdl
 The item's payload is the call as the relay reported it at its end: its `turns` (`VoiceTurnSegment` as
 `submit_transcript` sends them), the `opening` it began with (`LessonOpening.to_record`: the project's slug and the
 must-say words), when it `started` (ISO 8601 UTC) and how long it ran (`duration_s`), plus the `title` the type's
-prepare writes afterwards (the tutor summarizer's; absent until then, or when it failed). Only a bound call becomes an
+prepare writes afterwards (the tutor summarizer's; absent until then, or when it failed). `pace` is what the voice side
+reported of how fast Lelik spoke (None: nothing was reported); `request` puts it into words for the coach. Only a bound call becomes an
 item: an unbound call has no project to go to.
 
 `lesson_call_payload` builds the payload a receipt stores and refuses a call above `MAX_LESSON_CALL_BYTES`
@@ -28,13 +29,14 @@ Public interface:
 """
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ...call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
 from ...owner_inbox_cabinet_view import InboxCardLine, Speaker
 from ...owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
+from .call_pace import ReportedPace, pace_told
 from .tutor_lesson_opening import LessonOpening
 from ...voice_mode import VoiceMode
 
@@ -115,6 +117,7 @@ class LessonCall:
     started: datetime
     duration_s: float
     title: Optional[str] = None
+    pace: Optional[ReportedPace] = None
 
     @staticmethod
     def from_payload(payload: Mapping[str, Any]) -> "LessonCall":
@@ -135,9 +138,11 @@ class LessonCall:
                           title.strip() if isinstance(title, str) and title.strip() else None)
 
     def request(self) -> CallTextRequest:
-        """The project request this call is sent as: its turns verbatim, its opening, its start."""
+        """The project request this call is sent as: its turns verbatim, its opening with what is to be told of
+        its pace, its start."""
+        opening = replace(self.opening, told=pace_told(self.opening.pace, self.pace, self.started))
         return CallTextRequest(target=TARGET_PROJECT, mode=VoiceMode.TUTOR, duration_s=self.duration_s,
-                               entries=entries_from_turns(list(self.turns)), opening=self.opening,
+                               entries=entries_from_turns(list(self.turns)), opening=opening,
                                started=self.started)
 
     def lines(self) -> Tuple[InboxCardLine, ...]:

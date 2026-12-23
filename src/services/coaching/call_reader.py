@@ -3,7 +3,7 @@ person waits for the call to connect and the summary's read (`ProgrammeReader`) 
 
 What it reads: the root, whose absence says that the project is no programme; the projection documents of the attributes
 the type names, with those of the pauses, the frame and the unit; the day's sittings; the versions of the unit, while one
-is in progress; the plan of today's sitting when it is not the plan in force; and, for a unit in progress with no line
+is in progress; the unit's versions once more when today's sitting runs another line than the one that comes, or an older plan's; and, for a unit in progress with no line
 left, its plan once more and the programme's, for what they say of the unit. A pack part is one more step
 (`part`), taken only when the type asks for it: the copies' records and one document.
 
@@ -16,7 +16,9 @@ Public interface:
     SpentUnit(entry, outline)                            a unit whose lines have all run: its entry in the programme plan
                                                          (empty without one), and the lines of its own plan
     ProgrammeNow(facts, active, today, coming, had_today, spent, running)
-        today     the line of the box's sitting of today, the open one or else the last; None when it runs no plan's line
+        today     the line of the box's sitting of today, the open one or else the last; None when it runs no plan's line.
+                  Stamped as the sitting has it; its fields are those the plan in force gives a line of the same words, so
+                  what the coach changed since the sitting opened reaches a call later that day
         coming    the line the pointer names, None when none is left or no unit is in progress
         had_today whether the box has a sitting today, open or closed
         spent     the unit in progress when none of its lines is left; None in a pause, in which nobody asks
@@ -34,16 +36,16 @@ from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.facts import Facts
+from ...domain.coaching.line_versions import fields_of, id_in, lines_of
 from ...domain.coaching.names import FRAME, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind
 from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, SittingStatus, ValueRecord
 from ...domain.coaching.references import outline_unit
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.status import ProgrammeStatus, programme_status
-from ...domain.coaching.write_rules import line_ids
 from ...ports.coaching_store_port import CoachingStorePort
 from .next_line import next_line
 from .pack_reads import read_copy_parts
-from .sitting_read import read_plan
+from .sitting_read import read_versions
 
 _OWN: Tuple[str, ...] = (PAUSES, FRAME, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT)
 
@@ -102,7 +104,7 @@ class CallReader:
         active = programme_status(spans, day) is ProgrammeStatus.ACTIVE
         coming, running = await self._coming(user_id, slug, facts, read.pointer)
         spent = await self._spent(user_id, slug, facts) if active and running and coming is None else None
-        return ProgrammeNow(facts, active, await self._line_of(user_id, slug, held, coming), coming, held is not None,
+        return ProgrammeNow(facts, active, await self._line_of(user_id, slug, facts, held, coming), coming, held is not None,
                             spent, running)
 
     async def part(self, user_id: str, slug: str, facts: Facts, name: str) -> Tuple[Mapping[str, Any], ...]:
@@ -150,14 +152,16 @@ class CallReader:
         saved: Iterable[PlanRecord] = (await self._store.plans(user_id, slug, kind, for_)).records
         return next((p for p in saved if p.envelope.id == in_force.fields.get("plan")), None)
 
-    async def _line_of(self, user_id: str, slug: str, held: Optional[SittingRecord],
+    async def _line_of(self, user_id: str, slug: str, facts: Facts, held: Optional[SittingRecord],
                        coming: Optional[PlannedLine]) -> Optional[PlannedLine]:
         if held is None or not isinstance(held.line, SittingLine):
             return None
         if coming is not None and coming.at == held.line:
             return coming
-        plan = await read_plan(self._store, user_id, slug, held.line)
-        ids = line_ids(plan.for_, plan.outline) if plan is not None else ()
-        if plan is None or held.line.line not in ids:
+        versions = await read_versions(self._store, user_id, slug, held.line)
+        fields, value = fields_of(held.line, versions), facts.value(UNIT_PLAN_ATTR)
+        if fields is None:
             return None
-        return PlannedLine(held.line, dict(plan.outline[ids.index(held.line.line)]))
+        plan = next((p for p in versions if value is not None and p.envelope.id == value.fields.get("plan")), None)
+        now = dict(lines_of(plan)).get(id_in(held.line, plan, versions) or "")
+        return PlannedLine(held.line, dict(fields if now is None else now))

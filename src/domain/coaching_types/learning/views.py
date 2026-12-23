@@ -7,7 +7,7 @@ the kernel sets among its strands:
 
 | Section | Runs | What it says |
 |---|---|---|
-| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held and the slower pace after a break, the pace alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
+| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, with the lines planned before that whose calls would begin at another, and the slower pace after a break, the two paces alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
@@ -38,14 +38,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Final, Iterable, Tuple
 
-from ...coaching.api import DayRow, Facts, RunKind, StateView, SummarySection, Views
+from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, StateView, SummarySection, Views
 from . import strands
 from .call_found import CALL_FOUND
 from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .pages import pages
 from .typical_mistakes import Cover, prompt_view
-from .vocabulary import LEVEL, RETURN_PACE, STAGE
+from .vocabulary import CALL_PACE, LEVEL, RETURN_PACE, STAGE
 
 WORDS_BUDGET: Final[int] = 1300
 FORMS_BUDGET: Final[int] = 600
@@ -53,7 +53,7 @@ KINDS_BUDGET: Final[int] = 400
 LESSON_BUDGET: Final[int] = 700
 TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 500
-NOW_BUDGET: Final[int] = 400
+NOW_BUDGET: Final[int] = 800
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
 
@@ -73,6 +73,22 @@ class _In:
         return self.render(facts)
 
 
+def _planned_before(facts: Facts, asked: EvidenceRecord) -> str:
+    """The lines with a `call` whose `pace` was planned before the learner asked for another, those still to come; with none
+    left, the last of them, which the unit's final task takes its way of talking from (`call_course`). A call goes by its
+    line, so nothing but a new version of the plan brings the wish into it. A version saved since is the coach's own word."""
+    standing = facts.standing
+    plan = standing.plan if standing is not None and standing.unit else None
+    if standing is None or plan is None or plan.envelope.at >= asked.envelope.at:
+        return ""
+    calls = [(f"{plan.for_}:l{n}", line) for n, line in enumerate(plan.outline, start=1) if line.get("call")]
+    ahead = {line_id for line_id, _ in standing.ahead}
+    coming = [of for of in calls if of[0] in ahead] if ahead or standing.open_sitting is not None else calls[-1:]
+    other = [f"{line_id} {line['pace']}" for line_id, line in coming if line.get("pace") not in (None, "", asked.fields["value"])]
+    return (f"; planned before that with another pace: {', '.join(other)}; a call begins at its line's pace until a new "
+            "version of the unit's plan changes it (coach-call-brief)") if other else ""
+
+
 def _now(facts: Facts, run_kind: str) -> str:
     if run_kind not in (_CHAT, _PLANNING, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
         return ""
@@ -88,6 +104,10 @@ def _now(facts: Facts, run_kind: str) -> str:
         levels = [f"{v.key} {v.fields.get('value')}" for v in facts.values.get(LEVEL, ()) if v.fields.get("value")]
         if levels and not in_lesson:
             lines.append(f"- levels: {', '.join(levels)}")
+        asked = facts.latest_evidence.get(CALL_PACE) if run_kind in (_CHAT, _PLANNING) else None
+        if asked is not None and asked.fields.get("value"):
+            lines.append(f"- pace in calls: {asked.fields['value']}, as they last asked for it (in a call of "
+                         f"{asked.envelope.on.isoformat()}){_planned_before(facts, asked)}")
         if pace is not None and pace.fields.get("value") == "on":
             lines.append(f"- return pace: on since {pace.envelope.on.isoformat()}")
     return "\n".join(["the course now:", *lines]) if lines else ""

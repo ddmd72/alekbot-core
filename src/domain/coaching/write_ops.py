@@ -762,15 +762,18 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 # ----------------------------------------------------------------------------- plan
 
 
-def _outline(ctx: WriteContext, raw: Any) -> Tuple[Tuple[Dict[str, Any], ...], Tuple[str, ...]]:
-    """The outline's lines, each an object (its declared line fields that hold, its other fields as given), and what
-    was left out, by line as sent."""
+def _outline(ctx: WriteContext, raw: Any) -> Tuple[Tuple[Dict[str, Any], ...], Tuple[str, ...], Tuple[str, ...]]:
+    """The outline's lines, each an object (its declared line fields that hold, its other fields as given); what was left
+    out, by line as sent; and the lines that have a field without the ones it needs beside it (`PlanFields.line_needs`),
+    a field that was sent and left out not among them, since it is named already."""
     if raw and not isinstance(raw, list):
-        return (), (texts.OUTLINE_NOT_LIST,)
+        return (), (texts.OUTLINE_NOT_LIST,), ()
+    needs = ctx.descriptor.vocabulary.plan_fields.line_needs
     specs, registered = ctx.descriptor.vocabulary.plan_fields.line_fields, registered_sets(ctx.descriptor)
     declared = {s.name for s in specs}
     lines: List[Dict[str, Any]] = []
     dropped: List[str] = []
+    missing: List[str] = []
     for n, line in enumerate(raw or (), start=1):
         if not isinstance(line, dict):
             dropped.append(texts.outline_line_dropped(n, texts.LINE_NOT_OBJECT))
@@ -778,7 +781,11 @@ def _outline(ctx: WriteContext, raw: Any) -> Tuple[Tuple[Dict[str, Any], ...], T
         kept, reasons = kept_fields(specs, line, registered)
         lines.append({**{k: v for k, v in line.items() if k not in declared}, **kept})
         dropped.extend(texts.outline_line_dropped(n, reason) for reason in reasons)
-    return tuple(lines), tuple(dropped)
+        for name, needed in needs:
+            absent = [other for other in needed if line.get(other) in (None, "", [])]
+            if kept.get(name) and absent:
+                missing.append(texts.outline_line_needs(n, name, absent))
+    return tuple(lines), tuple(dropped), tuple(missing)
 
 
 def _check_docs(ctx: WriteContext) -> Tuple[DocName, ...]:
@@ -937,7 +944,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     frames = ctx.descriptor.vocabulary.frame_values
     if kind == PlanKind.PROGRAMME_PLAN.value and frames and for_ not in frames:
         return texts.frame_unknown(frames)
-    outline, dropped = _outline(ctx, args.get("outline"))
+    outline, dropped, missing = _outline(ctx, args.get("outline"))
     text = str(args.get("text") or "").strip()
     derived_from = _ref(ctx, args.get("derived_from"))
     by_label = str(args.get("derived_from") or "").strip().startswith(LABEL_PREFIX)
@@ -1002,7 +1009,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 tail += done.tail
                 entered = True
         tail += unused + (texts.source_unknown_tail(source, entered) if source else "")
-        tail += texts.outline_dropped(pid, dropped, entered) + counted
+        tail += texts.outline_dropped(pid, dropped, entered) + texts.outline_missing(pid, missing, entered) + counted
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))

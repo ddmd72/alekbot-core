@@ -34,9 +34,10 @@ from typing import Any, Dict, Final, Optional, Tuple
 
 from ...coaching.api import SittingLine
 from .call_measure import Measure
+from .call_talk import CALL_MAX
 from .tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING
 
-TASK_MAX: Final[int] = 400              # as a plan line's `call` part (`coaching/vocabulary.yaml`)
+TASK_MAX: Final[int] = CALL_MAX         # a task is at most what a plan line's `call` part holds
 TASK_FIELD: Final[str] = "task"
 _RULE = "\n---\n"
 _SAID = "> "

@@ -109,9 +109,9 @@ the language, and work on what sounds natural to whom.
 - *A can-do of reading*: first what they need from the text, then the text, whole. They answer in a few words, in
   their first language if they like, then do what it calls for.
 - *`check_tasks`*, by `coach-block-check`: nothing is taught or corrected until they are done.
-- *A `call`*: say in a sentence what scene waits with Lelik, not the surprise. With no call tonight, prepare the scene
-  in writing and leave the line `cut_short`; if there is still none by the next lesson, take the line after it;
-  `next_line` at its close keeps the course from returning to the call.
+- *A `call`*: say in a sentence what scene waits with Lelik, not the surprise; `coach-call-brief` to change it. No call
+  tonight: prepare it in writing and leave the line `cut_short`. Still none by the next lesson: take the line after it;
+  `next_line` at its close keeps the course from returning.
 
 ## The end
 

@@ -396,7 +396,7 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
     the project's block (appended to the instructions as data), its opening (the slug and the must-say list, kept on
     the call-kind record under `OPENING_FIELD` for the call's end) and, when it carries the learnt list, the
     `learnt_phrases` call-local tool with it (the relay declares and answers it from the config); a course's call
-    carries its own three lists instead. The host asks it
+    carries its own three lists instead, and the pace its block names. The host asks it
     with the open project the voice binding names (`VoiceBoundProject`); any other call, a project of another type,
     and a project the block cannot be built for (`call_context` None, its failures included) get nothing. The no-op
     default without the tutor call service (no workspace)."""
@@ -409,7 +409,7 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
         tutor = await tutor_calls.call_context(project)
         if tutor is None:
             return None
-        return Feed(block=tutor.block, opening={OPENING_FIELD: tutor.opening.to_record()},
+        return Feed(block=tutor.block, opening={OPENING_FIELD: tutor.opening.to_record()}, pace=tutor.pace,
                     tools=tutor.course_tools or ((learnt_phrases_tool(tutor.learnt),) if tutor.learnt is not None else ()))
 
     return feed

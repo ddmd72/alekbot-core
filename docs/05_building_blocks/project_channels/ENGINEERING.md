@@ -1662,7 +1662,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
   refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
-  words, and `task` in a call of a course alone) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
+  words, and in a call of a course alone `task` and the `pace` its block named) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
   carries it as the neutral `call_opening.CallOpening` (it never reads inside it), so `call_text_file` names no Learning
   module. A lesson
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the

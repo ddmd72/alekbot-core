@@ -23,6 +23,7 @@ from src.domain.coaching_types.learning.learner_record_write import write_learne
 from src.domain.notify_result import NotifyResult
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.voice_mode import VoiceMode
+from src.domain.voice_pace import VoicePace
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
@@ -649,7 +650,7 @@ async def test_a_courses_call_has_its_languages_its_task_and_the_three_lists():
     context = await _course_service(COURSE, asked).call_context(OPEN)
 
     assert asked == [("u1", "vokabeln", "UTC")] and context is not None
-    assert context.task == TASK and context.opening == LessonOpening("vokabeln", (), TASK)
+    assert context.task == TASK and context.opening == LessonOpening("vokabeln", (), TASK, VoicePace.VERY_SLOW)
     for line in ('language: "Toylang"', 'first_language: "Otherlang"', 'how_to_talk: "Toy wish"', 'task: "Toy task one"'):
         assert f"    {line}\n" in context.block
     assert context.learnt is None

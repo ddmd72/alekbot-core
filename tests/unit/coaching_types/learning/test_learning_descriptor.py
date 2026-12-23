@@ -118,7 +118,7 @@ EVIDENCE_SOURCES = {
     "learning:can_do_attempt": ("turn", "file_quote"), "learning:task_step": ("turn", "file_quote"),
     "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
     "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
-    "learning:call_task": ("file_quote",), "learning:call_unread": ("file_quote",),
+    "learning:call_task": ("file_quote",), "learning:call_pace": ("file_quote",), "learning:call_unread": ("file_quote",),
 }
 
 
@@ -129,7 +129,7 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
 
 
 BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result",
-                                                                 "learning:call_task", "learning:call_unread"))
+                                                                 "learning:call_task", "learning:call_pace", "learning:call_unread"))
 
 
 @pytest.mark.parametrize("kind_id", BY_SKILL)
@@ -174,14 +174,14 @@ def _fields():
     return {f"{owner}.{spec.name}": spec for owner, specs in owners for spec in specs}
 
 
-def test_each_typed_field_keeps_its_kind_and_only_two_have_bounds():
+def test_each_typed_field_keeps_its_kind_and_only_three_have_bounds():
     assert not any(a.part_fields for a in V.attributes)
     kinds = {name: spec.kind for name, spec in _fields().items()} | {f"fact.{f.name}": f.kind for f in V.type_facts}
     plain = (FieldKind.TEXT, FieldKind.ENUM)
     assert {name: kind.value for name, kind in kinds.items() if kind not in plain} == KINDS
     bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
-        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 400)}
+        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 800), "line.talk": (None, 300)}
 
 
 def test_what_the_anchors_keep_and_that_only_the_level_has_a_standing():
