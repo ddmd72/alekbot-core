@@ -29,7 +29,10 @@ A surface is a list of tool declarations, built by the production builder each t
   `BaseAgent._build_delegate_tool_declaration`, for `work_with_drive_files` (its one field `file_contents`, the text a
   model writes into a file through the specialist), `manage_self_reminders`, `manage_user_tasks` and `manage_project`
   (its `quoted_owner_words`, stored on an inbox item when code finds them in the owner's message) (wrapped as
-  `{"name": <intent>, "parameters": <that context schema>}`).
+  `{"name": <intent>, "parameters": <that context schema>}`);
+- `coaching`: the one `coaching` tool as each shipped coaching type declares it (`build_coaching_declaration` over the
+  type's descriptor: its steps, its attributes' fields, its evidence kinds' and its plan lines'; COACHING_PLATFORM_RFC
+  §5.3.1).
 
 A field path is `<surface>:<tool>.<path>`: an object with `properties` recurses (`updates.expiry.kind`); an array of
 objects has no path of its own, its items' properties become `name[].child` (`files[].path`); anything else is a leaf
@@ -51,6 +54,7 @@ from src.domain.external_worker import ExternalWorker
 from src.domain.drive_note_tool_texts import drive_note_tool_declarations
 from src.domain.drive_tool_texts import drive_tool_declarations
 from src.infrastructure.agent_manifest import DRIVE_SPECIALIST, NOTES, PROJECTS, TASKS, AgentDescriptor, Intent
+from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
 from src.infrastructure.memory_fact_tools import build_propose_memory_facts_tool_declaration
 from src.infrastructure.project_text_tools import build_propose_project_text_declaration
 from src.infrastructure.project_management_tools import declarations as project_management_declarations
@@ -66,6 +70,7 @@ from src.infrastructure.external_task_tools import (
 )
 from src.infrastructure.skill_tools import build_draft_skill_tool_declaration
 from src.infrastructure.workspace_tools import build_workspace_tool_declaration
+from tests.support.shipped_coaching_types import shipped_descriptors
 
 # The intents whose `context` fields reach a store.
 DELEGATE_INTENTS: Dict[str, AgentDescriptor] = {
@@ -116,6 +121,7 @@ SURFACES: Dict[str, Callable[[], List[Dict[str, Any]]]] = {
     "drive_notes": lambda: drive_note_tool_declarations(writes=True),
     "projects": _projects,
     "delegate": _delegate,
+    "coaching": lambda: [build_coaching_declaration(descriptor) for descriptor in shipped_descriptors()],
 }
 IN_SCOPE = tuple(SURFACES)
 

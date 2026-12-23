@@ -221,7 +221,9 @@ either history key is set.
 
 1. **Pinned execution.** With no explicit `execution_override`, `SmartResponseAgent._resolve_effective` turns
    `project_execution` into an `ExecutionOverride` with `pinned=True` (`SmartResponseAgent._project_override`), built by
-   `AgentContextBuilder.resolve_for_task` through the `smart` strategy entry with `CacheLifetime.LONG`. The complexity
+   `AgentContextBuilder.resolve_for_task` through the `smart` strategy entry with `CacheLifetime.LONG`. A setting that
+   names a model of its own (`ProjectExecutionSetting.model`, a project type's default) runs on it instead of the tier's;
+   the tier, its fallback and a rotation to another provider stay the tier's. The complexity
    resolver is not consulted, and the override's thinking effort beats `context["thinking_effort"]` (an unpinned
    override loses to it). An unreadable setting fails the turn rather than run on another model. A provider rotation
    rebuilds the context with the same lifetime (`AgentContextBuilder.resolve_next_provider`). The pin covers Smart

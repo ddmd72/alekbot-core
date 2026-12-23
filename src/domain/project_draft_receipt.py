@@ -93,8 +93,10 @@ def render_module(module: AttachedModule) -> str:
 
 
 def render_model(setting: ProjectExecutionSetting) -> str:
-    """`provider · tier[ · thinking]`."""
+    """`provider · tier[ · pinned model][ · thinking]`."""
     parts = [setting.provider, setting.tier.value]
+    if setting.model:
+        parts.append(setting.model)
     if setting.thinking_effort:
         parts.append(setting.thinking_effort)
     return " · ".join(parts)

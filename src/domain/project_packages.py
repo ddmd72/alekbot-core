@@ -37,6 +37,11 @@ A coaching type (its pack's `coaching: true`, COACHING_PLATFORM_RFC §5.7) runs 
 here with no store read. `mode_refusal` is the reason a type whose programme keeps the mode (`mode_owner`) refuses a
 mode change by command or proposal.
 
+A type may have an execution setting of its own that its new projects start on (`default_executions`, put here by
+composition as the registered types are; a type absent from it starts on the general default). It may pin an exact model,
+which the owner and the specialist never name: they choose a provider and a tier. So `execution_on` gives a chosen
+setting on the default's provider and tier the default's model, at whatever thinking effort was chosen.
+
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
 """
@@ -55,6 +60,7 @@ from .project_composition import (
     compose_child_template,
     compose_template,
 )
+from .project import ProjectExecutionSetting
 from .project_catalogue_write import GENERAL_TOOL_ROLES
 from .project_template import ProjectTemplate, ProjectType, RegistryRole, TemplateError
 
@@ -126,6 +132,23 @@ class ProjectPackages:
     common_text: str = ""
     registered_coaching_types: FrozenSet[ProjectType] = frozenset()   # module docstring; composition sets it
     coaching_text: str = ""                                           # module docstring; a registered coaching type's
+    default_executions: Mapping[ProjectType, ProjectExecutionSetting] = dataclass_field(default_factory=dict)   # module docstring
+
+    def default_execution(self, project_type: Union[ProjectType, str]) -> Optional[ProjectExecutionSetting]:
+        """The setting a new project of the type starts on; None: the type has none of its own, or is unknown."""
+        try:
+            return self.default_executions.get(ProjectType(project_type))
+        except ValueError:
+            return None
+
+    def execution_on(self, project_type: Union[ProjectType, str],
+                     setting: ProjectExecutionSetting) -> ProjectExecutionSetting:
+        """`setting` as a project of the type runs it: on the type default's provider and tier, the default's model
+        (module docstring); any other setting, or a type without a default, unchanged."""
+        default = self.default_execution(project_type)
+        if default is None or (setting.provider, setting.tier) != (default.provider, default.tier):
+            return setting
+        return setting.model_copy(update={"model": default.model})
 
     def type_tool_roles(self) -> Mapping[RegistryRole, str]:
         """Each registry role a type's own record tool writes, with that tool, over every loaded type (module

@@ -377,7 +377,8 @@ scheduled cloud session), which writes the killing assertion or proposes an `equ
   model; P13 card F uses its keywords.
 - Files: `test_consolidation_tool_fields_e2e.py`, `test_notes_agent_tool_fields_e2e.py`, `test_tasks_agent_tool_fields_e2e.py`,
   `test_drive_agent_tool_fields_e2e.py`, `test_projects_agent.py` (`tests/unit/agents/`), `core/test_smart_local_tools_e2e.py`,
-  `tests/unit/services/test_fact_review_tool_fields_e2e.py`. Open defects are strict xfails with their `P14-D<n>` id
+  `tests/unit/services/test_fact_review_tool_fields_e2e.py`,
+  `tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py` (the `coaching` tool as Learning declares it). Open defects are strict xfails with their `P14-D<n>` id
   (`TEST_COVERAGE_SYSTEMIC_RFC.md` -> "Built (P14)").
 
 ## Markers and the machine lock (P1, `tests/plugins/`)
