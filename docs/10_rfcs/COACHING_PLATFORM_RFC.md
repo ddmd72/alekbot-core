@@ -645,9 +645,12 @@ the one done. In a unit
 longer than the look-back, what was done before it was not read, so no line is called passed over there.
 
 **What counts as answered** is one reckoning for the summary and for the kernel's rule of a line (§5.5.5): the evidence
-given in the sittings that count toward the line, whichever version of the plan they ran, and in this one (with none
-open, in the one that would open now). An answer given in another line's sitting, or in none, does not count, and the
-summary shows it apart and says so, because the close asks for it again. A type with a closing rule of its own is not
+given in the sittings that count toward the line, whichever version of the plan they ran, and in the open one. An answer
+given in another line's sitting, or in none, does not count, and the summary shows it apart and says so, because the
+close asks for it again. With no sitting open, one given today that no sitting took is said to count once a sitting of
+this line is opened: an addition to a closed sitting does not reach it, and a sitting of another line may take it. When
+one turn closes a line's sitting and records an answer in the next line's, that answer counts toward the first line too.
+A type with a closing rule of its own is not
 held to this.
 
 **What a chat reads for them, beside the facts** (`Facts.standing`; no other run's start reads it): the sittings of the

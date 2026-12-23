@@ -166,6 +166,24 @@ def _amend(record, fields, *evidence):
     return amended(record, BOX, change, Act(None, at, "t-late", fields), SittingRead(evidence, PLAN))
 
 
+def test_an_addition_by_code_names_no_answer_since_nothing_judges_it():
+    shut = _close(_at(), LEFT, report=CUT).record
+    at = shut.closed_at + timedelta(hours=1)
+
+    def added(box=BOX, **fields):
+        change = Amendment(shut.performed_on, at, Actor.CODE, fields, "", "t-code")
+        return amended(shut, box, change, Act(None, at, "t-code", fields), SittingRead((LEFT,), PLAN))
+
+    told = added(sides=["left", "right"], felt="steady").record
+    assert told.record == {"sides": ["left"], "felt": "steady", **CUT}
+    assert told.amendments[-1].record == {"felt": "steady"} and told.outcome is Outcome.PARTIAL
+    later = _close(_at(days=1), _shows("left", days=1), LEFT, report=YES, earlier=(told,))
+    assert later.record.outcome is Outcome.PARTIAL and missing_things(BOX, later.view) == ("right",)
+    assert added(sides=["right"]) == ("an amendment adds at least one field",)
+    own = replace(BOX, rule=replace(BOX.rule, by_line=None))
+    assert added(own, sides=["right"]).record.record["sides"] == ["right"]       # a type's own rule is left as it was
+
+
 def test_a_line_that_is_done_did_not_end_short_so_no_reason_stays_on_it():
     short = _close(_at(), LEFT, RIGHT, report={**CUT, "stopped": "stuck", "stopped_words": "the toy slope"}).record
     done = _amend(short, YES, LEFT, RIGHT).record

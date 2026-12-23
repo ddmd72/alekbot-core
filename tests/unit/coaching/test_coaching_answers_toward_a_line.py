@@ -21,6 +21,7 @@ from tests.unit.coaching.write_world import DAY, item
 YES, CUT = {"ran": "yes"}, {"ran": "cut_short"}
 BOTH = {"what": "toy stand", "sides": ["left", "right"]}
 OUTSIDE = "answered outside this line's sittings, so not counted"
+LOOSE = "answered today outside this line's sittings, counts only once a sitting of it is opened today"
 NOT_YET = "no answer yet"
 
 
@@ -109,6 +110,47 @@ async def test_an_answer_of_a_day_no_sitting_took_is_that_of_the_sitting_opened_
     await world.open(days=1)
     assert await world.says(1) == {"right today": "right", "right on an earlier day": "left"}
     assert _lacks(await world.close(YES, days=1)) == ("done", ())
+
+
+async def test_a_loose_answer_does_not_reach_an_evening_that_is_added_to(world):
+    await world.evening("left")
+    await world.side("right", turn="t-loose")
+    assert await world.says() == {"right": "left", LOOSE: "right"}
+    assert _lacks(await world.report(0, YES, days=0)) == ("partial", ("right",))
+    assert await world.says() == {"right": "left", LOOSE: "right"}
+
+
+async def test_a_loose_answer_goes_to_the_sitting_of_another_line_that_is_opened_first(world):
+    await world.evening("left")
+    await world.side("right", turn="t-loose")
+    assert await world.says() == {"right": "left", LOOSE: "right"}
+    taken = await world.evening(line="u1:l2", fields=YES)
+    assert taken.record.outcome is Outcome.DONE and await world.says() == {"right": "left", OUTSIDE: "right"}
+    await world.open()
+    await world.side("left", turn="t-again")
+    assert await world.says() == {"right today": "left", OUTSIDE: "right"}
+    assert _lacks(await world.close(YES)) == ("partial", ("right",))
+
+
+async def test_a_loose_answer_counts_once_a_sitting_of_the_line_is_opened_the_same_day(world):
+    await world.evening("left")
+    await world.side("right", turn="t-loose")
+    assert await world.says() == {"right": "left", LOOSE: "right"}
+    await world.open()
+    assert await world.says() == {"right today": "right", "right in an earlier sitting today": "left"}
+    assert _lacks(await world.close(YES)) == ("done", ())
+
+
+async def test_an_answer_the_turn_that_closed_a_line_gave_in_the_next_counts_toward_both(world):
+    await world.open()
+    await world.side("left")
+    await world.close(CUT, turn="t-both")
+    await world.open(line=world.line("u1:l2"), turn="t-both")
+    await world.side("right", turn="t-both")
+    assert (await world.close(YES)).record.outcome is Outcome.DONE
+    world.clock.day(1)
+    assert await _last_evening(world, "left", 1, {"right": "left, right"},
+                               {"right today": "left", "right on an earlier day": "right"}) == ("done", ())
 
 
 async def test_what_another_lines_sitting_took_the_same_day_is_said_apart_and_asked_for(world):

@@ -263,9 +263,11 @@ age. A failed type read is logged and named in `PageExtra.unread`: its strand sa
 
 *What is answered toward a line* is one reckoning, `NamedThings.toward`, asked by the strands and by a close under the
 kernel's rule: the evidence of the line's sittings that count (`sittings.counted`, over the versions of the plan) and of
-the one that is open or, with none open, would open now. So a thing a revision added counts when an evening of the line
-answered it in passing. An answer given in another line's sitting, or in none, does not count; the strands show it apart
-("answered outside this line's sittings, so not counted"), since the close asks for it again. A close makes three
+the open one. So a thing a revision added counts when an evening of the line answered it in passing. An answer given in
+another line's sitting, or in none, does not count; the strands show it apart, since the close asks for it again. With
+no sitting open, today's answers that no sitting took have a group of their own (`sittings.loose`): they count once a
+sitting of this line is opened today. A turn's records are its sitting's: when one turn closes a line and records an
+answer in the next line's sitting, that answer counts toward the first line too. A close makes three
 queries before its transaction, whatever it finds: the unit's plan versions, the sittings back to the first version that
 held the line, and the evidence back to the first of them that counts, all within the look-back. A rule a type wrote
 itself (`SittingRule.by_line` None: Learning's, until it declares) is not under this: it counts within the line's own

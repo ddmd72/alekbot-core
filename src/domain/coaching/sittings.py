@@ -29,7 +29,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
-| an amendment by code | what it adds, the outcome as it was | stays | same |
+| an amendment by code | what it adds, but for the fields that name things (the kernel's rule of a line), the outcome as it was | stays | same |
 | the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version | a line the new version words as an older one did goes on from it: its evenings before the revision count; a line worded anew is begun by nothing |
 | the unit's last line done | closed | none left; the stamp stays | done: the unit's end comes due |
 | a new unit, a new attempt | the open one stays open, and its close moves nothing | the first line of the plan that came into force | nothing of another attempt counts |
@@ -52,7 +52,8 @@ Each line is asked by its own plan version; the trial, and a line of another uni
 that opened the sitting wrote (a turn's records are written in the order the coach sends them, so some of a lesson's may
 come before the close of the one before). Which of it says anything about the line is the rule's to tell. What the turns
 that closed and amended it write is its own too, whatever the day it carries: a late report is told on a later day than
-its sitting's. The record keeps those turns' ids, so a later amendment still counts it.
+its sitting's. The record keeps those turns' ids, so a later amendment still counts it. So an answer that the turn which
+closes one line's sitting records in the next line's counts toward the first line too.
 
 **Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, unit,
 attempt and line, before this one, back to the first of two bounds. Whether a line of an older version of the plan is
@@ -82,6 +83,7 @@ Public interface:
     closed(record, box, act, read) -> Judged
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
+    loose(box, day, read) -> the day's evidence no sitting holds yet, while none is open
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
@@ -102,7 +104,7 @@ from .extension.vocabulary import field_problems
 from .ids import sitting_key
 from .line_versions import fields_of, same_line
 from .merge import merge_fields
-from .names import SITTING, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
+from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
 from .store_calls import PointerMark
 from .switches import Switches
@@ -279,6 +281,10 @@ def earlier_of(record: SittingRecord, box: Box, read: SittingRead) -> Tuple[Sitt
                    record.performed_on, read.line_only_below, plan_versions(box.rule, (read.plan, *read.versions)))
 
 
+def _by_line(box: Box) -> bool:
+    return box.rule is not None and box.rule.by_line is not None
+
+
 def _before(earlier: Tuple[SittingRecord, ...], box: Box, at: datetime, read: SittingRead) -> Tuple[SittingEvidence, ...]:
     """The evidence of the sittings `earlier`, each piece once: a day's may be of two of them."""
     return tuple({e.id: e for s in earlier for e in _evidence(s, box, Act(None, at), read)}.values())
@@ -286,14 +292,13 @@ def _before(earlier: Tuple[SittingRecord, ...], box: Box, at: datetime, read: Si
 
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
     earlier = earlier_of(record, box, read)
-    by_line = box.rule is not None and box.rule.by_line is not None
     planned = read.plan is not None and isinstance(record.line, SittingLine)
     lines = line_ids(read.plan.for_, read.plan.outline) if read.plan is not None and planned else ()
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=_line_fields(record.line, read) or {}, lines=lines,
                        evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=earlier,
-                       before=_before(earlier, box, act.at, read) if by_line else (), closer=act.closer)
+                       before=_before(earlier, box, act.at, read) if _by_line(box) else (), closer=act.closer)
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
@@ -323,18 +328,30 @@ def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> Si
     return _view(record, box, Act(None, at), read, record.record)
 
 
+def _open_of(sittings: Iterable[SittingRecord], box: Box) -> Optional[SittingRecord]:
+    return next((s for s in sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
+
+
 def toward(line: SittingLine, box: Box, day: date, earlier: Tuple[SittingRecord, ...], read: SittingRead) -> SittingView:
     """What counts toward `line` on `day`, over the sittings `earlier` that count (`counted`) and everything written so
-    far: the box's open sitting, or, with none open, the one that an opener would open now, since the day's evidence that
-    no sitting took would be its own."""
-    now = next((s for s in read.sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
-    if now is None:
-        key = _new(read.sittings, box.id, day)
-        now = SittingRecord(Envelope(key.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value),
-                            box.id, key.seq, line, "", day, day, _LATEST)
-    return SittingView(box=box.id, origin=now.origin, performed_on=now.performed_on, line=now.line,
-                       line_fields=_line_fields(line, read) or {}, evidence=_evidence(now, box, Act(None, _LATEST), read),
-                       record=now.record, earlier=earlier, before=_before(earlier, box, _LATEST, read))
+    far: theirs, and that of the box's open sitting. With none open, nothing of the day is counted yet (`loose`)."""
+    now = _open_of(read.sittings, box)
+    return SittingView(box=box.id, origin=now.origin if now else "", performed_on=now.performed_on if now else day,
+                       line=now.line if now else line, line_fields=_line_fields(line, read) or {},
+                       evidence=_evidence(now, box, Act(None, _LATEST), read) if now else (),
+                       record=now.record if now else {}, earlier=earlier, before=_before(earlier, box, _LATEST, read))
+
+
+def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]:
+    """With no sitting of the box open, the evidence of `day` that one opened now would hold as its own; none while one
+    is open. It counts toward no line yet: a sitting of another line may be opened first and take it, and an addition to
+    a closed sitting does not reach it."""
+    if _open_of(read.sittings, box) is not None:
+        return ()
+    new = _new(read.sittings, box.id, day)
+    envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value)
+    return _evidence(SittingRecord(envelope, box.id, new.seq, TRIAL_LINE, "", day, day, _LATEST), box,
+                     Act(None, _LATEST), read)
 
 
 def settle(sittings: Tuple[SittingRecord, ...], today: date, boxes: Mapping[str, Box], at: datetime,
@@ -371,9 +388,13 @@ def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
 def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
             read: SittingRead = SittingRead()) -> Union[Judged, Tuple[str, ...]]:
     """`record` with `amendment` added, or why it is refused. The coach's is judged again over what the sitting holds
-    now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome."""
+    now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome. Under the kernel's
+    rule of a line the fields that name things are left out of code's: nothing judges it, and only evidence answers."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
+    if amendment.actor is not Actor.COACH_TURN and _by_line(box):
+        amendment = replace(amendment, record={name: value for name, value in amendment.record.items()
+                                               if name not in box.named.line_fields})
     problems = amendment_problems(amendment, box)
     if problems:
         return problems

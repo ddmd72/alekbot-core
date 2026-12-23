@@ -24,13 +24,14 @@ page away and would pull at the sitting.
 declares nothing gets every strand, with no word on how each thing was answered.
 
 **What is answered** is the closing rule's own reckoning (`NamedThings.toward`, over `Standing.toward`): what was given in
-a sitting that counts toward the line. With no sitting open, that is one an opener would open now, so what the day
-holds and no sitting took counts, as it would at its close. An answer given since the line was begun in another line's
-sitting, or in none, stands apart, named as not counting: the close asks for it again.
+a sitting that counts toward the line. Any other answer given since the line was begun stands apart, since a close asks
+for it again. With no sitting open, one of today that no sitting took is named as counting once a sitting of this line is
+opened: until then an addition to a closed evening does not reach it, and a sitting of another line may take it. The
+rest, given in another line's sitting or on a day with none, is named as not counted.
 
 **How a thing was answered** is what its latest answer says since the line was begun: right, or missed, by the type's
 rule of the evidence kind (`boxes.Answer`); "answered" alone for a kind that has no such rule. The evidence is read back
-to that day. "Today", inside a sitting, is of this sitting alone. What a sitting's record names and no evidence read
+to that day. Inside a sitting "today" is of this sitting alone; an earlier one of the day is named as that. What a sitting's record names and no evidence read
 answers is said to be answered with its result not read, never to be right.
 
 **One line over the versions of a plan** goes by its words (`line_versions.py`): a sitting is named by the line's words and,
@@ -178,6 +179,7 @@ def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequenc
     view = standing.toward(standing.line, box, facts.day)
     known, here = named.toward(view), named.here(view)
     own = {e.id for e in (*view.evidence, *view.before)}
+    waiting = {i for e in standing.loose(box, facts.day) for i in named.answered(e.kind, e.fields)}
     since = standing.begun[0].performed_on if standing.begun else facts.day
     latest: Dict[str, EvidenceRecord] = {}
     told: Set[str] = set()                      # answered since then, wherever
@@ -189,19 +191,21 @@ def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequenc
         if not inside or e.envelope.on < facts.day or e.envelope.id in own:
             latest.update((id_, e) for id_ in answered)
     how = {True: "right", False: "missed", None: "answered"}
-    whens = (" today", " on an earlier day") if inside else ("",)
+    whens = (" today", " in an earlier sitting today", " on an earlier day") if inside else ("",)
     unread, none = "answered, result not read", "no answer yet"
     groups: Dict[str, List[str]] = {}
     for id_ in ids:
         last = latest.get(id_)
         if id_ not in known:
-            name = texts.ANSWERED_ELSEWHERE if id_ in told else none
+            name = texts.ANSWERED_LOOSE if id_ in waiting else texts.ANSWERED_ELSEWHERE if id_ in told else none
         elif last is None:
             name = unread
         else:
-            name = how[rules[last.evidence_kind].success(last.fields)] + whens[inside and id_ not in here]
+            when = whens[0 if not inside or id_ in here else 1 if last.envelope.on == facts.day else 2]
+            name = how[rules[last.evidence_kind].success(last.fields)] + when
         groups.setdefault(name, []).append(id_)
-    order = (*(word + when for when in whens for word in how.values()), unread, texts.ANSWERED_ELSEWHERE, none)
+    order = (*(word + when for when in whens for word in how.values()), unread, texts.ANSWERED_LOOSE,
+             texts.ANSWERED_ELSEWHERE, none)
     return [f"{name}: {', '.join(groups[name])}" for name in order if name in groups]
 
 
