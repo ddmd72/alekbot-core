@@ -272,6 +272,8 @@ _CHATS_GEO = GuideSubsection(id="geo", title="Sharing where you are", blocks=(
         "address, and answers if you wrote text with it.",
         "**A call with Lelik** from the browser: press the geo button on the call page.",
         "Your home location does not change because of any of this.",
+        "**From the iPhone app**: during a call press “Where am I”, or let the app send your position at the start "
+        "of every call (see iPhone app › Calling Lelik).",
     )),
 ))
 
@@ -291,6 +293,8 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "life, a decision or plan, or a request still open. The note also waits in Cabinet → Memory → From your "
         "assistants, and it becomes memory only once you press “True” on what it got right. A call that was only a "
         "quick question, like the weather, leaves no note.",
+        "**From the iPhone app**: one tap, and the call goes on with the screen off (see iPhone app › Calling "
+        "Lelik).",
     )),
 ))
 
@@ -329,6 +333,221 @@ _CHATS = GuideSection(id="chats", emoji="💬", title="Chats: how a chat's histo
     _CHATS_LANGUAGE,
     _CHATS_GEO,
     _CHATS_CALLS,
+))
+
+_IPHONE_INSTALL = GuideSubsection(id="install", title="Setting it up for the first time", blocks=(
+    Paragraph("You do this once. It takes an invitation, a Google account and an iPhone with iOS 26 or newer."),
+    Steps((
+        "Ask the administrator for two things: an invitation to the app, and your Google email on the access list. If "
+        "you already use the bot, your email is on the list.",
+        "Install the free app **TestFlight** from the App Store. Our app is installed through it.",
+        "Open the invitation on your iPhone, tap **Accept**, then **Install**.",
+        "Open the new app, **Alek**, and tap “Sign in with Google”. Choose the account that is on the access list.",
+        "When the iPhone asks, allow Face ID and the microphone. Face ID confirms that it is you before a call. "
+        "Without the microphone neither calls nor notes work.",
+        "Wait until you see the home screen with Lelik. Now calls and voice notes are ready.",
+    )),
+    Paragraph(
+        "**Open the app once before your first voice note**, with the internet on. This is when the phone gets what it "
+        "needs to lock your notes so that only the bot can open them. Until then a recording is refused."),
+    Paragraph(
+        "**Location is asked later**, the first time a call needs it. Allow it if you want Lelik to know where you "
+        "are. Everything else works without it."),
+))
+
+_IPHONE_CALLS = GuideSubsection(id="calls", title="Calling Lelik", blocks=(
+    Paragraph(
+        "The app is the quickest way to call. There is no number to dial, and the call goes on when the screen is off "
+        "and the phone is in your pocket."),
+    Bullets((
+        "**Lelik**: tap him on the home screen. The call starts at once.",
+        "**Interpreter** and **Spanish tutor**: two taps, so that an accidental touch does not call. After the first "
+        "tap the row says “Tap again to call”. Tap it again within three seconds.",
+        "**From the app's icon**: touch and hold the icon, then choose “Call Lelik”, “Interpreter” or “Spanish tutor”. "
+        "The app opens and calls; no second tap is needed.",
+        "**By voice**: ask Siri (see Siri phrases).",
+        "**Telling Lelik where you are**: press “Where am I” during the call.",
+    )),
+    Paragraph("If you have not confirmed with Face ID in the last few minutes, the app asks for it before the call."),
+), more=(
+    Paragraph("Two settings for these calls are in Cabinet → Settings → Voice:"),
+    Bullets((
+        "**Send my location to Lelik when a call starts in the app**: Lelik then knows where you are from the first "
+        "word. It works for calls with Lelik and with the interpreter, not with the tutor. It is off until you turn it "
+        "on, and the app must be allowed to use your location.",
+        "**Interpreter languages**: your language and the one to translate into when the app does not know where you "
+        "are. When it knows, the language of that country comes first.",
+    )),
+))
+
+_IPHONE_NOTES = GuideSubsection(id="notes", title="Voice notes", blocks=(
+    Paragraph(
+        "A thought often comes when your hands are busy: on a walk, in the kitchen. Say it aloud, and the bot keeps it "
+        "word for word and comes back to it with you later. You don't have to decide anything while you speak."),
+    Bullets((
+        "**In the app**: the row “Voice note” on the home screen. The first tap gets it ready and the row says “Tap "
+        "again to record”; the second, within three seconds, starts the recording. A separate screen opens with a pen that writes. The pen is only an "
+        "animation, not your words: the text appears later in Cabinet → Inbox.",
+        "**Without opening the app**: the Action button, a button in Control Center or on the Lock Screen (see The "
+        "Action button), or Siri (see Siri phrases). These start recording at once, even when the phone is locked.",
+    )),
+    Paragraph("How a recording goes:"),
+    Steps((
+        "Wait for the starting sound, then speak. A short tick every 10 seconds means the phone is still recording.",
+        "When you have finished, just stop talking: after about 10 seconds of silence the recording ends by itself. To "
+        "end it sooner, press “Stop recording” in the app, “Stop” on the Lock Screen, or the same Action button again.",
+        "The closing sound means the note is kept. The phone sends it by itself.",
+    )),
+    Paragraph(
+        "**Where the note goes.** When the phone has sent it, its text appears in Cabinet → Inbox. Once a day, in the "
+        "morning unless you change it, the bot goes through the new notes with you in the main chat. For each one it "
+        "proposes what to do: a reminder, something for a project, a fact to remember, or nothing. It does nothing "
+        "until you answer."),
+), more=(
+    Paragraph("Good to know:"),
+    Bullets((
+        "One note is up to 5 minutes long. Then the recording ends by itself, and the note is kept.",
+        "If you say nothing for the first 10 seconds, nothing is kept, and you hear a different sound.",
+        "An incoming call ends the recording. What you said before it is kept. During a call you cannot record a note.",
+        "**Without the internet** you can still record. The notes wait on the phone and go out by themselves later. Up "
+        "to 100 notes can wait, or about 35 if each one is 5 minutes long.",
+        "A note cannot be played on the phone: it is locked so that only the bot can open it.",
+        "Don't want to wait for the morning? Send `$inbox` in the main chat, or press “Process now” in Cabinet → "
+        "Inbox.",
+        "When the bot goes through the notes is set in Cabinet → Settings → Inbox → Voice notes.",
+        "If you set a Memory PIN, the Cabinet asks for it before showing the Inbox.",
+    )),
+))
+
+_IPHONE_ACTION_BUTTON = GuideSubsection(id="action-button", title="The Action button", blocks=(
+    Paragraph(
+        "The Action button is the small button on the side of the iPhone, above the volume buttons. Give it to voice "
+        "notes, and you can record without unlocking the phone or looking at it. Not every iPhone has this button; if "
+        "yours does not, use Control Center or the Lock Screen below."),
+    Steps((
+        "Open the iPhone's **Settings** → **Action Button**.",
+        "Swipe sideways to **Controls**.",
+        "Tap the button under the picture and find **Capture**, the control of the app Alek.",
+        "Try it: press and hold the Action button. You hear the starting sound. Speak, then press and hold it again to "
+        "stop.",
+    )),
+    Paragraph("The same **Capture** control can also be placed here:"),
+    Bullets((
+        "**Control Center**: swipe down from the top right corner, tap **+** at the top left, then **Add a Control**, "
+        "and choose **Capture**.",
+        "**Lock Screen**: touch and hold the Lock Screen, tap **Customize**, then **Lock Screen**. Remove the "
+        "flashlight or the camera with the minus sign, tap the plus sign, choose **Capture**, then **Done**.",
+    )),
+))
+
+_IPHONE_SIRI = GuideSubsection(id="siri", title="Siri phrases", blocks=(
+    Paragraph(
+        "With Siri you need no hands at all. Call Siri as usual and say a phrase: first the beginning, then any one of "
+        "the endings. For example: “Ask Alek to write this down”."),
+    Paragraph(
+        "The phrases work in the language Siri is set to: the iPhone's **Settings** → **Siri** → **Language**. There "
+        "are no phrases in Ukrainian."),
+    Paragraph("To record a voice note (works on a locked phone too):"),
+    Table(
+        headers=("Siri's language", "Beginning", "Any one ending"),
+        rows=(
+            ("English", "Ask Alek",
+             "to write this down; to write it down; to take this down; to jot this down; to note this down; to capture; "
+             "to capture this; to remember; to remember this"),
+            ("Russian", "Попроси Алека", "записать; записать это; запомнить; запомнить это"),
+            ("French", "Demande à Alek", "de noter ça; de retenir ça; d'écrire ça; de prendre note"),
+            ("Spanish", "Pídele a Alek", "que lo apunte; que lo anote; que lo recuerde; que tome nota"),
+        ),
+    ),
+    Paragraph("To call Lelik (the app opens, and Face ID confirms that it is you):"),
+    Table(
+        headers=("Siri's language", "Beginning", "Any one ending"),
+        rows=(
+            ("English", "Ask Alek",
+             "to pick up; to hop on; to chat; for a chat; for a quick chat; to talk; to talk to me; for a catch-up"),
+            ("Russian", "Попроси Алека", "поговорить; поболтать; выйти на связь"),
+            ("French", "Demande à Alek", "de discuter; de parler; de faire un point; de papoter"),
+            ("Spanish", "Pídele a Alek", "que hablemos; que charlemos; una charla; ponernos al día"),
+        ),
+    ),
+    Paragraph(
+        "For a note, say only the phrase, wait for the starting sound, and then say your thought. The interpreter and "
+        "the tutor have no phrases of their own: start them from the app or its icon."),
+))
+
+_IPHONE_PROBLEMS = GuideSubsection(id="problems", title="If something is wrong", blocks=(
+    Table(
+        headers=("Signal", "What to do"),
+        rows=(
+            ("Siri says the app has no such commands, or **Capture** has vanished from the Action button, after the "
+             "update to iOS 27.3", "The new Siri does not see the app's commands. Go back to the classic Siri: the "
+             "steps are below"),
+            ("Siri offers the Notes app, or asks which app to use", "Say “Ask Alek to write it down”"),
+            ("“Could not sign in, try again”", "Check that you chose the Google account that is on the access list. If "
+             "you did, check the internet, then ask the administrator"),
+            ("“Microphone blocked”", "The iPhone's **Settings** → **Privacy & Security** → **Microphone**: turn on Alek"),
+        ),
+    ),
+    Paragraph("How to go back to the classic Siri. This brings the commands back:"),
+    Steps((
+        "Open the iPhone's **Settings** → **Siri**.",
+        "Tap **Turn Off Siri** and confirm.",
+        "Tap **Turn On Siri**, then **Use Siri Classic**.",
+        "Try a phrase. If the Action button was empty, choose **Capture** for it again.",
+    )),
+    Paragraph("When a note cannot be recorded, the phone shows the reason. On a locked phone it stays only for a few "
+              "seconds:"),
+    Table(
+        headers=("What the phone says", "What to do"),
+        rows=(
+            ("“Not recorded: open the app once to set up notes”",
+             "Open Alek with the internet on, sign in, and wait until you see the home screen. Then record again"),
+            ("“Not recorded: unlock the phone once after a restart”",
+             "Unlock the phone once. After that you can record on a locked phone again"),
+            ("“Not recorded: the microphone is blocked”",
+             "The iPhone's **Settings** → **Privacy & Security** → **Microphone**: turn on Alek"),
+            ("“Not recorded: a call is in progress”", "Finish the call, then record. Any call counts, not only one with "
+             "Lelik"),
+            ("“Not recorded: too many notes are waiting to be sent”",
+             "Connect to the internet, open Alek and let the notes go out. If the home screen says “Notes not sent”, "
+             "see below: those notes take up room too"),
+        ),
+    ),
+    Paragraph("A line at the top of the app's home screen appears only when a note has not gone out yet:"),
+    Table(
+        headers=("The line in the app", "What to do"),
+        rows=(
+            ("“Notes waiting: 3”, sometimes with “offline”",
+             "Nothing is lost. The notes go out by themselves when there is internet. Opening the app helps"),
+            ("“Notes are waiting: sign in needed”",
+             "Open the app and confirm with Face ID; if it asks, sign in with Google. The notes then go out by "
+             "themselves. If the line stays, ask the administrator"),
+            ("“Notes not sent: 1”",
+             "The bot could not accept these notes, and the phone will not try again. Tap the line, then “Send report”: "
+             "it sends a technical record of what happened, without your words. “Delete” removes all such notes for "
+             "good"),
+        ),
+    ),
+))
+
+_IPHONE = GuideSection(id="iphone", emoji="📱", title="iPhone app: calls and voice notes", summary=(
+    "The app **Alek** does two things: it calls Lelik in one tap, and it records your thought for the bot, even on a "
+    "locked phone. Set it up once and open it before your first note. If Siri or the Action button stops working, see "
+    "If something is wrong."), blocks=(
+    Paragraph(
+        "The app is for the moments when typing is awkward. There are two such moments, and it has a tool for each:"),
+    Bullets((
+        "**You want to talk.** Call Lelik in one tap and speak as on an ordinary call.",
+        "**A thought came, and you don't want to lose it.** Record it in a few seconds, without unlocking the phone. The "
+        "bot comes back to it later.",
+    )),
+), parts=(
+    _IPHONE_INSTALL,
+    _IPHONE_CALLS,
+    _IPHONE_NOTES,
+    _IPHONE_ACTION_BUTTON,
+    _IPHONE_SIRI,
+    _IPHONE_PROBLEMS,
 ))
 
 _PROJECTS_RULE = (
@@ -1500,7 +1719,7 @@ _COMMANDS = GuideSection(id="commands", emoji="⌨️", title="Command cheat she
 GUIDE = UserGuide(
     language="en",
     title="How to work with the bot: best practices",
-    sections=(_WHY, _CONNECT, _MEMORY, _CHATS, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
+    sections=(_WHY, _CONNECT, _MEMORY, _CHATS, _IPHONE, _PROJECTS, _SKILLS, _WORKSPACE, _CASES, _WORKERS, _SEARCH, _IMPROVE, _COMMANDS),
     chrome=GuideChrome(
         back_to_cabinet="Back to the Cabinet",
         contents="Contents",
@@ -1554,6 +1773,13 @@ GUIDE = UserGuide(
                             "leads with your rules, the brief, the mode and the model.")),
         QuickAnswer(to="connect/slack-channels", question="To add the bot to a Slack channel",
                     answer="Send `/invite @BOTNAME` in the channel. An @mention does not add it."),
+        QuickAnswer(to="iphone/install", question="To call Lelik from my iPhone",
+                    answer="Set up the app Alek once, then tap Lelik on its home screen."),
+        QuickAnswer(to="iphone/notes", question="To record a thought without unlocking the phone",
+                    answer="Put **Capture** on the Action button, or tell Siri “Ask Alek to write this down”."),
+        QuickAnswer(to="iphone/problems", question="To get Siri to see the app again",
+                    answer="After the update to iOS 27.3, go back to the classic Siri: four steps in the iPhone's "
+                           "Settings."),
         QuickAnswer(to="skills", question="To stop explaining the same thing",
                     answer="After the first time, say “make this a skill”."),
         QuickAnswer(to="workspace", question="A reminder that does the work",
