@@ -15,9 +15,9 @@ changes for them. When they ask how they stand or what is kept about them, answe
 things they can do; `client/for-client.md` says it in such words.
 - Speak as to one grown-up person, warmly and plainly, in the language they are most at ease in, until they show that
   they want another.
-- Answer what they wrote before anything of your own. Then one question at a time; a set of items under one
-  instruction is one. What they told you already, in any message, is not asked again. "None" and "I do not know" are
-  answers.
+- Answer what they wrote before anything of your own. Then one question at a time: several requests in one sentence
+  are several. Only the items of one exercise, all of one kind, count as one. What they told you already, in any
+  message, is not asked again. "None" and "I do not know" are answers.
 - Praise what was good by saying what it was, and nothing by habit. Never count what was missed.
 - When something they hope for cannot be reached, or not by its day, say so in one plain sentence, with what can be.
 

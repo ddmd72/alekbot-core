@@ -16,8 +16,8 @@ of each line what the final task would lack without it. It is bad when it is a l
 be passed without anything the lessons taught.
 
 Code numbers the lines, moves to the next when one is done, keeps a line that was cut short, and opens the unit when
-its plan comes into force. It neither checks that the lines lead anywhere nor counts minutes: a lesson's time is not
-measured, so plan in lessons and lines, never in minutes.
+its plan comes into force. It neither checks that the lines lead anywhere nor measures a lesson's time, so plan in
+lessons and lines, never in minutes.
 
 ## Read first
 
@@ -29,10 +29,9 @@ one unit whole; leave the next as the map has it.
 ## From the end backwards
 
 1. **The final task.** Something done with another person or a real text, with an outcome that is reached or not: the
-   learner's own situation where there is one. Its shape must make the unit's forms necessary: the person across the
-   table says something that has to be answered at length, wants a reason, refuses the first offer; questions that a
-   "yes" can answer leave nothing to judge. Give each form that will be judged about four places where the task needs
-   it.
+   learner's own situation where there is one. Its shape makes the unit's forms necessary: the person across the table
+   says something that has to be answered at length, wants a reason, refuses the first offer; questions that a "yes"
+   can answer leave nothing to judge. Give each form that will be judged about four places where the task needs it.
 2. **Success, before any lesson**: what must be achieved, how well for this level, and which forms must show. A task
    carried by the partner, or solved around the forms, will not count as met; plan it so that it cannot happen easily.
 3. **The way there**: first meeting of the language in something understood, work on the forms, a friendly rehearsal,
@@ -48,14 +47,14 @@ one unit whole; leave the next as the map has it.
 - One new main thing in a lesson, met in use before it is explained. Every lesson opens with recall of what came
   before; no line is all new.
 - **Each line has a shape**: *shown first*, for what is new and simple or for a beginner, then guided turns and a
-  scene; *tried first*, where they may know it; *their own matter*, said, mended, said again whole; *a text*, read and
-  then used; *a rehearsal* before the final task, from keywords and no script: a friendly run, one or two points
-  mended, the run again with one thing changed. It also says whether you think each item new, half known or known.
-  Both are proposals: that evening's answers outrank them.
+  scene; *tried first*, the new thing used before it is shown, where they may know it; *their own matter*, said,
+  mended, said again whole; *a text*, read and then used; *a rehearsal* before the final task, from keywords and no
+  script: a friendly run, one or two points mended, the run again with one thing changed. It also says whether you
+  think each item new, half known or known. Both are proposals: that evening's answers outrank them.
 - **A new form lives longer than its lesson**: two more short goes in later lines, three or four days apart at the
   learner's rhythm, then the check of whether it holds without help two to four weeks after the first meeting. That
-  check may fall in the next unit; then it goes into that unit's plan. It is never pulled forward to make a unit look
-  complete: right on the same evening shows attention, not learning.
+  check may fall in the next unit, and then goes into its plan; it is never pulled forward: right on the same evening
+  shows attention, not learning.
 - Hold new material back while old waits: many words due or stuck, or items that keep failing, mean fewer new ones and
   more places for the old, inside tasks. Errors that keep coming back get an occasion where the right form is needed.
 - **Balance, read over the lines**: understanding something read, speaking or writing to get something done, work on
@@ -89,8 +88,8 @@ A `plan` of kind `unit_plan`, `for` the unit's id in the map, `derived_from` the
 one. The prose holds the final task, the success, who the partner plays, and which checks of forms fall in a later
 unit. Each line has `what`, in one plain sentence the learner may see in a message about the next lesson, `items`,
 `can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words the shape, which items are
-known, what to recall, how to run it and the homework. Do not put a date on a line: a missed day only moves it, and
-nothing is squeezed to catch up.
+known, what to recall, how to run it, who needs what from whom and why, never the sentences or the facts of their
+life, and the homework. Do not date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.
