@@ -85,6 +85,8 @@ INPUTS: Mapping[str, InputValue] = MappingProxyType({v.value: v for v in (
                "from an outside worker"),
     InputValue("checkpoint-due", "reminder fallen due",
                "a reminder the leading model set for itself, now fallen due"),
+    InputValue("day-message", "day's message",
+               "the day's one message of a coaching programme, which code starts while the person is not there"),
     InputValue("code-signal", "fact code counted",
                "a fact code counted in the project's records when the run started; its card is ranked like any "
                "other, with the fact in the ranker's context"),

@@ -304,6 +304,11 @@ stands. A chat's start reads all they need already, so none of them costs a read
 (`learning_signal_finders.failing_now`: a miss among its last two answers); those missed last take the three places, and
 stand first in the chat's line.
 
+The runs a course starts itself have theirs too: four `events/*_for_learning.md`, each certain and alone in its run (the
+comeback, a pause's note, the welcome back, a call's report), and one card ranked on the ordinary day's message beside the
+counted ones (`*_by_day-message_for_learning.md`); same section, "The runs a course starts itself". The pause's note waits:
+`practice.compose` gives its row no line, so the day task sends none.
+
 **The numbers of the counted cards** are first guesses, to be judged together after the first ten to twenty real lessons.
 
 | Constant | Value | Decides | Cards |

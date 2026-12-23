@@ -93,7 +93,7 @@ do not say so, since the tutor reads them; this list is the record.
 | `call-went-badly` | a call with the voice partner broke off or was mostly silence | yes |
 | `some-day-soon` | a promise to go on that names no day | yes |
 | `asks-for-an-area` | the learner asks for a whole area of life | yes |
-| `message-lands-in-unfinished-talk` | the bot writes first and the last talk ended open | with the runs the bot starts |
+| `message-lands-in-unfinished-talk` | the bot writes first and the last talk ended open | yes |
 | `lesson-offer` | the invitation on an agreed lesson day | yes |
 | `nothing-due-today` | the daily message on a day with no words due | yes |
 | `never-asks` | the learner has long asked nothing in the language | no: nothing records a question of theirs |

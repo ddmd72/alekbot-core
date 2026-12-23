@@ -14,7 +14,9 @@ A turn under the pilot:
    (`ChainRankingService`: the `CODE SIGNALS` section and one chain per pending kind's card in the ordinary table), and
    a signal card reaches the run only when ranked over the cutoff, carrying its kind's facts under it (`place`,
    `result_guidance`). State lines handed in as `learning_state` ride the trace to every ranker call the same way
-   (`LEARNING STATE`). Both come from the coaching kernel's run-start hook (COACHING_PLATFORM_RFC §5.7 hook 1). The run
+   (`LEARNING STATE`). Both come from the coaching kernel's run-start hook (COACHING_PLATFORM_RFC §5.7 hook 1), and so do
+   `events`, what the run itself was started for; a run whose type has its own entry for such an event gets that entry
+   for certain and alone (no other event's text, a fold's included), and its start is not ranked. The run
    of a programme's daily message is ranked once, on the event it was started with: its tool results are not.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
@@ -196,7 +198,8 @@ class PlaybookPilot:
                     description: Optional[str] = None, mode: Optional[str] = None,
                     context: Optional[Mapping[str, Any]] = None,
                     subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
-                    learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None) -> PlaybookTrace:
+                    learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None,
+                    events: Sequence[PlaybookEvent] = ()) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -205,7 +208,8 @@ class PlaybookPilot:
         the record: each is a contour of its own beside the project's. `signals` are the code signals pending at the run's
         start: recorded on the trace for every ranker call of the run; none places anything here. `learning_state` is where a
         course stands (hook 1's summary, rendered by the caller): every ranker call of the run reads it. `return_gap_days` is the
-        owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's."""
+        owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's. `events` are
+        those the run's start names itself (hook 1, `RunStart.events`), beside the ones decided here."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
@@ -224,10 +228,15 @@ class PlaybookPilot:
         gap_days = owner_return_gap_days(project_type,
                                          _knob(OWNER_RETURN_GAP_DAYS_ENV, DEFAULT_OWNER_RETURN_GAP_DAYS),
                                          return_gap_days)
-        events = events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
-                                many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))
-        trace.events.extend(event.value for event in events)
-        pointed = [p for event in events for p in self._event_entries(event, project_type)]
+        seen_now = {*events, *events_for_run(facts, owner_return_gap=timedelta(days=gap_days),
+                                             many_items_min=_knob(MANY_ITEMS_MIN_ENV, DEFAULT_MANY_ITEMS_MIN))}
+        in_order = [event for event in PlaybookEvent if event in seen_now]
+        trace.events.extend(event.value for event in in_order)
+        # What the run was started for stands alone: no text of another event comes above it.
+        own = [] if owner_turn else [p for event in in_order if event in events
+                                     for p in self._event_entries(event, project_type)]
+        trace.start_settled = bool(own)
+        pointed = own or [p for event in in_order for p in self._event_entries(event, project_type)]
         trace.event_pointers.extend(self._kept(trace, list(dict.fromkeys(pointed))))
         return trace
 
@@ -377,14 +386,15 @@ class PlaybookPilot:
                              account_id: Optional[str]) -> List[str]:
         """The run's start pieces (`run_start_pieces`, derived from what the run carries), each ranked at once: the
         chosen chains' moments are the run's to place (`note_pointers`), each with its relevance (`trace.relevance`);
-        nothing rides the turn note. No piece, no call. A failure (an exception or an
+        nothing rides the turn note. No piece, no call; nor any in a run whose one hint its event brought
+        (`trace.start_settled`). A failure (an exception or an
         unavailable engine) is recorded once under "ranking"; the chains that did come back are still used. The run's
         pending code signals go to every call (`signals`); a signal card is placed only when ranked."""
         ranker = self._ranker
         trace.run_pieces = list(run_start_pieces(context, message_text, trace.run_origin, trace.owner_turn))
         pieces = list(trace.run_pieces)
         contours = self._contours(trace)
-        if ranker is None or not contours or not pieces:
+        if ranker is None or not contours or not pieces or trace.start_settled:
             return []
         purposes, history = await self._ranking_context(trace, contours)
         trace.inputs_ranked.extend(_input_label(p) for p in pieces)

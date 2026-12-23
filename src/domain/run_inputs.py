@@ -63,7 +63,7 @@ SHAPE_VALUES: Mapping[InputShape, frozenset[Optional[str]]] = {
     InputShape.CHECKPOINT: frozenset({"checkpoint-due"}),
     InputShape.EMAIL_BATCH: frozenset({None}),
     InputShape.TOOL_RESULT: frozenset({"file-read", "worker-result", "web-search", "specialist-answer"}),
-    InputShape.DAY_TASK: frozenset({None}),
+    InputShape.DAY_TASK: frozenset({"day-message"}),
 }
 
 
@@ -129,7 +129,7 @@ def email_batch_input(emails: Sequence[Mapping[str, Any]]) -> RunInput:
 
 def day_task_input(lines: Sequence[str]) -> RunInput:
     """What code started the day's run for, line by line."""
-    return RunInput(InputShape.DAY_TASK, None, "the day's message, started by code", "\n".join(lines))
+    return RunInput(InputShape.DAY_TASK, "day-message", "the day's message, started by code", "\n".join(lines))
 
 
 def tool_result_input(value: str, text: str) -> RunInput:

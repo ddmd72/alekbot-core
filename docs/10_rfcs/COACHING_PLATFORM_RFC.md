@@ -895,7 +895,10 @@ Step texts may one day be delivered by code, from hook 1. **A moment card never 
 the existing one, `RunStart.cards` for what code counts, the one ranking, the one placement. How many come is decided
 by that ranking's cut, whose rule may differ by the cards' own marks (cards that name a list: the best of each; all others: the ordinary rank cut), never by a second path. No
 hook, summary section or type writes a card or a text that does a card's work
-(`decisions/learning_hints_one_per_list.md`).
+(`decisions/learning_hints_one_per_list.md`). **As built, the runs a course starts for one moment** (the comeback, a
+pause's note, the welcome back, a call's report): hook 1 names the event in `RunStart.events`, and the host's typed
+events, which are part of that same channel, place the type's one entry for it. Nothing is ranked there, since only one
+thing can hold; the hook still names no card.
 
 ### 5.4 The engine
 
@@ -1433,7 +1436,7 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 
 | # | Hook | Host call site | Carrier | Kernel answer |
 |---|---|---|---|---|
-| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` (**as built:** also `finish`, `programme` and `summary_for`, the summary beside the block the run sends) from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
+| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` (**as built:** also `finish`, `programme`, `summary_for`, the summary beside the block the run sends, and `events`, what the run was started for) from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
 | 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares); **as built:** the pair also carries `answer_fields`, the required answer keys by project type, told to `finish` (`decisions/project_type_answer_key.md`); the kernel's own is `sitting_state` (§5.3.2) |
 | 3 | `read_roots()` | `WorkspaceService._dispatch` (`src/services/workspace_service.py:346-350`) | replaces the `playbook` parameter one for one | the `playbook/` root and, with the kernel, the `client/` root |
 | 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
@@ -2233,7 +2236,7 @@ Before day 14 of a programme: **≈ 700 + 1,050**.
 
 | PR | Contents | Depends | Size | Before deploy | Live after |
 |---|---|---|---|---|---|
-| P21 Return (by day 28 of a programme) | `ReturnService`, entry keys, the 30-day note. **Note from P12:** the return gap in the chat summary (held in P12). **From P16h:** `ReturnService` takes over the line that stands for the steps' while a pause or an end covers the day (`steps_wait_line`, §5.3.7 item 4). **From P16:** Learning's `return_sign` and its fact `failed_since_return`, which need the return mark | P18 | 320 + 490 | — | returns after silence and breaks |
+| P21 Return (by day 28 of a programme) | `ReturnService`, entry keys, the 30-day note. **Note from P12:** the return gap in the chat summary (held in P12). **From P16h:** `ReturnService` takes over the line that stands for the steps' while a pause or an end covers the day (`steps_wait_line`, §5.3.7 item 4). **From P16:** Learning's `return_sign` and its fact `failed_since_return`, which need the return mark. **From the hints of the bot's own runs:** the 30-day note's event (`pause_note`) and its card are wired and wait: the day task starts no run for that row until the type's box gives it a line | P18 | 320 + 490 | — | returns after silence and breaks |
 | P22 Long clocks (by day 42 of a programme) | review cadence, the skill check and level check dues, the 12-week cap. **From P16:** `learning:gain`, the `assumed` labels at a second pack copy, `learning.assume_below_placed` and `learning.cell_met_share` | P19 | 450 + 700 | — | the long checks come due |
 
 Later: **≈ 770 + 1,190**. Erase is designed and built only on the owner's word (§5.2.7), outside this plan.

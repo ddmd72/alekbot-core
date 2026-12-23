@@ -1,5 +1,5 @@
-"""The cards whose moment code counts, from their declaration to the host's code signals (COACHING_PLATFORM_RFC §5.5.4,
-§5.7). Pure.
+"""What a run's start tells the host's playbook (COACHING_PLATFORM_RFC §5.5.4, §5.7): the cards whose moment code counts,
+from their declaration to the host's code signals, and the event a run was started for. Pure.
 
 A type declares its card kinds (`extension/dues.CardKind`); the kernel evaluates those of the run's kind on the facts it
 has read (`kernel_hooks`) and hands the host one `CodeSignal` per fact found: its kind is the card kind's id, its fact the
@@ -11,6 +11,11 @@ those whose fact began last, by the newest of a kind's facts (`RankedCard.since`
 day); of two that began on one day, the one the type declares first. What is left out is not lost: it is found again in
 the next run in which it still stands, and by then the newer ones may be over.
 
+Some runs the kernel starts are one moment and no other: the message into a silence, the note in a long pause, the day a
+pause ends, the report of a call. Such a run names its event (`events_of`); whether a project type has a text for it, and
+which, is the host's table. An ordinary day's message names none, since several things can hold on such a day; nor does
+the report of a call in which the client said nothing.
+
 Public interface:
     MOST_KINDS
     kinds_of(descriptor, run_kind) -> the card kinds counted in such a run
@@ -18,20 +23,28 @@ Public interface:
                                                             began; raises on a declaration that does not fit what its
                                                             evaluation gave
     foremost(found, most=MOST_KINDS) -> those handed over, in the order given
+    events_of(run_kind, facts, client_spoke) -> tuple of PlaybookEvent      `client_spoke`: the run has words of the
+                                                            client's to quote from (`CoachingRun.file_text`)
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Final, Sequence, Tuple
+from types import MappingProxyType
+from typing import Final, Mapping, Sequence, Tuple
 
 from ..code_signal import CodeSignal
+from ..playbook import PlaybookEvent
+from .day_plan import DayRow
 from .descriptor import TypeDescriptor
 from .extension.dues import CardKind, RankedCard
 from .facts import Facts
 from .run_kind import RunKind
 
 MOST_KINDS: Final[int] = 6          # twice what the host shows in a turn, so that its ranking has a choice
+_ROW_EVENTS: Final[Mapping[DayRow, PlaybookEvent]] = MappingProxyType({
+    DayRow.COMEBACK: PlaybookEvent.COMEBACK, DayRow.PAUSE_NOTE: PlaybookEvent.PAUSE_NOTE,
+    DayRow.WELCOME: PlaybookEvent.WELCOME_BACK})
 
 
 @dataclass(frozen=True)
@@ -60,3 +73,12 @@ def foremost(found: Sequence[Found], most: int = MOST_KINDS) -> Tuple[Found, ...
     held = [f for f in found if f.signals]
     first = sorted(range(len(held)), key=lambda n: held[n].since, reverse=True)[:most]      # a stable sort: on one day
     return tuple(held[n] for n in sorted(first))                                            # the order given decides
+
+
+def events_of(run_kind: RunKind, facts: Facts, client_spoke: bool) -> Tuple[PlaybookEvent, ...]:
+    if run_kind is RunKind.CALL_REVIEW:
+        return (PlaybookEvent.CALL_REPORT,) if client_spoke else ()
+    if run_kind is not RunKind.DAY_MESSAGE or facts.day_message is None:
+        return ()
+    event = _ROW_EVENTS.get(facts.day_message.row)
+    return (event,) if event is not None else ()

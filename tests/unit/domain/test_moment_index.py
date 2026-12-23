@@ -200,11 +200,25 @@ GENERAL_EVENT_PATHS = {
 }
 
 
-# No type has a variant of its own since Learning's left with the Learning PoC (COACHING_PLATFORM_RFC §6.3 P5b1), so
-# every type, Learning included, gets exactly the general entries.
-@pytest.mark.parametrize("project_type", ["goal", "area", "work", "case", "learning"])
+# What a run of a coaching programme was started for: no general entry, so a type without a row of its own gets nothing.
+PROGRAMME_EVENTS = (PlaybookEvent.COMEBACK, PlaybookEvent.PAUSE_NOTE, PlaybookEvent.WELCOME_BACK,
+                    PlaybookEvent.CALL_REPORT)
+
+
+@pytest.mark.parametrize("project_type", ["goal", "area", "work", "case"])
 def test_the_manager_types_get_exactly_the_general_event_entries(project_type):
-    assert {event: event_paths(event, project_type) for event in PlaybookEvent} == GENERAL_EVENT_PATHS
+    assert {event: event_paths(event, project_type) for event in PlaybookEvent} == {
+        **GENERAL_EVENT_PATHS, **{event: () for event in PROGRAMME_EVENTS}}
+
+
+def test_learning_has_its_own_entry_for_its_own_runs_none_for_a_managers_events_and_the_general_ones_for_the_rest():
+    own = dict(zip(PROGRAMME_EVENTS, ("week-of-silence", "long-pause-note", "the-agreed-day-back", "call-report-in")))
+    assert {event: event_paths(event, "learning") for event in PlaybookEvent} == {
+        **{event: GENERAL_EVENT_PATHS[event] for event in (PlaybookEvent.DELEGATED_RESULT, PlaybookEvent.FOLD,
+                                                           PlaybookEvent.MANY_ITEMS)},
+        **{event: () for event in (PlaybookEvent.WORKER_RESULT, PlaybookEvent.PROJECT_OPENED,
+                                   PlaybookEvent.OWNER_RETURNS)},
+        **{event: (f"playbook/events/{name}_for_learning.md",) for event, name in own.items()}}
 
 
 def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries():
@@ -220,7 +234,8 @@ def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries(
 def test_every_override_names_a_type_variant():
     for event, by_type in MOMENT_EVENT_OVERRIDES.items():
         for kind, paths in by_type.items():
-            assert paths and all(p.endswith(f"_for_{kind.value}.md") for p in paths), (event, kind)
+            assert all(p.endswith(f"_for_{kind.value}.md") for p in paths), (event, kind)
+            assert paths or event in MOMENT_EVENT_POINTERS, (event, kind)        # no entry: a general one is silenced
 
 
 TYPED_FILES = {

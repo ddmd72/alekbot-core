@@ -289,7 +289,7 @@ async def test_a_counted_card_comes_into_the_days_message_by_the_one_ranking_wit
     [(_, _, request)] = ranker.calls                                       # only the cards whose fact stands
     asked = [item.key.split(":", 1)[-1] for table in request.tables for item in table.items]
     assert sorted(k.split("_by_")[0].rsplit("/", 1)[-1] for k in asked) == [
-        SignalKind.DAILY_WORDS.value, SignalKind.WORD_LEECH.value]
+        SignalKind.DAILY_WORDS.value, "message-lands-in-unfinished-talk", SignalKind.WORD_LEECH.value]
     card = SIGNAL_CARDS[SignalKind.WORD_LEECH]
     assert list(trace.placed) == [card] and f"### 1 of 1 · {card}" in placed and run.cards[0].line() in placed
     assert "\nRank:" not in placed and run.cards[1].fact not in placed
@@ -298,13 +298,15 @@ async def test_a_counted_card_comes_into_the_days_message_by_the_one_ranking_wit
     assert len(ranker.calls) == 1                                          # a tool result of the day's run costs none
 
 
-async def test_a_day_with_no_card_pending_asks_the_ranker_nothing(course, monkeypatch):
+async def test_a_day_with_no_card_pending_asks_only_about_the_card_of_the_message_itself(course, monkeypatch):
     course.keep_words(word("W1", due=_ago(1)))
     run = await course.day(TUESDAY)
     ranker = _Judge("daily-words")
     _, placed = await _placed(_pilot(monkeypatch, ranker), replace(run.turn.start, cards=()), owner_turn=False,
                               run_origin=COACHING_DAY_RUN_ORIGIN, context={TURN_EVENT_KEY: run.event.to_context()})
-    assert ranker.calls == [] and placed == ""
+    [(_, _, request)] = ranker.calls
+    [asked] = [item.key for table in request.tables for item in table.items]
+    assert asked.endswith(":message-lands-in-unfinished-talk_by_day-message_for_learning") and placed == ""
 
 
 def test_every_declared_card_is_in_the_shipped_tree(monkeypatch, caplog):
