@@ -386,8 +386,8 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Voice notes", blocks=(
         "word for word and comes back to it with you later. You don't have to decide anything while you speak."),
     Bullets((
         "**In the app**: the row “Voice note” on the home screen. The first tap gets it ready and the row says “Tap "
-        "again to record”; the second, within three seconds, starts the recording. A separate screen opens with a pen that writes. The pen is only an "
-        "animation, not your words: the text appears later in Cabinet → Inbox.",
+        "again to record”; the second, within three seconds, starts the recording. Lelik grows out of his icon and "
+        "writes on a clipboard. This is only an animation, not your words: the text appears later in Cabinet → Inbox.",
         "**Without opening the app**: the Action button, a button in Control Center or on the Lock Screen (see The "
         "Action button), or Siri (see Siri phrases). These start recording at once, even when the phone is locked.",
     )),
@@ -409,8 +409,10 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Voice notes", blocks=(
         "One note is up to 5 minutes long. Then the recording ends by itself, and the note is kept.",
         "If you say nothing for the first 10 seconds, nothing is kept, and you hear a different sound.",
         "An incoming call ends the recording. What you said before it is kept. During a call you cannot record a note.",
-        "**Without the internet** you can still record. The notes wait on the phone and go out by themselves later. Up "
-        "to 100 notes can wait, or about 35 if each one is 5 minutes long.",
+        "**Without the internet** you can still open the app and record. The notes wait on the phone and go out by "
+        "themselves later. Up to 100 notes can wait, or about 35 if each one is 5 minutes long. Calls need the internet: "
+        "instead of the interpreter and the tutor you see “No connection. Try again”. The rows come back by themselves "
+        "when the connection does; the app may ask for Face ID.",
         "A note cannot be played on the phone: it is locked so that only the bot can open it.",
         "Don't want to wait for the morning? Send `$inbox` in the main chat, or press “Process now” in Cabinet → "
         "Inbox.",

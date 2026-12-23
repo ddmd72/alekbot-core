@@ -527,8 +527,9 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Notas de voz", blocks=(
         "guarda palabra por palabra y vuelve a ella contigo más tarde. Mientras hablas no tienes que decidir nada."),
     Bullets((
         "**En la app**: la fila «Nota de voz» en la pantalla de inicio. El primer toque la prepara y la fila dice «Toca "
-        "otra vez para grabar»; el segundo, antes de tres segundos, empieza a grabar. Se abre una pantalla aparte con un bolígrafo que escribe. El bolígrafo es solo "
-        "una animación, no tus palabras: el texto aparece más tarde en Cabinet → Bandeja.",
+        "otra vez para grabar»; el segundo, antes de tres segundos, empieza a grabar. Lelik crece desde su "
+        "icono y escribe en un portapapeles. Es solo una animación, no tus palabras: el texto "
+        "aparece más tarde en Cabinet → Bandeja.",
         "**Sin abrir la app**: el botón Action, un botón en Control Center o en el Lock Screen (ver El botón Action), o "
         "Siri (ver Frases para Siri). Estos empiezan a grabar enseguida, incluso con el teléfono bloqueado.",
     )),
@@ -551,8 +552,10 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Notas de voz", blocks=(
         "Si no dices nada en los primeros 10 segundos, no se guarda nada y oyes otro sonido.",
         "Una llamada entrante termina la grabación. Lo que dijiste antes se guarda. Durante una llamada no puedes grabar "
         "una nota.",
-        "**Sin internet** también puedes grabar. Las notas esperan en el teléfono y salen solas más tarde. Pueden esperar "
-        "hasta 100 notas, o unas 35 si cada una dura 5 minutos.",
+        "**Sin internet** también puedes abrir la app y grabar. Las notas esperan en el teléfono y salen solas más tarde. "
+        "Pueden esperar hasta 100 notas, o unas 35 si cada una dura 5 minutos. Las llamadas necesitan internet: en lugar "
+        "del intérprete y del tutor ves «Sin conexión. Reintentar». Las filas vuelven solas con la conexión; la app puede "
+        "pedir Face ID.",
         "Una nota no se puede escuchar en el teléfono: está cerrada de modo que solo el bot puede abrirla.",
         "¿No quieres esperar a la mañana? Envía `$inbox` en el chat principal, o pulsa «Procesar ahora» en Cabinet → "
         "Bandeja.",

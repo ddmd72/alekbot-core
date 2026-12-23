@@ -544,8 +544,9 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Les notes vocales", blocks=(
         "la garde mot pour mot, puis y revient avec toi plus tard. Pendant que tu parles, tu n'as rien à décider."),
     Bullets((
         "**Dans l'app** : la ligne « Note vocale » sur l'écran d'accueil. La première touche la prépare, et la ligne "
-        "affiche « Touchez encore pour enregistrer » ; la deuxième, dans les trois secondes, lance l'enregistrement. Un écran à part s'ouvre avec un stylo qui écrit. Le stylo n'est "
-        "qu'une animation, pas tes mots : le texte apparaît plus tard dans Cabinet → Réception.",
+        "affiche « Touchez encore pour enregistrer » ; la deuxième, dans les trois secondes, lance l'enregistrement. "
+        "Lelik grandit à partir de son icône et écrit sur un porte-bloc. Ce n'est qu'une animation, pas tes mots : "
+        "le texte apparaît plus tard dans Cabinet → Réception.",
         "**Sans ouvrir l'app** : le bouton Action, un bouton dans Control Center ou sur le Lock Screen (voir Le bouton "
         "Action), ou Siri (voir Les phrases pour Siri). Ils lancent l'enregistrement tout de suite, même quand le "
         "téléphone est verrouillé.",
@@ -571,8 +572,10 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Les notes vocales", blocks=(
         "Si tu ne dis rien pendant les 10 premières secondes, rien n'est gardé et tu entends un autre son.",
         "Un appel entrant termine l'enregistrement. Ce que tu as dit avant est gardé. Pendant un appel, tu ne peux pas "
         "enregistrer de note.",
-        "**Sans internet**, tu peux quand même enregistrer. Les notes attendent sur le téléphone et partent toutes seules "
-        "plus tard. Jusqu'à 100 notes peuvent attendre, ou environ 35 si chacune dure 5 minutes.",
+        "**Sans internet**, tu peux quand même ouvrir l'app et enregistrer. Les notes attendent sur le téléphone et "
+        "partent toutes seules plus tard. Jusqu'à 100 notes peuvent attendre, ou environ 35 si chacune dure 5 minutes. Les "
+        "appels ont besoin d'internet : à la place de l'interprète et du tuteur, tu vois « Pas de connexion. Réessayer ». "
+        "Les lignes reviennent toutes seules avec la connexion ; l'app peut demander Face ID.",
         "Une note ne peut pas être écoutée sur le téléphone : elle est verrouillée pour que seul le bot puisse l'ouvrir.",
         "Tu ne veux pas attendre le matin ? Envoie `$inbox` dans le chat principal, ou appuie sur « Traiter maintenant » "
         "dans Cabinet → Réception.",
