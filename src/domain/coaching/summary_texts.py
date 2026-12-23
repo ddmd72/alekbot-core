@@ -188,8 +188,8 @@ ANSWERED_ELSEWHERE: Final[str] = "answered outside this line's sittings, so not 
 
 def answered_left_behind(days: Sequence[str]) -> str:
     """Under the answers of a line: what a report would still bring to it; `days`: the ids of each day, with the day."""
-    return (f"in no sitting: {'; '.join(days)}. If a sitting of this line was held that day, report it for that day and the "
-            "answers count; if none was, only a new answer does")
+    return (f"in no sitting: {'; '.join(days)}. If a sitting of this line was held that day, report it for that day "
+            "and name this line, and the answers count; if none was, only a new answer does")
 
 
 COMING_UP: Final[str] = "LIFE → client/about.md"

@@ -589,7 +589,7 @@ went by what the coach remembered of it. So a box may declare that its sittings 
   it on one line, and at least one part and at most eight stand after it. A turn that is run again changes nothing twice,
   and a part that stands already is not added again when the plan is sent once more;
 - **none**: a sitting code opens (the origins the box names in `unplanned`) has no plan until the coach sends one, and
-  every summary says so while it is open; one
+  a chat's summary says so while it is open; one
   told of afterwards (`report`) and one kept before there were plans have none. A closed sitting keeps its plan.
 
 **As built: how the plan stands** (`sitting_state.py`). The plan says what was meant; what became of each part only the

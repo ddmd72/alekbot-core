@@ -83,9 +83,10 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     "homework": "lesson with close or report: the homework you set, in one line, taken from what the line names.",
     "next_line": (
         "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
-        "follows once this one is done, and until then this one is taken again. Send it to take another line, and also, "
-        "with the line that follows, to go on although this line still lacks an answer: what was not reached then stands "
-        "among the open points and holds nothing up."
+        "follows once this one is done, and until then this one is taken again; if this one was taken ahead of another, "
+        "the course returns to that one. Send it to take another line, and also, with the line that follows, to go on "
+        "although this line still lacks an answer: what was not reached then stands among the open points and holds "
+        "nothing up."
     ),
     "day": "lesson with report only: the day the lesson was held, written YYYY-MM-DD; left out, today.",
     "why": "lesson with report only: how you know of the lesson, in one sentence.",
