@@ -548,7 +548,9 @@ Grammar: `src/domain/project_command.py`. Flows: `ProjectCommandService` (the ha
   placeholders filled, `state.md` checked against the composed template), each written with `write_background` and
   reused on a retry, then the record (the command's setting: `PROJECT_DEFAULT_EXECUTION`, OpenAI at PERFORMANCE with
   effort high, owner decision 2026-12-08, or the user's current main-agent setting where this deployment has no
-  OpenAI; a proposal's setting is its own, and the specialist's token starts it from the same default); a move
+  OpenAI; a type may have a setting of its own instead, `ProjectPackages.default_executions`, put there by composition
+  from the coaching types' entries and empty while none is registered; a proposal's setting is its own, and the
+  specialist's token starts it from the same default, the type's own from the catalogue); a move
   unbinds the old channel (`unbind_if`), then `bind_if_absent`, then `set_bound_channel`; then `ChannelSessionHandoff` hands the
   channel's ordinary session to the main consolidation in batch-sized chunks, each cut only after its hand-off; every
   other user's session `{user}:{channel}` in the channel is handed off the same way through their own user id
@@ -1886,6 +1888,13 @@ sets any of them. Each flag is read on the path below.
   type (COACHING_PLATFORM_RFC §5.5.6).
 
 ## Invariants and traps
+
+- **An exact model comes only from a type's own default.** `ProjectExecutionSetting.model` pins a model of the setting's
+  provider in the tier's place; `project_execution_override`, the one resolution Smart's turn, the fold, the keep-alive
+  and the coaching plan checker share, applies it, and the tier still sets the clock, the cost row, the fallback and a
+  rotation. Nobody types a model name: a proposal or a switch on the type default's provider and tier takes its model
+  (`ProjectPackages.execution_on`), any other choice runs the tier's. A setting without a pin is stored without the
+  field; code that does not know the field reads a pinned project as its tier.
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late

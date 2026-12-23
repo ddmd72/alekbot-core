@@ -20,7 +20,7 @@ from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.registry import CoachingRegistry
-from ..domain.coaching_hooks import PromptPartsHook
+from ..domain.coaching_hooks import PromptPartsHook, joined_lifecycle, no_lifecycle
 from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
@@ -38,7 +38,8 @@ from ..ports.whitelist_repository import WhitelistRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.channel_binding_service import ChannelBindingService
 from ..services.channel_session_handoff import ChannelSessionHandoff
-from ..services.project_command_service import ProjectCommandEvents, ProjectCommandQueues, ProjectCommandService
+from ..services.project_command_service import (ProjectCommandEvents, ProjectCommandQueues, ProjectCommandService,
+                                                TypeExecution, no_type_execution)
 from ..services.project_fold_scheduler import DEFAULT_CEILING_TOKENS, ProjectFoldScheduler
 from ..services.project_keepalive_scheduler import ProjectKeepaliveScheduler
 from ..services.project_owner_access import ProjectOwnerAccess
@@ -50,8 +51,8 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
-from .coaching_setup import (build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
-                             learning_packs)
+from .coaching_setup import (COACHING_TYPES, build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
+                             learning_packs, programme_lifecycle)
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -78,8 +79,9 @@ def fold_knob(name: str, default: _Default) -> Union[int, _Default]:
 
 
 # The coaching types whose programme is registered (COACHING_PLATFORM_RFC §5.7): a project of any other coaching type is
-# refused at creation and at reopen (`ProjectPackages.coaching_refusal`). Empty until the first type registers (P18).
-REGISTERED_COACHING_TYPES: FrozenSet[ProjectType] = frozenset()
+# refused at creation and at reopen (`ProjectPackages.coaching_refusal`). Read from `COACHING_TYPES`, so a type is never
+# open for projects without its programme, nor the reverse. Empty until the first type registers (P18).
+REGISTERED_COACHING_TYPES: FrozenSet[ProjectType] = frozenset(ProjectType(entry.package) for entry in COACHING_TYPES)
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,9 @@ class ProjectBasis:
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
-    packages = replace(load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES)
+    packages = replace(
+        load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES,
+        default_executions={ProjectType(e.package): e.execution for e in COACHING_TYPES if e.execution is not None})
     learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
     coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
     coaching_store = build_coaching_store(db_client, env_config, coaching)
@@ -210,12 +214,27 @@ def project_default_source(main_setting: Callable[[str], Awaitable[ProjectExecut
     """A new project's setting: `PROJECT_DEFAULT_EXECUTION` where its provider is one Smart may run on and this
     deployment has models for, else the owner's main setting (`main_setting`), so a deployment without that provider
     still creates projects that run."""
-    provider = PROJECT_DEFAULT_EXECUTION.provider
-    available = (provider in catalogue.allowed_providers.get("smart", ()) and bool(catalogue.models.get(provider)))
+    available = _runs_here(PROJECT_DEFAULT_EXECUTION, catalogue)
 
     async def project_default(user_id: str) -> ProjectExecutionSetting:
         return PROJECT_DEFAULT_EXECUTION if available else await main_setting(user_id)
     return project_default
+
+
+def _runs_here(setting: ProjectExecutionSetting, catalogue: ProviderCatalogue) -> bool:
+    """Smart may run on the setting's provider and this deployment has models for it."""
+    return (setting.provider in catalogue.allowed_providers.get("smart", ())
+            and bool(catalogue.models.get(setting.provider)))
+
+
+def type_default_source(packages: ProjectPackages, catalogue: ProviderCatalogue) -> TypeExecution:
+    """The setting a project the command creates starts on when its type has one of its own
+    (`ProjectPackages.default_execution`), where its provider runs here; None otherwise: the command then takes
+    `project_default_source`."""
+    def type_default(project_type: str) -> Optional[ProjectExecutionSetting]:
+        setting = packages.default_execution(project_type)
+        return setting if setting is not None and _runs_here(setting, catalogue) else None
+    return type_default
 
 
 def batch_size_source(config_service: Any) -> Callable[[], Awaitable[int]]:
@@ -235,19 +254,29 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            slack_client: Any = None,
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                            users: Optional[UserRepository] = None,
-                           events: Optional[ProjectCommandEvents] = None) -> Optional[ProjectCommandService]:
-    """The `$project` service; None without working files (a project's files live there). `main_setting` is the setting
-    a project the command creates runs on (`project_default_source`). The channel-visibility check
-    (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
-    "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
+                           events: Optional[ProjectCommandEvents] = None,
+                           basis: Optional[ProjectBasis] = None,
+                           catalogue: Optional[ProviderCatalogue] = None) -> Optional[ProjectCommandService]:
+    """The `$project` service; None without working files (a project's files live there). `main_setting` is the owner's
+    main setting. With the `catalogue` of what runs here, a project the command creates runs on its type's own setting
+    (`type_default_source`), else on the default for project work (`project_default_source`); without it, on
+    `main_setting`. With the `basis` and the `users`, hook 5 has the kernel's part (`programme_lifecycle`), told before
+    Learning's. The channel-visibility check (`conversations.info`) is built but off: the Slack adapter is wired only
+    when `PROJECT_CHANNEL_VISIBILITY_CHECK` is "1" (owner decision: out of project scope; a general channel-visibility
+    feature will follow)."""
     if workspace is None or workspace_store is None:
         return None
     channel_info = (SlackChannelInfoAdapter(slack_client)
                     if os.getenv(VISIBILITY_CHECK_KNOB) == "1" and slack_client is not None else None)
+    programme = (programme_lifecycle(basis.coaching_registry, basis.coaching_store, users)
+                 if basis is not None and users is not None else no_lifecycle)
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store,
         queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events,
-                                    lifecycle=learning_lifecycle(projects.tutor_binding)),
+                                    lifecycle=joined_lifecycle(programme, learning_lifecycle(projects.tutor_binding)),
+                                    type_execution=(type_default_source(projects.packages, catalogue)
+                                                    if catalogue is not None else no_type_execution)),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
-        channel_info=channel_info, main_setting=main_setting)
+        channel_info=channel_info, main_setting=(
+            project_default_source(main_setting, catalogue) if catalogue is not None else main_setting))

@@ -18,7 +18,7 @@ constructor injection. The TYPE_CHECKING import of that class is
 excluded from the architectural test for infrastructure → services.
 
 ``project_execution_override`` is the one resolution of a project's execution
-setting (provider, tier, thinking effort): Smart's project turn, the fold, the
+setting (provider, tier, thinking effort, a pinned model): Smart's project turn, the fold, the
 cache keep-alive and the coaching plan checker all call it, so what they run on
 cannot drift apart.
 
@@ -96,10 +96,14 @@ def project_execution_override(
     """A project's execution setting as a pinned override with the long cache lifetime (PROJECT_CHANNELS_RFC §5.4),
     resolved through Smart's strategy entry: its provider, tier and thinking effort apply whatever complexity Router
     reports, no per-agent model pin applies, and the tier is lifted to the provider's project tier floor
-    (`AgentContextBuilder._build`). ``thinking_effort`` None means Smart's own default for the user."""
+    (`AgentContextBuilder._build`). ``thinking_effort`` None means Smart's own default for the user. A setting that pins
+    a model (``setting.model``, a project type's default) runs on that model of its provider instead of the tier's; the
+    context's tier, its fallback and a rotation to another provider stay the tier's."""
     ctx = context_builder.resolve_for_task(
         "smart", config, ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
         cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
+    if setting.model:
+        ctx = ctx.model_copy(update={"model_name": setting.model})
     return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
 

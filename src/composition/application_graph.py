@@ -70,7 +70,6 @@ from src.composition.project_setup import (
     build_project_awaiting_answers,
     build_projects,
     main_setting_source,
-    project_default_source,
     project_registries_source,
 )
 from src.services.project_close_reminders import ProjectCloseReminders
@@ -299,7 +298,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         bindings=routing.channel_binding_service, session_store=container.session_store, users=identity.user_repo,
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
-        main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue))
+        main_setting=main_setting, basis=project_basis, catalogue=container.config_service.built_in.catalogue)
     container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
