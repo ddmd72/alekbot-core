@@ -43,8 +43,11 @@ except for their import paths, but for the first group (P16a):
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
   the part with the call's task). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
-  next, each defined once; the words of a day: the round, the lighter round, the stuck ones), `practice.py` (what the
-  daily message practises, by the day plan's row), `views.py` (the summary's sections) and `pages.py` (`levels.md`,
+  next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
+  due some days ago, new, failing), `practice.py` (what the
+  daily message practises, by the day plan's row), `views.py` (the summary's sections), `strands.py` (what the chat's
+  say: the words, the checks of forms, the kinds of work, and with a lesson open what of them touches its line; how the
+  course goes, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
@@ -257,10 +260,12 @@ store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of
   `src/infrastructure/`. They reach the general domain modules they build on (`project_registry`, `project_template`,
   `project_catalogue_write` and the like) with three-dot relative imports, and each other with one dot.
-- **What a run's start may read.** The facts and the summary's sections come from the records every run reads and one
-  read of `words.md`. The can-dos (220) and the items' labels are read by a page alone, when it is opened. A search of
+- **What a run's start may read.** The facts come from the records every run reads and one
+  read of `words.md`. A chat's start also performs `strands.READS`: `words.md` once more, the items' labels written in
+  six weeks and the evidence of two weeks; no other run does. A check date set longer ago than that and never moved is
+  not in the summary, but on its page. All the labels and the can-dos (220) are read by a page alone, when it is opened. A search of
   `client/` opens the pages of the root, not those of `programme-items/`; a search of that folder opens every one, and reads what they share once.
-- **Only the lesson box makes sittings.** The summary's line on a last lesson older than two weeks takes its day from
+- **Only the lesson box makes sittings.** The kernel's line on a last lesson older than two weeks takes its day from
   `Facts.last_sitting_on`, the newest closed sitting of any box; a second box with sittings needs a day of its own there.
 - **A text's version is the copy's.** The pages and the plan's check read the programme's own pack copy; only making a
   copy reads the loaded pack.
