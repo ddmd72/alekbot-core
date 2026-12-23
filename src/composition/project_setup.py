@@ -20,7 +20,7 @@ from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.registry import CoachingRegistry
-from ..domain.coaching_hooks import LifecycleHook, PromptPartsHook, joined_lifecycle, no_lifecycle
+from ..domain.coaching_hooks import PromptPartsHook, joined_lifecycle, no_lifecycle
 from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
@@ -52,7 +52,7 @@ from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
 from .coaching_setup import (COACHING_TYPES, build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
-                             learning_packs)
+                             learning_packs, programme_lifecycle)
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -255,22 +255,28 @@ def build_project_commands(projects: Projects, *, workspace: Optional[WorkspaceS
                            main_setting: Callable[[str], Awaitable[ProjectExecutionSetting]],
                            users: Optional[UserRepository] = None,
                            events: Optional[ProjectCommandEvents] = None,
-                           type_execution: TypeExecution = no_type_execution,
-                           programme: LifecycleHook = no_lifecycle) -> Optional[ProjectCommandService]:
-    """The `$project` service; None without working files (a project's files live there). `main_setting` is the setting
-    a project the command creates runs on (`project_default_source`), unless its type has its own (`type_execution`,
-    `type_default_source`). `programme` is hook 5's kernel part (`programme_lifecycle`), told before Learning's. The channel-visibility check
-    (`conversations.info`) is built but off: the Slack adapter is wired only when `PROJECT_CHANNEL_VISIBILITY_CHECK` is
-    "1" (owner decision: out of project scope; a general channel-visibility feature will follow)."""
+                           basis: Optional[ProjectBasis] = None,
+                           catalogue: Optional[ProviderCatalogue] = None) -> Optional[ProjectCommandService]:
+    """The `$project` service; None without working files (a project's files live there). `main_setting` is the owner's
+    main setting. With the `catalogue` of what runs here, a project the command creates runs on its type's own setting
+    (`type_default_source`), else on the default for project work (`project_default_source`); without it, on
+    `main_setting`. With the `basis` and the `users`, hook 5 has the kernel's part (`programme_lifecycle`), told before
+    Learning's. The channel-visibility check (`conversations.info`) is built but off: the Slack adapter is wired only
+    when `PROJECT_CHANNEL_VISIBILITY_CHECK` is "1" (owner decision: out of project scope; a general channel-visibility
+    feature will follow)."""
     if workspace is None or workspace_store is None:
         return None
     channel_info = (SlackChannelInfoAdapter(slack_client)
                     if os.getenv(VISIBILITY_CHECK_KNOB) == "1" and slack_client is not None else None)
+    programme = (programme_lifecycle(basis.coaching_registry, basis.coaching_store, users)
+                 if basis is not None and users is not None else no_lifecycle)
     return ProjectCommandService(
         store=projects.store, sessions=projects.sessions, packages=projects.packages, bindings=bindings,
         workspace=workspace, workspace_store=workspace_store,
         queues=ProjectCommandQueues(folds=projects.fold_scheduler, events=events,
                                     lifecycle=joined_lifecycle(programme, learning_lifecycle(projects.tutor_binding)),
-                                    type_execution=type_execution),
+                                    type_execution=(type_default_source(projects.packages, catalogue)
+                                                    if catalogue is not None else no_type_execution)),
         handoff=ChannelSessionHandoff(session_store, route, batch_size, users), notification_state=notification_state,
-        channel_info=channel_info, main_setting=main_setting)
+        channel_info=channel_info, main_setting=(
+            project_default_source(main_setting, catalogue) if catalogue is not None else main_setting))
