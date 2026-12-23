@@ -12,6 +12,7 @@ the kernel sets among its strands:
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
+| `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:call_found` | the chat | what the last reviewed call left for the next lesson, until one took it up (`call_found.py`) |
 | `learning:call_unread` | the chat | a sent call whose review failed for good (`call_unread.py`) |
 
@@ -28,8 +29,9 @@ What the course shows in the project block, with the unit's plan, is `typical_mi
 
 Public interface:
     SECTIONS
-    views(layers, covers) -> Views                   layers: the names of the packs' first-language layers;
-                                                     covers: `typical_mistakes.Cover` of each language they serve
+    views(layers, covers, things) -> Views                   layers: the names of the packs' first-language layers;
+                                                     covers: `typical_mistakes.Cover` of each language they serve;
+                                                     things: what the packs know of a line's things
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ from ...coaching.api import DayRow, Facts, RunKind, StateView, SummarySection, V
 from . import strands
 from .call_found import CALL_FOUND
 from .call_unread import UNREAD_CALL
+from .lesson_rule import CourseThings
 from .pages import pages
 from .typical_mistakes import Cover, prompt_view
 from .vocabulary import LEVEL, RETURN_PACE, STAGE
@@ -48,6 +51,7 @@ WORDS_BUDGET: Final[int] = 1300
 FORMS_BUDGET: Final[int] = 600
 KINDS_BUDGET: Final[int] = 400
 LESSON_BUDGET: Final[int] = 700
+TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 500
 NOW_BUDGET: Final[int] = 400
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
@@ -98,6 +102,7 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 )
 
 
-def views(layers: Iterable[str], covers: Iterable[Cover] = ()) -> Views:
-    return Views(pages=pages(layers), sections=(*SECTIONS, CALL_FOUND, UNREAD_CALL), page_by="skill", state=StateView(reads=strands.READS),
-                 prompt=prompt_view(covers))
+def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
+    tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
+    return Views(pages=pages(layers), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL), page_by="skill",
+                 state=StateView(reads=strands.READS), prompt=prompt_view(covers))

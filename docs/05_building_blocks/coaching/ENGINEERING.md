@@ -138,7 +138,8 @@ joined before Learning's part at Smart's carrier (`coaching_hooks.joined_run_hoo
 
 Rules the write path keeps:
 - **One item, one transaction**, answered on its own; a refused item writes nothing (its counters included) and the
-  items after it still run; a store failure ends the call. Every record's envelope is checked (`envelope_problem`, I10)
+  items after it still run; a store failure ends the call. The refusal names the fields or the attribute to send, and
+  an item that points at a refused one by its label says so (`unlinked_tail`). Every record's envelope is checked (`envelope_problem`, I10)
   before the commit writes.
 - **`by` is the call's step**; the coach's actor; the instant moves on by at least a microsecond per item, so same-day
   order is written order. A code-opened `unit` is written `by: unit_plan`, actor `code`; an epoch is opened when
@@ -149,7 +150,12 @@ Rules the write path keeps:
   `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
   and then supersedes the first. The first `outcome` of a list entry (`first_outcome`: a goal, a situation, an event) is
   the next thing known of it and no second value: it is written on the day the entry was noted too, with no such reason,
-  and supersedes nothing. An outcome changed, or another field changed with the first one, is held to I2.
+  and supersedes nothing. An outcome changed, or another field changed with the first one, is held to I2. So it is with
+  a pause whose client says later that day what its entry left open (`completes_pause`: a field that held nothing, or a
+  contact `unsaid`); a day or a word it held already changes only by a correction.
+- **A refusal tells every reason that needs no read**, with the words or fields that are taken, so that one more try is
+  enough; what only the commit sees (I2, a span that overlaps, an entry that is gone) comes when these hold. The tool's
+  own declaration names the words of a field whose owners all take the same few.
 - **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
   allocates, so a refused item moves no counter.
 - **A pack copy belongs to the write that calls for it** (P16b): the same transaction writes the value or the plan, the
@@ -225,7 +231,8 @@ declares it, with what a can-do rests on (the pack's `uses`) and the day an item
 **How the plan stands** (`sitting_state.py`; RFC §5.3.2). The kernel declares the answer key `sitting_state`
 (`ProjectRunHooks.answer_fields`) for each registered type with a `Planned` box, in the type's own words for a sitting,
 and for no other project. Its value is one string, every part that stands with `not reached`, `in work` or `finished`
-and a mark (`alone`, `with_help`, `not_done`; `alone` and `with_help` read without `finished` too); `none`
+and a mark (`alone`, `with_help`, `not_done`; `alone` and `with_help` read without `finished` too, `not_done` only of a
+part that stood in work or finished before); `none`
 where nothing is due. `KernelRunHooks` reads it when the run ends
 (`_keep_state`), after the run's tools, so the plan it is held to is the one the reply left:
 
@@ -233,8 +240,8 @@ where nothing is due. `KernelRunHooks` reads it when the run ends
 |---|---|---|
 | chat, a planned sitting of the day was open when the run began, or the run's turn opened it, gave it its plan or closed it | its parts | a miss |
 | chat, else | none (a whole state said all the same goes to the day's last planned sitting) | nothing |
-| call review, the call's day has a planned sitting, open or closed | its parts | a miss |
-| call review, else | none | nothing |
+| call review, the call's day has a planned sitting that is open, or that the review itself closed | its parts | a miss |
+| call review, else | none: a closed sitting's plan and state are shown, and a value said all the same changes nothing | nothing |
 | the day's message, a reminder, another background run; a run with no reply; a prefix that predates the key | never read | nothing |
 
 `SittingRecord.state` holds the parts, when they were said, when the run that said them began (`started`: a run that
@@ -242,7 +249,7 @@ began earlier, or the same one again, changes nothing), the time of a later miss
 say. A miss changes the last two alone, so what was said is never erased; the store holds to it (`state_problem`). It
 leaves `started` too: a later run that said nothing overtakes nobody, and the state of an earlier run that ends after it
 is kept. A run that began before the sitting had its plan, and did not give it one, owes nothing: it was never shown the
-parts. A closed sitting takes a state too: `sitting_change_problem` lets that one field change, and nothing is judged, no
+parts. A closed sitting takes a state too, from an answer to the client: `sitting_change_problem` lets that one field change, and nothing is judged, no
 exit written, no pointer moved. A value that reads in part keeps what reads, part by part; the rest stands as before and is
 named in the next message, whose last line then says the words that read (after any miss too). Numbers share the words
 after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is the whole stretch; any
@@ -268,7 +275,7 @@ P12's (below).
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
+| `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact); an item of `entries` is a line only while an open-keyed attribute holds nothing at all, which the reader asks by one document |
 | `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines (or the one line of a pause or a stop), then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
 | `src/domain/coaching/strands.py` | how the programme goes, for a chat: the kernel's strands (programme, the last sittings, life, how; the open sitting with its plan and how that stands; for a call review the same of the day's sitting, `reviewed`), and `state_reads`, what a chat reads of the type's own for them |
 | `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after; `touched`, the ids the open sitting's plan works on (None: it has no plan); `points` (`PointsRead`), what the open points are counted by |

@@ -81,8 +81,10 @@ def _asked(name: str, key: Optional[str] = None) -> ChecklistItem:
 # The language is asked at the start: the course's pack is chosen by it, and the intake's samples name its items.
 _START = (_asked("rhythm"), _asked("availability", "sittings"), _asked("availability", "window"),
           _asked(LESSON_LENGTH), _asked(LANGUAGE))
-# Every skill gets a level or `not_shown`; a sample is waited for in those the course asks for.
-_INTAKE = (tuple(_asked(LEVEL, skill) for skill in SKILLS) + (_asked(FIRST_LANGUAGE),)
+# The map is built from the labels of what the learner knows, so an intake that has written none says so. Every skill
+# gets a level or `not_shown`; a sample is waited for in those the course asks for.
+_INTAKE = ((ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
+           + tuple(_asked(LEVEL, skill) for skill in SKILLS) + (_asked(FIRST_LANGUAGE),)
            + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in ASKED_SKILLS))
 
 USES: Tuple[StepUse, ...] = (

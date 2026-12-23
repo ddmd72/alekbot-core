@@ -45,3 +45,10 @@ def test_a_missed_reply_adds_a_fourth_line_with_its_local_time():
     _, lines = render_turn_note(TurnNote(**{**NOTE.model_dump(), "missed_at": missed_at}), ZONE)
     assert len(lines) == 4
     assert lines[3] == f"your latest reply (at {local_stamp(missed_at, ZONE)}) carried no note"
+
+
+def test_a_line_too_long_for_its_label_is_cut_between_words():
+    long = TurnNote(**{**NOTE.model_dump(), "expected_answer": "practice " * 44 + "end"})
+    _, lines = render_turn_note(long, ZONE)
+    assert len(lines[1]) <= NOTE_PART_MAX_CHARS
+    assert set(lines[1].removeprefix('expected: "').removesuffix('"').split()) == {"practice"}

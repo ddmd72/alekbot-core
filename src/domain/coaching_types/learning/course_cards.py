@@ -10,11 +10,13 @@ Public interface: each takes the `Facts` and gives what `CardKind.evaluate` may 
     unit_managed, unit_failed, theme_open, last_task_open, unit_opens, lesson_begins, lesson_ends, new_form, new_words,
     time_to_judge, no_gain, first_weeks, look_back, no_rhythm, day_passed, life_quiet, lessons_missed, nudge_unanswered,
     known_there_only
+    NewForm(things)                  `new_form` over what the packs know
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Dict, Final, List, Optional, Tuple
+from typing import Dict, Final, List, Mapping, Optional, Tuple
 
 from ...code_signal import signal_value
 from ...coaching.api import (RAN_FIELD, CheckProgress, DayRow, EntryStatus, Facts, PartStands, PlanPart, RankedCard, SittingLine,
@@ -25,8 +27,9 @@ from .card_facts import held as held_of
 from .item_clock import on_hold
 from .learning_signal import MAX_FACTS_PER_KIND, SignalKind
 from .learning_signal_finders import known_words
-from .lesson_rule import CUT_SHORT, item_labels
+from .lesson_rule import CUT_SHORT, CourseThings, item_labels
 from .pages import WORDS_LEDGER
+from .topic_map import BLOCK_FIELD
 from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, TASK_STEP, VERDICT
 from .word_lists import word_records
 from .word_schedule import DueWord, WordResult
@@ -187,16 +190,34 @@ def _untried(facts: Facts, letter: str) -> Tuple[str, ...]:
     return tuple(i for i in items if i not in met and not labels & set(item_labels(i)) and not _gone_through(held, i))
 
 
-def new_form(facts: Facts) -> Optional[RankedCard]:
-    new = _untried(facts, _FORM)
+def new_form(facts: Facts, belongs_to: Optional[Mapping[str, str]] = None) -> Optional[RankedCard]:
+    """Practice leaves no answer on the item, only its typical mistakes by their own ids (`coach-lesson`). One of the
+    open lesson says that the form was worked on in it; `belongs_to` names the item of each."""
+    held = _open_today(facts)
+    missed = {(belongs_to or {}).get(str(e.fields.get("mistake"))) for e in evidence(facts, ERROR) or ()
+              if held is not None and e.envelope.at >= held.opened_at}
+    new = [i for i in _untried(facts, _FORM) if i not in missed]
     return counted(SignalKind.NEW_FORM, facts.day, items=", ".join(new[:5])) if new else None
 
 
+@dataclass(frozen=True)
+class NewForm:
+    """`new_form`, with what the packs know of the mistakes. A class, so that two descriptors built from one package are
+    equal."""
+
+    things: CourseThings
+
+    def __call__(self, facts: Facts) -> Optional[RankedCard]:
+        return new_form(facts, self.things.mistaken_items)
+
+
 def new_words(facts: Facts) -> Optional[RankedCard]:
-    """Over as soon as a word is added in the lesson, though the phrases of its line have no answer yet."""
+    """Over as soon as a phrase is added in the lesson, though the phrases of its line have no answer yet. One without a
+    block mends a mistake (`coach-lesson`) and is none of the line's."""
     new, held = _untried(facts, _PHRASE), _open_today(facts)
+    mended = {str(row["id"]) for row in facts.type_facts.ledgers.get(WORDS_LEDGER, ()) if not row.get(BLOCK_FIELD)}
     return counted(SignalKind.NEW_WORDS, facts.day, items=", ".join(new[:5])
-                   ) if new and held is not None and not held.record.get("words") else None
+                   ) if new and held is not None and not set(held.record.get("words") or ()) - mended else None
 
 
 # ----------------------------------------------------------------------------- the checks, and the course as a whole

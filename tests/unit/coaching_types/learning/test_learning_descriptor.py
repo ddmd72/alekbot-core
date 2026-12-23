@@ -256,7 +256,8 @@ def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_each
         ("attribute", "rhythm", None), ("attribute", "availability", "sittings"), ("attribute", "availability", "window"),
         ("attribute", "learning:lesson_length", None), ("attribute", "learning:language", None)]
     skills = ("listening", "reading", "speaking", "writing")
-    assert _checklist("intake") == [("attribute", "learning:level", s) for s in skills] + [
+    assert _checklist("intake") == [("entries", "learning:item_label", None)] + [
+        ("attribute", "learning:level", s) for s in skills] + [
         ("attribute", "learning:first_language", None)] + [
         ("evidence", "learning:sample", s) for s in skills if s != "listening"]                  # left for later (§5.6.1)
     assert {use.step for use in LEARNING.steps.uses if use.checklist} == {"start", "intake"}

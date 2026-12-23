@@ -443,6 +443,53 @@ async def test_a_word_added_for_no_lesson_touches_none(world):
     assert world.lessons() == []
 
 
+async def test_a_phrase_that_mends_a_mistake_is_the_lessons_like_the_others_though_it_carries_no_block(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01", "wrong")]))
+    mended = await world.wrote(turn.tool(kind="word", op="add", word="Toy mended one", meaning="toy meaning", is_correction=True))
+    assert "code opened" not in mended.result_str
+    await world.wrote(world.phrase(turn, "Toy phrase two"))
+    [lesson] = world.lessons()
+    assert lesson["record"]["words"] == ["W1", "W2"]
+    assert lesson["record"]["phrases"] == "Toy mended one (toy meaning); Toy phrase two"
+    assert 'added in this lesson: W1 "Toy mended one", W2 "Toy phrase two"' in (await world.turn()).note
+    sent = await world.wrote(turn.tool(**SHEET))
+    [file] = sent.delivery_items
+    assert "2 phrases" in sent.result_str and "Toy mended one\ntoy meaning" in file.data["data"]["content"]
+    assert world.lessons()[0]["record"]["words"] == ["W1", "W2"]
+    # A word given after the close, or for a talk outside a lesson, is no lesson's; nor does it stand on a named block's sheet.
+    await world.wrote(turn.tool(kind="word", op="add", word="Toy word three", is_correction=True))
+    assert world.lessons()[0]["record"]["words"] == ["W1", "W2"]
+    named = await turn.tool(op="send_sheet", scope="lesson", block="B1")
+    assert "1 phrases" in named.result_str
+
+
+async def test_an_evening_that_only_mended_phrases_has_its_own_sheet_and_not_the_last_lessons(world):
+    turn = await world.turn()
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+    await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    world.night()
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open"))
+    await world.wrote(turn.tool(kind="word", op="add", word="Toy mended two", is_correction=True))
+    sent = await world.wrote(turn.tool(**SHEET))
+    [file] = sent.delivery_items
+    assert "Toy mended two" in file.data["data"]["content"] and "Toy phrase one" not in file.data["data"]["content"]
+    assert file.data["data"]["title"].startswith("Phrases · ") and world.lessons()[-1]["closed_by"] == "sheet"
+
+
+async def test_a_sheet_goes_out_with_its_blocks_phrases_when_the_lesson_does_not_read(world, monkeypatch):
+    turn = await world.turn()
+    await world.wrote(world.phrase(turn, "Toy phrase one"))
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("Toy failure")
+
+    monkeypatch.setattr(world.kernel.sittings, "standing", broken)
+    sent = await turn.tool(**SHEET)
+    assert not sent.failed and "1 phrases" in sent.result_str and texts.LESSON_NOT_KEPT in sent.result_str
+
+
 async def test_tonights_sheet_closes_the_lesson_with_its_phrases_and_changes_a_closed_one_in_nothing(world):
     turn = await world.turn()
     await world.wrote(world.phrase(turn, "Toy phrase one"))

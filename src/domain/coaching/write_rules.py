@@ -24,7 +24,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   with the word `correction` and it supersedes the first. A list entry is keyed by its entry id. The first `outcome`
   of an entry is no second value of what was noted but the next thing known of it (an event noted in the morning, over in
   the evening), so it needs no such reason and supersedes nothing, as on any later day; an outcome that is there already,
-  or another field changed with it, is held to I2.
+  or another field changed with it, is held to I2. The same of a pause whose client answers in the evening what the entry
+  left open: fields it held nothing in, or a contact `unsaid`, are said, and nothing it held is changed.
 - **Intake's exit row** (§5.3.7 item 6): intake's exit write (`bound_for` written by `intake`) is refused while a
   placed belief, an attribute item of the type's intake checklist, has neither a value nor `not_shown` in this intake:
   a belief merged by standing counts in the current epoch, any other after intake's last exit write.
@@ -39,7 +40,7 @@ Public interface:
     coerce_fields(specs, raw, registered) -> (values, problems)
     kept_fields(specs, raw, registered) -> (values, what was left out)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
-    first_outcome(attribute, held, given)
+    first_outcome(attribute, held, given), completes_pause(attribute, held, given)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
     normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
 """
@@ -61,7 +62,7 @@ from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS,
 from .id_list import IDS_NAMED, closest, id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, PROJECT_CLOSED, UNIT, UNIT_PLAN_ATTR,
-                    UNIT_RESULT, GoalOutcome)
+                    UNIT_RESULT, Contact, GoalOutcome)
 from .projection import ProjectionDoc
 
 CODE_WRITTEN: Tuple[str, ...] = (UNIT, PLAN_CHECK_ATTR, PROJECT_CLOSED)
@@ -247,6 +248,13 @@ def first_outcome(attribute: Attribute, held: Mapping[str, Any], given: Mapping[
 
     return (attribute.key_kind is KeyKind.LIST and said(given) and not said(held)
             and all(held.get(name) == value for name, value in given.items() if name != OUTCOME_FIELD))
+
+
+def completes_pause(attribute: Attribute, held: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+    """Whether `given` only says of the pause that holds `held` what it left open (I2)."""
+    changed = [name for name, value in given.items() if held.get(name) != value]
+    return (attribute.key == PAUSES and bool(changed)
+            and all(held.get(name) in (None, "", Contact.UNSAID.value) and given[name] is not None for name in changed))
 
 
 def placed_beliefs(descriptor: TypeDescriptor) -> Tuple[ChecklistItem, ...]:

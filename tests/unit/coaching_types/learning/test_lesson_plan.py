@@ -4,19 +4,24 @@ does in every case is the kernel's tests'; here is that Learning has them, by it
 import pytest
 
 from src.domain.answer_field import AnswerOutcome, FieldAnswer
+from src.domain.code_signal import signal_value
 from src.domain.coaching import summary_texts
 from src.domain.coaching_hooks import RunEnd
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
+from src.domain.coaching_types.learning.strands import TASK_CAP
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.lesson_world import ANY_PLAN, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_desk import ALL as CALL_ANSWERS
 from tests.unit.coaching_types.learning.test_call_desk import review
+from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 from tests.unit.coaching_types.learning.test_lesson_desk import attempt, outcome
 
 ONE = {"what": "Toy line one", "items": ["G01"], "can_dos": ["CD001"]}
 TWO = {"what": "Toy line two", "items": ["G02"], "check_tasks": ["CHK01"]}
 CUT = {"line_ran": "cut_short"}
+_PACKS = next(b.named.open_points.rests_on for b in LEARNING.boxes if b.makes_sittings).packs
+_SPANISH = next(p for p in _PACKS if p.code == "es")
 
 
 @pytest.fixture
@@ -39,6 +44,32 @@ def parts_of(lesson):
 async def stands(turn, value):
     """The tutor's answer with how the lesson's parts stand."""
     await turn.start.finish(RunEnd(answers={"sitting_state": FieldAnswer(AnswerOutcome.GIVEN, value)}))
+
+
+async def test_an_open_part_shows_what_its_task_asks_for_in_the_packs_words_and_once(kit_db):
+    world = await LessonWorld(kit_db).begin(({"items": ["G01"], "can_dos": ["CD001"], "check_tasks": ["CHK01"]},))
+    asked = {**{r.id: r.text for r in _SPANISH.can_dos}, **{r.id: r.text for r in _SPANISH.checks}}
+    turn = await world.turn()
+    await world.wrote(turn.coaching("start", item("set", attribute="learning:language", fields={"value": "es"})))
+    turn = await world.turn()
+    assert "WHAT THE TASKS" not in turn.note                                            # no lesson is open
+    await world.wrote(turn.lesson("open", lesson_plan=plan(
+        part("toy first", "G01"), part("toy task", "CD001", "CHK01"), part("toy again", "CD001"))))
+    note = (await world.turn()).note
+    assert f'  CD001 (p2): "{asked["CD001"]}"\n  CHK01 (p2): "{asked["CHK01"]}"' in note
+    assert note.count(asked["CD001"]) == 1 and "G01 (p1)" not in note
+    # A part that is finished asks for nothing more; the one after it that names the same task does.
+    await stands(await world.turn(), "p1 in work; p2 finished alone; p3 not reached")
+    note = (await world.turn()).note
+    assert f'CD001 (p3): "{asked["CD001"]}"' in note and asked["CHK01"] not in note
+    await stands(await world.turn(), "p1 in work; p2 finished alone; p3 finished with_help")
+    assert "WHAT THE TASKS" not in (await world.turn()).note
+
+
+def test_the_longest_task_of_a_pack_is_shown_whole():
+    assert _SPANISH.can_dos and _SPANISH.checks
+    for task in (r for pack in _PACKS for r in (*pack.can_dos, *pack.checks)):
+        assert signal_value(task.text, TASK_CAP) == signal_value(task.text, 10 * TASK_CAP)
 
 
 # ----------------------------------------------------------------------------- the close

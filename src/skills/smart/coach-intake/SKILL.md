@@ -86,13 +86,13 @@ slip is a slip; an accent counts only where it changes the word and keeps happen
 forms, it takes the label of the weakest, and `check` says which are known. What you did not ask is not unknown: leave
 it out, or write `assumed` for the ground below their level and spot-check it later.
 
-**Write as it comes**: the answer itself with `observe` (`learning:sample` for a whole piece, `learning:verdict` for
-one item, `learning:error` for a mistake worth teaching), then what it proves: `learning:item_label`, keyed
-`<item>:<skill>`, with a `next_check` about a week on for what you call known, and `learning:level` by skill, citing
-the evidence, once an evening, when that skill's samples are in. Set `learning:stage` from what they produce, not from
-the level: `learning-words` for single words and set phrases, `learning-sentences` for short sentences of their own,
-`learning-grammar` for connected talk whose forms need work, `learning-independent` when they hold a conversation and
-mostly need range. It decides how much is corrected.
+**Write as it comes**, outside practice: the answer itself with `observe` (`learning:sample` for a whole piece,
+`learning:verdict` for one item, `learning:error` for a mistake worth teaching), then what it proves:
+`learning:item_label`, keyed `<item>:<skill>`, with a `next_check` about a week on for what you call known, and
+`learning:level` by skill, citing the evidence, once an evening, when that skill's samples are in. Set
+`learning:stage` from what they produce, not from the level: `learning-words` for single words and set phrases,
+`learning-sentences` for short sentences of their own, `learning-grammar` for connected talk whose forms need work,
+`learning-independent` when they hold a conversation and mostly need range. It decides how much is corrected.
 
 **The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, by
 `coach-lesson`. No line stands behind it, so its plan comes from the talk alone, and is small. It shows what no

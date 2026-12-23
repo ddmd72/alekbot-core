@@ -47,7 +47,7 @@ Public interface:
 """
 import re
 from datetime import date
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import learner_record_texts as texts
 from ... import project_catalogue_texts as record_texts
@@ -499,11 +499,13 @@ def _sheet_ids(value: Any) -> Tuple[str, ...]:
 
 
 def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[LedgerFile], blocks_text: str,
-                      args: Mapping[str, Any], today: date) -> Tuple[str, Optional[PhraseSheet]]:
+                      args: Mapping[str, Any], today: date,
+                      held: Collection[str] = ()) -> Tuple[str, Optional[PhraseSheet]]:
     """The tool's answer to `send_sheet` and the sheet to attach (None: nothing is attached, the text says why: with
     `SHEET_EMPTY` nothing matches, an answer and no refusal; with any other text the call is refused). The
     sheet is rendered from `words_text` (words.md) as it is now, so an item of the same records call written before it
-    is on it; topics.md (`blocks_text`) gives the blocks and the titles. Writes nothing."""
+    is on it; topics.md (`blocks_text`) gives the blocks and the titles; `held`, the words on the record of the day's
+    lessons, belong on the lesson's sheet with a block or without. Writes nothing."""
     scope = clean_value(args.get(texts.SCOPE_PARAM) or "").lower()
     if scope not in SHEET_SCOPES:
         return texts.sheet_refused(texts.REASON_SCOPE), None
@@ -516,7 +518,7 @@ def send_sheet_result(words: LedgerFile, words_text: str, blocks: Optional[Ledge
         if block_value and block is None:
             return texts.sheet_refused(texts.reason_sheet_unknown_block(block_value)), None
         sheet = lesson_sheet(phrases, read_phrases(words, words_text), known_blocks,
-                             block.record_id if block is not None else "")
+                             block.record_id if block is not None else "", held)
     elif scope == SheetScope.BLOCK.value:
         if not block_value:
             return texts.sheet_refused(texts.REASON_SCOPE_BLOCK), None

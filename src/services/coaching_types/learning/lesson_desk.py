@@ -16,6 +16,7 @@ the kernel's, `line_rule.py` and `sittings.py`, over what `lesson_rule.py` decla
 | `report`, a line named | that line's lesson of the day, as the rows here say; when the day had none of it, written whole beside what the day had | the open one's: closed by the tutor; another: as with none, and says which lesson is still open | as with none | as with none |
 | `report`, a day before | that day's lesson (of the line named) judged again with what is given, or, when it had none, written whole; asks for the line once a later lesson or a new plan may have moved the course | the same | the same | the same |
 | a phrase added for a lesson | opens one (`fallback`) on the line `open` would take, the phrase on it | the phrase goes on it | the phrase goes on it, judged again | the phrase is kept, on no lesson, unless one was held today |
+| a word added with no block | the word is kept, on no lesson | the word goes on it: one that mends a mistake carries no block | as with none | as with none |
 | the sheet of a lesson of today | as a phrase, then closed by the sheet | closed by the sheet, which says the line was run | changes nothing | changes nothing |
 | the sheet of an earlier lesson | changes nothing | changes nothing | changes nothing | changes nothing |
 
@@ -50,7 +51,8 @@ Public interface:
     LessonAnswer(text, failed)
     LessonDesk(sittings, programme, learner_present, known=…)
         .op(args) -> LessonAnswer               the op `lesson`; never raises
-        .phrase_added(word_id, phrase) -> str   what the answer of the add says of the lesson; never raises
+        .phrase_added(word_id, phrase, of_block=True) -> str   what the answer of the add says of the lesson; never raises
+        .words_held() -> tuple[str, ...]        the words on the record of today's lessons, for their sheet; never raises
         .sheet_sent(day, phrases, today) -> str what the sheet's answer says of the lesson; never raises
 """
 from dataclasses import dataclass, replace
@@ -367,8 +369,20 @@ class LessonDesk:
 
     # ------------------------------------------------------------------------- what a phrase and a sheet do
 
-    async def phrase_added(self, word_id: str, phrase: str) -> str:
-        return await self._beside(self._phrase, ((word_id, phrase),), texts.phrase_alone)
+    async def phrase_added(self, word_id: str, phrase: str, of_block: bool = True) -> str:
+        return await self._beside(self._phrase if of_block else self._word, ((word_id, phrase),), texts.phrase_alone)
+
+    async def words_held(self) -> Tuple[str, ...]:
+        """A failure leaves the sheet with the phrases of its block, and is logged."""
+        if not self._present:
+            return ()
+        try:
+            standing = await self._sittings.standing(self._run, LESSON)
+        except Exception as e:
+            self._failed("read for its sheet", e)
+            return ()
+        return tuple(word for s in standing.sittings if s.performed_on == standing.today
+                     for word in s.record.get("words") or ())
 
     async def sheet_sent(self, day: date, phrases: Phrases, today: date) -> str:
         """`day`: the day the sheet's phrases were added, `today` that of the words ledger. It changes at midnight and
@@ -388,6 +402,12 @@ class LessonDesk:
             return self._closed(done, standing) + texts.SHEET_HOMEWORK
 
         return await self._beside(close, phrases, texts.sheet_alone)
+
+    async def _word(self, phrases: Phrases) -> str:
+        """Without a block nothing says that the word was taught, so it opens no lesson and joins none that is closed."""
+        if (await self._sittings.standing(self._run, LESSON)).open_now is not None:
+            await self._feed(phrases)
+        return ""
 
     async def _phrase(self, phrases: Phrases) -> str:
         standing = await self._sittings.standing(self._run, LESSON)

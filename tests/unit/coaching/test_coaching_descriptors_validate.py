@@ -60,6 +60,8 @@ NEGATIVE = [
         ChecklistItem(ChecklistKind.EVIDENCE, "toy:jump"),)), of="steps"), "undeclared evidence kind 'toy:jump'"),
     ("checklist fact", _plus("uses", StepUse("goals", "common", checklist=(
         ChecklistItem(ChecklistKind.TYPE_FACT, "toy:mood"),)), of="steps"), "undeclared type fact 'toy:mood'"),
+    ("checklist entries", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.ENTRIES, "rhythm"),)), of="steps"), "'rhythm' is no attribute of open keys"),
     ("prefix", _plus("evidence_kinds", EvidenceKind("jump", (), ("turn",))), "does not carry the package id 'toy:'"),
     ("client wait", _steps(client_waits=(ClientWait("intake", "toy:jump"),)), "unknown evidence kind 'toy:jump'"),
     ("milestone input", _steps(milestones=(replace(CLEAN.steps.milestones[0], checker_input=("toy:mood",)),)),

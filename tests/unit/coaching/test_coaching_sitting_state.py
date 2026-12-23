@@ -70,6 +70,24 @@ def test_no_other_words_read_as_a_mark(said):
     assert _step(f"p1 {said}; p2 in work; p3 not reached; p4 not reached").unread == ("p1",)
 
 
+TRIED = "p1 in work; p2 finished alone; p3 not reached; p4 not reached"
+
+
+@pytest.mark.parametrize("said, read, unread", [
+    ("p1 not_done; p2 not done; p3 in work; p4 not reached", {"p1", "p2"}, ()),
+    ("p1, p2 not_done; p3 in work; p4 not reached", {"p1", "p2"}, ()),
+    ("p1 not_done, p2 in work, p3 not reached, p4 not reached", {"p1"}, ()),
+    ("p1 not_done; p2 in work; p3 not_done; p4 not reached", {"p1"}, ("p3",)),       # p3 may be still to do
+    ("p1, p3 not_done, p2 in work; p4 not reached", {"p1"}, ("p2", "p3")),           # what follows it takes no guess
+    ("not p1 not_done; p2 in work; p3 in work; p4 not reached", set(), ("p1",)),
+    ("p1 not_done: p2 in work; p3 in work; p4 not reached", set(), ("p1", "p2")),
+])
+def test_a_bare_not_done_is_of_a_part_that_was_tried_before(said, read, unread):
+    step = _step(said, _step(TRIED, at=AT).state)
+    assert step.unread == unread
+    assert {n for n, stood in _parts(step).items() if stood == (FINISHED, NOT_DONE)} == read
+
+
 @pytest.mark.parametrize("said, unread", [
     ("p1 in work with_help; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
     ("p1 in work, alone; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
@@ -416,11 +434,20 @@ def test_the_last_line_names_the_parts_due(numbers, said):
 
 
 def test_after_a_miss_or_a_part_unread_the_last_line_says_the_words_that_read():
-    words = "after this reply. The words that read: not reached; in work; finished alone, with_help or not_done\n"
+    words = "after this reply. The words that read: not reached; in work; finished alone; finished with_help; finished not_done\n"
     for said in ("p1 went well; p2 in work; p3 in work; p4 in work", "all went well", None):
         assert words in _shown(_step(said, STATE, at=LATER.replace(minute=30)).state).text
     for state in (None, STATE):
         assert "after this reply\n" in _shown(state).text and "words that read" not in _shown(state).text
+
+
+def test_each_state_the_last_line_offers_reads_as_it_is_written():
+    shown = _shown(_step(None, STATE, at=LATER.replace(minute=30)).state).text
+    offered = shown.partition("The words that read: ")[2].partition("\n")[0].split("; ")
+    read = {said: _step(f"p1 {said}; p2 in work; p3 in work; p4 in work").state for said in offered}    # said of p1 for the first time
+    assert all(state.unread == () for state in read.values())
+    assert [(s.parts[0].stands, s.parts[0].mark) for s in read.values()] == [
+        (PartStands.NOT_REACHED, None), (PartStands.IN_WORK, None), *((PartStands.FINISHED, mark) for mark in PartMark)]
 
 
 def test_a_closed_sitting_says_how_many_parts_were_finished_and_what_the_others_came_to():
@@ -451,7 +478,9 @@ def test_the_page_of_now_shows_the_state_and_asks_for_none():
 def test_the_review_of_a_call_is_given_the_plan_and_the_state_of_the_days_sitting(over):
     text = _shown(STATE, kind=RunKind.CALL_REVIEW, **over).text
     assert "THE PLAN OF THIS PRACTICE, u1:l2" in text and '\np1 warm stand: "stands on both feet, eyes closed"' in text
-    assert "\nin work: p2 left first\nnot reached: p4 the whole round\n`sitting_state` in your answer: p1 to p4, " in text
+    assert "\nin work: p2 left first\nnot reached: p4 the whole round" in text
+    asked = "not reached: p4 the whole round\n`sitting_state` in your answer: p1 to p4, "
+    assert (asked in text, "in your answer" in text) == ((False, False) if over else (True, True))   # a closed one's marks stand
     assert ("cut off by the day's end" if over else " · open\n") in text
     assert "parts" not in _shown(None, plan=None, kind=RunKind.CALL_REVIEW).text
 

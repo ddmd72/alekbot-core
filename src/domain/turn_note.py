@@ -19,8 +19,8 @@ goes without it; a turn's native items hold the model's answer as sent, the note
 - `note_after_reply`: what a stored reply does to the stored note, decided in the store's append transaction on the
   record it read (the run that started later keeps the latest note: two quick messages, or a background run racing an
   owner turn, never let an older run's note replace a newer one). It never raises: the note is never a reason to fail
-  the turn. Each part is cut to `NOTE_PART_MAX_CHARS`; a note that does not validate (a blank part) counts as no note,
-  so the stored one is marked missed.
+  the turn. Each part is cut to `NOTE_PART_MAX_CHARS`, between words; a note that does not validate (a blank part)
+  counts as no note, so the stored one is marked missed.
 
 The module holds the note's keys, the note as a reply carried it and as stored on purpose (one concept), waiving the
 one-public-class rule.
@@ -39,12 +39,15 @@ from typing import Any, Final, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from .code_signal import cut_at_word
+
 REPLY_PURPOSE: Final[str] = "reply_purpose"
 EXPECTED_ANSWER: Final[str] = "expected_answer"
 NEXT_STEP: Final[str] = "next_step"
 NOTE_KEYS: Final[Tuple[str, str, str]] = (REPLY_PURPOSE, EXPECTED_ANSWER, NEXT_STEP)
 # The most characters of one part the record keeps (alek-ops `designs/learning_state_layer.md` §2.1: the state renders
-# each part on one line of at most this many). A longer part is cut to it where the note is stored, never refused.
+# each part on one line of at most this many). A longer part is cut to it, between words, where the note is stored, never
+# refused. The model is told a length it can keep to, in words: as many as usually fit.
 NOTE_PART_MAX_CHARS: Final[int] = 400
 
 # What the model reads for each key, for any project (owner 2026-12-19): each part speaks only of this reply, what it
@@ -56,17 +59,17 @@ _NOTE_LEAD: Final[str] = (
     "Your own note on this reply, one of three parts. Code keeps the three parts of your latest answer and shows them "
     "to you at your next turn in this project, so you know why you sent this reply and what you meant to do next: the "
     "history before it may have been condensed. When you end the turn with no reply, the note says why. The owner does not see the note. ")
+_NOTE_END: Final[str] = "Up to 50 words: the rest is cut off. Required on every turn and never empty."
 NOTE_DESCRIPTIONS: Final[Mapping[str, str]] = {
     REPLY_PURPOSE: _NOTE_LEAD + (
         "This part says what this reply did and why. Write it from what the reply actually does, not from what you "
-        "meant to do. Required on every turn and never empty."),
+        "meant to do. " + _NOTE_END),
     EXPECTED_ANSWER: _NOTE_LEAD + (
         "This part says what answer you expect from the owner to this reply and what that answer will show you. When "
-        "the reply asks for nothing, say so and what you expect the owner to do instead. Required on every turn and "
-        "never empty."),
+        "the reply asks for nothing, say so and what you expect the owner to do instead. " + _NOTE_END),
     NEXT_STEP: _NOTE_LEAD + (
         "This part says what comes next from this reply: what you will do once the owner answers it. When nothing comes "
-        "next from it, say so. Required on every turn and never empty."),
+        "next from it, say so. " + _NOTE_END),
 }
 
 
@@ -127,8 +130,9 @@ def note_after_reply(stored: Optional[TurnNote], note: Optional[ReplyNote],
 
 
 def _cut(part: Any) -> Any:
-    """A string part cut to `NOTE_PART_MAX_CHARS`; anything else as it is (the constructor refuses it)."""
-    return part[:NOTE_PART_MAX_CHARS] if isinstance(part, str) else part
+    """A string part over `NOTE_PART_MAX_CHARS` cut to it between words; anything else as it is (the constructor refuses
+    what is no string)."""
+    return cut_at_word(part, NOTE_PART_MAX_CHARS) if isinstance(part, str) and len(part) > NOTE_PART_MAX_CHARS else part
 
 
 def _built(**fields: Any) -> Optional[TurnNote]:

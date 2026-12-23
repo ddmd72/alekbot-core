@@ -50,6 +50,7 @@ class ChecklistKind(str, Enum):
     ATTRIBUTE = "attribute"
     EVIDENCE = "evidence"
     TYPE_FACT = "type_fact"
+    ENTRIES = "entries"             # a `keyed: open` attribute with nothing in force at all: said while it is so
 
 
 @dataclass(frozen=True)

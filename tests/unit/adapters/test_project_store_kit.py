@@ -1856,6 +1856,15 @@ async def test_a_note_part_over_the_cap_is_cut_to_it_and_the_reply_is_stored(kit
     assert len(kit.records[REC]["turn_note"]["expected_answer"]) == NOTE_PART_MAX_CHARS
 
 
+async def test_a_note_part_of_words_over_the_cap_is_kept_to_its_last_whole_word(kit):
+    from src.domain.turn_note import NOTE_PART_MAX_CHARS
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1").model_copy(
+        update={"expected_answer": "practice " * 60}))
+    kept = (await kit.store.get_project("u1", "demo-project")).turn_note.expected_answer
+    assert len(kept) <= NOTE_PART_MAX_CHARS and set(kept.split()) == {"practice"}
+
+
 async def test_the_run_that_started_later_keeps_the_latest_note_and_a_later_miss_marks_it(kit):
     await _seed(kit)
     later, earlier = T0 + timedelta(minutes=5), T0 + timedelta(minutes=1)

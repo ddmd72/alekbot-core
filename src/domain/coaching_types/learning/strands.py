@@ -17,6 +17,10 @@ instruction, and names the page that holds more.
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
 lesson's plan (`NamedThings.own_ledger`), and this section does.
 
+`Tasks` stands beside the plan of the open lesson: the pack's own words of each can-do and check task that a part not yet
+finished names, once each. The plan carries bare ids, and an answer is judged by what the task asks. The words are those
+of the pack the process holds, so no read is added.
+
 **What is not here, because no record holds it**: the time the learner agreed to give the words a day, so a number of
 words has no norm beside it (`_load` is where minutes go once it is recorded); a call that was sent and waits for its
 review, so the last one is called the last reviewed. A skill's last day before the evidence window is not read: the
@@ -31,18 +35,19 @@ Public interface:
     WORKED                                                  the kinds of evidence among them
     last_call(facts, evidence) -> Optional[EvidenceRecord]  the newest evidence of the call reviewed last
     words, forms, kinds_of_work, homework, lesson(facts) -> str       a section's text, "" for none
+    Tasks(things)(facts) -> str                                       the same
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import cut_at_word, signal_value
-from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, SittingLine,
-                             ValueRecord)
+from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
+                              SittingLine, ValueRecord)
 from .lesson_ops import homework_set
-from .lesson_rule import LESSON_THINGS, is_word, item_labels
+from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
 from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
@@ -71,6 +76,7 @@ READS: Final[Tuple[PageRead, ...]] = (
                                                              plan_keys=_labels_of_plan),
     *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in WORKED))
 
+TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
 _HOMEWORK_CAP: Final[int] = 200             # of the homework's, in an open lesson
 # What came of it, where the stored word alone would not say it: "not, recorded on" reads as not recorded.
@@ -282,3 +288,24 @@ def lesson(facts: Facts) -> str:
     return "\n".join(p for p in (
         _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
         _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), touched), page=WORDS_PAGE)) if p)
+
+
+@dataclass(frozen=True)
+class Tasks:
+    """What the tasks of the open lesson's parts ask for (module docstring), with what the packs know. A class, so that
+    two descriptors built from one package are equal."""
+
+    things: CourseThings
+
+    def __call__(self, facts: Facts) -> str:
+        held = facts.standing.open_sitting if facts.standing is not None else None
+        if held is None or held.plan is None:
+            return ""
+        done = {p.id for p in held.state.parts if p.stands is PartStands.FINISHED} if held.state is not None else set()
+        asked = self.things.tasks(facts)
+        parts: Dict[str, str] = {}                          # each id with the first open part that names it
+        for part in held.plan.parts_now:
+            for thing in part.ids if part.id not in done else ():
+                parts.setdefault(thing, part.id)
+        return _block("WHAT THE TASKS OF ITS PARTS ASK FOR", (), *(
+            f"{thing} ({part}): {signal_value(asked[thing], TASK_CAP)}" for thing, part in parts.items() if thing in asked))

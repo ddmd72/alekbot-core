@@ -3,7 +3,8 @@
 The declaration is built from the type's descriptor alone, so it is the same on every run of a generation (hook 2):
 `step` and `records` are required; an item's `fields` object lists every typed field the type's attributes, the
 kernel's and its evidence kinds declare, by name, each typed as its kind when every owner of the name agrees, else as
-a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason.
+a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason. A
+field whose owners all take the same words says them.
 An outline's line names the fields the texts and the code read a unit by, and the type's line fields, a text one with
 its greatest length. Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
 
@@ -22,6 +23,7 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
 from ...domain.coaching.names import PACK_VERSION, PROJECT_CLOSED, PlanKind
 from ...domain.coaching.write_call import WriteAnswer
+from ...domain.coaching.write_rules import registered_sets
 from ...domain.llm import ToolCall
 from ...utils.logger import logger
 from ..delegation_engine import LocalToolHandler, ToolResult
@@ -32,6 +34,7 @@ _STRING = {"type": "string"}
 # Declared to the model alone: a line keeps any other field as given (`write_ops`), and no value of these is refused.
 _LINE_NAMES = (("what", FieldKind.TEXT), ("lineage", FieldKind.TEXT), ("kind", FieldKind.TEXT),
                ("size", FieldKind.NUMBER), ("success", FieldKind.TEXT))
+_WORDS_SAID = 8                 # of a field's words; more of them stand where the step's text or a refusal gives them
 _STRINGS = {"type": "array", "items": {"type": "string"}}
 
 
@@ -42,11 +45,18 @@ def _schema(kinds: Iterable[FieldKind]) -> Dict[str, Any]:
 
 def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
     """Every typed field name the type may write, with the kinds its owners give it."""
-    owners: Dict[str, List[FieldKind]] = {}
+    owners: Dict[str, List[FieldSpec]] = {}
+    registered = registered_sets(descriptor)
 
     def add(specs: Iterable[FieldSpec]) -> None:
         for spec in specs:
-            owners.setdefault(spec.name, []).append(spec.kind)
+            owners.setdefault(spec.name, []).append(spec)
+
+    def shape(specs: List[FieldSpec]) -> Dict[str, Any]:
+        words = {tuple(registered.get(s.values_from, ()) if s.values_from else s.values) for s in specs}
+        only = next(iter(words)) if len(words) == 1 else ()
+        said = {"description": texts.one_of([str(w) for w in only])} if 0 < len(only) <= _WORDS_SAID else {}
+        return {**_schema(s.kind for s in specs), **said}
 
     for attribute in descriptor.attributes:
         if attribute.key == PROJECT_CLOSED:         # code's alone, and no other attribute has its fields
@@ -56,7 +66,7 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
             add(specs)
     for kind in descriptor.vocabulary.evidence_kinds:
         add(spec for spec in kind.fields if spec.name != PACK_VERSION)      # code's, and the coach's own is refused
-    return {name: _schema(kinds) for name, kinds in sorted(owners.items())}
+    return {name: shape(specs) for name, specs in sorted(owners.items())}
 
 
 def _line_field(spec: FieldSpec) -> Dict[str, Any]:

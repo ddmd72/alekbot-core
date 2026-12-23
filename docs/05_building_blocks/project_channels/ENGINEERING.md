@@ -130,7 +130,7 @@ subcollection (§ 14).
 
 **The turn note** (`Project.turn_note`, `src/domain/turn_note.py`; alek-ops `designs/learning_state_layer.md` §3.5,
 widened to every project). The latest note on the bot's own reply
-(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS`, with
+(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS` between words, with
 `run_started_at` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
 reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
@@ -1506,7 +1506,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
   the block or topic it shares, else `# Phrases · <day>`), then per phrase its `word` on one line and its `meaning`
   under it, a blank line after each; a topic's sheet opens each block's group with `## <block name>`. A dropped word is
-  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson), `block`, `topic`, `ids`.
+  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson; in a course the latest
+  one has also what the day's lessons hold with no block), `block`, `topic`, `ids`.
   The sheet leaves as a `rich_content` file delivery item (`sheet_delivery_item`: `filename`, `title`, `content`)
   carried on the tool result (`WorkspaceResult.delivery_items` → `ToolResult.delivery_items`), which the delegation
   engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media

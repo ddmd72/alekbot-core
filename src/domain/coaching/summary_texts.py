@@ -139,13 +139,17 @@ def sitting_state_header(word: str, at: str, missed: str, unread: Sequence[str])
     return f"{title}, as you said it at {at}{left}"
 
 
+# Each mark with its `finished`: listed after one, they read as words that stand by themselves.
+_STATES_READ: Final[str] = "not reached; in work; finished alone; finished with_help; finished not_done"
+
+
 def sitting_state_due(numbers: Sequence[str], unread: bool) -> str:
     """The last line under it: the key and the parts due; `unread`, the last value did not read, or not whole: then the
     words that do."""
     gapless = [f"p{n}" for n in range(int(numbers[0][1:]), int(numbers[0][1:]) + len(numbers))] == list(numbers)
     due = f"{numbers[0]} to {numbers[-1]}" if gapless and len(numbers) > 2 else ", ".join(numbers)
     return (f"`sitting_state` in your answer: {due}, {'each ' if len(numbers) > 1 else ''}as it stands after this reply"
-            f"{'. The words that read: not reached; in work; finished alone, with_help or not_done' if unread else ''}")
+            f"{f'. The words that read: {_STATES_READ}' if unread else ''}")
 
 
 OPEN_POINTS_NOTE: Final[str] = "planned and not reached: a hint for the next plan, not a debt, and not for the client"
@@ -271,6 +275,10 @@ def progress_done(name: str, value: str) -> str:
 
 def progress_not_shown(name: str) -> str:
     return f"- {name}: not shown"
+
+
+def progress_none_yet(name: str) -> str:
+    return f"- {name}: none yet"
 
 
 def progress_open(name: str, gathered: str) -> str:

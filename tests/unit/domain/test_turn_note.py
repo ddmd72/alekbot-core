@@ -112,3 +112,19 @@ def test_a_part_over_the_cap_is_cut_to_it_never_refused():
     after = note_after_reply(None, NOTE.model_copy(update={"next_step": long_part}), T0)
     assert after is not None and after.next_step == "a" * NOTE_PART_MAX_CHARS
     assert after.reply_purpose == NOTE.reply_purpose
+
+
+def test_a_part_over_the_cap_ends_with_a_whole_word_and_a_shorter_one_stays_as_written():
+    words = "practice " * 60                             # the 400th character falls inside a word
+    assert words[NOTE_PART_MAX_CHARS - 1:NOTE_PART_MAX_CHARS + 1].isalpha()
+    after = note_after_reply(None, NOTE.model_copy(update={"next_step": words, "reply_purpose": "two\n  lines "}), T0)
+    assert after is not None and set(after.next_step.split()) == {"practice"}
+    assert NOTE_PART_MAX_CHARS - len(" practice") <= len(after.next_step) <= NOTE_PART_MAX_CHARS
+    assert after.reply_purpose == "two\n  lines "
+
+
+def test_every_part_says_how_long_it_may_be_and_that_much_is_kept():
+    assert all("Up to 50 words" in NOTE_DESCRIPTIONS[key] for key in NOTE_KEYS)
+    fifty = " ".join(["lengthy"] * 50)
+    after = note_after_reply(None, NOTE.model_copy(update={"next_step": fifty}), T0)
+    assert after is not None and after.next_step == fifty

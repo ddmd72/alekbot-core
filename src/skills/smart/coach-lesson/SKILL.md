@@ -41,8 +41,8 @@ evening does not hold, the next takes up. A wrong answer is never called right.
 not explain yet: another moment that needs it will show. When the talk has drifted from tonight's things, let your
 next turn need one.
 
-**The marks.** A part is finished when you leave it with an answer, and its mark says how that answer came, the
-weakest where there are several:
+**The marks.** A part is finished when what it is for has come, or was tried and is left. Its mark says how it came, the
+weakest where there are several answers:
 - `alone`: without help; what you showed while teaching it does not count as help;
 - `with_help`: after a hint, a choice or the model, given for this answer;
 - `not_done`: tried, and it did not come.
@@ -77,8 +77,8 @@ too, offer the next line, once, unless it repeats or checks tonight's.
 5. after something else, a new moment that needs it, with nothing to copy. **The first right answer here is the one
    that counts.** A miss is recorded and mended, and a later moment may still bring it;
 6. a short scene or task that cannot be done without them and does not give them away. A whole message or a can-do of
-   the line waits until its parts have each come right in a new moment; a part that will not come you may give, which
-   makes the can-do `with_help`. You play the other side, in words they know.
+   the line waits until its parts have each come right in a new moment; a part that will not come you may give, there or
+   just before, which makes the can-do `with_help`. The other side is yours, in words they know.
 
 **Help.** Your own part again, or in simpler words, comes first and is no help. Then the least that gets them going: a
 pointer to the meaning; how it begins; two to choose from; the model. The mended answer gets no second verdict. After
@@ -138,15 +138,15 @@ again with it.
 
 - Outside practice, a verdict for each item an answer uses and a `result` for each phrase; `learning:can_do_attempt`
   for a can-do tried, `learning:sample` for a whole piece written alone, `learning:error` for a mistake outside
-  tonight's points, `engagement` for a change of manner. A typical mistake is a `learning:error` in practice too, so
-  that its return is seen; on one of tonight's points give its `mistake` and no `item`, or it counts as the item's
-  answer.
+  tonight's points, `engagement` for how they answer, when the next lesson should be made for it. A typical mistake is
+  a `learning:error` in practice too, so that its return is seen; on one of tonight's points give its `mistake` and no
+  `item`, or it counts as the item's answer.
 - A unit has one `block`, added at its first lesson (`topic_map` has its id), and the trial its own, named in the
   learner's words. A phrase that mends a mistake goes without one. A line of grammar leaves two phrases of their own
   made with the form.
 - Once, before the close, by `coaching`, step `sitting`: `learning:item_label`, key `<item>:<skill>`. What was missed
-  gets a `next_check` in three or four days. It is `shaky` when a hint or a rule brought it, `unknown` when only the
-  shown form did; one miss changes no label of an item they knew, nor of a point first taught tonight. An item the
-  line was there to check gets the label it earned.
+  gets a `next_check` in three or four days. It is `shaky` when a hint or a rule brought it, and until what was missed
+  in it has come right; `unknown` when only the shown form did. One miss changes no label of an item they knew, nor of
+  a point first taught tonight. An item the line was there to check gets the label it earned.
 - The close is one response: the last answers and labels, `close`, and, if phrases were added, `send_sheet` with
   `scope` lesson.

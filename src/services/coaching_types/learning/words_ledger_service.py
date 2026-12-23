@@ -9,8 +9,8 @@ the project is in its last stage (`project_mode`); `topic_map` the topics with e
 words; `send_sheet` the phrase sheet as a delivery item, on the owner's chat turn only. None of the three writes.
 
 In a project whose course the run is bound to, the lesson's desk (`lesson_desk.py`, one per run, handed in with the
-call) takes the op `lesson`, and is told of a phrase added for a lesson and of a lesson's sheet, once each is done: what
-it says joins the answer, and its failure costs neither. Without it both behave as before, and the op is refused.
+call) takes the op `lesson`, and is told of a word added in a lesson's run and of a lesson's sheet, once each is done:
+what it says joins the answer, and its failure costs neither; it says which words the day's lessons hold for that sheet. Without it both behave as before, and the op is refused.
 In a project whose type is a registered coaching type the plan of a lesson says how many new phrases it brings, so the
 caller lifts the cap of three a block a day (`capped`), which every other Learning project keeps.
 
@@ -168,10 +168,11 @@ class WordsLedgerService:
                 continue
             log.gen, log.nbytes = str(entry.generation), len(data)
             message = outcome.message
-            if (desk is not None and op == OP_ADD and blocks_text is not None
+            if (desk is not None and op == OP_ADD and ledger.role is RegistryRole.WORDS
                     and word_origin_for(call.origin) == ORIGIN_LESSON):
                 added = next(p for p in read_sheet_phrases(ledger, outcome.text) if p.record_id == outcome.record_id)
-                message = " ".join(filter(None, (message, await desk.phrase_added(added.record_id, _shown(added)))))
+                said = await desk.phrase_added(added.record_id, _shown(added), of_block=blocks_text is not None)
+                message = " ".join(filter(None, (message, said)))
             return WorkspaceResult(text=message, generations={path: entry.generation})
         raise WorkspaceConflict(path)  # unreachable: the second attempt returns or raises
 
@@ -242,7 +243,8 @@ class WordsLedgerService:
         log.path = project_file_path(slug, words.path)
         words_text, _ = await self._registry_text(call.user_id, log.path)
         blocks_text = (await self._registry_text(call.user_id, project_file_path(slug, blocks.path)))[0] if blocks else ""
-        text, sheet = send_sheet_result(words, words_text, blocks, blocks_text, args, today)
+        held = await desk.words_held() if desk is not None else ()
+        text, sheet = send_sheet_result(words, words_text, blocks, blocks_text, args, today, held)
         if sheet is None:
             # Nothing to send is an answer, not a refusal: a refused item of records is sent again, and would be empty
             # again.
