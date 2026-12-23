@@ -60,11 +60,11 @@ from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS,
                                    Attribute, FieldKind, FieldSpec, KeyKind, MergeRule, field_problems)
 from .id_list import IDS_NAMED, closest, id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
-from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
+from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, PROJECT_CLOSED, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT, GoalOutcome)
 from .projection import ProjectionDoc
 
-CODE_WRITTEN: Tuple[str, ...] = (UNIT, PLAN_CHECK_ATTR)
+CODE_WRITTEN: Tuple[str, ...] = (UNIT, PLAN_CHECK_ATTR, PROJECT_CLOSED)
 IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
 CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt"),
                                               PROGRAMME_PLAN: ("version",)}

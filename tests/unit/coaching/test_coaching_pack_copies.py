@@ -244,7 +244,7 @@ async def test_the_same_observation_in_one_turn_is_one_record_though_a_copy_came
 # ----------------------------------------------------------------------------- what it costs, and the read
 
 
-@pytest.mark.parametrize("points, start, plan, evidence", [((), 4, 67, 4), (BOTH, 6, 70, 5)])
+@pytest.mark.parametrize("points, start, plan, evidence", [((), 4, 68, 4), (BOTH, 6, 71, 5)])
 async def test_the_documents_each_write_reads(kit_db, points, start, plan, evidence):
     """What a copy adds to the write's own reads: at the start the copies' counter and each other attribute `select`
     reads (one here), at a plan the counter and every one of them (two). Evidence with a version reads the frame and the
