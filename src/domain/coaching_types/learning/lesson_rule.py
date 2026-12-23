@@ -97,7 +97,7 @@ LESSON_THINGS: Final[NamedThings] = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
     answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),
              Answer(TASK_STEP, "help", _MANAGED), Answer(CHECK_TASK), Answer(ERROR, right=())),
-    pages=(ITEMS_FOLDER, CAN_DOS_PAGE), own_ledger=is_word,
+    pages=(ITEMS_FOLDER, CAN_DOS_PAGE), own_ledger=is_word, other_names=("mistake",),
     open_points=OpenPoints(checks=ITEM_LABEL, check_keys=item_labels))
 
 

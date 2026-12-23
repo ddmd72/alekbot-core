@@ -11,7 +11,7 @@ instruction, and names the page that holds more.
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
 | `kinds_of_work` | the last day each skill was worked at, those of `ASKED_SKILLS` left out for long, and the last call |
-| `homework` | what came of the homework set last, or that nothing is recorded of it yet |
+| `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -38,9 +38,10 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ...code_signal import signal_value
+from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, SittingLine,
                              ValueRecord)
+from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
@@ -71,6 +72,9 @@ READS: Final[Tuple[PageRead, ...]] = (
     *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in WORKED))
 
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
+_HOMEWORK_CAP: Final[int] = 200             # of the homework's, in an open lesson
+# What came of it, where the stored word alone would not say it: "not, recorded on" reads as not recorded.
+_CAME: Final[Mapping[str, str]] = {"not": "not done", "": "how it went was not said"}
 _DUE_NAMED, _FAILING_NAMED, _CHECKS_NAMED = 10, 5, 8
 _PAGE: Final[str] = " → client/"
 _NOT_READ: Final[str] = "not computed"
@@ -218,15 +222,21 @@ def kinds_of_work(facts: Facts) -> str:
 
 def homework(facts: Facts) -> str:
     """The evidence of a homework names the lesson that set it. The facts hold the newest alone: when that one is of
-    another lesson and given since, what is recorded of this one is not known, and nothing is said."""
-    asked = next((s for s in last_lessons(facts) if str(s.record.get("homework") or "").strip()), None)
+    another lesson and written after this one closed, what is recorded of this one is not known, and nothing is said; the
+    answer to the last homework in the lesson that sets the next is the common case, and hides nothing. In an open lesson
+    it stands until something is recorded of it."""
+    asked = next((s for s in last_lessons(facts) if homework_set(s.record)), None)
     if asked is None:
         return ""
     done, title = facts.latest_evidence.get(HOMEWORK_DONE), f"set on {_day(asked.performed_on)}"
+    in_lesson = facts.standing is not None and facts.standing.open_sitting is not None
     if done is not None and asked.envelope.id in done.about:
-        return _block("HOMEWORK", [f"{title}: {done.fields.get('outcome')}, recorded on {_day(done.envelope.on)}"])
-    since = done is not None and done.envelope.on >= asked.performed_on
-    return "" if since else _block("HOMEWORK", [f"{title}: nothing recorded of it yet"])
+        outcome = str(done.fields.get("outcome") or "")
+        return "" if in_lesson else _block("HOMEWORK", [
+            f"{title}: {_CAME.get(outcome, outcome)}, recorded on {_day(done.envelope.on)}"])
+    since = done is not None and done.envelope.at > (asked.closed_at or asked.envelope.at)
+    words = f", {signal_value(cut_at_word(homework_set(asked.record), _HOMEWORK_CAP), _HOMEWORK_CAP)}" if in_lesson else ""
+    return "" if since else _block("HOMEWORK", [f"{title}{words}: nothing recorded of it yet"])
 
 
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:

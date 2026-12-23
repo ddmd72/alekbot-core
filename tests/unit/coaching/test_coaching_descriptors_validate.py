@@ -179,6 +179,7 @@ def _naming(**fields):
     ({"answers": (Answer("toy:drill", "side", ("up",)),)},
      "box toy:session: named: 'side' of 'toy:drill' does not take up"),
     ({"evidence_fields": ("side", "arm")}, "box toy:session: named: 'arm' is no field of an evidence kind that answers"),
+    ({"other_names": ("leg",)}, "box toy:session: named: 'leg' is no field of an evidence kind that answers"),
     ({"answers": (Answer("toy:hop"),)}, "state: reads: undeclared evidence kind 'toy:hop'"),
 ])
 def test_startup_refuses_named_things_the_type_does_not_declare(fields, problem):

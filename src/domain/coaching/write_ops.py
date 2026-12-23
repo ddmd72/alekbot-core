@@ -625,6 +625,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         if isinstance(found, str):
             return found
         span, words = (found.start, found.end), found.text
+    box = ctx.descriptor.sitting_box
+    unnamed = texts.of_nothing(box.named.unnamed(kind, values) if box is not None else ())
     about = _refs(ctx, args.get("about"))
     remark = str(args.get("note") or "").strip()
     note = cut(remark, MAX_EVIDENCE_NOTE)
@@ -642,7 +644,7 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
                                 source=source_record, asked_text=asked,
                                 answer_text=cut(words, MAX_QUOTED_TEXT), about=about, note=note)
         said = (texts.written_as(kind_id, rid) + texts.client_words_cut(len(words), MAX_QUOTED_TEXT)
-                + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE))
+                + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE) + unnamed)
         return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
     names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))

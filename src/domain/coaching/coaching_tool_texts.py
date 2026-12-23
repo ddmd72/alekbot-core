@@ -160,6 +160,12 @@ def evidence_note_cut(evidence: str, sent: int, kept: int) -> str:
             if sent > kept else "")
 
 
+def of_nothing(fields: Sequence[str]) -> str:
+    """An answer or a miss that says in none of `fields` what it is of."""
+    return (f"; it names no {' and no '.join(fields)}, so nothing the course teaches is judged by it; only if the course has "
+            "an id for what it is of, send it again with that id") if fields else ""
+
+
 def client_words_cut(sent: int, kept: int) -> str:
     return (f"{_kept_of(_CLIENT_WORDS, sent, kept)}: if the part that matters comes after "
             f"them, observe it again with a quote of that part alone" if sent > kept else "")

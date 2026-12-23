@@ -358,6 +358,10 @@ held the line, and the evidence back to the first of them that counts, all withi
 itself (`SittingRule.by_line` None) is not under this: it counts within the line's own
 version and by the earlier records, so the strands may show as answered what its close asks for. No type has one today.
 
+*An answer that names nothing* (`NamedThings.unnamed`: of a kind that answers, with none of `evidence_fields` nor
+`other_names` filled) is written as any other and counts toward nothing; `observe` says so in its answer, with the fields
+that could have named it. Code does not guess the thing.
+
 *What a type answers in a ledger of its own* (`NamedThings.own_ledger`, a predicate over an id): a sitting's plan may work
 on such an id when the type vouches for it (`known`), but its answer is never evidence. The strands ask for none, call
 none of them unanswered and do not accuse a finished part that names nothing else; the type's section says how it went.

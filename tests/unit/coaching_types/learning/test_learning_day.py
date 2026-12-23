@@ -189,6 +189,14 @@ async def test_what_is_recorded_of_an_earlier_homework_is_not_said_of_the_last(c
     assert "HOMEWORK" not in (await course.day(WEDNESDAY + timedelta(days=1))).note
 
 
+async def test_homework_answered_in_the_lesson_that_sets_the_next_does_not_hide_the_next(course):
+    course.clock.now += timedelta(hours=12)                                         # Tuesday, before the message
+    turn = await course.turn()
+    await course.wrote(turn.lesson("open", evidence=[{"kind": "homework_done", "fields": {"outcome": "done"}}]))
+    await course.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy second homework"))
+    assert "HOMEWORK · set on Tue 2027-03-09: nothing recorded of it yet" in (await course.day(WEDNESDAY)).note
+
+
 async def test_what_was_left_of_the_last_lesson_and_its_homework_stand_beside_the_next_line(course):
     note = (await course.day(TUESDAY)).note
     assert "next line of the unit plan in force: u1:l1" in note and "right: G01 · no answer yet: G02, G03" in note

@@ -21,7 +21,8 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
 item of a list; `NamedThings` says which fields hold them, what answers one and which page explains one. From this one
 declaration the kernel says of a line what was answered and what still lacks an answer (`strands.py`), closes a sitting
 of it (`line_rule.py`), and tells the coach where an id is looked up, under a message (`pages`) and beside the unit's
-plan in the project block (`where`). Nothing is asked of a type that declares none.
+plan in the project block (`where`). An answer that names nothing is kept and counts toward nothing, so the answer to its
+write says so (`unnamed`); code does not guess what it was of. Nothing is asked of a type that declares none.
 
 **What a type answers in a ledger of its own** (`NamedThings.own_ledger`): a part of a sitting's plan may name an id the
 type vouched for (`sitting_interface.py`, `known`) whose answers are never evidence, since the type keeps them in its own
@@ -68,7 +69,7 @@ from typing import Any, Callable, Final, FrozenSet, Mapping, Optional, Tuple, Un
 
 from ..day_plan import DayPlan
 from ..facts import Facts
-from .vocabulary import FieldSpec
+from .vocabulary import EvidenceKind, FieldSpec
 from ..names import Flag, Outcome
 from ..records import SittingLine, SittingRecord
 from ..sitting_plan import Planned
@@ -198,7 +199,8 @@ class NamedThings:
     is looked up in. `addresses`, for a type whose ids are of several sorts, says in words which page holds which, by
     what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all.
     `open_points`: what was planned and not reached is kept in sight, as it declares. `own_ledger`: whether an id is
-    answered in the type's own ledger, never by evidence."""
+    answered in the type's own ledger, never by evidence. `other_names`: the fields of the evidence that name something
+    followed by its own id though no line names it, so evidence that fills one of them does say what it is of."""
 
     line_fields: Tuple[str, ...] = ()
     evidence_fields: Tuple[str, ...] = ()
@@ -207,6 +209,7 @@ class NamedThings:
     addresses: Optional[Callable[[Facts], str]] = None
     open_points: Optional[OpenPoints] = None
     own_ledger: Optional[Callable[[str], bool]] = None
+    other_names: Tuple[str, ...] = ()
 
     def ids(self, fields: Mapping[str, Any]) -> Tuple[str, ...]:
         """The things a line, or a sitting's record, names, each once."""
@@ -219,6 +222,13 @@ class NamedThings:
     def answered(self, kind: str, evidence: Mapping[str, Any]) -> Tuple[str, ...]:
         """The things a piece of evidence of `kind` answers: those it names, when its kind is one that answers."""
         return self.told(evidence) if any(a.kind == kind for a in self.answers) else ()
+
+    def unnamed(self, kind: EvidenceKind, evidence: Mapping[str, Any]) -> Tuple[str, ...]:
+        """The fields in which a piece of evidence of `kind` could say what it is of, when it says so in none of them;
+        nothing for one that does, and for a kind that answers nothing."""
+        names = tuple(f.name for f in kind.fields if f.name in (*self.evidence_fields, *self.other_names))
+        said = not any(a.kind == kind.id for a in self.answers) or any(evidence.get(name) for name in names)
+        return () if said else names
 
     def here(self, view: SittingView) -> FrozenSet[str]:
         """The things answered in the view's own sitting."""
