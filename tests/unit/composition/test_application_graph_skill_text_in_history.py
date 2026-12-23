@@ -1,5 +1,5 @@
 """How often a conversation's later requests hold the text of a skill the model loaded (AGENT_SKILLS_RFC §7,
-PROJECT_CHANNELS_RFC §5.2), over the graph `main()` builds: the real chat handler, Smart, stores, project commands and
+PROJECT_CHANNELS_RFC §5.2) or a web specialist's report, over the graph `main()` builds: the real chat handler, Smart, stores, project commands and
 fold task; only the model's answers are scripted, at the LLM adapters' call.
 
 The harness is the reason for the file: what a later request holds is decided by Smart (the turn's tool activity), the
@@ -146,3 +146,57 @@ async def test_an_ordinary_chat_holds_it_once_in_the_answers_full_text_until_the
     assert [chat.copies(r) for r in seen] == [1, 1, 1, 0]
     assert any(skill_stub(SKILL) in (p.text or "") for m in seen[-1].messages for p in m.parts)
     assert chat.body in _told(reloaded)
+
+
+REPORT = "Felt laid in two layers keeps a shed roof dry."
+
+
+def _search() -> LLMResponse:
+    return tools(("delegate_to_specialist", {"intent": "search_web", "query": 'shed roof "felt" layers'}))
+
+
+def _web_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The web specialist's grounded call finds `REPORT`; every other call goes on to the script. The maps specialist,
+    which runs beside each web search, has no tools here (its adapter would open a connection)."""
+    from src.adapters.claude_adapter import ClaudeAdapter
+    from src.adapters.gemini_adapter import GeminiAdapter
+    from src.adapters.grok_adapter import GrokAdapter
+    from src.adapters.openai_adapter import OpenAIAdapter
+    for adapter in (ClaudeAdapter, GeminiAdapter, OpenAIAdapter, GrokAdapter):
+        async def answer(self: Any, request: LLMRequest, scripted: Any = adapter.generate_content) -> LLMResponse:
+            return text(REPORT) if request.use_grounding else await scripted(self, request)
+        monkeypatch.setattr(adapter, "generate_content", answer)
+
+    async def no_tools(self: Any) -> List[Any]:
+        return []
+    monkeypatch.setattr("src.adapters.mcp.mcp_maps_adapter.MCPMapsAdapter.get_tool_declarations", no_tools)
+
+
+def _reports(request: LLMRequest) -> int:
+    return sum((p.text or "").count(REPORT) for m in request.messages for p in m.parts)
+
+
+@pytest.mark.slow
+async def test_a_project_conversation_holds_a_web_report_once_through_later_turns_and_a_fold(chat: _Chat, monkeypatch):
+    _web_answers(monkeypatch)
+    await chat.seed_prompts("websearch")
+    await chat.open_project()
+    _, answered = await chat.say("How is a shed roof kept dry?", _search())
+    assert REPORT in _told(answered)
+
+    [second] = await chat.say("And who checks the roof?")
+    folding = await chat.fold(keep=[1])
+    [kept] = await chat.say("Good morning")
+
+    assert [_reports(r) for r in (second, folding, kept)] == [1, 1, 1]
+
+
+@pytest.mark.slow
+async def test_an_ordinary_chat_holds_a_web_report_once_in_the_answers_full_text(chat: _Chat, monkeypatch):
+    _web_answers(monkeypatch)
+    await chat.seed_prompts("smart", "router", "websearch")
+    await chat.say("How is a shed roof kept dry?", _search())
+
+    seen = [(await chat.say("And who checks the roof?"))[0] for _ in range(4)]      # three exchanges are sent in full
+
+    assert [_reports(r) for r in seen] == [1, 1, 1, 0]
