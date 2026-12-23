@@ -103,9 +103,14 @@ desk per run; its docstring is the table of every action in every state of the e
   plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
   same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
   nothing of it: it hands it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan
-  came, and what the packs teach).
+  came, and what the packs teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is
+  kept also when the close is refused, and the answer says both.
 - **An answer does not repeat the summary**: the plan, what is answered and what is not, and the days a line was begun on
   stand in the next turn's summary. Only a close names what is missing, since that is why the line stays.
+- **A line one of whose things nobody reached is left by `next_line`** at a close, naming the line that follows too; what was
+  not reached stands among the open points. `leave_out` changes the lesson's plan alone.
+- **An error may name the typical mistake it is a case of** (`mistake`, an id of the pack's `XL` records), so that one that
+  returns can be followed. The kernel's write holds it to the ids the descriptor hands in (`CourseThings.mistakes`).
 - **No cap on new phrases in a course**: the plan decides. The refusal of a fourth phrase of a block a day and the field
   `asked_for_more` hold in a project without a course (`learner_record_write.py`, `capped`).
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
