@@ -1,0 +1,341 @@
+"""What the coach means to do in a sitting, said when it opens one (COACHING_PLATFORM_RFC §5.3.2, §5.3.4). Pure.
+
+A line of the unit plan says what a sitting is about. How the coach means to go through it with this client, today, it
+decides at the opening, and without a record that decision lives in one reply. So an opening brings its plan, code keeps
+it on the sitting's record, and the summary shows it whole on every message while the sitting is open.
+
+**A plan** is `why` and one to eight parts, each a short name, a sentence and the ids it works on. Code numbers the parts
+p1, p2 and on, in the order sent. The coach may name the part to leave out first when time runs short, so that what the
+others build up to keeps its time: it is shown beside that part, and code never acts on it.
+
+**The kernel's tool opens nothing.** `plan_schema` is the piece a type's opener puts into its own tool, as one parameter,
+and hands on as it came: beside an opening it is the plan (`SittingInterface.open`), beside a later call while the
+sitting is open it changes the plan (`SittingInterface.change_plan`).
+
+| The piece comes | What it does |
+|---|---|
+| with an opening | it is the plan; an opening with none, or with one that does not hold, is refused with what to send |
+| with an opening while the sitting is open | nothing: the opening is a repeated one, and the plan stays |
+| with a later call, the sitting has a plan | `parts` are added under the next numbers, the parts `leave_out` names are left out, `why` is the reason |
+| the same change again in its turn, or one sent by a later attempt of a turn that wrote the plan or changed it already | nothing |
+| with a later call, the sitting has none (code opened it) | it becomes the sitting's plan |
+
+**The plan as first written stays.** A change stands under it with its reason; one part at least and eight at most stand
+after it. A closed sitting keeps its plan and takes no change. The whole is bounded, since the summary never cuts it
+(`PLAN_MAX`, with its changes `CHANGED_MAX`).
+
+**An id** is one the records know: what a line of the unit plan names in any of its versions, what every line that names
+nothing works on, an entry of the client's goals, situations or events, a thing the plan has already; and what the type
+vouches for, since a type's own ledgers are not the kernel's to read (`known`). A part may work on nothing that has an id.
+
+**What the plan touches** (`SittingPlan.touches`) is the ids of the parts that stand: a type's section shows by it only
+what the sitting is about (`Standing.touched`, `PageRead.plan_keys`).
+
+**Which box** keeps a plan is the type's declaration (`Planned`, on the box that makes sittings), with its own word for a
+sitting, and the origins whose sittings are opened by code, with no coach there to plan. One reported afterwards, a day's
+or a call's, is told whole at once and has none either.
+
+This module holds the shapes and the checks of one concept, waiving the one-public-class rule (RFC §4.1).
+
+Public interface:
+    MAX_PARTS, NAME_MAX, TEXT_MAX, WHY_MAX, PLAN_MAX, CHANGED_MAX
+    Planned(word, unplanned)                                a box's declaration
+    PlanPart, PlanChange, SittingPlan                       the stored shapes; SittingPlan.parts_now, .touches
+    plan_schema(word) -> dict                               the piece of a type's own tool
+    first_plan(raw, known, at, turn, word) -> SittingPlan | str
+    changed_plan(plan, raw, known, at, turn, word) -> SittingPlan | str
+    plan_problem(old, new, open_now) -> Optional[str]       why a stored plan may not become another
+    plan_words(plan, say) -> its lines, for the summary and the sitting's page
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Callable, Collection, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
+
+from .envelope import TurnRef
+
+MAX_PARTS: Final[int] = 8
+NAME_MAX, TEXT_MAX, WHY_MAX = 60, 240, 300          # characters: the plan stands whole under every message
+# The whole of it, in characters: what an opening may bring, and what it may grow to with its changes. The summary shows
+# it uncut, and the rest of the summary needs its room too (`summary.SUMMARY_MAX`).
+PLAN_MAX, CHANGED_MAX = 3000, 3600
+_IDS_NAMED: Final[int] = 30                         # of the ids known, in a refusal
+WHY, PARTS, NAME, TEXT, IDS = "why", "parts", "name", "text", "ids"
+LEAVE_OUT_FIRST, LEAVE_OUT = "leave_out_first", "leave_out"
+
+
+@dataclass(frozen=True)
+class Planned:
+    """A box's sittings are opened with a plan. `word`: what the type calls a sitting, in its texts for the coach;
+    `unplanned`: the box's origins whose sittings code opens."""
+
+    word: str
+    unplanned: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PlanPart:
+    id: str                                         # p1, p2: code's
+    name: str
+    text: str
+    ids: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PlanChange:
+    at: datetime
+    why: str
+    added: Tuple[PlanPart, ...] = ()
+    left_out: Tuple[str, ...] = ()
+    turn: Optional[TurnRef] = None
+
+
+@dataclass(frozen=True)
+class SittingPlan:
+    """`parts` as first written, `changes` in the order made; `leave_out_first` is a part's number, "" for none."""
+
+    at: datetime
+    why: str
+    parts: Tuple[PlanPart, ...]
+    leave_out_first: str = ""
+    changes: Tuple[PlanChange, ...] = ()
+    turn: Optional[TurnRef] = None
+
+    @property
+    def parts_ever(self) -> Tuple[PlanPart, ...]:
+        return (*self.parts, *(p for c in self.changes for p in c.added))
+
+    @property
+    def parts_now(self) -> Tuple[PlanPart, ...]:
+        """The parts that stand: the first ones and those added, without those left out."""
+        gone = {number for c in self.changes for number in c.left_out}
+        return tuple(p for p in self.parts_ever if p.id not in gone)
+
+    @property
+    def touches(self) -> Tuple[str, ...]:
+        return tuple(dict.fromkeys(i for p in self.parts_now for i in p.ids))
+
+
+# ----------------------------------------------------------------------------- the piece of a type's own tool
+
+
+def plan_schema(word: str) -> Dict[str, Any]:
+    """One parameter of the type's own tool; `word` is the type's for a sitting (`Planned.word`)."""
+    def text(description: str) -> Dict[str, Any]:
+        return {"type": "string", "description": description}
+
+    part = {
+        NAME: text(f"What you will call the part from here on: a few words, up to {NAME_MAX} characters."),
+        TEXT: text("What the client does in it, and by what you will see that it came off: one sentence, up to "
+                   f"{TEXT_MAX} characters."),
+        IDS: {"type": "array", "items": {"type": "string"}, "description": (
+            "What the part works on, by the ids the records know: the things the unit plan's lines name, an entry of "
+            "goals, situations or events. By them the summary brings what else the records hold about these things. "
+            "Leave it out when the part works on nothing that has an id.")},
+    }
+    return {
+        "type": "object",
+        "description": (
+            f"What you mean to do in the {word}. It is kept on the record and shown to you whole under every message "
+            f"while the {word} is open, so the later replies follow what you decided at its start and not what you "
+            f"remember of it. The call that opens the {word} brings it and is refused without it. With a later call "
+            f"while the {word} is open the same field changes the plan: parts are added, the ones leave_out names are "
+            "left out, and why is the reason. The plan as first written stays, with each change under it."),
+        "properties": {
+            WHY: text("With the opening, why this plan today; with a change, what brought it. A few words, up to "
+                      f"{WHY_MAX} characters."),
+            PARTS: {"type": "array", "description": (
+                f"The parts, one to {MAX_PARTS}; with a change, those to add. Code numbers them p1, p2 and on, in the "
+                "order sent. The order binds nobody: what the client brings can open any part."),
+                    "items": {"type": "object", "properties": part, "required": [NAME, TEXT]}},
+            LEAVE_OUT_FIRST: text(
+                "With the opening only: the number of the part to leave out first when time runs short, so that what "
+                "the parts build up to keeps its time. It is shown beside that part; whether to leave it out is yours "
+                "to decide."),
+            LEAVE_OUT: {"type": "array", "items": {"type": "string"},
+                        "description": "With a change only: the numbers of the parts now left out."},
+        },
+        "required": [WHY],
+    }
+
+
+# ----------------------------------------------------------------------------- what a call sent
+
+
+@dataclass(frozen=True)
+class _Sent:
+    """The piece as it came, its parts not numbered yet."""
+
+    why: str
+    parts: Tuple[PlanPart, ...]
+    first_out: str
+    left_out: Tuple[str, ...]
+
+
+def _line(value: Any) -> str:
+    return " ".join(str(value).split()) if value is not None else ""
+
+
+def _list(value: Any) -> Tuple[Any, ...]:
+    return tuple(value) if isinstance(value, (list, tuple)) else () if value in (None, "") else (value,)
+
+
+def _number(value: Any) -> str:
+    """A part's number, sent as p3 or as 3."""
+    said = _line(value).casefold()
+    return f"p{said}" if said.isdigit() else said
+
+
+def _too_long(what: str, said: str, most: int) -> List[str]:
+    return [f"{what} is {len(said)} characters long and holds {most}: say it shorter"] if len(said) > most else []
+
+
+def _too_much(what: str, plan: SittingPlan, most: int) -> List[str]:
+    long = sum(len(line) + 1 for line in plan_words(plan, str))
+    return [f"{what} would be {long} characters long and holds {most}: say it in fewer words, or name fewer ids"] \
+        if long > most else []
+
+
+def _sent(raw: Mapping[str, Any], known: Collection[str]) -> Tuple[_Sent, List[str]]:
+    """What the piece says, and what in it does not hold."""
+    why = _line(raw.get(WHY))
+    problems = _too_long(WHY, why, WHY_MAX) if why else [f"{WHY} is missing: say the reason in a few words"]
+    parts: List[PlanPart] = []
+    strange: List[str] = []
+    for place, given in enumerate(_list(raw.get(PARTS)), start=1):
+        if not isinstance(given, Mapping):
+            problems.append(f"part {place} is no object: send its {NAME}, {TEXT} and {IDS}")
+            continue
+        name, text = _line(given.get(NAME)), _line(given.get(TEXT))
+        ids = tuple(dict.fromkeys(i for i in map(_line, _list(given.get(IDS))) if i))
+        lacks = [field for field, said in ((NAME, name), (TEXT, text)) if not said]
+        if lacks:
+            problems.append(f"part {place} has no {' and no '.join(lacks)}: send a short name and one sentence")
+        problems += [*_too_long(f"the {NAME} of part {place}", name, NAME_MAX),
+                     *_too_long(f"the {TEXT} of part {place}", text, TEXT_MAX)]
+        strange += [f"{i} (part {place})" for i in ids if i not in known]
+        parts.append(PlanPart("", name, text, ids))
+    if strange:
+        some = ", ".join(list(dict.fromkeys(known))[:_IDS_NAMED])
+        problems.append(f"no record knows {', '.join(strange)}: name things by their ids"
+                        + (f", such as {some}" if some else "") + ", or leave the id out")
+    return _Sent(why, tuple(parts), _number(raw.get(LEAVE_OUT_FIRST)),
+                 tuple(dict.fromkeys(_number(n) for n in _list(raw.get(LEAVE_OUT))))), problems
+
+
+def _refused(word: str, problems: Iterable[str]) -> str:
+    return f"the plan of the {word} is not taken: {'; '.join(problems)}"
+
+
+def _missing(word: str) -> str:
+    return (f"the {word} has no plan yet, and it opens with one: send {WHY}, a few words, and {PARTS}, one to "
+            f"{MAX_PARTS}, each with a {NAME}, a sentence ({TEXT}) and the {IDS} it works on")
+
+
+def _numbered(parts: Iterable[PlanPart], after: int = 0) -> Tuple[PlanPart, ...]:
+    return tuple(replace(p, id=f"p{n}") for n, p in enumerate(parts, start=after + 1))
+
+
+def _of(parts: Iterable[PlanPart]) -> str:
+    return ", ".join(p.id for p in parts)
+
+
+def first_plan(raw: Any, known: Collection[str], at: datetime, turn: Optional[TurnRef],
+               word: str) -> Union[SittingPlan, str]:
+    """The plan an opening brings, or everything it lacks in one sentence, so that one more call sends it whole."""
+    if not isinstance(raw, Mapping) or not raw.get(PARTS):
+        return _missing(word)
+    sent, problems = _sent(raw, known)
+    count = len(_list(raw.get(PARTS)))
+    if count > MAX_PARTS:
+        problems.append(f"it has {count} parts and holds {MAX_PARTS}: send the {MAX_PARTS} that matter most, and join or "
+                        "drop the rest")
+    parts = _numbered(sent.parts)
+    if not problems and sent.first_out and sent.first_out not in {p.id for p in parts}:
+        problems.append(f"{LEAVE_OUT_FIRST} names no part of it: send one of {_of(parts)}")
+    if sent.left_out:
+        problems.append(f"{LEAVE_OUT} is for a change of the plan later on: send only the parts you mean to do")
+    plan = SittingPlan(at, sent.why, parts, sent.first_out, turn=turn)
+    problems = problems or _too_much("it", plan, PLAN_MAX)
+    return _refused(word, problems) if problems else plan
+
+
+# ----------------------------------------------------------------------------- a change
+
+
+def _said(made: Union[SittingPlan, PlanChange]) -> Tuple[Any, ...]:
+    """What a plan or a change says, whatever its numbers."""
+    parts, left_out = (made.parts, ()) if isinstance(made, SittingPlan) else (made.added, made.left_out)
+    return made.why, tuple(replace(p, id="") for p in parts), left_out
+
+
+def _of_turn(plan: SittingPlan, turn: Optional[TurnRef]) -> Tuple[Union[SittingPlan, PlanChange], ...]:
+    made_so_far: Tuple[Union[SittingPlan, PlanChange], ...] = (plan, *plan.changes)
+    return tuple(made for made in made_so_far
+                 if turn is not None and made.turn is not None and made.turn.id == turn.id)
+
+
+def changed_plan(plan: Optional[SittingPlan], raw: Any, known: Collection[str], at: datetime, turn: Optional[TurnRef],
+                 word: str) -> Union[SittingPlan, str]:
+    """`plan` with the change `raw` under it, or why it is refused; `plan` itself for a repeated one (module
+    docstring). With no plan yet, what is sent is the plan."""
+    if plan is None:
+        return first_plan(raw, known, at, turn, word)
+    before = _of_turn(plan, turn)
+    if turn is not None and any(made.turn is not None and made.turn.attempt < turn.attempt for made in before):
+        return plan
+    sent, problems = _sent(raw if isinstance(raw, Mapping) else {}, (*plan.touches, *known))
+    if any(_said(made) == (sent.why, sent.parts, sent.left_out) for made in before):
+        return plan
+    now = plan.parts_now
+    gone = [n for n in sent.left_out if n not in {p.id for p in now}]
+    if gone:
+        problems.append(f"{LEAVE_OUT}: {', '.join(gone)} does not stand in the plan: send one of {_of(now)}")
+    if not sent.parts and not sent.left_out:
+        problems.append(f"it changes nothing: send {PARTS} to add, or {LEAVE_OUT} with the numbers of those left out")
+    stay = len(now) - len(sent.left_out) + len(sent.parts)
+    if not gone and stay > MAX_PARTS:
+        problems.append(f"{stay} parts would stand and a plan holds {MAX_PARTS}: leave some out with {LEAVE_OUT}, or add "
+                        "fewer")
+    if not gone and sent.left_out and stay < 1:
+        problems.append(f"no part would stand: keep one, or close the {word}")
+    if sent.first_out:
+        problems.append(f"{LEAVE_OUT_FIRST} is said with the plan as first written: a part to drop now goes in {LEAVE_OUT}")
+    change = PlanChange(at, sent.why, _numbered(sent.parts, len(plan.parts_ever)), sent.left_out, turn)
+    if not problems:
+        changed = replace(plan, changes=(*plan.changes, change))
+        problems = _too_much("the plan with its changes", changed, CHANGED_MAX)
+    return _refused(word, problems) if problems else changed
+
+
+def plan_problem(old: Optional[SittingPlan], new: Optional[SittingPlan], open_now: bool) -> Optional[str]:
+    """Why the stored plan `old` may not become `new`, or None: the store's invariant, whoever writes."""
+    if new == old:
+        return None
+    if not open_now:
+        return "a sitting's plan changes only while it is open"
+    if old is not None and (new is None or replace(new, changes=new.changes[:len(old.changes)]) != old):
+        return "a sitting keeps its plan as first written, and every change made to it"
+    return None
+
+
+# ----------------------------------------------------------------------------- its words
+
+
+def _part_words(part: PlanPart, say: Callable[[str], str], first_out: str = "") -> str:
+    return " · ".join(w for w in (f"{part.id} {part.name}: {say(part.text)}", ", ".join(part.ids),
+                                  "the first to leave out when time is short" if part.id == first_out else "") if w)
+
+
+def plan_words(plan: SittingPlan, say: Callable[[str], str]) -> Tuple[str, ...]:
+    """The plan line by line: its reason, its parts as first written, then each change on a line. `say` words a text of
+    the coach's as the reader takes it (quoted in the summary)."""
+    names = {p.id: p.name for p in plan.parts_ever}
+    lines = [f"why: {say(plan.why)}", *(_part_words(p, say, plan.leave_out_first) for p in plan.parts)]
+    for change in plan.changes:
+        what = [f"added {_part_words(p, say)}" for p in change.added]
+        if change.left_out:
+            what.append(f"left out {', '.join(f'{n} {names[n]}' for n in change.left_out)}")
+        lines.append(f"changed {change.at:%H:%M} UTC, {say(change.why)}: {'; '.join(what)}")
+    return tuple(lines)

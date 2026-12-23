@@ -11,7 +11,7 @@ opened, never at a run's start, and hands it to the renderer as `PageExtra`:
 | `PageSource` | `name` | What the page gets | Its bound |
 |---|---|---|---|
 | `attribute` | an attribute of open keys | the value in force of each of its keys | `PAGE_READ_LIMIT` keys |
-| `due_values` | an attribute of open keys with a `due_field` | the values in force that fall due, the earliest first: what is overdue, however long ago it was set, then what comes | `DUE_READ_LIMIT` keys; in a chat with a sitting open, the keys `line_keys` makes of its line, read instead |
+| `due_values` | an attribute of open keys with a `due_field` | the values in force that fall due, the earliest first: what is overdue, however long ago it was set, then what comes | `DUE_READ_LIMIT` keys; in a chat with a sitting open, the keys `line_keys` makes of its line and `plan_keys` of what its plan touches, read instead |
 | `evidence` | an evidence kind | its records of the last `days` client days and today, oldest first | `days`, at most the facts' look-back |
 | `pack_part` | a part a pack copy may hold | the part's records, from the copy in force (none: no copy, or not in it) | one part |
 | `ledger` | a ledger the type's services name | its rows (`TypeServices.ledger`) | `PAGE_READ_LIMIT` rows |
@@ -62,12 +62,14 @@ class PageSource(str, Enum):
 class PageRead:
     """One read of a page beside the facts (module docstring); `days` is the window of `evidence`. `line_keys`, of a
     chat's `due_values` alone: the attribute's keys that the open sitting's line (its fields) stands on, so nothing due
-    on it is lost to the limit. `keys` is what the kernel made of it, never declared."""
+    on it is lost to the limit; `plan_keys`, the same of the ids its plan touches (`sitting_plan.py`), which may be none of
+    the line's. `keys` is what the kernel made of both, never declared."""
 
     source: PageSource
     name: str
     days: int = 0
     line_keys: Optional[Callable[[Mapping[str, Any]], Tuple[str, ...]]] = None
+    plan_keys: Optional[Callable[[Tuple[str, ...]], Tuple[str, ...]]] = None
     keys: Optional[Tuple[str, ...]] = None
 
 
@@ -94,7 +96,8 @@ class Page:
 @dataclass(frozen=True)
 class SummarySection:
     """A type's part of the summary. In the chat it stands among the kernel's strands: with no sitting open unless
-    `outside` is False, and with one open only when `inside` is True (`strands.py`)."""
+    `outside` is False, and with one open only when `inside` is True (`strands.py`); there `Facts.standing.touched` tells
+    it what the sitting's plan works on."""
 
     id: str
     budget: int                                 # bytes

@@ -32,7 +32,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 |---|---|
 | `names.py` | every stored name of the kernel, by namespace; the closed enumerations; the kernel milestones; each kernel step's exit write (`EXIT_WRITES`: an attribute or a record kind, or none) |
 | `ids.py` | the id maker: `val-231`, `goal-3`, `<day>:<box>:<seq>`; every id starts with a small letter or a digit |
-| `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment` |
+| `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment` and its `plan` |
 | `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds (their sources, also by a value of a field: `SourcesBy`), origins, break kinds, type facts |
 | `kernel_vocabulary.py` | the kernel's attributes with their typed fields, sources, origins and its two break kinds, declared with the types' shapes |
 
@@ -53,8 +53,9 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
 | `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). Used by the toy alone: Learning keeps its own rule (`lesson_rule.py`) until it declares |
+| `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; used by the toy alone, no type of the repository declares it yet |
 | `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
-| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
+| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f; `change_plan`) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
 
@@ -120,7 +121,7 @@ Rules the store keeps:
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
-| `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
+| `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open` (with the sitting's plan when the box declares one), `change_plan`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
 | `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, and under the kernel's rule of a line that of the earlier sittings that count; the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
@@ -169,7 +170,8 @@ Rules the write path keeps:
 Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
 unit's plans and the look-back's sittings (a trial's: its day's alone), plus the open sittings (a close) or the reported day's sittings
 (a report). An opener reads the open sittings and the unit's plans, and in its commit the pauses, the pointer, the
-open and the day's sittings. A pause that may start today adds
+open and the day's sittings; for a box that declares a plan, also the goals, the situations and the events, whose entries
+a part may name (`change_plan`: these three, the open sittings and the unit's plans). A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.
 
@@ -182,6 +184,16 @@ never makes a stamp); a `report` with `of_line` is of its line alone, beside the
 sitting would be judged by now; `feed` merges record fields onto the open sitting and judges nothing. None of the three
 moves the pointer. A sitting opened with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads
 about 40 documents over a full window, at the call and never at a run's start.
+
+**A sitting's plan** (`sitting_plan.py`; RFC §5.3.2). A box that declares `Planned(word, unplanned)` is opened with a
+plan: `why` and one to eight parts, each a name, a sentence and the ids it works on; code gives the numbers. The type's
+own tool carries the piece `plan_schema(word)` and hands it on as it came: `open(..., plan, known)` at the opening,
+`change_plan(run, box, change, known)` beside any later call while the sitting is open. The plan is judged only where a
+new sitting would be written, in the opening's own transaction, so a repeated opening changes nothing and a refused one
+writes nothing. The plan as first written never changes; a change (parts added, parts left out, why) is appended under
+it, and the store refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one
+reported afterwards and one stored before there were plans have none; an open one takes its first plan from
+`change_plan`. `known` is for the ids of a type's own ledgers, which the kernel cannot read.
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
@@ -197,14 +209,14 @@ P12's (below).
 |---|---|
 | `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
 | `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines (or the one line of a pause or a stop), then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
-| `src/domain/coaching/strands.py` | how the programme goes, for a chat: the kernel's strands (programme, the last sittings, life, how; the open sitting), and `state_reads`, what a chat reads of the type's own for them |
-| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after |
+| `src/domain/coaching/strands.py` | how the programme goes, for a chat: the kernel's strands (programme, the last sittings, life, how; the open sitting with its plan), and `state_reads`, what a chat reads of the type's own for them |
+| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after; `touched`, the ids the open sitting's plan works on (None: it has no plan) |
 | `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line (a list as its entries) and capped (the summary, the progress section), whole on a page; `whole_words` for the line at hand |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
 | `src/services/coaching/programme_reader.py` | one per graph (`CoachingReads.reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings, the sittings of the last two weeks, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence; with `state=True` (a chat's start and `now.md`) also `Facts.standing`, below |
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `texts` (every page a path names, for one search: what the pages share, the root, the facts, the copy, the values and the plans, is read once for the call, `page_reads.Once`), `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
-| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), an open attribute's earliest due values to `DUE_READ_LIMIT` (30; with a sitting open, the keys `PageRead.line_keys` makes of its line instead), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs no page's reads; a chat's performs `strands.state_reads` by the same rules, all at once and each failing alone (`read_state`) |
+| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), an open attribute's earliest due values to `DUE_READ_LIMIT` (30; with a sitting open, the keys `PageRead.line_keys` makes of its line and `PageRead.plan_keys` of the ids its plan touches instead), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs no page's reads; a chat's performs `strands.state_reads` by the same rules, all at once and each failing alone (`read_state`) |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
 | `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
@@ -243,8 +255,8 @@ every write of the run is refused.
 
 **The strands** (`strands.py`; the table of what each says is its docstring and RFC §5.3.4). With no sitting open:
 programme (the next line whole with its answers, and until a sitting opens a line under them says where the text of the
-box that makes sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its line, the type's
-sections with `inside`, how. All but the type's sections are the kernel's, on declarations alone; a type's section stands
+box that makes sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its plan whole when it has one, its line, the type's
+sections with `inside`, how. `Facts.standing.touched` tells a section what the plan works on, to show only that. All but the type's sections are the kernel's, on declarations alone; a type's section stands
 among them and can take the place of none. What it takes for a type to say more: `Box.named` on the box that makes
 sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages; the closing rule goes by the
 same declaration) and its `ending_field` (the
@@ -277,7 +289,7 @@ version and by the earlier records, so the strands may show as answered what its
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
 grep forms), `now.md` (the summary uncut, no anchor lines), `for-client.md` (givens, goals, situations and the type's
 beliefs, no standing, no engagement, no notes), `about.md` and `programme.md` (the attributes whose `page` names
-them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `sittings/<yyyy-mm>.md`,
+them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `sittings/<yyyy-mm>.md` (each with its plan and what changed in it),
 `evidence/<yyyy-mm>.md`, the type's pages (those in a folder are listed in it, and a search of `client/` does not open them), and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
 the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
 window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of
@@ -289,7 +301,7 @@ so `now.md` dates as the run's summary does.
 **The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
 
 **Bounds.** The summary stays under 6,000 characters (what it says of an older block comes on top), a progress section
-at most 800. The anchor lines, the header, the line at hand (the next one, or the open sitting's), today, the ids, the
+at most 800. The anchor lines, the header, the line at hand (the next one, or the open sitting's), the open sitting's plan (3,000 characters at most at the opening, 3,600 with its changes: more is refused), today, the ids, the
 policies and the skipped count are never cut; every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):

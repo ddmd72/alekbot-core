@@ -31,6 +31,7 @@ from .pages import page_lines, type_page
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .sitting_interface import SittingAnswer, SittingInterface, SittingStanding
+from .sitting_plan import Planned, SittingPlan, plan_schema
 from .standing import Standing
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
@@ -43,12 +44,12 @@ __all__ = [
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
-    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Practice", "ProgrammeRef",
+    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Planned", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
     "RECENT_DAYS", "RankedCard", "SittingAnswer", "SittingEvidence",
-    "SittingInterface", "SittingLine", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
+    "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "type_page", "with_line_rule",
+    "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "type_page", "with_line_rule",
 ]

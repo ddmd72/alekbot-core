@@ -18,7 +18,9 @@ What it declares (the RFC's list):
 - a fact provider with one typed fact (`toy:due_count`) and a `return_sign`; one `after_write` (`toy:level`); one
   client wait (`intake`, `toy:drill`); one policy override (`day_ladder`); one kernel milestone turned off
   (`setting_change`);
-- the kernel's rule of a line for the held box (`COVER_RULE`, on `cover_descriptor()`): declarations alone.
+- the kernel's rule of a line for the held box (`COVER_RULE`, on `cover_descriptor()`): declarations alone;
+- a sitting's plan for the same box (`PLANNED_BOX`, on `planned_descriptor()`): declarations alone, with a section that
+  shows inside a sitting the labels of what its plan touches.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ import yaml
 
 from src.domain.coaching.api import (COMMON_TEXT, Answer, Box, CardKind, CheckProgress, ChecklistItem, ChecklistKind,
     ClientWait, DayPlan, DayRow, DueKind, DueLine, DuesSpec, ExitWrite, Facts, FieldKind, FieldSpec, LineRule, Milestone, NamedThings,
-    NamelessLine, Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, ProgrammeRef, RankedCard, SittingRule, SittingView, StepUse, StepsSpec, SummarySection,
+    NamelessLine, Opener, Outcome, PackSpec, Page, PageExtra, PageRead, PageSource, Planned, ProgrammeRef, RankedCard, SittingRule, SittingView, StateView, StepUse, StepsSpec, SummarySection,
     TypeDescriptor, TypeFacts, TypeStep, TypeStepKind, ValueRecord, Verdict, Views, missing_things, parse_vocabulary, with_line_rule)
 
 PACKAGE = "toy"
@@ -161,6 +163,29 @@ def cover_descriptor() -> TypeDescriptor:
 
 
 named_descriptor = cover_descriptor
+
+
+# The same box whose sittings open with a plan. A practice told over the phone is opened by code, with no plan.
+PRACTICE = "practice"
+PLANNED_BOX = replace(COVER_BOX, plan=Planned(PRACTICE, unplanned=("toy:phone",)))
+
+
+def _labels(facts: Facts, run_kind: str) -> str:
+    """The labels of what the open practice's plan touches: of all that were read when it has none."""
+    standing = facts.standing
+    if standing is None or standing.extra is None:
+        return ""
+    held = [v for v in standing.extra.values.get("toy:skill_label", ())
+            if standing.touched is None or v.key in standing.touched]
+    return "LABELS · " + " · ".join(f"{v.key} {v.fields['label']}" for v in held) if held else ""
+
+
+def planned_descriptor() -> TypeDescriptor:
+    label_read = PageRead(PageSource.DUE_VALUES, "toy:skill_label", line_keys=lambda line: tuple(line.get("sides") or ()),
+                          plan_keys=lambda ids: ids)
+    return replace(cover_descriptor(), boxes=(PLANNED_BOX, BOXES[1]), views=replace(
+        VIEWS, sections=VIEWS.sections + (SummarySection("toy:labels", 400, _labels, outside=False, inside=True),),
+        state=StateView(reads=(label_read,))))
 
 
 def _sides_page(facts: Facts, extra: PageExtra) -> str:

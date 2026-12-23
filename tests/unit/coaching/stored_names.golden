@@ -633,6 +633,7 @@ field:sitting opened_at
 field:sitting origin
 field:sitting outcome
 field:sitting performed_on
+field:sitting plan
 field:sitting record
 field:sitting recorded_on
 field:sitting seq

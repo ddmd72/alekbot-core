@@ -24,6 +24,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
   of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
   lines name things in, with a thing in each, and no record field the rule brings itself; no record field stands twice;
+- a box whose sittings open with a plan makes sittings, gives its word for one on one line, and names as opened by code
+  origins of its own;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
   are the kernel's two, and it is chosen by attributes that keep one document each;
 - no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
@@ -170,10 +172,24 @@ def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:
             yield f"box {box.id}: line rule: a line that names nothing is given no {name!r} to work on"
 
 
+def _plan_problems(box: Box) -> Iterable[str]:
+    """What a box declares of its sittings' plans that no opening could go by."""
+    if box.plan is None:
+        return
+    if not box.makes_sittings or box.rule is None:
+        yield f"box {box.id}: plan: a box that makes no sittings plans none"
+    if not box.plan.word.strip() or len(box.plan.word.splitlines()) != 1:
+        yield f"box {box.id}: plan: the type's word for a sitting is a word or two on one line"
+    for origin in box.plan.unplanned:
+        if origin not in box.origins:
+            yield f"box {box.id}: plan: {origin!r} is no origin of the box"
+
+
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
-    if read.keys is not None or (read.line_keys is not None and read.source is not PageSource.DUE_VALUES):
-        return f"{read.name!r}: the keys of a line are for a read of what falls due, and made by the kernel"
+    asked = read.line_keys is not None or read.plan_keys is not None
+    if read.keys is not None or (asked and read.source is not PageSource.DUE_VALUES):
+        return f"{read.name!r}: the keys of a {'line' if read.plan_keys is None else 'plan'} are for a read of what falls due, and made by the kernel"
     if read.source is PageSource.EVIDENCE:
         if v.evidence_kind(read.name) is None:
             return f"undeclared evidence kind {read.name!r}"
@@ -341,6 +357,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
         for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in reads)):
             say(f"{where}: reads: {name!r} is read twice")
     for problem in _named_problems(d):
+        say(problem)
+    for problem in (p for b in d.boxes for p in _plan_problems(b)):
         say(problem)
     for problem in _prompt_problems(d):
         say(f"prompt: {problem}")

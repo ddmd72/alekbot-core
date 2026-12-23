@@ -28,6 +28,10 @@ done is the same question for every type whose lines name things, so a type decl
 openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
 nothing (`NamelessLine`). A type with a rule of its own gives `rule` whole instead, and its `by_line` is None.
 
+**What the coach means to do** (`plan`, of the box that makes sittings): with `Planned` declared, an opening through the
+box brings the sitting's plan and is refused without one (`sitting_plan.py`). None: no sitting of the box has a plan, and
+nothing is asked or shown.
+
 **How a sitting ended** is its outcome and its closer, the kernel's. A type whose record keeps what the closer said of
 it names that field `ending_field`, so that a summary does not say one thing twice; the pages of the sittings show it.
 
@@ -55,6 +59,7 @@ from ..facts import Facts
 from .vocabulary import FieldSpec
 from ..names import Flag, Outcome
 from ..records import SittingLine, SittingRecord
+from ..sitting_plan import Planned
 
 Line = Union[SittingLine, str]
 NEXT_LINE_FIELD: Final[str] = "next_line"
@@ -228,3 +233,4 @@ class Box:
     ending_field: str = ""                      # the record field that says how the sitting ended (module docstring)
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing
     named: NamedThings = NamedThings()
+    plan: Optional[Planned] = None

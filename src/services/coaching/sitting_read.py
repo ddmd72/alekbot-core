@@ -18,7 +18,9 @@ with what was read.
 
 Public interface:
     read_sittings(store, user_id, slug, entry, records) -> SittingRead by the sitting's key
-    read_plan(store, user_id, slug, line) -> the plan version a line names, None for the trial or when not found
+    read_versions(store, user_id, slug, line) -> every plan version of the unit a line is of, none for the trial
+    plan_of(line, versions) -> the version a line names, None for the trial or when not found
+    read_plan(store, user_id, slug, line) -> the two at once
 """
 from dataclasses import replace
 from datetime import date, timedelta
@@ -69,12 +71,21 @@ def _evidence_days(record: SittingRecord, box: Box, read: SittingRead) -> Tuple[
 
 async def read_plan(store: CoachingStorePort, user_id: str, slug: str,
                     line: Union[SittingLine, str]) -> Optional[PlanRecord]:
-    """The plan version `line` names (one query, none for the trial). A saved version never changes, so it holds for
-    a transaction that comes after."""
+    """The plan version `line` names (one query, none for the trial)."""
+    return plan_of(line, await read_versions(store, user_id, slug, line))
+
+
+async def read_versions(store: CoachingStorePort, user_id: str, slug: str,
+                        line: Union[SittingLine, str]) -> Tuple[PlanRecord, ...]:
+    """Every version of the unit's plan (one query, none for the trial). A saved version never changes, so what is read
+    holds for a transaction that comes after."""
     if not isinstance(line, SittingLine):
-        return None
-    versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, line.unit)).records
-    return next((p for p in versions if p.envelope.id == line.plan), None)
+        return ()
+    return tuple((await store.plans(user_id, slug, PlanKind.UNIT_PLAN, line.unit)).records)
+
+
+def plan_of(line: Union[SittingLine, str], versions: Iterable[PlanRecord]) -> Optional[PlanRecord]:
+    return next((p for p in versions if isinstance(line, SittingLine) and p.envelope.id == line.plan), None)
 
 
 async def _versions(store: CoachingStorePort, user_id: str, slug: str,

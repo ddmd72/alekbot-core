@@ -16,7 +16,8 @@ instruction, and names the page that holds more: opening one costs a round the c
 | life | the kernel | the near dates with the days and the agreed sitting days left, the past ones whose outcome nobody recorded, a moved sitting, a pause to come |
 | how | the kernel | how the client wants to be coached, and their engagement |
 
-**A sitting open: only what touches its line.** The line whole, how each thing it names was answered today or before; the
+**A sitting open: only what touches its line.** What the coach planned for it, whole, when its record holds a plan
+(`sitting_plan.py`); the line whole, how each thing it names was answered today or before; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -40,14 +41,14 @@ while the plan in force holds that line, by the id it has there now.
 **What is not here, because no record holds it**: why a sitting stopped, unless the coach said so at its close (then it
 stands with what the record holds); what of a line was never taught, as against never tried; an outcome of a date that was asked about and not written down.
 
-A next line and the line of an open sitting are shown whole and never cut: the coach runs all of it. Whatever the client
+A next line, the line of an open sitting and its plan are shown whole and never cut: the coach runs all of it. Whatever the client
 or the coach wrote is quoted as data (whole and unquoted on `client/now.md`, `uncut`). The strands' titles are in
 `summary_texts.py`, their short words here, beside what they say.
 
 Public interface:
     Strand(lines, id, budget)                        id "": never cut
     programme(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
-    sitting(...)                                                the open sitting
+    sitting(...)                                                the open sitting, its plan first
     wishes(...)                                                 the wishes alone, for the review of a call
     state_reads(d, back=0) -> the reads of a chat beside the facts: the type's (`views.state`) and those of the
                               answers, the latter at least `back` days back
@@ -71,6 +72,7 @@ from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, 
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
+from .sitting_plan import plan_words
 from .standing import Standing
 from .value_words import quoted, whole_words
 
@@ -134,14 +136,24 @@ def _said(value: ValueRecord) -> str:
 # ----------------------------------------------------------------------------- the line at hand
 
 
-def state_reads(d: TypeDescriptor, back: int = 0, open_line: Optional[Fields] = None) -> Tuple[PageRead, ...]:
+def _of_the_sitting(read: PageRead, line: Fields, touched: Tuple[str, ...]) -> PageRead:
+    """A read of what falls due as one of the open sitting's own keys: its line's and its plan's."""
+    if read.line_keys is None and (read.plan_keys is None or not touched):
+        return read
+    keys = (*(read.line_keys(line) if read.line_keys is not None else ()),
+            *(read.plan_keys(touched) if read.plan_keys is not None else ()))
+    return replace(read, source=PageSource.ATTRIBUTE, keys=tuple(dict.fromkeys(keys)))
+
+
+def state_reads(d: TypeDescriptor, back: int = 0, open_line: Optional[Fields] = None,
+                touched: Optional[Tuple[str, ...]] = None) -> Tuple[PageRead, ...]:
     """What a chat reads of the type's own beside the facts: its sections' reads, and the evidence that answers a named
     thing, each kind once; that evidence at least `back` days back, to the day the line at hand was begun. With a sitting
-    open, `open_line` is its line's fields ({}: none), and a read with `line_keys` is of the line's own keys."""
+    open, `open_line` is its line's fields ({}: none), and a read with `line_keys` is of the line's own keys, one with
+    `plan_keys` of those of the ids `touched`, which its plan works on."""
     own = {r.name for r in d.views.state.reads if r.source is PageSource.EVIDENCE}
     answers = {a.kind for a in d.named.answers}
-    asked = (*(r if open_line is None or r.line_keys is None else
-               replace(r, source=PageSource.ATTRIBUTE, keys=r.line_keys(open_line)) for r in d.views.state.reads),
+    asked = (*(r if open_line is None else _of_the_sitting(r, open_line, touched or ()) for r in d.views.state.reads),
              *(PageRead(PageSource.EVIDENCE, a.kind, days=RECENT_DAYS)
                for a in d.named.answers if a.kind not in own))
     return tuple(replace(r, days=max(r.days, back)) if r.source is PageSource.EVIDENCE and r.name in answers else r
@@ -395,6 +407,15 @@ def how(facts: Facts, uncut: bool) -> Tuple[Strand, ...]:
 # ----------------------------------------------------------------------------- a sitting open
 
 
+def _plan(d: TypeDescriptor, held: SittingRecord, line: str, uncut: bool) -> Tuple[Strand, ...]:
+    """The open sitting's plan, whole; nothing when its record has none."""
+    if held.plan is None:
+        return ()
+    declared = next((b.plan for b in d.boxes if b.id == held.box), None)
+    head = texts.sitting_plan_header(declared.word if declared is not None else "sitting", line, f"{held.plan.at:%H:%M}")
+    return (Strand((head, *plan_words(held.plan, lambda text: whole_words(text, uncut)))),)
+
+
 def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -> Tuple[Strand, ...]:
     named, standing = d.named, facts.standing
     fields: Fields = {}
@@ -408,4 +429,4 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -
                      f"opened {held.opened_at.strftime('%H:%M')} UTC", *_words(fields, uncut, named.line_fields if asked else ())])
     answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
-    return Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])
+    return *_plan(d, held, name, uncut), Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])
