@@ -38,9 +38,10 @@ for in full on every turn, in the cached prompt a small part of that. But the ca
   frozen for a generation.
 - **No `PREFIX_VERSION` raise.** A project whose type gives nothing has the same bytes (a test pins them), and the names
   are not in the prefix key. A frame stored before reads as holding nothing, which is true of it.
-- **Learning's list is chosen by the records' own fields**, not by a list of ids: sound by the course item, accent and
-  records that only sum up others by the words of `correct from`. A record that sums up others stays when most of the
-  items it names have no mistake of their own, since nothing else would say it.
+- **Learning's list is chosen by the records' own fields**, not by a list of ids: what shows only in speech by
+  the course item (a sound) or by the pack's field `shows in: speech`, records that only sum up others by the words of
+  `correct from`. The errors pages go on showing all of them, since a call may need them. A record that sums up others
+  stays when most of the items it names have no mistake of their own, since nothing else would say it.
 
 ## Alternatives
 

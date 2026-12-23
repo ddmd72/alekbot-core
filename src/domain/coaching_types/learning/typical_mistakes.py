@@ -11,9 +11,8 @@ half-levels: a mistake that *appears* at A1 may hang on an item taught at A2) th
 below, less, by the records' own fields:
 
 - the retired ones, and those of the layer's other languages;
-- **sound**: the course item is a sound (`S`, `H`). Writing does not show it, and a call is reviewed on its text. A
-  record about reading or spelling aloud that names no sound of the course carries no field that says so, and stays;
-- **accent**: `correct from` says it is never corrected and not said back either;
+- **what shows only in speech**: the course item is a sound (`S`, `H`), or the record says `shows in: speech` (accent,
+  reading and spelling aloud, the tune of a request). Writing does not show it, and a call is reviewed on its text;
 - **those that sum up others**: `correct from` hands over to the items they name, and more than half of the course items
   they name have a mistake of their own in the list's layer. One whose items mostly have none says something no other
   record says, and stays.
@@ -39,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...coaching.api import Facts, PackRecords, PromptSection, PromptView
-from .pack import HALVES, half_slug
+from .pack import HALVES, SHOWS_IN, SPEECH, half_slug
 from .pages import CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_PAGE
 from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL
 
@@ -48,9 +47,9 @@ TYPICAL_MISTAKES: Final[str] = "typical_mistakes"
 ABOUT: Final[str] = (
     "what people of the learner's first language usually get wrong up to the learner's level, so that a slip is known for "
     "a habit and is met as loudly as it deserves. It says what to expect, never what this learner did: that is in the "
-    "records. The sounds the course teaches and the accent are left out, since writing does not show them. Each line: the "
-    "mistake's id, the course item it belongs to if it has one, the wrong form (*) and the right one. The last line "
-    "names the pages with the whole records.")
+    "records. What shows only in speech (sounds, accent, reading aloud) is left out. Each line: the mistake's id, the "
+    "course item it belongs to if it has one, the wrong form (*) and the right one. The last line names the pages with "
+    "the whole records.")
 WHOLE: Final[str] = "A mistake's whole record: grep its id in one page at a time, the first holds the most: {pages}."
 NEWER: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) for the learner's level as it is "
                      "now, {level}. Until they do, most of the mistakes that first appear at {level} are in {pages}.")
@@ -68,7 +67,7 @@ _LEVELS: Final[Tuple[str, ...]] = ("A1", "A2", "B1", "B2")
 _SOUNDS: Final[Tuple[str, ...]] = ("S", "H")
 _NAMED: Final = re.compile(r"\b[GSHF]\d{2,3}[a-z]?\b")                    # a course item's id
 _SUMS_UP: Final[str] = "as the items it names"                          # the pack's words, in `correct from`
-_NEVER, _NOT_SAID_BACK = "never corrected", "no recast"
+_NEVER: Final[str] = "never corrected"
 _PRODUCTIVE: Final[Tuple[str, ...]] = ("writing", "speaking")
 _BEFORE, _BEYOND = "pre_A1", "beyond"
 
@@ -100,6 +99,11 @@ def _appears_by(record: Mapping[str, Any], level: str) -> bool:
     return at in _LEVELS and _LEVELS.index(at) <= _LEVELS.index(level)
 
 
+def _only_in_speech(record: Mapping[str, Any]) -> bool:
+    return (str(record.get("item") or "").startswith(_SOUNDS)
+            or (record.get("fields") or {}).get(SHOWS_IN) == SPEECH)
+
+
 def _sums_up(record: Mapping[str, Any], with_own: Set[str]) -> bool:
     named = _NAMED.findall(str((record.get("fields") or {}).get("items") or ""))
     return _SUMS_UP in _from(record) and 2 * sum(1 for item in named if item in with_own) > len(named)
@@ -122,8 +126,7 @@ def _shown(records: Iterable[Mapping[str, Any]], language: str, level: str) -> L
     """The records the list shows (module docstring, "Which")."""
     live = [r for r in records if not r.get("retired") and language in (r.get("languages") or ())]
     with_own = {str(r["item"]) for r in live if r.get("item")}
-    return [r for r in live if _appears_by(r, level) and not str(r.get("item") or "").startswith(_SOUNDS)
-            and not (_from(r).startswith(_NEVER) and _NOT_SAID_BACK in _from(r)) and not _sums_up(r, with_own)]
+    return [r for r in live if _appears_by(r, level) and not _only_in_speech(r) and not _sums_up(r, with_own)]
 
 
 @dataclass(frozen=True)

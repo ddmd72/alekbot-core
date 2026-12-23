@@ -269,3 +269,11 @@ def test_a_retired_record_is_held_to_its_shape_and_place_only():
     assert error.errors[0].retired == "2027-01-05 · toy reason"
     with pytest.raises(TemplateError, match="G04 is taught at no half-level"):
         parsed(replaced("levels/a2.md", "- G04 · toy item four\n", ""))
+
+
+def test_a_transfer_error_may_say_it_shows_only_in_speech_and_nothing_else_of_where_it_shows():
+    marked = "(toy list) · appears: B1 · shows in: "
+    kept = _by_id(parsed(replaced("l1/uk_ru.md", "(toy list) · appears: B1", marked + "speech")).errors)
+    assert kept["XL003"].fields["shows in"] == "speech" and "shows in" not in kept["XL001"].fields
+    with pytest.raises(TemplateError, match=r"packs/tt/l1/uk_ru\.md.*XL003 shows in: speech, or no such field, not 'writing'"):
+        parsed(replaced("l1/uk_ru.md", "(toy list) · appears: B1", marked + "writing"))
