@@ -11,7 +11,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
 - **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
   provisional (but for `not_shown` from a step that opens the epoch, which may come with no field) and a weaker
   standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
-  supersedes the same-day value it corrects (I2). `bound_for` changed to a step that opens an epoch
+  supersedes the same-day value it corrects (I2; the first `outcome` of a list entry corrects nothing,
+  `write_rules.first_outcome`). `bound_for` changed to a step that opens an epoch
   (`write_rules.epoch_steps`) opens a new one (`EpochRecord`, `opened_by` that step, written by the binding step);
   writing the binding in force again (intake's interim "stay in intake") opens none. A
   `unit_result` is stamped with the unit in force and its attempt, names the failing or unscored part, and its answer
@@ -118,9 +119,9 @@ from .run import CoachingRun
 from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
-from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps, is_code_read,
-                          is_correction, kept_fields, line_ids, normalised, placed_beliefs, registered_sets,
-                          same_day_record, topic_slug, unplaced)
+from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps,
+                          first_outcome, is_code_read, is_correction, kept_fields, line_ids, normalised,
+                          placed_beliefs, registered_sets, same_day_record, topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
                                                             RecordKind.PLAN, RecordKind.EPOCH))
@@ -432,9 +433,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         if not adding and is_code_read(attribute):
             same = same_day_record(doc, key, ctx.step, ctx.day)
             if same is not None:
-                if not is_correction(why):
+                if is_correction(why):
+                    supersedes = same
+                elif ends or not first_outcome(attribute, current.fields if current is not None else {}, values):
                     return _refused(texts.same_day(ctx.step, name, same))
-                supersedes = same
         fields = merge_fields(current.fields if current is not None else {}, values)
         if name == UNIT_RESULT:
             fields = unit_end.result_fields(current, reads.doc(DocName(UNIT)).value(), values)

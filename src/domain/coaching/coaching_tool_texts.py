@@ -1,5 +1,5 @@
 """The `coaching` write tool's texts: its description, its fields' descriptions, and every answer it gives
-(COACHING_PLATFORM_RFC §5.3.1, §5.3.7). Pure: stdlib only. Code texts, shipped by deploy; every answer is a tool
+(COACHING_PLATFORM_RFC §5.3.1, §5.3.7). Pure: stdlib and domain. Code texts, shipped by deploy; every answer is a tool
 result and says `Tool note:` or `Tool error:` (CLAUDE.md: code-written text never claims the system's voice).
 
 The texts explain what a write is for before its rules: the programme's record is kept from these writes alone, so a
@@ -14,6 +14,8 @@ Public interface:
 from __future__ import annotations
 
 from typing import Final, Iterable, Optional, Sequence
+
+from .names import MAX_EVIDENCE_NOTE
 
 COACHING_TOOL: Final[str] = "coaching"
 OPS: Final = ("set", "add", "observe", "note", "plan")
@@ -71,7 +73,8 @@ PARAMS: Final = {
     "kind": "observe: the evidence kind. plan: programme_plan or unit_plan.",
     "about": ("observe, note: what the evidence or note is about: by id, $label, a pack id, attribute or "
               "attribute:key, or sitting:today (sitting:today:<box> names the box)."),
-    "note": "observe: a short remark of yours on the evidence; the client's words are copied by code.",
+    "note": (f"observe: a short remark of yours on the evidence, up to {MAX_EVIDENCE_NOTE} characters; the client's "
+             "words are copied by code."),
     "quote": ("observe: the client's words this evidence rests on, as they wrote them in this turn; code finds them "
               "and stores them as written. Leave it out to keep the turn's words whole. In a run that reads a file with "
               "the client's words, a call's text, always give it: the words are found in that file, not in this turn."),

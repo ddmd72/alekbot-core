@@ -15,6 +15,8 @@ Public interface:
 import json
 from typing import Dict, Final, Mapping, Optional, Sequence
 
+from ...coaching.api import MAX_EVIDENCE_NOTE
+
 LESSON_DESCRIPTION: Final[str] = (
     " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the next "
     "evening starts from: what you meant to do and how far it came, whether the line was taught to its end, on which "
@@ -66,7 +68,8 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "months; an error that is none of them has no mistake. An error that names an item counts as a miss of it."
     ),
     "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",
-    "evidence.note": "A short remark of yours, such as whether the learner used it unprompted.",
+    "evidence.note": (f"A short remark of yours, up to {MAX_EVIDENCE_NOTE} characters, such as whether the learner used "
+                      "it unprompted."),
     "line_ran": (
         "lesson with close or report: yes when the line was gone through to its end, whatever the learner got right; "
         "cut_short when the lesson ended before it. Only your yes moves the course to the next line."

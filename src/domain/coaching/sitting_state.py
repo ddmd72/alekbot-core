@@ -29,9 +29,10 @@ nothing leaves it as it was, and the next reply that says it puts it right.
 
 **A value that reads in part keeps what reads.** Each part stands by itself, so a part that was read is as good as in a
 whole value, and one that was not keeps what was said of it before; the next message names those (`unread`). What reads
-is only the words above, in their order, after the part's number and, if it is said, its name: other words, a `finished`
-with no mark and two answers for one part are no answer, never a guess. Numbers share the words after them when a comma, a
-slash, `and` or a space alone joins them; `to` or a dash between two is all from the one to the other; any other sign
+is only the words above, in their order, after the part's number and, if it is said, its name; `alone` and `with_help`
+read without `finished` too, since only a finished part takes them. Other words, a `finished` with no mark, a bare
+`not_done` (it may say that the part is still to do) and two answers for one part are no answer, never a guess.
+Numbers share the words after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is all from the one to the other; any other sign
 there leaves those before it unread, and so do words that end in a colon, which head what comes next. A semicolon or a
 new line starts afresh, and what follows words that do not read before the next one is unread too, so that no part takes
 the words of its neighbour. A number the plan has not, or has left out, is passed over. A value longer than any state
@@ -80,6 +81,7 @@ _SAID: Final[Mapping[Tuple[str, ...], Tuple[PartStands, Optional[PartMark]]]] = 
     ("not", "reached"): (PartStands.NOT_REACHED, None),
     ("in", "work"): (PartStands.IN_WORK, None),
     **{("finished", *mark.value.split("_")): (PartStands.FINISHED, mark) for mark in PartMark},
+    **{tuple(mark.value.split("_")): (PartStands.FINISHED, mark) for mark in (PartMark.ALONE, PartMark.WITH_HELP)},
 }
 _MARKED: Final[Mapping[Optional[PartMark], str]] = {PartMark.ALONE: ", alone", PartMark.WITH_HELP: ", with help"}
 _NUMBER = re.compile(r"\b(p\d{1,4})\b")

@@ -2,6 +2,7 @@
 its keys stand in the block, when the hook is asked, what is held beside the bytes, and that a project whose type gives
 nothing keeps its block byte for byte (a changed byte would rebuild the cached prefix of every live project)."""
 import hashlib
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -50,6 +51,18 @@ def test_a_block_with_no_part_of_a_type_has_the_bytes_it_had_before_types_gave_a
     # Taken from the renderer as it was before `parts`. A wanted change of the block's text changes them, and then
     # PREFIX_VERSION is due too (decisions/project_prefix_frozen_per_generation.md).
     assert (len(block), hashlib.sha256(block.encode()).hexdigest()) == (length, digest)
+
+
+def _folder_line(block):
+    return next(line for line in block.split("\n") if "// folder: " in line)
+
+
+async def test_the_folder_line_names_the_types_own_root_beside_the_folder_and_nothing_else_changes():
+    plain, pages = await _world(Hook()), await _world(Hook(replace(PARTS, read_root="client/")))
+    before, after = (await plain.service.load("u1", SLUG)).block, (await pages.service.load("u1", SLUG)).block
+    assert _folder_line(after) == _folder_line(before).replace(
+        "only here;", "only here, and reads client/, which stands beside this folder and not in it;")
+    assert "client/" not in before and after.replace(_folder_line(after), _folder_line(before)) == before
 
 
 async def test_a_hook_that_gives_nothing_leaves_the_block_as_without_a_hook():

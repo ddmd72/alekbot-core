@@ -24,8 +24,8 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
 from .day_plan import DayPlan, DayRow
 from .facts import RECENT_DAYS, Facts, TypeFacts
 from .line_rule import missing_things, with_line_rule
-from .names import (COMMON_TEXT, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD, STOPPED, STOPPED_FIELD,
-                    STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome, Practice)
+from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
+                    STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome, Practice)
 from .pages import page_lines, type_page
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
@@ -41,7 +41,8 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MergeRule", "Milestone",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Planned", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
