@@ -6,6 +6,7 @@ from src.domain.voice_control_protocol import (
     FEATURE_ASK,
     FEATURE_TEXT,
     accepted_commands,
+    closed_text_frame,
     encode,
     line_frame,
     snapshot_frame,
@@ -68,3 +69,10 @@ def test_the_text_feature_accepts_no_page_command():
     assert FEATURE_TEXT == "text"
     assert accepted_commands([FEATURE_TEXT]) == frozenset()
     assert accepted_commands([FEATURE_ASK, FEATURE_TEXT]) == frozenset({"ask_arm", "ask_disarm"})
+
+
+def test_a_closed_text_is_a_frame_type_of_its_own_and_a_key_beside_the_snapshots_lines():
+    assert closed_text_frame(46, "l9", "reading") == {
+        "v": 1, "seq": 46, "type": "closed_text", "line": "l9", "state": "reading"}
+    assert snapshot_frame(47, [], [{"line": "l9", "state": "read"}]) == {
+        "v": 1, "seq": 47, "type": "snapshot", "lines": [], "closed_texts": [{"line": "l9", "state": "read"}]}

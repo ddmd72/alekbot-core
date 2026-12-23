@@ -18,6 +18,12 @@ The `text` feature (VOICE_CALL_LIVE_TEXT_RFC §4.7, mode calls) is relay -> page
 both frame types. The page joins `append` texts verbatim, reads `end` as a status only and orders lines by the number
 in `l<n>`. Nothing goes page -> relay, so the feature has no `FEATURE_COMMANDS` entry.
 
+`closed_text {v, seq, line, state}` (VOICE_CALL_LIVE_TEXT_RFC §4.12, tutor calls) says that line `l<n>` is a listening
+text whose words are kept back, and nothing else: the words are on the relay until the text is opened, then come as an
+ordinary `line` of that number. A snapshot names such lines in `closed_texts`, beside `lines`. It is a frame type of its
+own, not a `kind` or an `op` of `line`, because a page that does not know it must ignore it: a line of an unknown kind
+is drawn as a plain line.
+
 The `geo_start` feature (NATIVE_CALL_APP_RFC §5.6) is one automatic position at call start: the page sends
 `geo_start {seq, latitude, longitude, accuracy}` (the fields of `geo`) on the first `welcome` that offers it, and the
 relay answers with `geo_state` as for `geo`, taking at most one per call. The relay offers it only when the call's
@@ -81,6 +87,9 @@ LINE_INTERRUPTED = "interrupted"
 KIND_ASK = "ask"  # both lines of an "Ask Lelik" exchange
 KIND_NOTE = "note"  # a tutor call's lesson note (`lesson_note`): a whole Lelik line, `set` then `end` at once;
                     # the page keeps it out of the live view and sends it with the call text to the project
+CLOSED_TEXT = "closed_text"  # a listening text whose words are kept back: the page marks its place (§4.12)
+TEXT_READING = "reading"  # it is being read aloud
+TEXT_READ = "read"        # that reading is over; the text is still closed
 
 # Page -> relay command types each feature accepts; the hub queues only these for the session (slice 4 onward).
 # Everything else the page sends, apart from the core frames, is ignored.
@@ -216,10 +225,22 @@ def line_frame(seq: int, line: str, op: str, *, who: Optional[str] = None, text:
     return frame
 
 
-def snapshot_frame(seq: int, lines: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """`snapshot {v, seq, lines}`: the visible lines, oldest first, each `{line, who, text, status?, kind?}`. Sent on
-    every (re)connect; it replaces the page's view."""
-    return {"v": PROTOCOL_VERSION, "seq": seq, "type": SNAPSHOT, "lines": [dict(line) for line in lines]}
+def closed_text_frame(seq: int, line: str, state: str) -> Dict[str, Any]:
+    """`closed_text {v, seq, line, state}`: the place of a listening text the page must not show; `state` is
+    reading|read. It never carries words."""
+    return {"v": PROTOCOL_VERSION, "seq": seq, "type": CLOSED_TEXT, "line": line, "state": state}
+
+
+def snapshot_frame(seq: int, lines: Sequence[Mapping[str, Any]],
+                   closed_texts: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+    """`snapshot {v, seq, lines, closed_texts?}`: the visible lines, oldest first, each `{line, who, text, status?,
+    kind?}`, and the closed listening texts, each `{line, state}` (the key is absent when there are none). Sent on every
+    (re)connect; it replaces the page's view."""
+    frame: Dict[str, Any] = {"v": PROTOCOL_VERSION, "seq": seq, "type": SNAPSHOT,
+                             "lines": [dict(line) for line in lines]}
+    if closed_texts:
+        frame["closed_texts"] = [dict(text) for text in closed_texts]
+    return frame
 
 
 def command_seq(frame: Mapping[str, Any]) -> Optional[int]:

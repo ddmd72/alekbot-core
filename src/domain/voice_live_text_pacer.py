@@ -28,13 +28,19 @@ Notes. A tutor call's lesson note (`note`) is a Lelik line of kind `note`, alloc
 it sits after the reply that carried it. It is not paced (it is never spoken): its whole text goes out (`set`) with its
 `end` at the next tick, and no reply event ever reaches it.
 
+Closed texts. Between `close_text` and `open_text` (a tutor call's listening text, RFC §4.12) every released phrase is
+split by `ListeningText` into what may be shown and what repeats the closed text. What repeats it goes to a line of its
+own whose words stay here: the page gets only a `closed_text` mark with the line's place, in step with the voice like
+any line. The reply goes on in a further line after it, so one reply can be a line, a mark and a line. Opening lets the
+kept words out as the ordinary frames of that line. The call's record (`reply_shown`) never knows the difference.
+
 Snapshot. `snapshot()` is what the page holds after every frame sent so far (text queued for the next tick is not in
 it), so a (re)connecting page gets the snapshot and then the live frames, with no line doubled.
 
 Pure: no I/O, no clock, no logging. Text is never logged by anyone: `stats` gives counts only.
 """
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.domain.voice_control_protocol import (
     KIND_ASK,
@@ -44,12 +50,16 @@ from src.domain.voice_control_protocol import (
     LINE_END,
     LINE_INTERRUPTED,
     LINE_SET,
+    TEXT_READ,
+    TEXT_READING,
     WHO_CALLER,
     WHO_LELIK,
+    closed_text_frame,
     encode,
     line_frame,
     snapshot_frame,
 )
+from src.domain.voice_listening_text import ListeningText
 
 DEFAULT_MAX_LINES = 50                # RFC §4.7: a snapshot holds the last 50 lines
 DEFAULT_MAX_SNAPSHOT_BYTES = 20_000   # RFC §4.7: a snapshot frame is at most 20 KB
@@ -70,6 +80,11 @@ class LiveTextPacer:
         self._next_number = 1
         self._latest_lelik: Optional[int] = None
         self._seq = 0
+        # The closed listening texts (None: nothing is kept back, and every phrase goes out whole).
+        self._listening: Optional[ListeningText] = None
+        self._reading_awaited = False           # the next reply is the one that reads the text
+        self._reading: Optional[_Line] = None   # the reply that reads it, kept back until the text's end
+        self._caller_spoke = False              # the caller has had a turn since the text was last heard
         self._stats = {"lines": 0, "phrases": 0, "phrases_with_offset": 0, "released": 0, "dropped": 0}
 
     def caller_turn(self, item_id: Optional[str], *, ask: bool = False) -> None:
@@ -77,6 +92,7 @@ class LiveTextPacer:
         per non-None item id. `ask`: the turn is the question of an "Ask Lelik" exchange."""
         if item_id is not None and self._caller_line(item_id) is not None:
             return
+        self._caller_spoke = True
         self._allocate(WHO_CALLER, ask, item_id)
 
     def caller_text(self, item_id: Optional[str], text: str, *, ask: bool = False) -> None:
@@ -89,13 +105,18 @@ class LiveTextPacer:
                 del self._lines[line.number]
             return
         if line is None:
+            self._caller_spoke = True
             line = self._allocate(WHO_CALLER, ask, item_id)
         line.out_set = text
 
     def reply_started(self, *, ask: bool = False) -> None:
         """A reply started (`response_created`): allocate a new Lelik line. `ask`: the reply answers an "Ask Lelik"
         question."""
-        self._latest_lelik = self._allocate(WHO_LELIK, ask, None).number
+        previous = self._kept(self._latest_lelik)
+        line = self._allocate(WHO_LELIK, ask, None)
+        self._latest_lelik = line.number
+        if self._listening is not None:
+            self._mark_reading(self._listening, line, previous)
 
     def note(self, text: str) -> None:
         """A lesson note (the relay's `lesson_note` call): a closed Lelik line of kind `note`, queued whole for the next
@@ -109,6 +130,35 @@ class LiveTextPacer:
         line.released = True
         line.out_set = text
         line.out_end = LINE_DONE
+
+    def close_text(self, text: str) -> bool:
+        """The partner closes a listening text (`text`: its words as they will be read): from now on they are kept back
+        in every reply until `open_text`. The next reply is taken for the reading. True when the reply still open has
+        read the text already, so no reading is to follow. A text closed while another one is joins it; "" closes the
+        next reply whole."""
+        if self._listening is None:
+            self._listening = ListeningText()
+        self._listening.add(text)
+        self._caller_spoke = False
+        line = self._kept(self._latest_lelik)
+        already_read = line is not None and self._listening.read_to_end(line.received)
+        self._reading_awaited = not already_read
+        return already_read
+
+    def open_text(self, *, call_over: bool = False) -> bool:
+        """The closed texts go out at the next tick, each in its place. Refused (False) while the caller has had no turn
+        since a text was last heard, since nothing on it can have been answered; never at the call's end."""
+        if self._listening is None:
+            return True
+        if not self._caller_spoke and not call_over:
+            return False
+        self._listening = None
+        self._reading_awaited = False
+        self._reading = None
+        for line in self._lines.values():
+            line.kept_back = False
+            line.reads_text = False
+        return True
 
     def reply_audio(self, item_id: Optional[str], start_bytes: int) -> None:
         """The first audio of a reply item arrived; `start_bytes` is `sent_bytes` where it starts. Anchors the
@@ -140,7 +190,8 @@ class LiveTextPacer:
         if line is None or line.closed:
             self._stats["dropped"] += 1
             return
-        phrase = _Phrase(text=text, item_id=item_id, offset_ms=offset_ms)
+        phrase = _Phrase(text=text, item_id=item_id, offset_ms=offset_ms, start=len(line.received))
+        line.received += text
         if offset_ms is None:
             phrase.anchor = sent_bytes
         else:
@@ -167,7 +218,7 @@ class LiveTextPacer:
             dropped = False
             for phrase in line.phrases:
                 if phrase.anchor is not None and phrase.anchor <= played_bytes:
-                    self._release(line, phrase)
+                    self._release(line, phrase, cut=True)
                 else:
                     self._stats["dropped"] += 1
                     dropped = True
@@ -176,7 +227,7 @@ class LiveTextPacer:
             if not line.released:
                 del self._lines[line.number]
                 continue
-            line.out_end = LINE_INTERRUPTED if dropped or not line.reply_done else LINE_DONE
+            line.tail.out_end = LINE_INTERRUPTED if dropped or not line.reply_done else LINE_DONE
 
     def tick(self, played_bytes: int) -> List[Dict[str, Any]]:
         """The frames to send now: per line (in id order) one `set` or `append` with everything released since the
@@ -184,15 +235,16 @@ class LiveTextPacer:
         threshold = played_bytes - self._lag_bytes
         frames: List[Dict[str, Any]] = []
         for line in list(self._lines.values()):
-            if line.who == WHO_LELIK and not line.closed and not self._advance(line, threshold):
-                continue
+            if line.who == WHO_LELIK and not line.closed:
+                self._advance(line, threshold)
+        for line in self._lines.values():
             frames.extend(self._flush(line))
         return frames
 
     def reply_shown(self, item_id: Optional[str]) -> Optional[str]:
         """The text of the Lelik reply line bound to `item_id` (None: the latest reply's line) that the page holds or
-        gets at the next tick: shown plus queued. After `cut` that is exactly what was played up to the cut, so a
-        barged-in turn records only what was heard. "" when the line was dropped with nothing released; None when no
+        gets at the next tick, the words of a closed listening text included, which it gets when the text opens. After
+        `cut` that is exactly what was played up to the cut, so a barged-in turn records only what was heard. "" when the line was dropped with nothing released; None when no
         reply line is bound to the item (or none exists yet)."""
         number = self._item_line.get(item_id) if item_id is not None else self._latest_lelik
         if number is None:
@@ -202,19 +254,22 @@ class LiveTextPacer:
             return ""  # dropped by the cut or the reply's end with nothing released
         if line.who != WHO_LELIK:
             return None
-        return line.shown_text + line.out_text
+        return line.said
 
     def snapshot(self) -> Dict[str, Any]:
         """A `snapshot` frame (a fresh `seq`) of what the page holds now: the kept lines that have text, oldest first,
-        trimmed to `max_snapshot_bytes` by dropping the oldest lines, and the end of the one left if it alone is over."""
+        trimmed to `max_snapshot_bytes` by dropping the oldest lines, and the end of the one left if it alone is over;
+        and the marks of the closed texts, never their words."""
         entries = [line.snapshot_entry() for line in self._lines.values() if line.shown_text]
+        closed = [{"line": line.name, "state": line.shown_mark} for line in self._lines.values()
+                  if line.kept_back and line.shown_mark is not None]
         seq = self._next_seq()
-        frame = snapshot_frame(seq, entries)
+        frame = snapshot_frame(seq, entries, closed)
         while len(entries) > 1 and self._over_cap(frame):
             entries.pop(0)
-            frame = snapshot_frame(seq, entries)
+            frame = snapshot_frame(seq, entries, closed)
         if entries and self._over_cap(frame):
-            frame = self._trimmed(seq, entries[0])
+            frame = self._trimmed(seq, entries[0], closed)
         return frame
 
     @property
@@ -236,10 +291,14 @@ class LiveTextPacer:
         return line
 
     def _forget_old(self) -> None:
-        """Keeps the last `max_lines` lines. Item ids of forgotten lines stay mapped a while longer, so their late
-        events are dropped instead of landing on a newer line."""
+        """Keeps the last `max_lines` lines, and a closed text however old it is: it is still to be opened. Item ids of
+        forgotten lines stay mapped a while longer, so their late events are dropped instead of landing on a newer
+        line."""
         while len(self._lines) > self._max_lines:
-            oldest = self._lines.pop(next(iter(self._lines)))
+            number = next((number for number, line in self._lines.items() if not line.kept_back), None)
+            if number is None:
+                break
+            oldest = self._lines.pop(number)
             self._stats["dropped"] += len(oldest.phrases)
         if self._lines and len(self._item_line) > 4 * self._max_lines:
             floor = next(iter(self._lines)) - self._max_lines
@@ -269,34 +328,106 @@ class LiveTextPacer:
             self._item_line[item_id] = line.number
         return line
 
-    def _advance(self, line: "_Line", threshold: int) -> bool:
-        """Releases what has played on an open Lelik line and closes it once the reply ended and nothing is left.
-        False when the line was dropped (it ended with nothing ever released)."""
+    def _advance(self, line: "_Line", threshold: int) -> None:
+        """Releases what has played on an open Lelik line and closes it once the reply ended and nothing is left; a line
+        that ended with nothing ever released is dropped."""
         if line.reply_done:
             held = [phrase for phrase in line.phrases if phrase.anchor is None]
             self._stats["dropped"] += len(held)
         remaining: List[_Phrase] = []
         for phrase in line.phrases:
-            if phrase.anchor is not None and phrase.anchor <= threshold:
-                self._release(line, phrase)
-            elif phrase.anchor is not None or not line.reply_done:
+            waits = self._listening is not None and bool(remaining)  # behind one whose sentence is still undecided
+            played = phrase.anchor is not None and phrase.anchor <= threshold
+            if played and not waits and self._release(line, phrase):
+                continue
+            if phrase.anchor is not None or not line.reply_done:
                 remaining.append(phrase)
         line.phrases = remaining
         if line.reply_done and not remaining:
             line.closed = True
             if not line.released:
                 del self._lines[line.number]
-                return False
-            line.out_end = LINE_DONE
-        return True
+                return
+            line.tail.out_end = LINE_DONE
 
-    def _release(self, line: "_Line", phrase: "_Phrase") -> None:
-        line.out_text += phrase.text
+    def _release(self, line: "_Line", phrase: "_Phrase", *, cut: bool = False) -> bool:
+        """A phrase whose audio has played goes out, or is kept back where it repeats a closed text. False: that is not
+        known yet, and the phrase waits."""
+        parts = self._parts(line, phrase, cut)
+        if parts is None:
+            return False
+        for text, kept_back in parts:
+            self._line_for(line, kept_back).out_text += text
+            if kept_back:
+                self._caller_spoke = False
+        line.said += phrase.text
         line.released = True
         self._stats["released"] += 1
+        return True
+
+    # Closed listening texts
+
+    def _mark_reading(self, listening: ListeningText, line: "_Line", previous: Optional["_Line"]) -> None:
+        """A reply starts while a text is closed: `line` is the reading when one is awaited and `previous` has not read
+        the text after the call. A reading cut before a word of it was heard is still awaited. A reading that held
+        nothing of the text it was announced with (a title in its place) teaches its own words, for the next time."""
+        awaited, self._reading_awaited = self._reading_awaited, False
+        reading, self._reading = self._reading, None
+        if reading is not None:
+            if not reading.received or (reading.closed and not reading.released):
+                self._take_for_reading(line)
+                return
+            if not any(verdict.closed for verdict in listening.judge(reading.received, reading=False, finished=True)):
+                listening.add(reading.received)
+        if awaited and (previous is None or not listening.read_to_end(previous.received)):
+            self._take_for_reading(line)
+
+    def _take_for_reading(self, line: "_Line") -> None:
+        self._reading = line
+        line.reads_text = True
+
+    def _parts(self, line: "_Line", phrase: "_Phrase", cut: bool) -> Optional[List[Tuple[str, bool]]]:
+        """The phrase as (text, kept back) parts, cut at the sentences of its reply; None while one is undecided."""
+        if self._listening is None:
+            return [(phrase.text, False)]
+        parts: List[Tuple[str, bool]] = []
+        start, end = phrase.start, phrase.start + len(phrase.text)
+        for verdict in self._listening.judge(line.received, reading=line.reads_text,
+                                             finished=line.reply_done, cut=cut):
+            if verdict.end <= start:
+                continue
+            if verdict.closed is None:
+                return None
+            stop = min(verdict.end, end)
+            parts.append((line.received[start:stop], verdict.closed))
+            start = stop
+            if start == end:
+                break
+        return parts
+
+    def _line_for(self, line: "_Line", kept_back: bool) -> "_Line":
+        """The line the next words of a reply go to: its current one, or a new one after it where the reply passes from
+        shown words to a closed text or back."""
+        tail = line.tail
+        if not (tail.out_text or tail.shown_text):
+            tail.kept_back = kept_back
+        if tail.kept_back == kept_back:
+            return tail
+        tail.out_end = LINE_DONE
+        follower = self._allocate(WHO_LELIK, False, None)
+        follower.kept_back = kept_back
+        follower.closed = True  # the reply's events stay with its first line
+        line.follower = follower
+        return follower
 
     def _flush(self, line: "_Line") -> List[Dict[str, Any]]:
         frames: List[Dict[str, Any]] = []
+        if line.kept_back:
+            mark = TEXT_READING if line.out_end is None else TEXT_READ
+            if line.out_text and line.shown_mark != mark:
+                frames.append(closed_text_frame(self._next_seq(), line.name, mark))
+                line.shown_mark = mark
+            return frames
         if line.out_set is not None:
             frames.append(line_frame(self._next_seq(), line.name, LINE_SET, who=line.who, text=line.out_set,
                                      kind=line.kind))
@@ -318,16 +449,16 @@ class LiveTextPacer:
     def _over_cap(self, frame: Mapping[str, Any]) -> bool:
         return len(encode(frame).encode("utf-8")) > self._max_snapshot_bytes
 
-    def _trimmed(self, seq: int, entry: Dict[str, Any]) -> Dict[str, Any]:
+    def _trimmed(self, seq: int, entry: Dict[str, Any], closed: List[Dict[str, Any]]) -> Dict[str, Any]:
         """The snapshot of one line whose text alone is over the cap: the longest end of its text that fits (no line
         when not even an empty text fits)."""
         text = str(entry["text"])
 
         def frame_keeping(chars: int) -> Dict[str, Any]:
-            return snapshot_frame(seq, [{**entry, "text": text[len(text) - chars:]}])
+            return snapshot_frame(seq, [{**entry, "text": text[len(text) - chars:]}], closed)
 
         if self._over_cap(frame_keeping(0)):
-            return snapshot_frame(seq, [])
+            return snapshot_frame(seq, [], closed)
         low, high = 0, len(text)  # frame_keeping(low) fits; find the largest that does
         while low < high:
             middle = (low + high + 1) // 2
@@ -343,6 +474,7 @@ class _Phrase:
     text: str
     item_id: Optional[str]
     offset_ms: Optional[int]
+    start: int  # where it stands in its reply's received text
     anchor: Optional[int] = None  # None while held: its item's audio has not arrived
 
 
@@ -358,6 +490,11 @@ class _Line:
     reply_done: bool = False
     closed: bool = False     # takes no more deltas (cut, or ended)
     released: bool = False   # some text was released (sent or queued)
+    received: str = ""       # everything the provider sent for the reply, played or not
+    said: str = ""           # everything released, whichever line it went to
+    follower: Optional["_Line"] = None  # where the reply goes on after passing to or from a closed text
+    reads_text: bool = False  # the reply that reads a closed text, however long it takes to play
+    kept_back: bool = False  # words of a closed listening text: they queue in `out_text` and only a mark is sent
     # Queued for the next tick
     out_set: Optional[str] = None
     out_text: str = ""
@@ -365,6 +502,12 @@ class _Line:
     # What the page holds after every frame sent
     shown_text: str = ""
     shown_status: Optional[str] = None
+    shown_mark: Optional[str] = None  # the state of the closed text the page was last told
+
+    @property
+    def tail(self) -> "_Line":
+        """The line the reply's words go to now: itself unless a closed text split it."""
+        return self.follower if self.follower is not None else self
 
     @property
     def name(self) -> str:
