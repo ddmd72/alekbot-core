@@ -32,7 +32,8 @@ lesson used.
   may repeat and rephrase, not help.
 - *Writing*, two tasks, first drafts. Texts under about a hundred words say little alone; let them count when a second
   check agrees.
-Spread them over the lessons of a week or two, on lines with `check_tasks`; teach nothing they test in between.
+Spread them over the lessons of a week or two, on lines with `check_tasks`, what needs a call on a line of its own,
+since a line waits for all its tasks; teach nothing they test in between.
 
 **What they show.** Score each with `learning:check_task`, its `task`, and `score` out of `max`: a key by its share
 right, talk and writing in bands: 0 far from the level, 1 near, 2 reached, 3 above. At A1 and A2 the bands are for the
@@ -40,7 +41,7 @@ language used and for getting the task done; at B1 and B2 for coherence and fit 
 fluency. A mistake counts only on a form the pack counts from this level on: missing what nobody asks yet is not a
 fault. Record `learning:can_do_attempt` for each can-do they tried, with its `prompt` and `help`: `alone`, managed
 with no help beyond what the can-do itself allows; `with_help`, managed with help; `not_done`, tried and not managed
-even with help. What never came up, or belonged to a call never sent, gets no record.
+even with help. What never came up gets no record.
 
 Read `client/evidence/` for the months since the last check.
 
@@ -57,7 +58,7 @@ Read `client/evidence/` for the months since the last check.
 - `learning:can_do`, for the current half-level and the next, goes by its last five `learning:can_do_attempt` records
   and nothing else, or a final task would count twice: `alone` when four of the five were, those four over at least
   two prompts, their own matter counting as one, and the latest of them a week or more after it was last taught; else
-  `with_help` when any of the five was managed; else `not_done`.
+  `with_help` when any of the five was managed; else `not_done`. A can-do never tried gets no conclusion.
 After a break of four weeks or more judge only by what came since the return, and count that first check as no result.
 
 **The end**: `phase` learning:skill_check; `bound_for`: learning:level_change when a skill moved, else sitting when

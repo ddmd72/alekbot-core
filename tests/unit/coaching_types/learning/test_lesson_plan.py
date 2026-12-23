@@ -323,6 +323,17 @@ async def test_an_error_may_name_the_typical_mistake_it_is_a_case_of_and_no_othe
     assert error["fields"] == {"item": "G01", "skill": "writing", "mistake": "XL001"}
 
 
+async def test_a_typical_mistake_named_without_its_item_leaves_the_items_answer_and_with_it_counts_as_a_miss(world):
+    turn = await world.turn()
+    slip = {"kind": "error", "quote": "Línea uno"}
+    await turn.lesson("open", lesson_plan=plan(part("toy form", "G01")), evidence=[verdict("G01")])
+    await turn.lesson("record", evidence=[{**slip, "fields": {"skill": "writing", "mistake": "XL001"}}])
+    assert "right today: G01" in (await world.turn()).note
+    turn = await world.turn()
+    await turn.lesson("record", evidence=[{**slip, "fields": {"skill": "writing", "mistake": "XL001", "item": "G01"}}])
+    assert "right today: G01" not in (await world.turn()).note
+
+
 async def test_a_lesson_code_opened_says_under_every_message_that_it_has_no_plan_until_it_has_one(world):
     await world.wrote(world.phrase(await world.turn(), "Toy phrase one"))
     says = summary_texts.sitting_unplanned("lesson", "u1:l1")
