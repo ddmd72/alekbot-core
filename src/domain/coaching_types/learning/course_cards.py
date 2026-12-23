@@ -208,7 +208,7 @@ class NewForm:
     things: CourseThings
 
     def __call__(self, facts: Facts) -> Optional[RankedCard]:
-        return new_form(facts, self.things.mistaken_items)
+        return new_form(facts, self.things.mistaken_items(facts))
 
 
 def new_words(facts: Facts) -> Optional[RankedCard]:
@@ -224,8 +224,8 @@ def new_words(facts: Facts) -> Optional[RankedCard]:
 
 
 def time_to_judge(facts: Facts) -> Tuple[RankedCard, ...]:
-    """On lesson days alone, since a check is made in one; over when the label is written on the check's day or later,
-    though a write that names no new day keeps the old one."""
+    """On lesson days alone, since a check is made in one; over when the label is written on the check's day or later: one
+    that says known and names no new day leaves none, any other leaves it due (`merge.day_answered`)."""
     extra = facts.standing.extra if facts.standing is not None else None
     if extra is None or ITEM_LABEL in extra.unread or not lesson_day(facts) or returning(facts):
         return ()

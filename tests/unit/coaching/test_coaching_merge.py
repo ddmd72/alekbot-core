@@ -1,8 +1,11 @@
 """Merge and M3 (`src/domain/coaching/merge.py`, COACHING_PLATFORM_RFC §5.3.1; kernel concept §4.2, §4.3), on the
 toy's belief `toy:level` (standings stated < tested; intake opens an epoch; `toy:shift` overrides)."""
+from datetime import date, timedelta
+from types import SimpleNamespace
+
 import pytest
 
-from src.domain.coaching.merge import Standing, effective_standing, m3_replaces, merge_fields
+from src.domain.coaching.merge import Standing, day_answered, effective_standing, m3_replaces, merge_fields
 from tests.fixtures.coaching_types.toy import VOCABULARY
 
 LEVEL = VOCABULARY.attribute("toy:level")
@@ -47,3 +50,20 @@ def test_a_step_that_opens_the_epoch_may_say_not_shown_and_nothing_firmer():
     assert effective_standing(LEVEL, "intake", "not_shown") == "not_shown"
     assert effective_standing(LEVEL, "intake", "tested") == "provisional"
     assert effective_standing(LEVEL, "sitting", "not_shown") == "provisional"
+
+
+DUE = date(2027, 3, 8)
+
+
+@pytest.mark.parametrize("held, given, day, answered", [
+    ({"again": DUE}, {"value": "steady"}, DUE, DUE), ({"again": DUE}, {"value": "steady"}, DUE + timedelta(days=9), DUE),
+    ({"again": DUE}, {"value": "steady"}, DUE - timedelta(days=1), None),            # a day still ahead stands
+    ({"again": DUE}, {"value": "steady", "again": DUE + timedelta(days=5)}, DUE, None),         # the write says itself
+    ({"again": DUE}, {"value": "steady", "again": None}, DUE, None),
+    ({"again": DUE}, {"rested": True}, DUE, None),                                   # no judgement answers nothing
+    ({}, {"value": "steady"}, DUE, None),
+])
+def test_a_day_that_has_come_is_answered_by_the_next_judgement_that_names_none(held, given, day, answered):
+    due = SimpleNamespace(due_field="again")
+    assert day_answered(due, held, given, day) == answered
+    assert day_answered(SimpleNamespace(due_field=""), held, given, day) is None     # an attribute with no due day

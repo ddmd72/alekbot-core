@@ -94,13 +94,14 @@ def _own(*names: str) -> Mapping[ContourType, tuple[str, ...]]:
 
 # A project type's own variant of an event, placed instead of the general entries (`event_paths`). A row names
 # `ContourType` -> paths under its event; no path means that the event brings that type no text at all.
-# Learning's: the general texts of a new project, an owner's return and a worker's result speak to the manager of a
-# project, and a course meets those moments with its own steps, its hints on the learner's message and what the result's
-# alert says. The last four events are the runs a course itself starts, one hint each.
+# Learning's: the general texts of a new project, an owner's return, a worker's result and the first turn after a fold
+# speak to the manager of a project, and a course meets those moments with its own steps, its summary, its hints on the
+# learner's message and what the result's alert says. The last four events are the runs a course itself starts, one hint each.
 MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
     PlaybookEvent.WORKER_RESULT: _own(),
     PlaybookEvent.PROJECT_OPENED: _own(),
     PlaybookEvent.OWNER_RETURNS: _own(),
+    PlaybookEvent.FOLD: _own(),
     PlaybookEvent.COMEBACK: _own("week-of-silence"),
     PlaybookEvent.PAUSE_NOTE: _own("long-pause-note"),
     PlaybookEvent.WELCOME_BACK: _own("the-agreed-day-back"),

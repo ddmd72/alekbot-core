@@ -60,7 +60,8 @@ async def test_a_label_before_ends_what_is_counted_whatever_it_said(world):
 
 
 async def test_a_typical_mistake_of_the_item_is_told_though_the_error_names_no_item(world):
-    """XL001 belongs to G01."""
+    """XL001 belongs to G01 in the pack of the course's language."""
+    await world.wrote((await world.turn()).coaching("start", item("set", attribute="learning:language", value="es")))
     assert "ev-1" in await said(world, error(mistake="XL001"), label())
 
 
@@ -149,3 +150,19 @@ def test_a_declaration_nothing_could_meet_is_refused_at_start():
     assert _with(mark) == [] and _with(None) == []
     assert _with(KnownMark("learning:homework", mark.values, mark.of)) and _with(replace(mark, values=("toy",)))
     assert _with(replace(mark, values=()))
+
+
+def test_a_declaration_reads_only_attributes_with_one_value():
+    mark = LEARNING.sitting_box.named.known
+    assert mark.reads == ("learning:language",)
+    for name in ("learning:item_label", "learning:toy"):
+        assert _with(replace(mark, reads=(name,))) == [
+            f"box {LEARNING.sitting_box.id}: known: it reads {name}, no attribute with one value"]
+
+
+async def test_a_mistake_told_against_a_label_is_one_of_the_courses_own_language(world):
+    """XL001 belongs to G01 in the Spanish pack; a course whose language is not known or another's asks no pack of it."""
+    assert WRONG not in await said(world, error(mistake="XL001"), label())
+    world.night()
+    await world.wrote((await world.turn()).coaching("start", item("set", attribute="learning:language", value="es")))
+    assert WRONG in await said(world, error(mistake="XL001"), label())

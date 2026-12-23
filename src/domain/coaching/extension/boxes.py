@@ -199,11 +199,13 @@ class OpenPoints:
 @dataclass(frozen=True)
 class KnownMark:
     """How a type's coach calls a thing known (module docstring): the attribute of open keys, those of its `value` that
-    say so, and `of(key, fields)`, whether evidence with these fields is of what the key names."""
+    say so, and `of(key, fields, facts)`, whether evidence with these fields is of what the key names; `reads`: the
+    attributes with one value whose values `facts` holds for it, and no others."""
 
     attribute: str
     values: Tuple[str, ...]
-    of: Callable[[str, Mapping[str, Any]], bool]
+    of: Callable[[str, Mapping[str, Any], Facts], bool]
+    reads: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

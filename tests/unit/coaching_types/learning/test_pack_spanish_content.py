@@ -27,7 +27,7 @@ ROOMY = 40 * 1024      # by the same measure as the bound of 48 KB (test_pack_us
 
 
 def test_the_pack_holds_this_many_records_of_each_kind():
-    assert (SPANISH.code, SPANISH.version) == ("es", 5)
+    assert (SPANISH.code, SPANISH.version) == ("es", 6)
     assert Counter(item.part for item in SPANISH.items) == {
         "grammar": 165, "sound_produce": 21, "sound_recognise": 10, "phrase": 102}
     assert Counter(can_do.half for can_do in SPANISH.can_dos) == {

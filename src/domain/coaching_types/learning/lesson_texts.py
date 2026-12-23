@@ -97,7 +97,14 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
 }
 
 KIND_WITH_LESSON: Final[str] = " lesson takes none either."
-OP_WITH_LESSON: Final[str] = " lesson opens, records, closes or reports the lesson, by its action."
+OP_WITH_LESSON: Final[str] = (
+    " lesson opens, records, closes or reports the lesson, by its action. An add of a word says its use as well: what "
+    "the other side of a scene, a notice or a letter says to them, and they answer in words of their own, is to "
+    "recognise; kept as one to say, it is asked the harder way and takes that practice from what they have to say "
+    "themselves. An update of a block takes its topic too: topic and name are the heading of every phrase sheet of the "
+    "block, so when its lessons turn to another theme, or its goal was let go, write both anew before the next sheet "
+    "goes out."
+)
 
 RECORDS_ITEM_WITH_LESSON: Final[str] = (
     "One record, or one lesson call. Its fields are this tool's own top-level parameters, by the same names and with the "

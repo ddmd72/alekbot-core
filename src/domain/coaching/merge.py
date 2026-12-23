@@ -1,6 +1,9 @@
 """Merge: how a write lands on the value in force (COACHING_PLATFORM_RFC §5.3.1; kernel concept §4.2, §4.3). Pure.
 
 - **Fields.** A `set` merges its typed fields onto the current value; `None` clears a field.
+- **A day that has come** (`Attribute.due_field`) is what the next judgement of the thing is of, when that names no day
+  itself (`day_answered`). One that calls the thing known (`boxes.KnownMark`) settles the day, which is not carried on; any
+  other leaves it standing as due, or a thing found weak would never be looked at again. A day still ahead stands.
 - **M1 replace / M2 accumulate.** Both are a new record that `supersedes` nothing or the value it replaces; a list
   attribute (M2) keeps one value per entry key, so its merge is per entry.
 - **M3 standing.** A standing written by a step that is not one of the belief's concluders is kept as `provisional`
@@ -11,6 +14,7 @@
 
 Public interface:
     merge_fields(current, given) -> dict
+    day_answered(attribute, held, given, day) -> Optional[date]
     effective_standing(attribute, by, standing) -> Optional[str]
     m3_replaces(attribute, current, proposed) -> bool
     Standing(standing, epoch, by)
@@ -18,9 +22,10 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Dict, Mapping, Optional
 
-from .extension.vocabulary import Attribute, MergeRule
+from .extension.vocabulary import VALUE_FIELD, Attribute, MergeRule
 from .names import NOT_SHOWN, PROVISIONAL
 
 
@@ -32,6 +37,15 @@ def merge_fields(current: Mapping[str, Any], given: Mapping[str, Any]) -> Dict[s
         else:
             merged[name] = value
     return merged
+
+
+def day_answered(attribute: Attribute, held: Mapping[str, Any], given: Mapping[str, Any], day: date) -> Optional[date]:
+    """The day a held value fell due on (`Attribute.due_field`), once it has come and this write judges the thing anew:
+    whether that settles it is by what the judgement says (module docstring). A write that gives a day, or clears it, says
+    so itself; one with no judgement (`VALUE_FIELD`) answers nothing."""
+    due = held.get(attribute.due_field) if attribute.due_field else None
+    judges = VALUE_FIELD in given and attribute.due_field not in given
+    return due if judges and isinstance(due, date) and due <= day else None
 
 
 def effective_standing(attribute: Attribute, by: str, standing: Optional[str]) -> Optional[str]:

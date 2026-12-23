@@ -39,8 +39,10 @@ Public interface:
     YES, CUT_SHORT                   what the tutor says of the line at a close, the kernel's words
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
-                                     the typical mistakes, `.mistaken_items`, the item each belongs to
-    LabelOf(things)(key, fields)     whether evidence is of what a label's key names, `<item>:<skill>`
+                                     the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
+                                     own language belongs to
+    LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
+                                     holds the course's language
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
     counts(view, written) -> bool    whether any of it is work on the lesson's line
 """
@@ -108,10 +110,10 @@ class CourseThings:
         """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
         return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
 
-    @property
-    def mistaken_items(self) -> Mapping[str, str]:
-        """The course item each typical mistake belongs to, of those that belong to one."""
-        return {e.id: e.item for pack in self.packs for e in pack.errors if e.item}
+    def mistaken_items(self, facts: Facts) -> Mapping[str, str]:
+        """The course item each typical mistake of the course's language belongs to, of those that belong to one. Two
+        packs may give one id to two mistakes, so another language's is never asked."""
+        return {e.id: e.item for pack in self._taught(facts) for e in pack.errors if e.item}
 
 
 @dataclass(frozen=True)
@@ -121,12 +123,12 @@ class LabelOf:
 
     things: CourseThings
 
-    def __call__(self, key: str, fields: Mapping[str, Any]) -> bool:
+    def __call__(self, key: str, fields: Mapping[str, Any], facts: Facts) -> bool:
         item, _, skill = key.partition(":")
         if not item or skill and fields.get("skill") not in (None, "", skill):
             return False
         mistake = fields.get("mistake")
-        return fields.get("item") == item or bool(mistake) and self.things.mistaken_items.get(str(mistake)) == item
+        return fields.get("item") == item or bool(mistake) and self.things.mistaken_items(facts).get(str(mistake)) == item
 
 
 KNOWN: Final[Tuple[str, ...]] = ("known_paper", "known_use")

@@ -192,6 +192,10 @@ def _known_problems(box: Box, v: Vocabulary) -> Iterable[str]:
             f.name == VALUE_FIELD and set(mark.values) <= set(f.values) for f in a.fields) for a in v.attributes):
         yield (f"box {box.id}: known: {mark.attribute!r} is no attribute of open keys whose value takes "
                f"{', '.join(mark.values) or 'nothing'}")
+    single = {a.key for a in v.attributes if a.key_kind is KeyKind.SINGLE}
+    unread = [name for name in mark.reads if name not in single]
+    if unread:
+        yield f"box {box.id}: known: it reads {', '.join(unread)}, no attribute with one value"
 
 
 def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:

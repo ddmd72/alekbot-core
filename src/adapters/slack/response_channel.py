@@ -163,7 +163,8 @@ class SlackResponseChannel(ResponseChannel):
         formatted = "\n".join(lines)
         # Bold and italic
         formatted = formatted.replace("**", "*")
-        formatted = formatted.replace("__", "_")
+        # Two underscores are Markdown's emphasis; a longer run is a gap to fill in and keeps every stroke.
+        formatted = re.sub(r"(?<!_)__(?!_)", "_", formatted)
         return formatted
 
     async def send_message(self, text: str, thread_id: Optional[str] = None, link_list: Optional[list] = None) -> Any:

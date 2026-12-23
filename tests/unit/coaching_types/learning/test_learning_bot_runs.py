@@ -207,10 +207,10 @@ async def test_a_course_gets_no_managers_text_for_a_result_a_new_project_or_a_re
         assert (got.trace.events, got.trace.placed) == ([event.value], placed)
 
 
-async def test_a_fold_and_a_specialists_answer_keep_their_general_texts_in_a_course(monkeypatch):
+async def test_a_specialists_answer_keeps_its_general_text_in_a_course_and_a_fold_has_none(monkeypatch):
     got = await Run(monkeypatch, stored=replace(_stored(), after_fold=True))(RunStart(), origin="chat",
                                                                            message="Toy words", owner=True)
-    assert got.trace.placed == [GENERAL[PlaybookEvent.FOLD]]
+    assert (got.trace.events, got.trace.placed) == ([PlaybookEvent.FOLD.value], [])       # seen, and nothing said of it
     call = ToolCall(name=DELEGATE_TOOL_NAME, args={"intent": "search_web", "query": "toy"})
     await got.pilot.result_guidance(got.trace, None, call, ToolResult(name="search_web", result_str="Toy."),
                                     account_id="acct-toy")
@@ -257,14 +257,16 @@ async def test_the_runs_a_course_starts_bring_no_text_to_another_type(monkeypatc
 @pytest.mark.parametrize("kind", ["goal", "learning"])
 async def test_only_an_event_the_start_names_settles_it_and_only_without_the_owner(course, monkeypatch, kind):
     """A general text the host itself decides on (here: after a fold) settles nothing: the run's start is ranked beside
-    it as before, in a manager's project and in a course; and an owner's message is ranked whatever the start names."""
+    it in a manager's project, and alone in a course, where that text is silenced; and an owner's message is ranked
+    whatever the start names."""
     after_fold = replace(_stored(), after_fold=True)
     if kind == "goal":
         got = await Run(monkeypatch, stored=after_fold)(
             RunStart(), origin=REMINDER_RUN_ORIGIN, message="[System: Toy check\nToy instruction.]", kind=kind)
     else:
         got = await Run(monkeypatch, stored=after_fold).day(await course.day(DAY + timedelta(days=1)))
-    assert got.trace.placed == [GENERAL[PlaybookEvent.FOLD]] and len(got.ranker.calls) == 1
+    assert PlaybookEvent.FOLD.value in got.trace.events and len(got.ranker.calls) == 1
+    assert got.trace.placed == ([GENERAL[PlaybookEvent.FOLD]] if kind == "goal" else [])
     named = RunStart(events=(PlaybookEvent.CALL_REPORT,))
     got = await Run(monkeypatch)(named, origin="chat", message="Toy words", owner=True, kind=kind)
     assert len(got.ranker.calls) == 1 and not got.trace.start_settled
@@ -277,3 +279,11 @@ def test_the_hints_of_these_runs_have_the_form_of_a_card(monkeypatch):
     for path in (*paths, UNFINISHED):
         when, body = pilot.playbook.get(path).text.strip().split("\n\n")
         assert when.startswith("When: ") and "\n" not in when + body and 40 <= len(body.split()) <= 70, path
+
+
+async def test_the_text_for_the_first_turn_after_a_fold_is_a_managers_and_no_courses(monkeypatch):
+    """`after-fold` speaks of a project's files and tasks; what carries a course over a fold is its summary."""
+    folded = replace(_stored(), after_fold=True)
+    for kind, placed in (("learning", []), ("goal", [GENERAL[PlaybookEvent.FOLD]])):
+        got = await Run(monkeypatch, stored=folded)(RunStart(), origin="chat", message="Toy words", owner=True, kind=kind)
+        assert got.trace.placed == placed and len(got.ranker.calls) == 1

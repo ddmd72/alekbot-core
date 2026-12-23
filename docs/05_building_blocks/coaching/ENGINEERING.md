@@ -376,8 +376,15 @@ that could have named it. Code does not guess the thing.
 *"Known", and what speaks against it* (`NamedThings.known`, `known_marks.py`): the answer to a `set` that calls a thing
 known names the evidence that went wrong with it since the key was last judged, the newest three by id, day and words. A
 record that a correction replaces, and one with no value, is no judgement. The value is written as sent. The read is made
-for such a write alone: the key's log, and the evidence from two weeks before that judgement's day, since a call's or a
-file's evidence is of an earlier day than the one it is written on.
+for such a write alone: the key's log, the few single values the declaration names (`KnownMark.reads`, handed to `of` as
+facts), and the evidence from two weeks before that judgement's day, since a call's or a file's evidence is of an earlier
+day than the one it is written on.
+
+*A day a value falls due on* (`Attribute.due_field`), *once it has come, is settled by the next judgement that calls the
+thing known* (`merge.day_answered`, `NamedThings.known`): a `set` of such a value on that day or later that names no new
+day keeps none, and its answer says so. Any other value leaves the day standing as due, and the answer asks for a new one:
+a thing found weak is not lost for want of a day. Before the day, or with no value given, the day stands. So what reads the
+days (the store's `values_due`, the type's sections and cards, the open points) calls no check due that was passed.
 
 *What a type answers in a ledger of its own* (`NamedThings.own_ledger`, a predicate over an id): a sitting's plan may work
 on such an id when the type vouches for it (`known`), but its answer is never evidence. The strands ask for none, call
@@ -387,7 +394,7 @@ none of them unanswered and do not accuse a finished part that names nothing els
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
 grep forms), `now.md` (the summary uncut, no anchor lines), `for-client.md` (givens, goals, situations and the type's
 beliefs, no standing, no engagement, no notes), `about.md` and `programme.md` (the attributes whose `page` names
-them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `open-points.md` (of a type that declares them), `sittings/<yyyy-mm>.md` (each with its plan, what changed in it and how its parts stood),
+them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `open-points.md` (of a type that declares them), `sittings/<yyyy-mm>.md` (each with its plan, what changed in it and how its parts stood; a part left out on the way is not counted and is named),
 `evidence/<yyyy-mm>.md`, the type's pages (those in a folder are listed in it, and a search of `client/` does not open them), and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
 the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
 window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of

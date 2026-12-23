@@ -273,7 +273,7 @@ def test_a_learning_slice_serves_its_own_event_texts_without_a_managers_and_a_go
     learning = moment_tree(files, updated, [Contour(("Lessons",), ContourType.LEARNING, "learning-words")]).files
     goal = moment_tree(files, updated, [Contour(("Garden shed",), ContourType.GOAL)]).files
     general, own = ({f"playbook/{p}" for p in SHIPPED_EVENTS if ("_for_" in p) is typed} for typed in (False, True))
-    silenced = {f"playbook/events/{name}.md" for name in ("project-opened", "owner-returns", "worker-result")}
+    silenced = {f"playbook/events/{name}.md" for name in ("project-opened", "owner-returns", "worker-result", "after-fold")}
 
     def events(served):
         return {p for p in served if p.startswith("playbook/events/")} - {"playbook/events/index.md"}

@@ -8,8 +8,9 @@ needs the reads (a list entry that exists, I2 against the value in force, intake
 others), then allocates the ids and builds the records, so a refused item uses up no id (the store writes back
 every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answer`.
 
-- **set** merges the given fields onto the value in force (a null clears one), keeps a non-concluder's standing
-  provisional (but for `not_shown` from a step that opens the epoch, which may come with no field) and a weaker
+- **set** merges the given fields onto the value in force (a null clears one; the day a value was due on, once it has
+  come, is settled by a value that calls the thing known, `merge.day_answered`; the answer says so, or that it stays due),
+  keeps a non-concluder's standing provisional (but for `not_shown` from a step that opens the epoch, which may come with no field) and a weaker
   standing of the same epoch unapplied (M3), stamps an M3 value with the current epoch, and
   supersedes the same-day value it corrects (I2; the first `outcome` of a list entry corrects nothing,
   `write_rules.first_outcome`). `bound_for` changed to a step that opens an epoch
@@ -103,7 +104,7 @@ from .id_list import closest
 from .facts import Facts
 from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY, THING_FIELD
-from .merge import Standing, effective_standing, m3_replaces, merge_fields
+from .merge import Standing, day_answered, effective_standing, m3_replaces, merge_fields
 from .names import (BOUND_FOR, ENGINE, FILE_QUOTE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES,
                     LET_GO, MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
                     PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER, TURN, TURN_QUOTE, UNCHECKED, UNDER_CHECK, UNIT,
@@ -158,8 +159,7 @@ class PreRead:
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
-    it was not read (`counted`); and what a thing called known is held against, the evidence that may speak against it and
-    the log of its key, newest first, None when it was not read (`against`)."""
+    it was not read (`counted`); and what a thing called known is held against, None when it was not read (`against`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -177,7 +177,7 @@ class PreRead:
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
     letting: LetGoRead = LetGoRead()
     counted: Optional[Tuple[Facts, PackRecords]] = None
-    against: Optional[Tuple[Tuple[EvidenceRecord, ...], Tuple[ValueRecord, ...]]] = None
+    against: Optional[known_marks.Against] = None
 
 
 @dataclass(frozen=True)
@@ -492,7 +492,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                 elif ends or not (first_outcome(attribute, before, values)
                                   or completes_pause(attribute, before, values)):
                     return _refused(texts.same_day(ctx.step, name, same))
-        fields = merge_fields(before, values)
+        due = day_answered(attribute, before, values, ctx.day)
+        settled = due is not None and known_marks.known_mark(ctx.descriptor, name, values) is not None
+        fields = merge_fields(before, {**values, attribute.due_field: None} if settled else values)
         if name == UNIT_RESULT:
             fields = unit_end.result_fields(current, reads.doc(DocName(UNIT)).value(), values)
             problem_ = unit_end.part_problem(fields)
@@ -550,6 +552,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         else:
             if kept != standing:
                 text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
+            text += texts.day_come(attribute.due_field, due.isoformat(), settled) if due is not None else ""
             text += _against(ctx, name, key, values, supersedes)
         text += texts.sittings_closed(tuple(s.envelope.id for s in closed))
         text += texts.uncited_tail(uncited) if uncited else ""
@@ -578,9 +581,8 @@ def _against(ctx: WriteContext, name: str, key: Optional[str], values: Mapping[s
         return ""
     if ctx.pre.against is None:
         return texts.WRONG_NOT_READ
-    evidence, history = ctx.pre.against
-    judged = known_marks.last_judged(history, supersedes)
-    found = known_marks.went_wrong(ctx.descriptor, mark, key or "", evidence, judged)
+    judged = known_marks.last_judged(ctx.pre.against.history, supersedes)
+    found = known_marks.went_wrong(ctx.descriptor, mark, key or "", ctx.pre.against, judged)
     return texts.went_wrong([(e.envelope.id, e.envelope.on.isoformat(), e.answer_text) for e in found], judged is None)
 
 

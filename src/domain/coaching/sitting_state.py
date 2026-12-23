@@ -58,7 +58,7 @@ Public interface:
     next_state(plan, state, value, at, started) -> StateStep
     state_problem(old, new) -> Optional[str]                why a stored state may not become another
     state_rows(plan, state, lacks, cap) -> its lines, for the open sitting
-    state_line(plan, state, cap) -> str                     the counts and names, for a closed one
+    state_line(plan, state, cap) -> str                     the counts and names, for a closed one; what the plan left out too
 """
 from __future__ import annotations
 
@@ -304,13 +304,16 @@ def state_rows(plan: SittingPlan, state: Optional[SittingState], lacks: Mapping[
 
 
 def state_line(plan: SittingPlan, state: Optional[SittingState], cap: int = 0) -> str:
-    """How a sitting went, by its plan's parts, on one line."""
-    count = len(plan.parts_now)
+    """How a sitting went, by its plan's parts, on one line. A part left out on the way is not counted and is named, or a
+    sitting cut short would read as one gone through whole."""
+    count, stood = len(plan.parts_now), {p.id for p in plan.parts_now}
+    gone = [_clip(p.name, cap) for p in plan.parts_ever if p.id not in stood]
+    left_out = [f"left out: {'; '.join(gone)}"] if gone else []
     if state is None or not state.parts:
-        return f"how its {count} part{'s' if count > 1 else ''} stood was not said"
+        return " · ".join([f"how its {count} part{'s' if count > 1 else ''} stood was not said", *left_out])
     groups = _by_stand(plan, state, lambda part, mark: _clip(part.name, cap) + _MARKED.get(mark, ""))
     finished = groups.get(PartStands.FINISHED.value, [])
     first = f"{len(finished)} of {count} part{'s' if count > 1 else ''} finished"
     return " · ".join([f"{first}: {'; '.join(finished)}" if finished else first,
-                       *(f"{title}: {'; '.join(groups[key])}" for key, title in _CLOSED_WORDS if key in groups),
+                       *(f"{title}: {'; '.join(groups[key])}" for key, title in _CLOSED_WORDS if key in groups), *left_out,
                        *(["its last reply did not say, so this is as it stood before"] if state.missed else [])])

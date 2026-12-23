@@ -506,3 +506,22 @@ def test_the_spoken_note_of_a_project_without_a_course_is_byte_for_byte_what_it_
     assert SPOKEN_TURN_NOTE.endswith(SPOKEN_TURN_ASK) and "ask the learner to type a short answer" in SPOKEN_TURN_ASK
     assert sha256(SPOKEN_TURN_NOTE.encode()).hexdigest() == (
         "a7eff9feabbe8f80b9c94941397ead8660fa629f8fdbcaf394cab4f5b33eab06")
+
+
+async def test_a_block_whose_theme_changed_is_renamed_and_its_next_sheet_is_headed_by_the_new_one(learner_world):
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    await handler(_learner_call(kind="block", op="add", topic="Topic one", name="Block one"))
+    await handler(_learner_call(kind="word", op="add", word="phrase 1", meaning="meaning 1", block="B1"))
+    renamed = await handler(_learner_call(kind="block", op="update", id="B1", topic="Topic two", name="Block two"))
+    assert not renamed.failed, renamed.result_str
+    sent = await handler(_learner_call(op="send_sheet", scope="block", block="B1"))
+    [sheet] = sent.delivery_items
+    assert "Topic two · Block two" in sent.result_str + sheet.data["data"]["content"]
+    assert "Topic one" not in sent.result_str + sheet.data["data"]["content"]
+
+
+def test_only_a_courses_tool_says_when_a_block_is_renamed_and_what_is_to_recognise():
+    course, _ = _with_a_lesson()
+    plain = build_learner_record_declaration(_learning_registries())
+    ops = [tool["parameters"]["properties"]["op"]["description"] for tool in (course, plain)]
+    assert ["recognise" in op and "phrase sheet" in op for op in ops] == [True, False]
