@@ -79,7 +79,7 @@ from ..ports.prompt_builder_port import PromptBuilderPort
 from ..ports.recurrence_port import RecurrencePort
 from ..utils.logger import logger
 
-_NOTES_SOFT_THRESHOLD = 20
+_NOTES_SOFT_THRESHOLD = 50
 
 # One schedule language for both tools. RRULE (RFC 5545) rather than a fixed
 # type+interval pair: "Tuesdays and Fridays", "08:00 and 20:00" and "last Sunday of

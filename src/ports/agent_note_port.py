@@ -34,7 +34,7 @@ class AgentNotePort(ABC):
         """Store a new note for data.user_id with created_at = now, last_fired None. Returns the note; callers rely
         on its `note_id` only (the returned `complexity` is not populated).
 
-        Errors: ValueError, nothing written, when text exceeds 25 words or the user already has 30 active notes
+        Errors: ValueError, nothing written, when text exceeds 25 words or the user already has 60 active notes
         (due > now). Atomicity: the cap is checked by a read before the write; concurrent creates can pass it together.
         """
 
@@ -65,7 +65,7 @@ class AgentNotePort(ABC):
         """
         Return all notes for the user where due > as_of (not yet fired).
         Ordered by created_at ASC (oldest first → stable order in prompt).
-        No limit (the 30-note cap bounds it). An `as_of` before every due (the
+        No limit (the 60-note cap bounds it). An `as_of` before every due (the
         epoch) returns every note of the user, including fired one-time notes
         awaiting deletion.
         """

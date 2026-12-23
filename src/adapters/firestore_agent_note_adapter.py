@@ -7,7 +7,7 @@ distinct). Older documents carry a bare epoch-milliseconds id.
 
 Constraints enforced here (not at port boundary):
   - MAX_WORDS_PER_NOTE = 25  (text label only — instruction has no limit)
-  - MAX_NOTES_PER_USER = 30
+  - MAX_NOTES_PER_USER = 60
 
 Required Firestore index:
   Collection: orchestrator_notes
@@ -44,7 +44,7 @@ class FirestoreAgentNoteAdapter(AgentNotePort):
 (a read-modify-write with the precondition, e.g. on `due`);
     a naive stored datetime is read as UTC (defensive: the client returns aware values)."""
 
-    MAX_NOTES_PER_USER = 30
+    MAX_NOTES_PER_USER = 60
     MAX_WORDS_PER_NOTE = 25
 
     def __init__(self, db_client, env_config: EnvironmentConfig):
