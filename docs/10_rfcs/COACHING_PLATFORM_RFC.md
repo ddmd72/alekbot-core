@@ -642,9 +642,13 @@ record names and no evidence shows is said to be answered with its result not re
 moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
 of a version share tell neither: such a sitting is told by the words alone, and no line is called passed over that may be
 the one done. In a unit
-longer than the look-back, what was done before it was not read, so no line is called passed over there. The kernel's
-rule of a line (§5.5.5) tells a line the same way, by the same code, so it does not ask again after a revision for what
-the summary shows as answered in an evening of that line.
+longer than the look-back, what was done before it was not read, so no line is called passed over there.
+
+**What counts as answered** is one reckoning for the summary and for the kernel's rule of a line (§5.5.5): the evidence
+given in the sittings that count toward the line, whichever version of the plan they ran, and in this one (with none
+open, in the one that would open now). An answer given in another line's sitting, or in none, does not count, and the
+summary shows it apart and says so, because the close asks for it again. A type with a closing rule of its own is not
+held to this.
 
 **What a chat reads for them, beside the facts** (`Facts.standing`; no other run's start reads it): the sittings of the
 running unit back to its first plan, at most the 140 days of the look-back (§5.4.2), in the one sittings query; the
@@ -1013,7 +1017,7 @@ of the box names, which evidence answers it and where an id is looked up (§5.3.
 type whose lines name things, so the kernel answers it and a type only declares (`LineRule`, over the box's `named`):
 its openers, the closers that themselves say that the line was run, and what counts for a line that names nothing. A
 sitting is `done` on the coach's own word that the line was run (`ran: yes`) and an answer to everything the line names,
-in this sitting or an earlier one that counts, at least one of them in this one. "Not done" is an answer, so failing
+in this sitting or an earlier one that counts (§5.3.4, "What counts as answered"), at least one of them in this one. "Not done" is an answer, so failing
 never holds a line; a thing with no answer leaves the sitting `partial`, and closing is never refused. A sitting that
 ends short keeps why it stopped when the coach says it: `stopped` (`too_much` · `stuck` · `outside`), `stopped_words`,
 or both; the day's end and a pause give no reason. The rule brings its record fields itself. The toy runs on it;

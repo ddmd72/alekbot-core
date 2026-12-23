@@ -4,9 +4,9 @@ Within a version a line is its id. Across versions it is its words (`what`), sin
 after it. Words that two lines of either version share tell neither: no id is given for them, rather than a wrong one. A
 line with no words, or of a version that was not read, is told in its own version alone.
 
-This is the one place that says so. What a chat's summary shows of a line (`standing.py`) and which earlier sittings the
-closing rule counts toward it (`sittings.counted`) both ask here, so the summary never shows as answered what the rule
-asks for again.
+This is the one place that says so: the days a chat's summary says a line was begun on (`standing.py`) and the earlier
+sittings a close counts toward it (`sittings.counted`) both ask here. What those sittings answered is
+`NamedThings.toward`'s to say.
 
 Public interface:
     lines_of(plan) -> its lines, each (id, fields)

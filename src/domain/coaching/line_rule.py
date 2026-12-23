@@ -10,9 +10,10 @@ A type only declares (`boxes.NamedThings`, `boxes.LineRule`), and `with_line_rul
 the record fields it needs. A sitting may always be closed: what is missing decides the outcome, never whether the close
 is taken.
 
-**What a close decides.** A thing is answered when evidence of a kind that answers names it, in this sitting or in the
-record of an earlier one that counts toward the same line (`sittings.py`, "Which earlier sittings count"). The line is
-covered when every thing it names is answered, at least one of them in this sitting.
+**What a close decides.** A thing is answered when evidence of a kind that answers names it, given in this sitting or in
+an earlier one that counts toward the same line (`NamedThings.toward`, the one reckoning, which the chat's summary shows
+too; `sittings.py`, "Which earlier sittings count"). An answer given in another line's sitting, or in none, is not of
+them. The line is covered when every thing it names is answered, at least one of them in this sitting.
 
 | Who closes, and what was said | Outcome |
 |---|---|
@@ -20,7 +21,7 @@ covered when every thing it names is answered, at least one of them in this sitt
 | the same, the line not covered | `partial`, flagged `yes_kept_partial`; `missing_things` names what has no answer |
 | the coach, `ran: cut_short`, or not saying, with something recorded or reported | `partial` |
 | a pause | `partial` (the kernel's) |
-| the day's end, something recorded | `partial` |
+| the day's end, something recorded or fed | `partial` |
 | nothing recorded and nothing reported | `unknown`: whether there was a sitting is asked, never guessed |
 | an amendment | judged as the coach's close, with everything the sitting holds now |
 
@@ -32,8 +33,8 @@ sitting (`NamelessLine.worked`).
 fields a line names them in; `ran`, the coach's word; and why a sitting that ended short stopped, when the coach says it:
 `stopped` (too much for once, stuck on something, something from outside) and `stopped_words`. Nobody is there to say it
 when the day's end or a pause closes a sitting, so those give no reason. A line that is done did not end short: a
-reason given with it is not kept. What a closing call says in a field of things is not taken: an answer is evidence, and
-a second list of answered things beside it would drift from it.
+reason given with it is not kept. What a call says in a field of things, the closing one or one that fed the open
+sitting, is not taken: an answer is evidence, and a second list of answered things beside it would drift from it.
 
 **What a line takes** of the day's evidence (`SittingRule.takes`): what names no thing, and what names things of the
 line alone. An answer to another line's thing stays free for the line that names it, whichever sitting was open then.
@@ -50,7 +51,7 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Dict, Final, FrozenSet, Mapping, Optional, Tuple
+from typing import Any, Dict, Final, Mapping, Optional, Tuple
 
 from .extension.boxes import (NEXT_LINE_FIELD, Box, LineRule, NamedThings, SittingEvidence, SittingRule, SittingView, Verdict,
                               listed)
@@ -68,22 +69,21 @@ Things = Dict[str, Tuple[str, ...]]             # by the field of a line that na
 def _things(named: NamedThings, declared: LineRule, line_fields: Mapping[str, Any]) -> Things:
     """What a line works on: what it names, else what every line that names nothing does."""
     found = {name: listed(line_fields.get(name)) for name in named.line_fields if line_fields.get(name)}
-    return found or dict(declared.nameless.things)
+    return found or {name: listed(ids) for name, ids in declared.nameless.things.items()}
 
 
 def _ids(things: Things) -> Tuple[str, ...]:
     return tuple(dict.fromkeys(i for ids in things.values() for i in ids))
 
 
-def _here(named: NamedThings, view: SittingView) -> FrozenSet[str]:
-    """What was answered in this sitting: by its evidence, and what its record held before this call."""
-    held = {name: value for name, value in view.record.items() if name not in view.report}
-    return frozenset((*named.ids(held), *(i for e in view.evidence for i in named.answered(e.kind, e.fields))))
-
-
 def _unanswered(named: NamedThings, view: SittingView, things: Things) -> Tuple[str, ...]:
-    known = _here(named, view).union(*(named.ids(s.record) for s in view.earlier))
+    known = named.toward(view)
     return tuple(i for i in _ids(things) if i not in known)
+
+
+def _held(view: SittingView) -> bool:
+    """Whether anything is known of the sitting: evidence, or a field with something in it."""
+    return bool(view.evidence) or any(value not in (None, "", (), []) for value in view.record.values())
 
 
 def missing_things(box: Box, view: SittingView) -> Tuple[str, ...]:
@@ -102,9 +102,9 @@ class _Line:
         return set(self.named.told(evidence.fields)) <= set(_ids(_things(self.named, self.declared, line_fields)))
 
     def judge(self, view: SittingView) -> Verdict:
-        things, here = _things(self.named, self.declared, view.line_fields), _here(self.named, view)
+        things, here = _things(self.named, self.declared, view.line_fields), self.named.here(view)
         answered = {name: [i for i in ids if i in here] for name, ids in things.items()}
-        record: Dict[str, Any] = {**{name: None for name in self.named.line_fields if name in view.report}, **answered}
+        record: Dict[str, Any] = {**{name: None for name in self.named.line_fields if name in view.record}, **answered}
         said = view.closer in self.declared.run_by
         if said:
             record[RAN_FIELD] = RAN_YES
@@ -114,8 +114,7 @@ class _Line:
             if covered:
                 return Verdict(Outcome.DONE, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})   # None: cleared
             return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
-        held = view.evidence or view.report or any(answered.values())
-        return Verdict(Outcome.PARTIAL if held else Outcome.UNKNOWN, record)
+        return Verdict(Outcome.PARTIAL if _held(view) else Outcome.UNKNOWN, record)
 
     def advance(self, view: SittingView, verdict: Verdict) -> Optional[str]:
         named = view.report.get(NEXT_LINE_FIELD)

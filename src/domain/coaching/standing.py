@@ -27,6 +27,7 @@ Public interface:
         .fields_of(line) -> its fields, None: not found         .id_now(line) -> its id in the plan in force, or None
         .held_now(line) -> whether its words stand in the plan in force
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
+        .toward(line, box, day) -> SittingView, what counts toward the line at hand (`sittings.toward`)
 """
 from __future__ import annotations
 
@@ -35,11 +36,12 @@ from datetime import date
 from typing import Dict, Optional, Tuple
 
 from . import line_versions
+from .extension.boxes import Box, SittingView
 from .extension.views import PageExtra
 from .line_versions import Fields
 from .names import Outcome, SittingStatus
 from .records import PlanRecord, SittingLine, SittingRecord
-from .sittings import counted
+from .sittings import SittingRead, counted, toward
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,11 @@ class Standing:
         if self.line is None:
             return ()
         return counted(self.sittings, box, self.line, day, line_only_below, self.versions)
+
+    def toward(self, line: SittingLine, box: Box, day: date) -> SittingView:
+        """What counts toward `line`, the one at hand, on `day`, over the evidence `extra` holds."""
+        evidence = tuple(e for found in self.extra.evidence.values() for e in found) if self.extra is not None else ()
+        return toward(line, box, day, self.begun, SittingRead(evidence, None, self.sittings, versions=self.versions))
 
     @property
     def whole(self) -> bool:

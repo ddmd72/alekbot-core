@@ -121,7 +121,7 @@ Rules the store keeps:
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
 | `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open`, `close`, `report` (P16c) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
-| `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
+| `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, and under the kernel's rule of a line that of the earlier sittings that count; the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial` |
@@ -261,12 +261,15 @@ read brings them. On the store kit's three-year toy (two sittings and eight evid
 unit of 40 days adds 44 sittings and 120 evidence to a read of 70; the cost follows the unit and never the programme's
 age. A failed type read is logged and named in `PageExtra.unread`: its strand says "not computed", the others stand.
 
-*The closing rule counts the same evenings.* `sittings.counted` finds a line's earlier sittings by `line_versions.py`
-for the strands and for a close under the kernel's rule, so a revision that keeps a line's words loses none of its
-evenings; a close then reads the sittings back to the first version that held the line. Two differences are left. A rule
-a type wrote itself (`SittingRule.by_line` None: Learning's, until it declares) still counts within the line's own
-version. And the rule goes by what an earlier sitting's record holds, which is the things its line named then: a thing
-the revision added to the line, answered in passing before it, is shown as answered and asked for by the close.
+*What is answered toward a line* is one reckoning, `NamedThings.toward`, asked by the strands and by a close under the
+kernel's rule: the evidence of the line's sittings that count (`sittings.counted`, over the versions of the plan) and of
+the one that is open or, with none open, would open now. So a thing a revision added counts when an evening of the line
+answered it in passing. An answer given in another line's sitting, or in none, does not count; the strands show it apart
+("answered outside this line's sittings, so not counted"), since the close asks for it again. A close makes three
+queries before its transaction, whatever it finds: the unit's plan versions, the sittings back to the first version that
+held the line, and the evidence back to the first of them that counts, all within the look-back. A rule a type wrote
+itself (`SittingRule.by_line` None: Learning's, until it declares) is not under this: it counts within the line's own
+version and by the earlier records, so the strands may show as answered what its close asks for.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,

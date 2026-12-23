@@ -114,6 +114,27 @@ def test_a_closer_that_itself_says_the_line_was_run_is_judged_as_the_coachs_yes(
     assert (short.outcome, short.record["ran"], short.envelope.flags) == (Outcome.PARTIAL, "yes", ("yes_kept_partial",))
 
 
+def test_only_evidence_is_an_answer_and_what_was_fed_into_the_sitting_is_none():
+    fed = replace(_at(), record={"sides": ["left", "right"], "felt": "steady"})
+    judged = _close(fed, LEFT, report=YES).record
+    assert judged.outcome is Outcome.PARTIAL and judged.record == {"sides": ["left"], "felt": "steady", **YES}
+    bare = _close(replace(_at("u1:l2"), record={"sides": ["left"]}), RIGHT, report=YES, box=_nameless()).record
+    assert "sides" not in bare.record
+
+
+@pytest.mark.parametrize("fed, outcome", [({"felt": "steady"}, "partial"), ({"sides": []}, "unknown"), ({}, "unknown")])
+def test_the_days_end_after_something_was_fed_is_partial(fed, outcome):
+    assert _close(replace(_at(), record=fed), closer="day_end").record.outcome.value == outcome
+
+
+def test_a_thing_a_line_names_twice_is_asked_for_and_kept_once():
+    twice = _plan("plan-1", 1, {"what": "toy lean", "sides": ("left", "right", "left")})
+    judged = _close(_at(), LEFT, report=YES, plan=twice)
+    assert judged.record.record["sides"] == ["left"] and missing_things(BOX, judged.view) == ("right",)
+    trial = _close(_at("trial"), LEFT, box=_nameless(things={"sides": ("left", "left")}))
+    assert trial.record.record["sides"] == ["left"]
+
+
 # ----------------------------------------------------------------------------- why a sitting stopped
 
 
@@ -229,6 +250,9 @@ def test_a_rule_a_type_wrote_itself_sees_the_evenings_of_its_lines_own_version_a
     own = replace(BOX, rule=replace(BOX.rule, by_line=None))
     judged = _close(replace(_at(days=1), line=NOW), earlier=(begun,), plan=MOVED, versions=(PLAN, MOVED), box=own)
     assert judged.view.earlier == ()
+    again = _close(_at(days=1), LEFT, earlier=(begun,), box=own).view
+    assert again.earlier == (begun,) and again.before == ()                      # their records, as it was written for
+    assert [e.id for e in _close(_at(days=1), LEFT, earlier=(begun,)).view.before] == [LEFT.envelope.id]
 
 
 def test_the_first_day_a_version_held_the_line_and_none_for_a_version_that_was_not_read():
@@ -305,6 +329,12 @@ def _declared(rule=toy.COVER_RULE, **box):
     (_declared(replace(toy.COVER_RULE, nameless=NamelessLine({"arms": ("left",)}))),
      "line rule: 'arms' is no field a line names things in"),
     (_declared(record_fields=RECORD_FIELDS[:1]), "record field 'ran' is the line rule's own"),
+    (_declared(replace(toy.COVER_RULE, nameless=NamelessLine({"sides": ()}))),
+     "line rule: a line that names nothing is given no 'sides' to work on"),
+    (_declared(replace(toy.COVER_RULE, nameless=NamelessLine({"felt": ("left",)}))),
+     "line rule: 'felt' is no field a line names things in"),
+    (_declared(record_fields=toy.BOXES[0].record_fields + toy.BOXES[0].record_fields[1:]),
+     "record field 'felt' is declared twice"),
     (_declared(evidence_kinds=("toy:drill",)), "named: 'toy:swing' answers and the box takes no such evidence"),
 ])
 def test_startup_refuses_a_line_rule_that_cannot_be_gone_by(descriptor, problem):

@@ -34,7 +34,12 @@ it names that field `ending_field`, so that a summary does not say one thing twi
 **The view** (`SittingView`) is everything the rule sees, built by code, so a rule reads nothing itself: the box, the
 origin and the client day; the line the sitting runs with its fields and the ids of its plan's lines, in order; the
 evidence that belongs to the sitting; what the closing call reported and what the record holds so far, the report
-included; the earlier sittings of the same line that count toward it; and who closes it (None: an amendment).
+included; the earlier sittings of the same line that count toward it, and the evidence given in them (`before`; a rule a
+type wrote itself is not given it); and who closes it (None: an amendment).
+
+**What is answered toward a line** is one reckoning, `NamedThings.toward`, over such a view: the evidence of the line's
+own sittings, this one and the earlier ones that count, whichever version of the plan they ran. An answer given in
+another line's sitting, or in none, is not of them. The closing rule and a chat's summary both ask it.
 `NEXT_LINE_FIELD` is the one record field the kernel reads: the line the coach names to take next.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
@@ -43,7 +48,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Callable, Final, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Final, FrozenSet, Mapping, Optional, Tuple, Union
 
 from ..day_plan import DayPlan
 from ..facts import Facts
@@ -86,6 +91,7 @@ class SittingView:
     report: Mapping[str, Any] = field(default_factory=dict)
     record: Mapping[str, Any] = field(default_factory=dict)
     earlier: Tuple[SittingRecord, ...] = ()
+    before: Tuple[SittingEvidence, ...] = ()                    # the evidence of `earlier`
     closer: Optional[str] = None
 
 
@@ -151,8 +157,8 @@ class Answer:
 
 
 def listed(value: Any) -> Tuple[str, ...]:
-    """The ids of a field: of a list, or the one a text is."""
-    return (value,) if isinstance(value, str) and value else tuple(map(str, value or ()))
+    """The ids of a field, each once: of a list, or the one a text is."""
+    return (value,) if isinstance(value, str) and value else tuple(dict.fromkeys(map(str, value or ())))
 
 
 @dataclass(frozen=True)
@@ -179,6 +185,17 @@ class NamedThings:
     def answered(self, kind: str, evidence: Mapping[str, Any]) -> Tuple[str, ...]:
         """The things a piece of evidence of `kind` answers: those it names, when its kind is one that answers."""
         return self.told(evidence) if any(a.kind == kind for a in self.answers) else ()
+
+    def here(self, view: SittingView) -> FrozenSet[str]:
+        """The things answered in the view's own sitting."""
+        return frozenset(i for e in view.evidence for i in self.answered(e.kind, e.fields))
+
+    def toward(self, view: SittingView) -> FrozenSet[str]:
+        """The things answered toward the view's line (module docstring): in its sitting, and in the earlier ones that
+        count. The record of a closed sitting holds only what its evidence answered, so it stands for a piece of
+        evidence that can no longer be read."""
+        return self.here(view).union((i for e in view.before for i in self.answered(e.kind, e.fields)),
+                                     (i for s in view.earlier for i in self.ids(s.record)))
 
     @property
     def look_up(self) -> str:

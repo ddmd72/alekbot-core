@@ -63,6 +63,10 @@ sittings of the box, of whatever line: after a break that long a conclusion wait
 shorter one the line is taken up as it was left. The gap is counted between the sittings, so it makes no difference
 whether the client declared a pause. What the sittings add up to is the box's rule's. A trial has none.
 
+**What those sittings held** (`SittingView.before`): the evidence of each by the rule above, each piece once. The kernel's
+rule of a line and the chat's summary count by it (`toward`, the view a summary asks of); a rule a type wrote itself gets
+the records alone.
+
 This module holds the decisions and small shapes of one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
@@ -72,10 +76,12 @@ Public interface:
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on, line=None) -> Amend | NewSitting
+    earlier_of(record, box, read) -> the sittings that count toward a sitting's line, before it
     counted(sittings, box, line, day, line_only_below, versions=()) -> the closed sittings that count toward a line on a day
     plan_versions(rule, versions) -> the versions in which the earlier sittings of a rule's line are looked for
     closed(record, box, act, read) -> Judged
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
+    toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
@@ -87,15 +93,16 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
+from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
 from .line_versions import fields_of, same_line
 from .merge import merge_fields
-from .names import Actor, Flag, KernelCloser, Outcome, SittingStatus
+from .names import SITTING, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
 from .store_calls import PointerMark
 from .switches import Switches
@@ -103,6 +110,7 @@ from .write_rules import line_ids
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
 _KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
+_LATEST = datetime.max.replace(tzinfo=timezone.utc)       # no evidence is written later
 
 
 @dataclass(frozen=True)
@@ -124,9 +132,10 @@ class Amend:
 @dataclass(frozen=True)
 class SittingRead:
     """What was read for one sitting before the transaction that closes or amends it: the evidence from its client day
-    on, the plan version its line is of, the sittings of the read window, the days between two sittings from which on
-    the earlier ones no longer count (the type's `return.line_only_below`), and every version of the unit its line is
-    of, by which an earlier sitting says what it took and whether it ran the same line."""
+    on (under the kernel's rule of a line, from the first earlier sitting that counts), the plan version its line is of,
+    the sittings of the read window, the days between two sittings from which on the earlier ones no longer count (the
+    type's `return.line_only_below`), and every version of the unit its line is of, by which an earlier sitting says
+    what it took and whether it ran the same line."""
 
     evidence: Tuple[EvidenceRecord, ...] = ()
     plan: Optional[PlanRecord] = None
@@ -265,18 +274,26 @@ def plan_versions(rule: Optional[SittingRule], read_versions: Iterable[Optional[
     return tuple(p for p in read_versions if p is not None) if rule is not None and rule.by_line is not None else ()
 
 
-def _earlier(record: SittingRecord, box: Box, read: SittingRead) -> Tuple[SittingRecord, ...]:
+def earlier_of(record: SittingRecord, box: Box, read: SittingRead) -> Tuple[SittingRecord, ...]:
     return counted((s for s in read.sittings if _when(s) < _when(record)), record.box, record.line,
                    record.performed_on, read.line_only_below, plan_versions(box.rule, (read.plan, *read.versions)))
 
 
+def _before(earlier: Tuple[SittingRecord, ...], box: Box, at: datetime, read: SittingRead) -> Tuple[SittingEvidence, ...]:
+    """The evidence of the sittings `earlier`, each piece once: a day's may be of two of them."""
+    return tuple({e.id: e for s in earlier for e in _evidence(s, box, Act(None, at), read)}.values())
+
+
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
+    earlier = earlier_of(record, box, read)
+    by_line = box.rule is not None and box.rule.by_line is not None
     planned = read.plan is not None and isinstance(record.line, SittingLine)
     lines = line_ids(read.plan.for_, read.plan.outline) if read.plan is not None and planned else ()
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=_line_fields(record.line, read) or {}, lines=lines,
                        evidence=_evidence(record, box, act, read),
-                       report=act.report, record=held, earlier=_earlier(record, box, read), closer=act.closer)
+                       report=act.report, record=held, earlier=earlier,
+                       before=_before(earlier, box, act.at, read) if by_line else (), closer=act.closer)
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
@@ -304,6 +321,20 @@ def closed(record: SittingRecord, box: Box, act: Act, read: SittingRead = Sittin
 def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> SittingView:
     """What an open sitting holds at `at`: the view its rule would judge, with nobody closing it."""
     return _view(record, box, Act(None, at), read, record.record)
+
+
+def toward(line: SittingLine, box: Box, day: date, earlier: Tuple[SittingRecord, ...], read: SittingRead) -> SittingView:
+    """What counts toward `line` on `day`, over the sittings `earlier` that count (`counted`) and everything written so
+    far: the box's open sitting, or, with none open, the one that an opener would open now, since the day's evidence that
+    no sitting took would be its own."""
+    now = next((s for s in read.sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
+    if now is None:
+        key = _new(read.sittings, box.id, day)
+        now = SittingRecord(Envelope(key.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value),
+                            box.id, key.seq, line, "", day, day, _LATEST)
+    return SittingView(box=box.id, origin=now.origin, performed_on=now.performed_on, line=now.line,
+                       line_fields=_line_fields(line, read) or {}, evidence=_evidence(now, box, Act(None, _LATEST), read),
+                       record=now.record, earlier=earlier, before=_before(earlier, box, _LATEST, read))
 
 
 def settle(sittings: Tuple[SittingRecord, ...], today: date, boxes: Mapping[str, Box], at: datetime,

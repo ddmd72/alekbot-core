@@ -23,10 +23,15 @@ page away and would pull at the sitting.
 **What a type declares**: the things its lines name (`boxes.NamedThings`, of the box that makes sittings). A type that
 declares nothing gets every strand, with no word on how each thing was answered.
 
-**How a thing was answered** is what its latest answer says, on the days that count toward the line
-(`Standing.begun_in`): right, or missed, by the type's rule of the evidence kind (`boxes.Answer`); "answered" alone for a
-kind that has no such rule. The evidence is read back to the day the line was begun. What a sitting's record names and
-no evidence read answers is said to be answered with its result not read, never to be right.
+**What is answered** is the closing rule's own reckoning (`NamedThings.toward`, over `Standing.toward`): what was given in
+a sitting that counts toward the line. With no sitting open, that is one an opener would open now, so what the day
+holds and no sitting took counts, as it would at its close. An answer given since the line was begun in another line's
+sitting, or in none, stands apart, named as not counting: the close asks for it again.
+
+**How a thing was answered** is what its latest answer says since the line was begun: right, or missed, by the type's
+rule of the evidence kind (`boxes.Answer`); "answered" alone for a kind that has no such rule. The evidence is read back
+to that day. "Today", inside a sitting, is of this sitting alone. What a sitting's record names and no evidence read
+answers is said to be answered with its result not read, never to be right.
 
 **One line over the versions of a plan** goes by its words (`line_versions.py`): a sitting is named by the line's words and,
 while the plan in force holds that line, by the id it has there now.
@@ -50,7 +55,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..code_signal import signal_value
 from .descriptor import TypeDescriptor
@@ -163,30 +168,40 @@ def _evidence(standing: Standing, kinds: Iterable[str]) -> List[EvidenceRecord]:
     return sorted(found, key=lambda e: (e.envelope.on, e.envelope.at, len(e.envelope.id), e.envelope.id))
 
 
-def _by_answer(named: NamedThings, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool) -> List[str]:
-    """`ids` by how each was answered last on the days that count toward the line at hand (module docstring); `inside` a
-    sitting an answer of today is told from an earlier one."""
+def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequence[str], inside: bool) -> List[str]:
+    """`ids`, the things of the line at hand, by whether each is answered toward it and how (module docstring); `inside`
+    a sitting an answer given in it is told from an earlier one."""
+    named, box = d.named, d.sitting_box
     rules = {a.kind: a for a in named.answers}
-    if standing.extra is None or set(rules) & set(standing.extra.unread):
+    if standing.extra is None or box is None or standing.line is None or set(rules) & set(standing.extra.unread):
         return [f"answers: {_NOT_READ}"]
+    view = standing.toward(standing.line, box, facts.day)
+    known, here = named.toward(view), named.here(view)
+    own = {e.id for e in (*view.evidence, *view.before)}
     since = standing.begun[0].performed_on if standing.begun else facts.day
     latest: Dict[str, EvidenceRecord] = {}
+    told: Set[str] = set()                      # answered since then, wherever
     for e in _evidence(standing, rules):
-        if e.envelope.on >= since:
-            latest.update((id_, e) for id_ in named.answered(e.evidence_kind, e.fields))
-    recorded = {i for s in standing.begun for i in named.ids(s.record)}
+        if e.envelope.on < since:
+            continue
+        answered = named.answered(e.evidence_kind, e.fields)
+        told.update(answered)
+        if not inside or e.envelope.on < facts.day or e.envelope.id in own:
+            latest.update((id_, e) for id_ in answered)
     how = {True: "right", False: "missed", None: "answered"}
     whens = (" today", " on an earlier day") if inside else ("",)
     unread, none = "answered, result not read", "no answer yet"
     groups: Dict[str, List[str]] = {}
     for id_ in ids:
         last = latest.get(id_)
-        if last is None:
-            name = unread if id_ in recorded else none
+        if id_ not in known:
+            name = texts.ANSWERED_ELSEWHERE if id_ in told else none
+        elif last is None:
+            name = unread
         else:
-            name = how[rules[last.evidence_kind].success(last.fields)] + whens[inside and last.envelope.on < facts.day]
+            name = how[rules[last.evidence_kind].success(last.fields)] + whens[inside and id_ not in here]
         groups.setdefault(name, []).append(id_)
-    order = (*(word + when for when in whens for word in how.values()), unread, none)
+    order = (*(word + when for when in whens for word in how.values()), unread, texts.ANSWERED_ELSEWHERE, none)
     return [f"{name}: {', '.join(groups[name])}" for name in order if name in groups]
 
 
@@ -237,18 +252,19 @@ def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fi
         below = [f"  done{read}: {' · '.join(_name(w, uncut) for w in done)}" if done else "",
                  "  passed over, not done: " + " · ".join(_named(i, f, uncut) for i, f in over) if over else ""]
     top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "", *below])
-    return (*top, *(_next(d.named, facts, standing, next_line, text, uncut) if next_line is not None else ()))
+    return (*top, *(_next(d, facts, standing, next_line, text, uncut) if next_line is not None else ()))
 
 
-def _next(named: NamedThings, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],
+def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],
           text: Tuple[str, ...], uncut: bool) -> Tuple[Strand, ...]:
+    named = d.named
     begun = [_day(on) for on in dict.fromkeys(s.performed_on for s in standing.begun)] if standing is not None else []
     said = f"begun on {len(begun)} day{'s' if len(begun) > 1 else ''}: {', '.join(begun)}" if begun else ""
     ids = named.ids(line[1])
     first = _joined([f"{texts.NEXT_LINE} {line[0]}", *_words(line[1], uncut), said])
     more = []
     if standing is not None and begun and ids and named.answers:
-        more.append(f"  {_joined(_by_answer(named, facts, standing, ids, False))}{_look_up(named)}")
+        more.append(f"  {_joined(_by_answer(d, facts, standing, ids, False))}{_look_up(named)}")
     elif ids:
         first += _look_up(named)
     if standing is not None and standing.after is not None:
@@ -386,6 +402,6 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -
     asked = standing is not None and bool(ids and named.answers)
     first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {name}",
                      f"opened {held.opened_at.strftime('%H:%M')} UTC", *_words(fields, uncut, named.line_fields if asked else ())])
-    answers = (f"  {_joined(_by_answer(named, facts, standing, ids, True))}"
+    answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
     return Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])
