@@ -57,19 +57,15 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import datetime
-from difflib import SequenceMatcher
-from itertools import chain
 from typing import Any, Callable, Collection, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
 
 from .envelope import TurnRef
-from .id_list import id_list
+from .id_list import closest, id_list
 
 MAX_PARTS: Final[int] = 8
 # The whole of it, in characters: what an opening may bring, and what it may grow to with its changes. The summary shows
 # it uncut, and the rest of the summary needs its room too (`summary.SUMMARY_MAX`).
 PLAN_MAX, CHANGED_MAX = 3000, 3600
-_IDS_NAMED: Final[int] = 30                         # of the ids known, in a refusal, the closest first
-_IDS_COMPARED: Final[int] = 10                      # of the unknown ones, to find those
 WHY, PARTS, NAME, TEXT, IDS = "why", "parts", "name", "text", "ids"
 LEAVE_OUT_FIRST, LEAVE_OUT = "leave_out_first", "leave_out"
 
@@ -207,17 +203,6 @@ def _ids(value: Any, whole: Collection[str] = ()) -> Tuple[str, ...]:
     return tuple(dict.fromkeys(said for said in map(_line, found) if said))
 
 
-def _closest(strange: Iterable[str], known: Iterable[str]) -> Tuple[str, ...]:
-    """The ids known, the closest to each unknown one first, by turns."""
-    ids = tuple(dict.fromkeys(known))
-
-    def ranked(said: str) -> List[str]:
-        return sorted(ids, key=lambda i: -SequenceMatcher(None, said.casefold(), i.casefold()).ratio())
-
-    by_turns = zip(*(ranked(said) for said in tuple(dict.fromkeys(strange))[:_IDS_COMPARED]))
-    return tuple(dict.fromkeys(chain.from_iterable(by_turns)))[:_IDS_NAMED]
-
-
 def _too_much(what: str, plan: SittingPlan, most: int) -> List[str]:
     """Measured as the summary shows it: each text quoted."""
     long = sum(len(line) + 1 for line in plan_words(plan, lambda text: json.dumps(text, ensure_ascii=False),
@@ -247,7 +232,7 @@ def _sent(raw: Mapping[str, Any], known: Collection[str]) -> Tuple[_Sent, List[s
         strange += [(i, place) for i in ids if i not in exact]
         parts.append(PlanPart("", name, text, ids))
     if strange:
-        some = ", ".join(_closest((i for i, _ in strange), known))
+        some = ", ".join(closest((i for i, _ in strange), known))
         problems.append(f"no record knows {', '.join(f'{i} (part {place})' for i, place in strange)}: name things by their ids"
                         + (f", such as {some}" if some else "") + ", or leave the id out")
     return _Sent(why, tuple(parts), _number(raw.get(LEAVE_OUT_FIRST)),

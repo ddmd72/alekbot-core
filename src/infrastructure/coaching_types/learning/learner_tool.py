@@ -36,6 +36,7 @@ from ....domain.coaching_types.learning.learner_record_texts import (
     LEARNER_OPS,
     LEARNER_PARAMS,
     LEARNER_RECORD_DESCRIPTION,
+    LEARNER_RECORD_UNCAPPED,
     LEARNER_RECORD_TOOL,
     NOT_BATCHABLE_OPS,
     OP_BIND_TUTOR,
@@ -53,7 +54,9 @@ from ....domain.coaching_types.learning.learner_record_texts import (
     records_outcome,
     tutor_bound,
 )
-from ....domain.coaching.api import NEXT_LINE_FIELD, PACK_VERSION, EvidenceKind, FieldKind
+from ....domain.coaching.api import (NEXT_LINE_FIELD, PACK_VERSION, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, EvidenceKind,
+                                     FieldKind, plan_schema)
+from ....domain.coaching_types.learning.boxes import LESSON_WORD
 from ....domain.coaching_types.learning.lesson_ops import (
     ACTION_PARAM,
     ACTIONS,
@@ -63,6 +66,7 @@ from ....domain.coaching_types.learning.lesson_ops import (
     LESSON_OP,
     LINE_PARAM,
     LINE_RAN_PARAM,
+    PLAN_PARAM,
     WHY_PARAM,
 )
 from ....domain.coaching_types.learning.lesson_rule import CUT_SHORT, YES
@@ -127,16 +131,18 @@ def _bare(schema: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
     """The parameters `props` with the op `lesson` and its own."""
-    kind, op = props["kind"], props["op"]
+    kind, op, plan = props["kind"], props["op"], plan_schema(LESSON_WORD)
     return {
         **props,
         "kind": {**kind, "description": kind["description"] + KIND_WITH_LESSON},
         "op": {**op, "description": op["description"] + OP_WITH_LESSON, "enum": [*op["enum"], LESSON_OP]},
         ACTION_PARAM: _string(LESSON_PARAMS[ACTION_PARAM], ACTIONS),
         EVIDENCE_PARAM: _evidence_schema(kinds),
+        PLAN_PARAM: {**plan, "description": LESSON_PARAMS[PLAN_PARAM] + plan["description"]},
         LINE_RAN_PARAM: _string(LESSON_PARAMS[LINE_RAN_PARAM], (YES, CUT_SHORT)),
+        STOPPED_FIELD: _string(LESSON_PARAMS[STOPPED_FIELD], STOPPED),
         **{name: _string(LESSON_PARAMS[name])
-           for name in (LINE_PARAM, HOMEWORK_PARAM, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
+           for name in (LINE_PARAM, STOPPED_WORDS_FIELD, HOMEWORK_PARAM, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
     }
 
 
@@ -144,8 +150,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
                                      evidence_kinds: Sequence[EvidenceKind] = ()) -> Optional[Dict[str, Any]]:
     """The `learner_record` tool for a Learning project's words and topic blocks; None when it has none. Its
     parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result,
-    until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases) and send_sheet's
-    scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
+    until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases, which a course with
+    lessons has not: the lesson's plan says how much it holds) and send_sheet's scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
     so a call needs either `op` or `records`, and the schema requires neither. `evidence_kinds`: what a lesson of the
     course may record; none, and the tool has no lesson (module docstring). With a lesson the parameters are described
     once, at the top level: inside `records` they keep types and enums, and the item says where the words are."""
@@ -172,7 +178,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
         props["until"] = _string(LEARNER_PARAMS["until"])
         props[CORRECTION_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[CORRECTION_PARAM]}
     if any(f.role is RegistryRole.BLOCKS for f in files):
-        props[ASKED_FOR_MORE_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[ASKED_FOR_MORE_PARAM]}
+        if not evidence_kinds:
+            props[ASKED_FOR_MORE_PARAM] = {"type": "boolean", "description": LEARNER_PARAMS[ASKED_FOR_MORE_PARAM]}
         if any(f.role is RegistryRole.WORDS for f in files):
             props[SCOPE_PARAM] = _string(LEARNER_PARAMS[SCOPE_PARAM], SHEET_SCOPES)
             props[IDS_PARAM] = {"type": "array", "items": {"type": "string"}, "description": LEARNER_PARAMS[IDS_PARAM]}
@@ -182,7 +189,7 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     if evidence_kinds:
         item = {**_bare(item), "description": RECORDS_ITEM_WITH_LESSON}
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
-    description = LEARNER_RECORD_DESCRIPTION + (LESSON_DESCRIPTION if evidence_kinds else "")
+    description = LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION if evidence_kinds else LEARNER_RECORD_DESCRIPTION
     return {"name": LEARNER_RECORD_TOOL, "description": description,
             "parameters": {"type": "object", "properties": props, "required": []}}
 
@@ -191,7 +198,9 @@ def _given(value: Any) -> bool:
     """Whether a tool argument carries something (a model may send every declared parameter, empty)."""
     if value is None or value is False:
         return False
-    if isinstance(value, (list, tuple, dict)):
+    if isinstance(value, dict):
+        return any(_given(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
         return bool(value)
     return str(value).strip() != ""
 

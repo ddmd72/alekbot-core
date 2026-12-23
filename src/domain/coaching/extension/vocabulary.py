@@ -32,8 +32,8 @@ class FieldKind(str, Enum):
     IDS = "ids"
 
 
-# Where an enumeration's values come from when they are not a fixed list: a set the registry holds, which the write
-# tool checks (P11) since `field_problems` has no registry.
+# Where a field's values come from when they are not a fixed list: a set the registry holds, which the write tool checks
+# (P11) since `field_problems` has no registry. Beside these, a type may name sets of its own (`TypeDescriptor.value_sets`).
 FROM_STEPS, FROM_FRAMES, FROM_SETTINGS = "steps", "frame_values", "setting_values"
 FROM_UNIT_KINDS, FROM_BREAK_KINDS = "unit_kinds", "break_kinds"
 

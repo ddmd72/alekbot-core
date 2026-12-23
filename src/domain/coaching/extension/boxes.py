@@ -23,6 +23,11 @@ declaration the kernel says of a line what was answered and what still lacks an 
 of it (`line_rule.py`), and tells the coach where an id is looked up, under a message (`pages`) and beside the unit's
 plan in the project block (`where`). Nothing is asked of a type that declares none.
 
+**What a type answers in a ledger of its own** (`NamedThings.own_ledger`): a part of a sitting's plan may name an id the
+type vouched for (`sitting_interface.py`, `known`) whose answers are never evidence, since the type keeps them in its own
+ledger. With `own_ledger` saying which ids those are, the kernel asks for no answer to them and says of none that it is
+lacking; how they went is for the type's own section to say. None: every id is answered by evidence.
+
 **What was planned and not reached** (`NamedThings.open_points`, declared by `OpenPoints`): the things its unit plans name
 that no line still ahead takes up and no answer settled are its open points, which `open_points.py` counts and the coach is
 shown. None: the kernel looks for none, and nothing is read, stored or shown for them. `rests_on` says, for a programme's
@@ -192,7 +197,8 @@ class NamedThings:
     ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
     is looked up in. `addresses`, for a type whose ids are of several sorts, says in words which page holds which, by
     what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all.
-    `open_points`: what was planned and not reached is kept in sight, as it declares."""
+    `open_points`: what was planned and not reached is kept in sight, as it declares. `own_ledger`: whether an id is
+    answered in the type's own ledger, never by evidence."""
 
     line_fields: Tuple[str, ...] = ()
     evidence_fields: Tuple[str, ...] = ()
@@ -200,6 +206,7 @@ class NamedThings:
     pages: Tuple[str, ...] = ()
     addresses: Optional[Callable[[Facts], str]] = None
     open_points: Optional[OpenPoints] = None
+    own_ledger: Optional[Callable[[str], bool]] = None
 
     def ids(self, fields: Mapping[str, Any]) -> Tuple[str, ...]:
         """The things a line, or a sitting's record, names, each once."""

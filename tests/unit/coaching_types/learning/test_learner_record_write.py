@@ -189,6 +189,18 @@ def test_a_dropped_phrase_does_not_count_toward_the_cap():
     assert _phrase(dropped.text, 4).written
 
 
+def test_where_a_lessons_plan_says_how_much_it_holds_there_is_no_cap():
+    fourth = _write_uncapped(_three(), "phrase 4")
+    assert fourth.written and fourth.record_id == "W4"
+    again = _write_uncapped(fourth.text, "phrase 4")
+    assert not again.written and "already W4" in again.message                  # every other check of an add stands
+
+
+def _write_uncapped(text, word):
+    return write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": word, "block": "B1"}, today=DAY,
+                                blocks_text=TOPICS, capped=False)
+
+
 def test_a_call_review_word_is_never_capped_and_never_counts_toward_a_lesson():
     text = _three()
     call = write_learner_record(TEMPLATE, WORDS, text, "", {"op": "add", "word": "phrase call", "block": "B1"},

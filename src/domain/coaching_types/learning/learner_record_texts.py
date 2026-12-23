@@ -40,15 +40,20 @@ IDS_PARAM: Final[str] = "ids"         # send_sheet with scope ids: the word ids
 # the files after the items before it, so a lesson's last records and its sheet go in one call.
 NOT_BATCHABLE_OPS: Final[Tuple[str, ...]] = (OP_DUE_TODAY, OP_TOPIC_MAP, OP_BIND_TUTOR)
 
-LEARNER_RECORD_DESCRIPTION: Final[str] = (
+_DESCRIPTION_TO_CAP: Final[str] = (
     "This project's records are what the learner's schedule and every later session stand on, and only you are there "
     "when the learner answers, so you write them here, at the moment you observe something. words.md holds each word "
     "or phrase being learned, with its schedule. topics.md holds the "
     "map of each topic the learner "
     "works through, one line per block, with the block's plan; code computes each block's status from words.md, and "
     "topic_map shows the topics and their blocks with the statuses and the latest lesson. A phrase taught in a lesson is added with its "
-    "block, so code knows the lesson as the phrases of one block added on one day; it refuses a fourth new phrase of a "
-    "block on the same day unless asked_for_more says the learner asked. send_sheet attaches to your reply a file code "
+    "block, so code knows the lesson as the phrases of one block added on one day"
+)
+_DESCRIPTION_CAP: Final[str] = (
+    "; it refuses a fourth new phrase of a block on the same day unless asked_for_more says the learner asked"
+)
+_DESCRIPTION_AFTER_CAP: Final[str] = (
+    ". send_sheet attaches to your reply a file code "
     "makes from words.md: each phrase on its line and its meaning under it, exactly as words.md holds them. The file "
     "goes out only with a reply in this chat to the learner's own message, so code refuses send_sheet in any other "
     "run. Code keeps the schedule: when you record a word's "
@@ -63,6 +68,9 @@ LEARNER_RECORD_DESCRIPTION: Final[str] = (
     "one such binding, so binding here releases any other project, and the result names it. Records are never "
     "deleted."
 )
+LEARNER_RECORD_DESCRIPTION: Final[str] = _DESCRIPTION_TO_CAP + _DESCRIPTION_CAP + _DESCRIPTION_AFTER_CAP
+# In a project whose type is a registered coaching type the lesson's plan says how many new phrases it brings.
+LEARNER_RECORD_UNCAPPED: Final[str] = _DESCRIPTION_TO_CAP + _DESCRIPTION_AFTER_CAP
 
 LEARNER_PARAMS: Final[Dict[str, str]] = {
     "kind": ("Which file the record belongs to: word or block. due_today, topic_map, send_sheet and bind_tutor take "

@@ -1,5 +1,6 @@
 """Typed fields from a tool call (COACHING_PLATFORM_RFC §5.3.1, `write_rules.coerce_fields`): a non-text field sent as
 a string parses as its kind, and a string that does not parse is refused with the field's kind. Pure."""
+from dataclasses import replace
 from datetime import date, time
 
 import pytest
@@ -7,9 +8,11 @@ import pytest
 from src.domain.coaching.anchors import Anchor
 from src.domain.coaching.api import ChecklistItem, ChecklistKind
 from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
+from src.domain.coaching.id_list import IDS_NAMED
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.projection import DocName, ProjectionDoc, fold_value
-from src.domain.coaching.write_rules import coerce_fields, kept_fields, same_day_record, unplaced
+from src.domain.coaching.write_rules import coerce_fields, kept_fields, registered_sets, same_day_record, unplaced
+from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import DAY, at, value
 
 
@@ -98,6 +101,17 @@ def test_a_non_string_value_of_its_kind_passes_unchanged():
 
 
 # ----------------------------------------------------------------------------- the steps that open an epoch
+
+
+def test_a_field_drawn_from_a_set_the_type_hands_in_takes_its_ids_alone_and_a_refusal_names_the_closest():
+    few, many = ("T1", "T2"), tuple(f"T{n}" for n in range(100, 200))
+    assert registered_sets(replace(toy.descriptor(), value_sets={"toy_slips": few}))["toy_slips"] == few
+    spec = (FieldSpec("slip", values_from="toy_slips"),)
+    assert coerce_fields(spec, {"slip": "T2"}, {"toy_slips": few}) == ({"slip": "T2"}, ())
+    assert coerce_fields(spec, {"slip": "T9"}, {"toy_slips": few})[1] == ("field 'slip' takes one of T1, T2, got T9",)
+    [said] = coerce_fields(spec, {"slip": "T1555"}, {"toy_slips": many})[1]
+    assert said.startswith("field 'slip' takes one of T155, ") and said.endswith(" or another of the 100, got T1555")
+    assert said.count("T1") == IDS_NAMED + 1
 
 
 def _with_epoch_steps(*steps: str):

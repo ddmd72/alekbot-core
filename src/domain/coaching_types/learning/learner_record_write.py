@@ -14,7 +14,8 @@ The model says what it observed; code writes the line:
   add of a block whose topic and name the file already holds (case and spaces ignored) is refused. A word's `block`
   must name a block of topics.md (code keeps its canonical id). A lesson is the phrases of one block added on one day
   (`topic_map`): an add of a fourth such phrase is refused unless the item says the learner asked for more
-  (`asked_for_more`, a word add only). A word's `origin` is code's, set on the add from the run that adds it
+  (`asked_for_more`, a word add only), or the caller lifts the cap (`capped`, off where the tutor plans each lesson: a
+  registered coaching type). A word's `origin` is code's, set on the add from the run that adds it
   (`word_origin_for`): a word the voice tutor's call review adds is a call's, any other a lesson's; a call's word is
   never capped and never joins a lesson.
 - the measures on a problem word (`park`, `drop`, `reset`; method P5): each names the word by id and the `measure` taken
@@ -36,8 +37,8 @@ Public interface:
     LEARNER_ROLES, learner_kind(ledger) -> str, learner_registries(registries) -> tuple
     learner_model_fields(ledger) -> tuple[FieldSpec, ...]
     word_origin_for(run_origin) -> str
-    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON)
-        -> RecordOutcome
+    write_learner_record(template, ledger, text, log_text, args, *, today, blocks_text=None, origin=ORIGIN_LESSON,
+                         capped=True) -> RecordOutcome
     due_today_result(ledger, text, today, *, independent=False, cap=ROUND_CAP) -> str
     topic_map_result(words, words_text, blocks, blocks_text, today) -> str
     dated_entries(value) -> tuple[str, ...]   the entries of a dated field as written
@@ -213,12 +214,13 @@ def _result(args: Mapping[str, Any]) -> Optional[WordResult]:
 
 def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: str, log_text: str,
                          args: Mapping[str, Any], *, today: date, blocks_text: Optional[str] = None,
-                         origin: str = ORIGIN_LESSON) -> RecordOutcome:
+                         origin: str = ORIGIN_LESSON, capped: bool = True) -> RecordOutcome:
     """One add or update of a record of `ledger` (a registry of `template`; `text` its current text, `log_text` the
     project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
     the caller when a word names a block (None reads as an empty file); `origin`: the run's
-    (`word_origin_for`): a new word's origin, and whether a result was given in a call. Never raises for the model's
-    input: a refusal is an outcome with nothing written."""
+    (`word_origin_for`): a new word's origin, and whether a result was given in a call; `capped`: whether a lesson
+    brings at most `LESSON_NEW_PHRASES` new phrases of a block. Never raises for the model's input: a refusal is an
+    outcome with nothing written."""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
@@ -242,7 +244,7 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
         if op == texts.OP_ADD:
             record_id = next_free_id(template, ledger, text, log_text)
             _check_add(ledger, fields, result, records, today, text=text,
-                       asked_for_more=asked_for_more or origin == ORIGIN_CALL)
+                       asked_for_more=asked_for_more or origin == ORIGIN_CALL or not capped)
             if ledger.role is RegistryRole.BLOCKS and not fields.get(BLOCK_PLAN_FIELD):
                 fields = {**fields, BLOCK_PLAN_FIELD: OPEN_PLAN}
         else:

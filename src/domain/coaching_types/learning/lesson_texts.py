@@ -17,12 +17,16 @@ from typing import Dict, Final, Mapping, Optional, Sequence
 
 LESSON_DESCRIPTION: Final[str] = (
     " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the next "
-    "evening starts from: whether the line was taught to its end, on which answers that rests, what was set as "
-    "homework. Open the lesson when you start teaching a line, record what the learner did as it happens, and close it "
-    "when it ends; a lesson told of later is reported for its day. Code holds the record to what was observed: a line "
-    "counts as taught when you say it was run and every item of it has an answer of the learner's, in this lesson or an "
-    "earlier one of the same line, right or wrong. Until then the line stays the next one, and the answer names the "
-    "items still without one. An item answered wrongly is taught, not learnt, and comes back by its own check. The "
+    "evening starts from: what you meant to do and how far it came, whether the line was taught to its end, on which "
+    "answers that rests, why it stopped, what was set as homework. Open the lesson, with your plan for it, when you "
+    "start teaching a line, record what the learner did as it happens, and close it when it ends; a lesson told of later "
+    "is reported for its day. How the open lesson stands, its plan, its line and what has no answer yet, is shown under "
+    "the learner's messages, so the answer of this op says only what the call changed. Code holds the record to what was "
+    "observed: a line counts as taught when you say it was run and everything it names, its items, can-dos and check "
+    "tasks, has an answer of the learner's, in this lesson or an earlier one of the same line, right or wrong. Until "
+    "then the line stays the next one, unless the close names another in next_line, and the close says what is still "
+    "without an answer. An item answered wrongly is "
+    "taught, not learnt, and comes back by its own check. The "
     "phrase sheet of tonight's lesson closes the lesson too, and says that its line was run: the line is judged by its "
     "answers as after your yes. An open lesson is closed by code when the day ends or a "
     "pause begins, with what it holds kept."
@@ -33,6 +37,11 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "lesson only: open starts today's lesson; record writes answers into it, and when today's lesson is closed "
         "already, code judges it again with them; close ends it, with line_ran; report is for a lesson that was never "
         "recorded, or not wholly, on the day given as day."
+    ),
+    "lesson_plan": (
+        "lesson with open; with a record or a close it changes the plan. How much a lesson holds, new phrases too, is "
+        "yours to decide here. Its parts may work on what the course teaches beside the line, what an earlier unit "
+        "left open included, and on the learner's words, by their ids in words.md. "
     ),
     "line": (
         "lesson: the line of the unit's plan the lesson runs, by its id. Left out, open takes the next line of the plan, "
@@ -52,7 +61,9 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "The kind's typed fields. Name the item, can_do or task the answer belongs to, by its id in the course. help "
         "says how an attempt went: alone, managed unaided beyond what the can-do itself allows; with_help, managed with "
         "help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
-        "attempt with not_done, and counts for its line; one that never came up has no record."
+        "attempt with not_done, and counts for its line; one that never came up has no record. mistake, of an error: the id "
+        "of the typical mistake of your instructions it is a case of, so that one that comes back can be followed over the "
+        "months; an error that is none of them has no mistake."
     ),
     "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",
     "evidence.note": "A short remark of yours, such as whether the learner used it unprompted.",
@@ -60,10 +71,22 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "lesson with close or report: yes when the line was gone through to its end, whatever the learner got right; "
         "cut_short when the lesson ended before it. Only your yes moves the course to the next line."
     ),
+    "stopped": (
+        "lesson with close or report, when the lesson ended before its line did: why it stopped, which the next lesson is "
+        "planned by. too_much, the line held more than fitted, so it may be split; stuck, the learner did not get "
+        "further with it, so it wants another way; outside, something that has nothing to do with the line."
+    ),
+    "stopped_words": (
+        "lesson with close or report: why the lesson stopped, in a few words, beside stopped, or alone when none of its "
+        "values fits."
+    ),
     "homework": "lesson with close or report: the homework you set, in one line, taken from what the line names.",
     "next_line": (
-        "lesson with close or report: the line to take next, by its id, only when it is another than the one that "
-        "follows in the plan."
+        "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
+        "follows once this one is done, and until then this one is taken again; if this one was taken ahead of another, "
+        "the course returns to that one. Send it to take another line, and also, with the line that follows, to go on "
+        "although this line still lacks an answer: what was not reached then stands among the open points and holds "
+        "nothing up."
     ),
     "day": "lesson with report only: the day the lesson was held, written YYYY-MM-DD; left out, today.",
     "why": "lesson with report only: how you know of the lesson, in one sentence.",
@@ -93,13 +116,15 @@ WORDS_WHY: Final[str] = "a phrase of the lesson was added after its close"
 
 REASON_ACTION: Final[str] = "lesson takes action: open, record, close or report"
 REASON_LINE_RAN: Final[str] = "line_ran is yes or cut_short"
+REASON_STOPPED: Final[str] = ("stopped is too_much, stuck or outside; when none of them fits, say the reason in stopped_words "
+                              "alone")
 REASON_DAY: Final[str] = ("day is the day a lesson was held, today or before it, written YYYY-MM-DD, and goes with action "
                           "report alone")
 REASON_NO_COURSE: Final[str] = ("this run holds no course whose lessons could be recorded, or its record could not be "
                                 "read when the run started")
 REASON_LEARNER_AWAY: Final[str] = ("a lesson is opened, closed and reported in a run that answers the learner's own "
                                    "message")
-REASON_NO_EVIDENCE: Final[str] = "record carries evidence, one item per answer"
+REASON_NO_EVIDENCE: Final[str] = "record carries evidence, one item per answer, or a change of the lesson's plan"
 REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one; write the unit's plan "
                               "first, then open the lesson")
 REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
@@ -108,6 +133,11 @@ REASON_NO_TRIAL: Final[str] = "the trial lesson belongs to the intake; leave lin
 REASON_SAY_LINE_RAN: Final[str] = "say line_ran, whether the line was run to its end that day"
 REASON_STORE: Final[str] = ("the lesson's record could not be written right now; send the same call once more, without its "
                             "evidence")
+
+
+def reason_opens_with_plan(reason: str) -> str:
+    """The kernel's own refusal of an opening that brought no plan, with the parameter that takes one."""
+    return f"{reason}. The call that opens a lesson carries its plan in lesson_plan, beside action"
 
 
 def reason_not_active(status: str) -> str:
@@ -151,11 +181,15 @@ def reason_none_open(last: str, line: str = "") -> str:
 _NOTE: Final[str] = "Tool note: "
 
 
-def not_done(reason: str, evidence_written: bool) -> str:
+def not_done(reason: str, evidence_written: bool, plan: str = "", plan_changed: bool = False) -> str:
+    """The lesson part of a call refused; `plan`: what became of the plan sent with it, which is put on the lesson first."""
     kept = (" What was written above stays written: do not ask the learner again, and send an answer again only "
             "where its own line above asks for it."
             if evidence_written else "")
-    return f"The lesson's record was not changed: {reason}.{kept}"
+    if plan_changed:
+        return (f"{plan.lstrip()} The rest of the call was not done: {reason}. The change of the plan is kept, so send the "
+                f"rest without lesson_plan.{kept}")
+    return f"{f'{plan.lstrip()} ' if plan else ''}The lesson's record was not changed: {reason}.{kept}"
 
 
 def answer(evidence: str, lesson: str) -> str:
@@ -177,10 +211,6 @@ def lesson_named(line: str, day: str) -> str:
     return f"{'the trial lesson' if line == 'trial' else 'the lesson on ' + line} of {day}"
 
 
-def _still(missing: Sequence[str]) -> str:
-    return f" Items of the line with no answer yet: {', '.join(missing)}." if missing else ""
-
-
 def beside_line(ids: Sequence[str], elsewhere: Mapping[str, str]) -> str:
     """What the call's evidence answers that the lesson's line does not name (`ids`); `elsewhere`: the line of the plan
     that names it, when one does."""
@@ -189,7 +219,7 @@ def beside_line(ids: Sequence[str], elsewhere: Mapping[str, str]) -> str:
     known = "".join(f" {i} is on {elsewhere[i]}: it counts there once a lesson of today on that line is opened or "
                     "reported." for i in ids if i in elsewhere)
     unknown = [i for i in ids if i not in elsewhere]
-    return (f" Not on this line: {', '.join(ids)}; the answer is kept, and counts for no item of this line.{known}" + (
+    return (f" Not on this line: {', '.join(ids)}; the answer is kept, and counts for nothing this line names.{known}" + (
         f" No line of the plan names {', '.join(unknown)}: if the id was mistyped, send that answer again with the right "
         "one in this same reply." if unknown else ""))
 
@@ -205,18 +235,35 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
-def opened(line: str, before: Sequence[str], missing: Sequence[str], again: bool) -> str:
-    """The lesson opened, or open already (`again`); `before`: the days of the earlier lessons this line was begun in."""
+def opened(line: str, again: bool) -> str:
+    """The lesson opened, or open already (`again`)."""
     named = "The trial lesson" if line == "trial" else f"The lesson on {line}"
-    begun = f" The line was begun on {', '.join(before)}, and what was answered then counts." if before else ""
-    return f"{named} is {'open already' if again else 'open'}.{begun}{_still(missing)}"
+    return f"{named} is {'open already' if again else 'open'}."
 
 
-def recorded(line: str, missing: Sequence[str], counts: bool) -> str:
+NO_PLAN_YET: Final[str] = " It has no plan yet: send lesson_plan with action record, with what you mean to do in it."
+PLAN_STAYS: Final[str] = (" It has its plan, which stays as it is; to change it, send lesson_plan with action record: the parts "
+                          "to add, the numbers of those to leave out, and why.")
+PLAN_NEEDS_OPEN: Final[str] = (" The lesson_plan was not kept: a plan is of a lesson that is open, and comes with its "
+                               "opening.")
+
+
+def plan_now(parts: Sequence[str], first: bool, same: bool) -> str:
+    """The lesson's plan after a call that sent one, by the numbers of the parts that stand; `first`: it had none;
+    `same`: the call brought nothing that was not in it."""
+    said = "The lesson has its plan now" if first else "The lesson's plan is as it was" if same else (
+        "The lesson's plan is changed")
+    return f" {said}; its parts: {', '.join(parts)}."
+
+
+def plan_refused(reason: str) -> str:
+    return f" The lesson's plan was not changed: {reason}."
+
+
+def recorded(line: str, counts: bool) -> str:
     """`counts`: something of what was written is work on the open lesson's line."""
     named = "the trial lesson" if line == "trial" else f"the lesson on {line}"
-    said = f"It counts for {named}, which is open." if counts else f"{named[0].upper()}{named[1:]} is open."
-    return said + _still(missing)
+    return f"It counts for {named}, which is open." if counts else f"{named[0].upper()}{named[1:]} is open."
 
 
 RECORDED_ALONE: Final[str] = (
@@ -240,11 +287,12 @@ def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missi
             if spoken else
             "If the learner answered in this message, record it with action record, and the lesson is judged again with "
             "it; an answer written with coaching counts after a report of this lesson in the same reply. If it was not "
-            "reached, the line goes on from there next time."))
+            "reached, the line goes on from there next time, until it has its answer or a close names another line in "
+            "next_line."))
     elif ran is None and outcome == "partial":
         why = " Whether the line was run to its end was not said; if it was, send close with line_ran yes."
     else:
-        why = _still(missing)
+        why = f" Of its line, no answer yet: {', '.join(missing)}." if missing else ""
     return f"{head}{why} {pointer}"
 
 
@@ -273,7 +321,7 @@ NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new 
 
 def phrase_opened(line: str) -> str:
     return (f"No lesson was open today, so code opened {'the trial lesson' if line == 'trial' else 'one on ' + line} with "
-            "this phrase; close it when it ends.")
+            "this phrase; close it when it ends." + NO_PLAN_YET)
 
 
 PHRASE_LATE: Final[str] = "Today's lesson was closed already; the phrase was added to its record."
@@ -299,6 +347,7 @@ CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
 CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
 CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, so it was practice, and practice is no "
                                 "lesson; its evidence is what the course keeps of it")
+CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is over, and it changes no lesson's plan."
 CALL_OPENS_NONE: Final[str] = ("a call that was sent is over, so no lesson is opened for it: send close, with line_ran, and "
                                "the call's lesson is written whole")
 

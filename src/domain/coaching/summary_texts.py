@@ -115,6 +115,12 @@ def sitting_plan_header(word: str, line: str, at: str) -> str:
             "free, and what the client brings can open any part.")
 
 
+def sitting_unplanned(word: str, line: str) -> str:
+    """In place of the plan of an open sitting that has none, of a type that keeps one."""
+    return (f"THIS {word.upper()}, {line}, HAS NO PLAN: it was opened without one, so nothing here says what you mean to "
+            f"reach in it or how that stands. Give it one now, in the tool that opens a {word}.")
+
+
 def sitting_state_header(word: str, at: str, missed: str, unread: Sequence[str]) -> str:
     """Over how the parts of the plan stand: `at`, when that was said ("": never); `missed`, when a later reply left it
     out ("": none did); `unread`, the parts that did not read in it."""
@@ -178,6 +184,14 @@ LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")
 ANSWERED_ELSEWHERE: Final[str] = "answered outside this line's sittings, so not counted"
+
+
+def answered_left_behind(days: Sequence[str]) -> str:
+    """Under the answers of a line: what a report would still bring to it; `days`: the ids of each day, with the day."""
+    return (f"in no sitting: {'; '.join(days)}. If a sitting of this line was held that day, report it for that day "
+            "and name this line, and the answers count; if none was, only a new answer does")
+
+
 COMING_UP: Final[str] = "LIFE → client/about.md"
 WITH_CLIENT: Final[str] = "HOW"
 IDS: Final[str] = "ids in force:"

@@ -86,6 +86,7 @@ Public interface:
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
     loose(box, day, read) -> the day's evidence no sitting holds yet, while none is open
+    left_behind(line, box, day, read) -> the evidence of earlier days no sitting holds and a report would still bring to a line
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
     close_for_pause(sittings, day, boxes, act, reads) -> tuple of closed records
     amendment_problems(amendment, box) -> tuple of problems
@@ -104,7 +105,7 @@ from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
-from .line_versions import fields_of, same_line
+from .line_versions import fields_of, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
@@ -351,10 +352,34 @@ def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]
     a closed sitting does not reach it."""
     if _open_of(read.sittings, box) is not None:
         return ()
+    return _evidence(_written_now(box, TRIAL_LINE, day, read), box, Act(None, _LATEST), read)
+
+
+def _written_now(box: Box, line: Union[SittingLine, str], day: date, read: SittingRead) -> SittingRecord:
+    """A sitting of `day` that nobody wrote, as one opened or reported now would be: the last of its day."""
     new = _new(read.sittings, box.id, day)
     envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value)
-    return _evidence(SittingRecord(envelope, box.id, new.seq, TRIAL_LINE, "", day, day, _LATEST), box,
-                     Act(None, _LATEST), read)
+    return SittingRecord(envelope, box.id, new.seq, line, "", day, day, _LATEST)
+
+
+def left_behind(line: Union[SittingLine, str], box: Box, day: date, read: SittingRead) -> Tuple[Tuple[date, SittingEvidence], ...]:
+    """The evidence of the days before `day`, since a plan first held `line`, that lies in no sitting and that a sitting
+    of the line, reported now for its day, would still bring to it: an opening was refused, say, and nobody opened again.
+    None of a day that has a record of the line, which such a report would only add to, and none of a day whose sitting
+    would no longer count toward the line (`counted`)."""
+    versions = tuple(p for p in (read.plan, *read.versions) if p is not None)
+    first = since(line, versions) if isinstance(line, SittingLine) else None
+    if first is None:
+        return ()
+    days = {e.envelope.on for e in read.evidence if e.evidence_kind in box.evidence_kinds and first <= e.envelope.on < day}
+    ours = tuple(s for s in read.sittings if s.box == box.id)
+    held = {e.id for s in ours for e in _evidence(s, box, Act(None, _LATEST), read)} if days else set()
+    found: List[Tuple[date, SittingEvidence]] = []
+    for on in sorted(days - {s.performed_on for s in ours if s.line == line}):
+        told = replace(_written_now(box, line, on, read), status=SittingStatus.CLOSED, outcome=Outcome.PARTIAL)
+        if told in counted((*ours, told), box.id, line, day, read.line_only_below, plan_versions(box.rule, versions)):
+            found.extend((on, e) for e in _evidence(told, box, Act(None, _LATEST), read) if e.id not in held)
+    return tuple(found)
 
 
 def settle(sittings: Tuple[SittingRecord, ...], today: date, boxes: Mapping[str, Box], at: datetime,

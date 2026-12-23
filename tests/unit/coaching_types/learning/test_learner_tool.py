@@ -402,19 +402,56 @@ def _with_a_lesson():
 
 
 def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it_was():
+    from src.domain.coaching_types.learning.learner_record_texts import LEARNER_RECORD_UNCAPPED
     from src.domain.coaching_types.learning.lesson_texts import LESSON_DESCRIPTION, LESSON_PARAMS
     plain = build_learner_record_declaration(_learning_registries())
     course, _ = _with_a_lesson()
     before, props = plain["parameters"]["properties"], course["parameters"]["properties"]
-    assert course["description"] == plain["description"] + LESSON_DESCRIPTION
+    assert course["description"] == LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION
     assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
-    added = {"action", "evidence", "line_ran", "line", "homework", "next_line", "day", "why"}
+    added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework", "next_line",
+             "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
-    assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records"})
+    assert set(before) - set(props) == {"asked_for_more"}         # the lesson's plan says how much is new
+    assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records", "asked_for_more"})
     assert before["records"]["items"]["properties"] == {n: p for n, p in before.items() if n != "records"}
     assert set(props["records"]["items"]["properties"]) == set(props) - {"records"}     # described once: see below
     assert props["action"]["enum"] == ["open", "record", "close", "report"]
     assert props["line_ran"]["enum"] == ["yes", "cut_short"]
+
+
+def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_phrases():
+    from src.domain.coaching.api import plan_schema
+    from src.domain.coaching_types.learning.lesson_texts import LESSON_DESCRIPTION, LESSON_PARAMS
+    plain = build_learner_record_declaration(_learning_registries())
+    course, _ = _with_a_lesson()
+    props, before = course["parameters"]["properties"], plain["parameters"]["properties"]
+    assert set(props) - set(before) == {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line",
+                                        "homework", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
+    assert set(before) - set(props) == {"asked_for_more"} and "asked_for_more" in plain["description"]
+    assert course["description"].endswith(LESSON_DESCRIPTION) and "asked_for_more" not in course["description"]
+    # the plan's piece is the kernel's, in the course's own word, with what a language course adds said before it
+    piece = plan_schema("lesson")
+    assert {k: v for k, v in props["lesson_plan"].items() if k != "description"} == {
+        k: v for k, v in piece.items() if k != "description"}
+    assert props["lesson_plan"]["description"] == LESSON_PARAMS["lesson_plan"] + piece["description"]
+    assert props["stopped"]["enum"] == ["too_much", "stuck", "outside"]
+
+
+def test_the_tool_of_a_project_without_a_course_is_byte_for_byte_what_it_was():
+    import json
+    from hashlib import sha256
+    declared = json.dumps(build_learner_record_declaration(_learning_registries()), ensure_ascii=False, sort_keys=True)
+    assert sha256(declared.encode()).hexdigest() == (
+        "b06895c4e808547e56c7b1fe9ad28504227040a3e196ad93318a4ba0e70abfb5")
+
+
+async def test_an_object_with_nothing_in_it_is_not_given(learner_world):
+    """A model may fill in every declared parameter empty: a plan of empty fields beside `records` refuses nothing."""
+    handler = _learner_handler(learner_world, WorkspaceSession())
+    result = await handler(_learner_call(lesson_plan={"why": "", "parts": []}, records=[
+        {"kind": "block", "op": "add", "topic": "Topic one", "name": "Block one"}]))
+    assert not result.failed, result.result_str
 
 
 def test_a_lessons_answer_takes_the_boxs_kinds_and_their_fields_but_the_one_code_fills():

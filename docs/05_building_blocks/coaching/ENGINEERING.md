@@ -31,7 +31,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `names.py` | every stored name of the kernel, by namespace; the closed enumerations; the kernel milestones; each kernel step's exit write (`EXIT_WRITES`: an attribute or a record kind, or none) |
-| `id_list.py` | ids sent as one text, with commas or as JSON: the one reading of them, for the write tool's id fields and a sitting's plan |
+| `id_list.py` | ids sent as one text, with commas or as JSON: the one reading of them, for the write tool's id fields and a sitting's plan; and the known ids a refusal names, the closest first |
 | `ids.py` | the id maker: `val-231`, `goal-3`, `<day>:<box>:<seq>`; every id starts with a small letter or a digit |
 | `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment`, its `plan` and its `state` |
 | `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds (their sources, also by a value of a field: `SourcesBy`), origins, break kinds, type facts |
@@ -44,7 +44,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
 | `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring; what the type shows in the project block: `PromptView`, `PromptSection`), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
-| `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
+| `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`), and `value_sets`: the sets of ids only the type's data knows, by the name a field's `values_from` gives |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
 | `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
 | `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
@@ -53,8 +53,8 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
-| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). Used by the toy alone: Learning keeps its own rule (`lesson_rule.py`) until it declares |
-| `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; used by the toy alone, no type of the repository declares it yet |
+| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). The toy and Learning (`lesson_rule.py`) run on it |
+| `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; Learning's lesson declares it, and the toy |
 | `sitting_state.py` | how each part of that plan stands, as the coach says it with every answer: the answer key `sitting_state` and its description, the stored shapes, which sitting a run's value is of (`stated_sitting`), what is read of it and what is a miss (`next_state`), the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table of runs |
 | `open_points.py` | what the plans named and no sitting reached, for a type that declares `OpenPoints` on its `NamedThings`: `open_points(d, facts, next_line)` (the point, its mark, how often carried, what a line ahead needs, what settles it) and `letting_go_problem`. Its docstring is the whole rule. Built on `NamedThings.toward`, `line_rule.works_on` and `line_versions`; no reckoning of its own |
 | `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
@@ -198,15 +198,16 @@ when it names that sitting's own line (`line_versions.same_line`); for another l
 open. The plan as first written never changes; a change (parts added, parts left out, why) is appended under it, and the
 store refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one reported
 afterwards and one stored before there were plans have none; an open one takes its first plan from the next opening or
-`change_plan` that brings one. A part that stands already is not added again. Ids come as a list, a text with commas or
+`change_plan` that brings one, and until then the summary says in the plan's place that it has none
+(`strands._plan`), since the coach may have met no other word of it. A part that stands already is not added again. Ids come as a list, a text with commas or
 JSON (`id_list.py`), and one that differs only by case is stored as the known one. `known` is for the ids of a type's
 own ledgers, which the kernel cannot read.
 
 **Open points** (`open_points.py`; RFC §5.3.4). Off unless a type's box declares `NamedThings.open_points`: then
 `TypeDescriptor.attributes` holds the kernel's attribute `let_go`, the tool's schema its field `thing`, the index and the
 listing `client/open-points.md`, and a chat's start reads more. For every other type the word, the page and the reads do not
-exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning declares its named
-things and its answers but not this.
+exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning
+declares it, with what a can-do rests on (the pack's `uses`) and the day an item is checked again (`learning:item_label`).
 - *Letting go* is `add attribute=let_go value=<id> why=…`. `write_reads` brings the unit plan in force, the pointer, the
   open sitting's line, every version and the log of `unit` for that item alone (`PreRead.letting`); the commit holds to the plan's document and the pointer it was
   judged by, and a plan that moved meanwhile is read again.
@@ -336,12 +337,19 @@ kernel's rule: the evidence of the line's sittings that count (`sittings.counted
 the open one. So a thing a revision added counts when an evening of the line answered it in passing. An answer given in
 another line's sitting, or in none, does not count; the strands show it apart, since the close asks for it again. With
 no sitting open, today's answers that no sitting took have a group of their own (`sittings.loose`): they count once a
-sitting of this line is opened today. A turn's records are its sitting's: when one turn closes a line and records an
+sitting of this line is opened today. An answer of an earlier day that lies in no sitting is named with its day while a
+report of that day would still bring it to the line (`sittings.left_behind`: since a plan held the line, on a day with no
+record of it, within the break after which evenings no longer count). A line nobody began shows its answers when one of
+these two is among them: a refused opening keeps its answers, and nothing else would tell of them. A turn's records are its sitting's: when one turn closes a line and records an
 answer in the next line's sitting, that answer counts toward the first line too. A close makes three
 queries before its transaction, whatever it finds: the unit's plan versions, the sittings back to the first version that
 held the line, and the evidence back to the first of them that counts, all within the look-back. A rule a type wrote
-itself (`SittingRule.by_line` None: Learning's, until it declares) is not under this: it counts within the line's own
-version and by the earlier records, so the strands may show as answered what its close asks for.
+itself (`SittingRule.by_line` None) is not under this: it counts within the line's own
+version and by the earlier records, so the strands may show as answered what its close asks for. No type has one today.
+
+*What a type answers in a ledger of its own* (`NamedThings.own_ledger`, a predicate over an id): a sitting's plan may work
+on such an id when the type vouches for it (`known`), but its answer is never evidence. The strands ask for none, call
+none of them unanswered and do not accuse a finished part that names nothing else; the type's section says how it went.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
@@ -569,8 +577,9 @@ A stored field has the type the code reading it needs, since no code reads `text
 reader, the type follows from it (a step id, a vocabulary value, a plan's id and version, weekdays, a time, a count).
 Where the RFC is silent, the names follow the kernel concept the RFC follows (its step contracts and state model): the
 milestones, the other typed fields, the exit writes. A reason is never a field: every coach write carries `why` in its
-envelope. A value set the registry holds (`values_from`: steps, frame and setting values, unit and break kinds) is
-checked by the write tool (`write_rules.coerce_fields`), not by `field_problems`.
+envelope. A value set the registry holds (`values_from`: steps, frame and setting values, unit and break kinds, and what the
+type hands in as `TypeDescriptor.value_sets`) is checked by the write tool (`write_rules.coerce_fields`), not by
+`field_problems`; a refusal over a long set names the closest ids. Startup refuses a field whose set nobody hands in.
 
 ## Stored names
 

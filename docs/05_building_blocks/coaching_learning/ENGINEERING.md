@@ -36,8 +36,9 @@ except for their import paths, but for the first group (P16a):
   two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
   (P19–P22).
-- **The lesson** (P16f): `lesson_rule.py` (what a close decides about the line, and the line after it: its docstring is
-  the table; Learning's own rule, not yet the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
+- **The lesson** (P16f): `lesson_rule.py` (declarations only: what a line names and what answers it, a success, the
+  phrase sheet as a closer, a line that names nothing, the words' own ledger, what a can-do rests on; what a close decides
+  and the line after it are the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
   `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
@@ -46,9 +47,9 @@ except for their import paths, but for the first group (P16a):
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
   due some days ago, new, failing), `practice.py` (what the
   daily message practises, by the day plan's row), `views.py` (the summary's sections), `strands.py` (what the chat's
-  say: the words, the checks of forms, the kinds of work, and with a lesson open what of them touches its line; how the
-  course goes, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
-  `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
+  say: the words, the checks of forms, the kinds of work, and with a lesson open what of them touches its line or its
+  plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
+  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
   usual for the learner's first language up to their level, from the course's pack copy, grouped by how to correct them
   (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
@@ -93,14 +94,29 @@ desk per run; its docstring is the table of every action in every state of the e
   needs one call.
 - **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
   tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
-- **A line is taught when** the tutor says it was run to its end and each of its items has an answer, right or wrong, in
-  this lesson or an earlier partial one of the same line. Sending the lesson's phrase sheet is that word too, and
-  nothing more: with an item unanswered the line stays the next one, and the answer names the item. A line that names no
-  item is covered by any answer or phrase of its lesson.
+- **A line is taught when** the tutor says it was run to its end and everything it names, items, can-dos and check tasks,
+  has an answer, right or wrong, in this lesson or an earlier partial one of the same line, also one held under an
+  earlier version of the unit's plan (the kernel's rule, `line_rule.py`). Sending the lesson's phrase sheet is that word
+  too, and nothing more: with a thing unanswered the line stays the next one, and the answer names it. A line that names
+  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the lesson before.
+- **A lesson is opened with the tutor's plan** (`lesson_plan`, the kernel's piece; `coaching/ENGINEERING.md`, "A sitting's
+  plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
+  same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
+  nothing of it: it hands it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan
+  came, and what the packs teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is
+  kept also when the close is refused, and the answer says both.
+- **An answer does not repeat the summary**: the plan, what is answered and what is not, and the days a line was begun on
+  stand in the next turn's summary. Only a close names what is missing, since that is why the line stays.
+- **A line one of whose things nobody reached is left by `next_line`** at a close, naming the line that follows too; what was
+  not reached stands among the open points. `leave_out` changes the lesson's plan alone.
+- **An error may name the typical mistake it is a case of** (`mistake`, an id of the pack's `XL` records), so that one that
+  returns can be followed. The kernel's write holds it to the ids the descriptor hands in (`CourseThings.mistakes`).
+- **No cap on new phrases in a course**: the plan decides. The refusal of a fourth phrase of a block a day and the field
+  `asked_for_more` hold in a project without a course (`learner_record_write.py`, `capped`).
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
   tool or by `coaching`, are its own (the kernel's `_evidence`), and an answer goes to the line that names its item,
   whichever lesson was open: a closed lesson keeps from a later one of that day only what its line takes
-  (`lesson_rule.py`, `LESSON_RULE.takes`), by the plan version that line ran; a trial and a lesson of another unit keep
+  (`LESSON_BOX.rule.takes`, the kernel's), by the plan version that line ran; a trial and a lesson of another unit keep
   everything. An answer written after a lesson's close counts for it only by a `record`, a
   `close` or a `report` in the same turn.
 - **A call about a line touches that line only.** A report that names one is of that day's lesson on it, or writes one; a

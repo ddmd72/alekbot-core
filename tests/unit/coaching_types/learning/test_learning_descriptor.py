@@ -160,6 +160,7 @@ KINDS = {
     "learning:check_task.pack_version": "integer",
     "line.items": "ids", "line.can_dos": "ids", "line.check_tasks": "ids",
     "learning:lesson.items": "ids", "learning:lesson.can_dos": "ids", "learning:lesson.words": "ids",
+    "learning:lesson.check_tasks": "ids",
     "fact.content_due": "flag", "fact.words_due": "number", "fact.word_ids_due": "ids", "fact.words_stuck": "ids",
     "fact.intake_complete": "flag",
 }

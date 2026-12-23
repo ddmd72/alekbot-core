@@ -5,6 +5,8 @@
 `package` is the package id, the `type:` of the type's `template.yaml`; the kernel maps it to `ProjectType` only at
 the host edge, so a test-only type is no enum member. A predicate or rule that data names (a milestone's `when`) is a
 pure function the descriptor exports under that name in `predicates`; startup refuses a name with no function.
+`value_sets` are the sets of ids only the type's data knows, by the name a field's `values_from` gives: such a field
+takes one of them alone, and a refusal names the closest.
 `policies` is the type's `POLICY_OVERRIDES`, applied to the kernel's switches once at startup.
 """
 from __future__ import annotations
@@ -34,6 +36,7 @@ class TypeDescriptor:
     policies: Mapping[str, Any] = field(default_factory=dict)
     pack: PackSpec = PackSpec()
     predicates: Mapping[str, Callable[[Facts], bool]] = field(default_factory=dict)
+    value_sets: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
 
     def box(self, box_id: str) -> Box:
         found = next((b for b in self.boxes if b.id == box_id), None)

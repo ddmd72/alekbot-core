@@ -28,6 +28,23 @@ def test_what_does_not_read_is_told_why(args, reason):
     assert parse_lesson(args, TODAY) == reason
 
 
+def test_why_a_lesson_stopped_is_a_known_word_or_words_of_ones_own():
+    assert parse_lesson({"action": "close", "stopped": " Stuck ", "stopped_words": "toy form"}, TODAY).fields == {
+        "stopped": "stuck", "stopped_words": "toy form"}
+    assert parse_lesson({"action": "close", "stopped": "toy reason"}, TODAY) == texts.REASON_STOPPED
+
+
+@pytest.mark.parametrize("sent, plan", [
+    ({}, None), ({"lesson_plan": None}, None), ({"lesson_plan": {}}, None), ({"lesson_plan": ""}, None),
+    ({"lesson_plan": {"why": "", "parts": [], "leave_out": []}}, None),             # an optional parameter filled in empty
+    ({"lesson_plan": {"why": "toy"}}, {"why": "toy"}),
+    ({"lesson_plan": "toy text"}, {"lesson_plan": "toy text"}),                     # no object: the kernel says what a plan is
+    ({"plan": "B1 done"}, None),                                                    # the tool's own plan is a block's
+])
+def test_a_plan_is_handed_on_as_it_came_and_an_empty_one_is_none(sent, plan):
+    assert parse_lesson({"action": "open", **sent}, TODAY).plan == plan
+
+
 def test_an_answer_becomes_an_observe_about_what_it_names():
     [item] = lesson_evidence({"evidence": [{"kind": "verdict", "quote": "Línea uno", "note": "",
                                             "fields": {"item": "G01", "verdict": "right", "level": ""}}]})

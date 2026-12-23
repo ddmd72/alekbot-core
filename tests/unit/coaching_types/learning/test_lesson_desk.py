@@ -10,7 +10,7 @@ import pytest
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from tests.unit.coaching.write_world import item
-from tests.unit.coaching_types.learning.lesson_world import LINES, LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import LINES, WITH_CAN_DO, LessonWorld, verdict
 
 SHEET = {"op": "send_sheet", "scope": "lesson"}
 
@@ -38,16 +38,19 @@ async def _paused(world):
 # ----------------------------------------------------------------------------- evenings
 
 
-async def test_an_ordinary_evening_takes_one_call_a_turn_and_finishes_its_line(world):
+async def test_an_ordinary_evening_takes_one_call_a_turn_and_finishes_its_line(kit_db):
+    world = await LessonWorld(kit_db).begin(WITH_CAN_DO)
     turn = await world.turn()
     first = await turn.tool(op="lesson", action="open", evidence=[verdict("G01")])
-    assert "The lesson on u1:l1 is open." in first.result_str and "G02, G03" in first.result_str
+    assert "The lesson on u1:l1 is open." in first.result_str
     turn = await world.turn()
+    assert "right today: G01 · no answer yet: G02, G03, CD001" in turn.note         # the summary's, not the answer's
     second = await turn.tool(records=[
         {"op": "lesson", "action": "record", "evidence": [verdict("G02", "wrong"), attempt("not_done")]},
         {"kind": "word", "op": "add", "word": "Toy phrase one", "meaning": "toy meaning", "block": "B1"}])
-    assert not second.failed and "no answer yet: G03" in second.result_str
+    assert not second.failed and "It counts for the lesson on u1:l1, which is open." in second.result_str
     turn = await world.turn()
+    assert "no answer yet: G03 →" in turn.note
     last = await turn.tool(records=[
         {"op": "lesson", "action": "close", "line_ran": "yes", "homework": "Toy homework", "evidence": [verdict("G03")]},
         SHEET])
@@ -61,9 +64,10 @@ async def test_an_ordinary_evening_takes_one_call_a_turn_and_finishes_its_line(w
     assert all("pack_version" not in e["fields"] for e in world.evidence())
 
 
-async def test_a_short_evening_is_one_call_whose_sheet_closes_it(world):
+async def test_a_short_evening_is_one_call_whose_sheet_closes_it(kit_db):
+    world = await LessonWorld(kit_db).begin(WITH_CAN_DO)
     turn = await world.turn()
-    answers = [verdict("G01"), verdict("G02", "wrong"), verdict("G03")]
+    answers = [verdict("G01"), verdict("G02", "wrong"), verdict("G03"), attempt("with_help")]
     done = await turn.tool(records=[{"op": "lesson", "action": "open", "evidence": answers},
                                     {"kind": "word", "op": "add", "word": "Toy phrase one", "block": "B1"}, SHEET])
     assert not done.failed and "closed: done" in done.result_str and "no answer" not in done.result_str
@@ -77,9 +81,10 @@ async def test_an_evening_broken_off_is_closed_by_its_day_and_picked_up_two_days
     world.night(2)
     turn = await world.turn()
     [begun] = world.lessons()
-    assert (outcome(begun), begun["closed_by"], begun["record"]["ran"]) == ("partial", "day_end", "cut_short")
-    again = await turn.lesson("open")
-    assert "begun on 2027-03-08" in again.result_str and "no answer yet: G03." in again.result_str
+    assert (outcome(begun), begun["closed_by"], "ran" in begun["record"]) == ("partial", "day_end", False)    # nobody said it
+    assert "begun on 1 day: Mon 2027-03-08" in turn.note and "no answer yet: G03 →" in turn.note
+    again = await world.wrote(turn.lesson("open"))
+    assert "The lesson on u1:l1 is open." in again.result_str
     done = await turn.lesson("close", line_ran="yes", evidence=[verdict("G03")])
     assert "closed: done" in done.result_str and world.next_line() == "u1:l2" and len(world.lessons()) == 2
 
@@ -120,7 +125,8 @@ async def test_a_lesson_told_of_the_next_morning_is_written_for_its_day(world):
     assert "judged again" in more.result_str and len(world.lessons()) == 1
 
 
-async def test_half_the_tasks_failed_and_the_line_is_still_taught(world):
+async def test_half_the_tasks_failed_and_the_line_is_still_taught(kit_db):
+    world = await LessonWorld(kit_db).begin(WITH_CAN_DO)
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[verdict("G01", "wrong"), verdict("G02", "wrong"), verdict("G03"),
                                                     attempt("not_done")]))
@@ -227,7 +233,8 @@ async def test_a_second_attempt_at_the_unit_runs_its_own_lines_and_counts_none_o
     assert world.kit.raw("coaching_current")["_pointer"]["attempt"] == 2
     turn = await world.turn()
     opened = await world.wrote(turn.lesson("open"))
-    assert "The lesson on u1:l1 is open." in opened.result_str and "G01, G02, G03" in opened.result_str
+    assert "The lesson on u1:l1 is open." in opened.result_str
+    assert "answered outside this line's sittings, so not counted: G01, G02, G03 →" in (await world.turn()).note
     assert world.lessons()[-1]["line"]["attempt"] == 2
 
 
@@ -236,7 +243,7 @@ async def test_a_line_revised_in_the_evening_is_opened_by_the_new_version(world)
     await world.plan(({"items": ["G07"]},))
     turn = await world.turn()
     opened = await world.wrote(turn.lesson("open"))
-    assert "no answer yet: G07." in opened.result_str
+    assert "The lesson on u1:l1 is open." in opened.result_str and "  no answer yet: G07 →" in (await world.turn()).note
     unknown = await turn.lesson("open", line="u1:l3")
     assert unknown.failed and world.lessons()[-1]["line"]["version"] == 2
 
@@ -553,8 +560,9 @@ async def test_answers_written_before_the_lesson_is_opened_or_reported_are_its_o
                  fields={"item": i, "skill": "writing", "verdict": "right"}) for i in ("G01", "G02"))))
     turn = await world.turn()
     if then == "open":
-        opened = await world.wrote(turn.lesson("open"))
-        assert "no answer yet: G03." in opened.result_str
+        await world.wrote(turn.lesson("open"))
+        turn = await world.turn()
+        assert "no answer yet: G03 →" in turn.note
     done = await world.wrote(turn.lesson("close" if then == "open" else "report", line_ran="yes", evidence=[verdict("G03")]))
     assert "closed: done. The next line is u1:l2." in done.result_str
     assert world.lessons()[0]["record"]["items"] == ["G01", "G02", "G03"]
@@ -568,7 +576,7 @@ async def test_answers_after_a_lessons_close_are_the_next_ones_of_that_day_and_n
     await world.wrote(turn.lesson("record", evidence=[verdict("G04")]))
     turn = await world.turn()
     opened = await world.wrote(turn.lesson("open"))
-    assert "The lesson on u1:l2 is open." in opened.result_str and "no answer yet: G05." in opened.result_str
+    assert "The lesson on u1:l2 is open." in opened.result_str and "no answer yet: G05 →" in (await world.turn()).note
 
 
 async def test_the_trials_answers_before_it_is_opened_count_and_those_of_a_trial_before_it_do_not(kit_db):
@@ -614,7 +622,7 @@ async def test_a_record_or_a_close_of_another_line_is_refused_with_its_answer_ke
     if action == "record":
         await world.wrote(turn.lesson("close", line_ran="cut_short"))
     assert world.evidence() == kept
-    assert [(s["line"]["line"], s["record"].get("items")) for s in world.lessons()] == [("u1:l1", None), ("u1:l2", ["G04"])]
+    assert [(s["line"]["line"], s["record"].get("items")) for s in world.lessons()] == [("u1:l1", []), ("u1:l2", ["G04"])]
 
 
 async def test_a_close_of_a_line_no_lesson_ran_today_names_it(world):
@@ -656,7 +664,8 @@ async def test_a_past_day_asks_for_its_line_once_a_later_lesson_or_a_new_plan_ma
 # ----------------------------------------------------------------------------- an answer beside the line
 
 
-async def test_an_answer_that_is_not_on_the_line_says_where_it_belongs_or_that_nothing_names_it(world):
+async def test_an_answer_that_is_not_on_the_line_says_where_it_belongs_or_that_nothing_names_it(kit_db):
+    world = await LessonWorld(kit_db).begin(WITH_CAN_DO)
     turn = await world.turn()
     await world.wrote(turn.lesson("open"))
     kept = await world.wrote(turn.lesson("record", evidence=[verdict("G04"), verdict("Z99")]))
@@ -667,7 +676,7 @@ async def test_an_answer_that_is_not_on_the_line_says_where_it_belongs_or_that_n
     assert "Not on this line: Z98" in shut.result_str
     opened = await turn.lesson("open", line="u1:l2", evidence=[verdict("G02")])
     assert "Not on this line: G02" in opened.result_str
-    assert "no answer yet: G05." in opened.result_str       # G04, written in this turn, counts here as was said
+    assert "no answer yet: G05 →" in (await world.turn()).note      # G04, written in this turn, counts here as was said
 
 
 async def test_an_id_in_another_case_is_the_plans_own(world):
@@ -746,7 +755,7 @@ async def test_a_line_without_items_leaves_an_answer_to_the_line_that_names_it_a
     await world.wrote((await world.turn()).lesson("open", line="u1:l3", evidence=[verdict("G04"), verdict("G05"), free]))
     await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
     await world.wrote((await world.turn()).lesson("report", line="u1:l2", line_ran="yes"))
-    assert _taught(world) == [("u1:l3", "done", ["G04", "G05"]), ("u1:l2", "done", ["G04", "G05"])]
+    assert _taught(world) == [("u1:l3", "done", None), ("u1:l2", "done", ["G04", "G05"])]
     await world.plan(({"what": "Toy line one"}, {"what": "Toy line two"}), "u2")
     for line in ("u2:l1", "u2:l2"):
         turn = await world.turn()

@@ -11,7 +11,7 @@ from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CAL
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from tests.unit.coaching.write_world import DAY, item
-from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import WITH_CAN_DO, LessonWorld, verdict
 
 SAID = "Line marker one\nLine marker number two\nLine marker one"
 TASK = "Toy task one"
@@ -59,22 +59,28 @@ def kinds(world):
 # ----------------------------------------------------------------------------- the call and its line
 
 
-async def test_a_call_that_held_the_lines_task_is_that_days_lesson_and_the_course_goes_on(world):
-    done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
+async def test_a_call_that_held_the_lines_task_is_that_days_lesson_and_the_course_goes_on(kit_db):
+    world = await LessonWorld(kit_db).begin(WITH_CAN_DO)
+    spoken = {"kind": "can_do_attempt", "quote": "marker number two", "fields": {
+        "can_do": "CD001", "skill": "speaking", "help": "with_help", "prompt": "p1"}}
+    done = await (await review(world)).lesson("close", line_ran="yes", evidence=[*ALL, spoken])
     assert not done.failed and "is closed: done. The next line is u1:l2." in done.result_str
     [lesson] = world.lessons()
     assert (lesson["origin"], lesson["closed_by"], outcome(lesson), lesson["record"]["items"], lesson["performed_on"]) == (
         "learning:sent_call", "tutor", "done", ["G01", "G02", "G03"], DAY.isoformat())
+    assert lesson["record"]["can_dos"] == ["CD001"]
     assert world.next_line() == "u1:l2"
-    assert [(e["source"]["kind"], e["answer_text"]) for e in world.evidence()] == [("file_quote", "marker number two")] * 3
+    assert [(e["source"]["kind"], e["answer_text"]) for e in world.evidence()] == [("file_quote", "marker number two")] * 4
 
 
 async def test_a_call_broken_off_leaves_the_line_to_go_on_from_there(world):
     cut = await (await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")])
     assert "is closed: partial" in cut.result_str and world.next_line() == "u1:l1"
     world.night()
-    opened = await (await world.turn()).lesson("open")
-    assert "begun on 2027-03-08" in opened.result_str and "no answer yet: G02, G03." in opened.result_str
+    turn = await world.turn()
+    note = turn.note
+    assert "begun on 1 day: Mon 2027-03-08" in note and "no answer yet: G02, G03 →" in note
+    assert "The lesson on u1:l1 is open." in (await turn.lesson("open")).result_str
 
 
 async def test_a_close_must_say_how_the_line_ran(world):

@@ -72,6 +72,7 @@ from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASE
 from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE)
+from ..domain.coaching_types.learning.lesson_rule import CourseThings
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
@@ -441,10 +442,12 @@ def learning_services(deps: ServicesDeps) -> TypeServices:
 
 
 class LessonParts(NamedTuple):
-    """What `learner_record` keeps a course's lesson with: the kernel's sittings and the evidence a lesson takes."""
+    """What `learner_record` keeps a course's lesson with: the kernel's sittings, the evidence a lesson takes, and the ids
+    of what the packs teach, which a lesson's plan may work on beside the unit's own."""
 
     sittings: SittingInterface
     evidence_kinds: Tuple[EvidenceKind, ...]
+    course_ids: Tuple[str, ...] = ()
 
 
 def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> Optional[LessonParts]:
@@ -452,15 +455,22 @@ def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> 
     if not registry.is_coaching(ProjectType.LEARNING.value):
         return None
     d = registry.entry(ProjectType.LEARNING.value).descriptor
-    kinds = d.box(LESSON).evidence_kinds
-    return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in kinds))
+    box = d.box(LESSON)
+    things = box.named.open_points.rests_on if box.named.open_points is not None else None
+    return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in box.evidence_kinds),
+                       things.ids if isinstance(things, CourseThings) else ())
 
 
-def _lesson_desk(lessons: LessonParts, programme: BoundProgramme, run: ProjectRun) -> LessonDesk:
+def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,
+                 run: ProjectRun) -> LessonDesk:
     """The run's lesson desk: a sent call's review keeps the call's own lesson (`CallDesk`), with the lines and the task
-    the review task gave the run; any other run keeps the chat's."""
+    the review task gave the run; any other run keeps the chat's, whose plan may work on what the packs teach and on the
+    learner's words."""
     if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
-        return LessonDesk(lessons.sittings, programme, run.owner_present)
+        async def known() -> Tuple[str, ...]:
+            return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
+
+        return LessonDesk(lessons.sittings, programme, run.owner_present, known)
     file = run_file_of(run.context.get(RUN_FILE_KEY))
     return CallDesk(lessons.sittings, programme, file.text if file is not None else "",
                     CallTask.from_record(file.about.get(TASK_FIELD)) if file is not None else None)
@@ -480,7 +490,8 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     With `lessons` (Learning registered as a coaching type) the tool also keeps the lesson: its declaration carries the op
     `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it (a sent
     call's review by the call's own rules, `CallDesk`), and a
-    spoken turn's note says what a spoken answer of a lesson is worth. Without it nothing of this is there."""
+    spoken turn's note says what a spoken answer of a lesson is worth; and the cap of three new phrases of a block a day is
+    lifted, since each lesson's plan says how much it holds. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         if words is None:       # no workspace store: no writer, so no tool (the host declares what this returns)
@@ -493,16 +504,16 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
         spoken, results_refused = spoken_learning_turn(project.project_type, run.owner_present, run.context)
         handlers: Dict[str, ToolHandler] = {}
         programme: Optional[BoundProgramme] = run.programme
-        desk = (_lesson_desk(lessons, programme, run)
-                if lessons is not None and programme is not None and project.project_type == ProjectType.LEARNING.value
-                else None)
+        desk = (_lesson_desk(lessons, words, programme, project.slug, run)
+                if lessons is not None and words is not None and programme is not None
+                and project.project_type == ProjectType.LEARNING.value else None)
         note = SPOKEN_TURN_FACTS + SPOKEN_LESSON_NOTE if desk is not None else SPOKEN_TURN_NOTE
         if run.record is not None and words is not None:
             # Only the learner binds the voice tutor, on a turn of their own (owner decision R3).
             bind = (tutor_bind(binding.bind, run.user_id, project.slug)
                     if run.owner_present and binding is not None else None)
             handlers[LEARNER_RECORD_TOOL] = make_learner_record_handler(
-                run.record(partial(words.learner_record, desk=desk)), bind, spoken=results_refused)
+                run.record(partial(words.learner_record, desk=desk, capped=lessons is None)), bind, spoken=results_refused)
         return RunStart(summary=(note,) if spoken else (), handlers=handlers)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)

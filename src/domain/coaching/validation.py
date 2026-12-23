@@ -10,6 +10,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
   field pages are split by, a value of it as its key) or type fact;
 - every evidence kind's sources and modalities are registered, and its `sources_by` names one of its enumerated
   fields, values of that field, and for each value one or more of the kind's own sources;
+- every set a field draws its values from (`values_from`) is the kernel's or one the type hands in, which takes no name
+  of the kernel's;
 - every stored kind carries the package id (attributes, evidence kinds, steps, due kinds, cards, milestones, boxes,
   origins, sources, break kinds);
 - every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
@@ -43,7 +45,7 @@ the names of its texts (its resources and box skills).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
@@ -61,6 +63,7 @@ from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK
                     Modality, RecordKind)
 from .prompt_block import UNIT_PLAN_PART
 from .strands import state_reads
+from .write_rules import registered_sets
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
@@ -253,6 +256,22 @@ def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
             yield f"sources_by: {value!r} takes one or more of the kind's sources"
 
 
+def _value_set_problems(d: TypeDescriptor) -> Iterable[str]:
+    """Of the sets fields draw their values from (`FieldSpec.values_from`)."""
+    kernel = registered_sets(replace(d, value_sets={}))
+    for name in d.value_sets:
+        if name in kernel:
+            yield f"the set of values {name!r} has the name of a set of the kernel's"
+    owners = [*((f"attribute {a.key}", a.fields) for a in d.vocabulary.attributes),
+              *((f"attribute {a.key}.{part}", specs) for a in d.vocabulary.attributes for part, specs in a.part_fields),
+              *((f"evidence kind {e.id}", e.fields) for e in d.vocabulary.evidence_kinds),
+              ("the plan's lines", d.vocabulary.plan_fields.line_fields)]
+    for owner, specs in owners:
+        for spec in specs:
+            if spec.values_from and spec.values_from not in kernel and spec.values_from not in d.value_sets:
+                yield f"{owner}: field {spec.name!r} takes its values from {spec.values_from!r}, which is no set handed in"
+
+
 def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
     v, s = d.vocabulary, d.steps
     yield from (("attribute", a.key) for a in v.attributes)
@@ -356,6 +375,7 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"{name} {value!r} does not carry the package id {prefix!r}")
         if value in _KERNEL_NAMES.get(name, frozenset()):
             say(f"{name} {value!r} collides with the kernel's")
+    found.extend(_value_set_problems(d))
     for e in v.evidence_kinds:
         for src in e.sources:
             if src not in sources:

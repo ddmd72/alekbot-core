@@ -153,10 +153,12 @@ evidence_kinds:
     sources: [turn, file_quote]
     sources_by: {field: skill, speaking: [file_quote], writing: [turn]}
     modalities: [typed]
-  # An error, by the pack item or the transfer error it belongs to.
+  # An error, by the pack item it belongs to and, when it is a case of a typical mistake of the learner's first language,
+  # by that mistake's id in the pack, so that one that comes back can be followed.
   - id: "learning:error"
     fields:
       - {name: item}
+      - {name: mistake, values_from: typical_mistakes}
       - {name: skill, kind: enum, values: [listening, reading, speaking, writing]}
     sources: [turn_quote, file_quote]
     sources_by: {field: skill, speaking: [file_quote], writing: [turn_quote]}

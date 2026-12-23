@@ -8,11 +8,16 @@ a note. Code fills what the tutor need not say: the op, the reason when none is 
 what the evidence is about when nothing is named (the item, can-do or task it answers; the lesson whose homework it is),
 so the same turn run again finds each piece by what it is about, never one piece for another.
 
+**The lesson's plan** (`lesson_plan`) is the kernel's piece of a tool, `sitting_plan.plan_schema`: it is handed on as it
+came, and what does not hold in it the kernel says. Here it is only told whether one was sent at all: a piece with nothing
+in it is none, since a model may fill in an optional parameter empty. What stands in the tool's own `plan`, of a topic
+block, is none either.
+
 This module holds the shape and the parse of one op, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
-    LessonCall(action, line, day, fields, why)
+    LessonCall(action, line, day, fields, why, plan)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
     lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
@@ -22,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
 
-from ...coaching.api import NEXT_LINE_FIELD
+from ...coaching.api import NEXT_LINE_FIELD, RAN_FIELD, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD
 from . import lesson_texts as texts
 from .lesson_rule import CUT_SHORT, YES
 from .vocabulary import HOMEWORK_DONE, PACKAGE
@@ -32,6 +37,7 @@ OPEN, RECORD, CLOSE, REPORT = "open", "record", "close", "report"
 ACTIONS: Final[Tuple[str, ...]] = (OPEN, RECORD, CLOSE, REPORT)
 ACTION_PARAM, LINE_PARAM, EVIDENCE_PARAM = "action", "line", "evidence"
 LINE_RAN_PARAM, HOMEWORK_PARAM, DAY_PARAM, WHY_PARAM = "line_ran", "homework", "day", "why"
+PLAN_PARAM: Final[str] = "lesson_plan"
 _OBSERVE_KEYS: Final[Tuple[str, ...]] = ("kind", "fields", "quote", "note", "about", "why")
 _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task")
 
@@ -39,17 +45,28 @@ _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task")
 @dataclass(frozen=True)
 class LessonCall:
     """One lesson op: its action, the line it names ("" for none), the client day it is about, the record fields it
-    reports (`ran`, `homework`, `next_line`, each only when given) and its reason."""
+    reports (`ran`, `stopped`, `stopped_words`, `homework`, `next_line`, each only when given), its reason, and the
+    lesson's plan or a change of it as it came (None: none was sent)."""
 
     action: str
     line: str
     day: date
     fields: Mapping[str, str] = field(default_factory=dict)
     why: str = ""
+    plan: Optional[Mapping[str, Any]] = None
 
 
 def _text(args: Mapping[str, Any], name: str) -> str:
     return str(args.get(name) or "").strip()
+
+
+def _plan(args: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
+    """The plan sent. One that is no object is handed on under a name the kernel does not know, never dropped: it then
+    says what a plan is made of."""
+    sent = args.get(PLAN_PARAM)
+    if isinstance(sent, Mapping):
+        return dict(sent) if any(v not in (None, "", [], {}) for v in sent.values()) else None
+    return {PLAN_PARAM: sent} if sent not in (None, "", []) else None
 
 
 def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]:
@@ -59,6 +76,9 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
     ran = _text(args, LINE_RAN_PARAM).lower()
     if ran and ran not in (YES, CUT_SHORT):
         return texts.REASON_LINE_RAN
+    stopped = _text(args, STOPPED_FIELD).lower()
+    if stopped and stopped not in STOPPED:
+        return texts.REASON_STOPPED
     day = today
     if _text(args, DAY_PARAM):
         try:
@@ -67,9 +87,10 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
             return texts.REASON_DAY
     if day > today or (day != today and action != REPORT):
         return texts.REASON_DAY
-    given = {"ran": ran, "homework": _text(args, HOMEWORK_PARAM), NEXT_LINE_FIELD: _text(args, NEXT_LINE_FIELD).lower()}
+    given = {RAN_FIELD: ran, STOPPED_FIELD: stopped, STOPPED_WORDS_FIELD: _text(args, STOPPED_WORDS_FIELD),
+             "homework": _text(args, HOMEWORK_PARAM), NEXT_LINE_FIELD: _text(args, NEXT_LINE_FIELD).lower()}
     return LessonCall(action, _text(args, LINE_PARAM).lower(), day, {k: v for k, v in given.items() if v},
-                      _text(args, WHY_PARAM))
+                      _text(args, WHY_PARAM), _plan(args))
 
 
 def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:

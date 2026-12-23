@@ -1,158 +1,127 @@
-"""The lesson's rule (COACHING_PLATFORM_RFC §5.5.5, §5.6.2): what a close decides about the line a lesson runs, what was
-taught, and the line after it. Pure.
+"""What Learning declares of a lesson's line for the kernel to keep it by (COACHING_PLATFORM_RFC §5.5.5, §5.6.2). Pure.
 
-A line is `done` when it was taught to its end: the tutor says so, and the record shows it. It never says that the
-learner has learnt it. An item answered wrongly, or tried and not managed (`not_done`), counts as taught, since it was
-gone through; what the learner can do is what the evidence says, and a weak item comes back by its own check.
+When a lesson is `done`, what a line takes of the day's answers and which line comes after are the kernel's rule, one for
+every coaching type (`line_rule.py`, whose docstring is the table): the tutor's word that the line was run, and an answer
+to everything it names. How a plan's parts stand, and what was planned and not reached, are the kernel's too. Here is
+only what a language course has to say:
 
-**What a close decides.** An item is answered when a verdict, an error, an attempt at a can-do, a task's step or a check
-task of this lesson names it. "The line's items are covered" when each was answered in this lesson or is on the record of
-an earlier lesson that counts toward the same line (`SittingView.earlier`, the kernel's), at least one of them in this
-one. A line that names no item, and the trial, are covered by any one piece of the learner's work in this lesson, or by
-a phrase added in it.
+- **What a line names** (`LESSON_THINGS`): course items, can-dos and check tasks. A verdict, an error, an attempt at a
+  can-do, a task's step and a check task answer the id they name. An answer that is wrong, or `not_done`, answers it all
+  the same: the thing was gone through, and what the learner can do is what the evidence says.
+- **A success** is a right verdict, or an attempt managed alone or with help. An error is a miss. A check task has a
+  score and no verdict, so an answer to one says that it was answered and never how well.
+- **A word of the learner's list** (`is_word`) may stand in a part of a lesson's plan. What was answered to it is in
+  `words.md` and never in the evidence, so the kernel asks for none, and `strands.lesson` says it.
+- **What a can-do rests on** is the pack's own `uses` (`CourseThings`): the course items the can-do needs. The packs say
+  nothing of the kind of an item or of a check task, so those rest on nothing.
+- **What a lesson's plan may work on** beside what the unit's plan names: any item, spelling rule, can-do or check task the
+  packs teach (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
+- **The day an item is checked on again** stands in its labels, one for each skill (`learning:item_label`). A can-do's
+  value and a check task hold no such day.
+- **The phrase sheet** of the lesson (`SHEET`) says by itself that its line was run, and nothing more: the line is judged
+  by its answers, as after the tutor's yes.
+- **A line that names nothing**, and the trial, are covered by one piece of the learner's work in this lesson, or by a
+  phrase added in it. Homework is none: it is of the lesson before.
 
-| Who closes, and what was said | Outcome | Items recorded as taught | `ran` |
-|---|---|---|---|
-| the phrase sheet | judged as the tutor's `ran: yes`: sending it says that the line was run, and nothing more | as below | `yes` |
-| the tutor, `ran: yes`, covered | `done` | the line's items answered | as said |
-| the tutor, `ran: yes`, not covered | `partial`, flagged `yes_kept_partial`; `missing` names what has no answer | the same | as said |
-| the tutor, `ran: cut_short`, or not saying | `partial` | the same | as said, or none |
-| a pause | `partial` (the kernel's) | the same | `cut_short` |
-| the day's end, something recorded in the lesson | `partial` | the same | `cut_short` |
-| the day's end, nothing recorded | `unknown`: whether there was a lesson is asked, never guessed | none | none |
-| an amendment | judged as the tutor's close, with everything the lesson holds now | the line's items answered | as it stands |
-
-"Something recorded" is any evidence of the lesson, or a phrase added in it. The can-dos taught are those answered. The
-phrases, their ids, the homework and the next line are on the record as they were given: the rule leaves them.
-
-**What a line takes** of the day's answers (`takes`): a lesson that closed keeps these from a later lesson of that day;
-every other one stays free for the line that names its item, whichever lesson was open when it was given.
-
-| An answer | A line that names items, can-dos or check tasks | A line that names none |
-|---|---|---|
-| names an id of the line | taken | none is |
-| names any other id | left: it is another line's | left: a line that names it later must not ask for it again |
-| names no id (a sample, the homework) | taken | taken |
-
-A line is read in the plan version it ran. The trial, and a lesson of another unit, take every answer (the kernel's).
-
-What is left still counts for the lesson it was given in, where that lesson's line can use it: a line without items is
-covered by it. So an answer may count in two lessons of a day, and is never asked for twice.
-
-**The line after** is the one the tutor names (`next_line`), else the next of the plan; none after the last, and none for
-the trial. When the pointer moves at all is the kernel's (`sittings.py`): never by an amendment that leaves the line
-undone, never back.
-
-What always holds: no line is `done` without the tutor's yes or the sheet, and none while one of its items has no answer
-anywhere; the items recorded are the line's own, and each was answered.
+`help` in the evidence (`alone`, `with_help`, `not_done`) says how one attempt went. The kernel's marks of a plan's part
+use the same words of the whole part, said by the tutor in the answer key `sitting_state`; neither is read from the other.
 
 Public interface:
-    LESSON_RULE
-    SHEET, TUTOR                     the closers; YES, CUT_SHORT  the values of `ran`
-    missing(view) -> tuple of ids    the line's items with no answer in this lesson or an earlier one that counts
-    named_by(fields) -> tuple of ids                   every id a plan line's fields name
-    beside(view, written) -> tuple of ids              what the evidence `written` answers that the line does not name
-    counts(view, written) -> bool                      whether any of `written` is work on the lesson's line
+    LESSON_THINGS, LESSON_RULE       the declarations; `descriptor.py` completes the things with what the packs know
+    SHEET, TUTOR                     the closers
+    is_word(id) -> bool              whether an id is one of the learner's words
+    YES, CUT_SHORT                   what the tutor says of the line at a close, the kernel's words
+    CourseThings(packs)              what the packs of the record layout know of these things: called, it is
+                                     `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
+                                     the typical mistakes
+    beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
+    counts(view, written) -> bool    whether any of it is work on the lesson's line
 """
 from __future__ import annotations
 
-from dataclasses import replace
-from typing import Any, Collection, Dict, Final, FrozenSet, Mapping, Optional, Tuple
+import re
+from dataclasses import dataclass
+from typing import Collection, Dict, Final, Mapping, Tuple
 
-from ...coaching.api import (NEXT_LINE_FIELD, Flag, Opener, Outcome, SittingEvidence, SittingLine, SittingRule, SittingView,
-                             Verdict)
-from .vocabulary import HOMEWORK_DONE, SENT_CALL_ORIGIN
+from ...coaching.api import RAN, Answer, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, SittingView
+from .pack import Pack
+from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
+from .vocabulary import (CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, LANGUAGE, SENT_CALL_ORIGIN, SKILLS,
+                         TASK_STEP, VERDICT)
 
 SHEET: Final[str] = "sheet"
 TUTOR: Final[str] = "tutor"
-YES: Final[str] = "yes"
-CUT_SHORT: Final[str] = "cut_short"
-_DAY_END, _PAUSE = "day_end", "pause"
-_NAMES: Final[Tuple[str, ...]] = ("item", "can_do", "task")      # the evidence fields that name what was answered
+YES, CUT_SHORT = RAN
+_MANAGED: Final[Tuple[str, ...]] = ("alone", "with_help")
+_WORD = re.compile(r"W\d+")
+_SPELLING: Final[str] = "OR"                # of the packs' lists, the one a lesson teaches from: its entries are named in `uses`
 
 
-def _answered(view: SittingView, *names: str) -> Tuple[str, ...]:
-    """The ids the lesson's evidence names in the fields `names`, each once, in the order answered."""
-    found = [str(e.fields[name]) for e in view.evidence for name in names if e.fields.get(name)]
-    return tuple(dict.fromkeys(found))
+def is_word(thing: str) -> bool:
+    return _WORD.fullmatch(thing) is not None
 
 
-def _items(view: SittingView) -> Tuple[str, ...]:
-    return tuple(view.line_fields.get("items") or ())
+def item_labels(item: str) -> Tuple[str, ...]:
+    """The keys of an item's labels, one for each skill (`vocabulary.yaml`)."""
+    return tuple(f"{item}:{skill}" for skill in SKILLS)
 
 
-def missing(view: SittingView) -> Tuple[str, ...]:
-    """The line's items with no answer (module docstring), in the line's order."""
-    known = set(_answered(view, *_NAMES))
-    known.update(item for lesson in view.earlier for item in lesson.record.get("items") or ())
-    return tuple(item for item in _items(view) if item not in known)
+@dataclass(frozen=True)
+class CourseThings:
+    """What the packs know of the things a line names (module docstring). A class, so that two descriptors built from one
+    package are equal."""
+
+    packs: Tuple[Pack, ...]
+
+    def __call__(self, facts: Facts) -> Mapping[str, Tuple[str, ...]]:
+        value = facts.value(LANGUAGE)
+        code = str(value.fields.get("value") or "") if value is not None else ""
+        found: Dict[str, Tuple[str, ...]] = {
+            can_do.id: can_do.uses for pack in self.packs if pack.code == code for can_do in pack.can_dos if can_do.uses}
+        return found
+
+    @property
+    def ids(self) -> Tuple[str, ...]:
+        """Every item, spelling rule, can-do and check task still taught, of every pack."""
+        return tuple(dict.fromkeys(i for pack in self.packs for i in (
+            *(r.id for r in pack.items if not r.retired), *(r.id for r in pack.can_dos if not r.retired),
+            *(r.id for r in pack.checks if not r.retired), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
+
+    @property
+    def mistakes(self) -> Tuple[str, ...]:
+        """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
+        return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
 
 
-def named_by(fields: Mapping[str, Any]) -> Tuple[str, ...]:
-    return tuple(str(i) for name in ("items", "can_dos", "check_tasks") for i in fields.get(name) or ())
+LESSON_THINGS: Final[NamedThings] = NamedThings(
+    line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
+    answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),
+             Answer(TASK_STEP, "help", _MANAGED), Answer(CHECK_TASK), Answer(ERROR, right=())),
+    pages=(ITEMS_FOLDER, CAN_DOS_PAGE), own_ledger=is_word,
+    open_points=OpenPoints(checks=ITEM_LABEL, check_keys=item_labels))
+
+
+def _worked(view: SittingView) -> bool:
+    """Whether the lesson holds work on a line that names nothing (module docstring)."""
+    return bool(view.record.get("words") or view.record.get("phrases")) or any(
+        e.kind != HOMEWORK_DONE for e in view.evidence)
+
+
+LESSON_RULE: Final[LineRule] = LineRule(
+    opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback"),
+              Opener("call_review", SENT_CALL_ORIGIN)),
+    run_by=(SHEET,), nameless=NamelessLine(worked=_worked))
 
 
 def beside(view: SittingView, written: Collection[str]) -> Tuple[str, ...]:
-    """The ids answered in the evidence `written` (its ids) that the line does not name; none for a line that names no
-    item, which any answer is part of."""
-    if not _items(view):
-        return ()
-    answered = _answered(replace(view, evidence=tuple(e for e in view.evidence if e.id in written)), *_NAMES)
-    return tuple(i for i in answered if i not in named_by(view.line_fields))
-
-
-def _named(e: SittingEvidence) -> FrozenSet[str]:
-    return frozenset(str(e.fields[name]) for name in _NAMES if e.fields.get(name))
-
-
-def _takes(line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bool:
-    return _named(evidence) <= set(named_by(line_fields))
+    """The ids answered in the evidence `written` (its ids) that the line does not name; none for a line that names
+    nothing, which any answer is part of."""
+    named = LESSON_THINGS.ids(view.line_fields)
+    told = (i for e in view.evidence if e.id in written for i in LESSON_THINGS.told(e.fields))
+    return tuple(i for i in dict.fromkeys(told) if i not in named) if named else ()
 
 
 def counts(view: SittingView, written: Collection[str]) -> bool:
-    """Whether any of the evidence `written` (its ids) is work on the lesson's line: homework is of the lesson before."""
-    return any(not _items(view) or _takes(view.line_fields, e) for e in view.evidence
-               if e.id in written and e.kind != HOMEWORK_DONE)
-
-
-def _phrases(view: SittingView) -> bool:
-    return bool(view.record.get("words") or view.record.get("phrases"))
-
-
-def _covered(view: SittingView) -> bool:
-    items = _items(view)
-    if not items:
-        return _phrases(view) or any(e.kind != HOMEWORK_DONE for e in view.evidence)
-    return bool(set(items) & set(_answered(view, *_NAMES))) and not missing(view)
-
-
-def _judge(view: SittingView) -> Verdict:
-    items, answered = _items(view), _answered(view, *_NAMES)
-    # A line that names no item is recorded by whatever pack items were answered in it.
-    taught = tuple(i for i in items if i in answered) if items else _answered(view, "item")
-    record: Dict[str, Any] = {"items": taught or None, "can_dos": _answered(view, "can_do") or None}   # None: cleared
-    if view.closer in (_DAY_END, _PAUSE):
-        if view.closer == _DAY_END and not (view.evidence or _phrases(view)):
-            return Verdict(Outcome.UNKNOWN, record)
-        return Verdict(Outcome.PARTIAL, {**record, "ran": CUT_SHORT})
-    if view.closer == SHEET:
-        record["ran"] = YES
-    elif view.record.get("ran") != YES:
-        return Verdict(Outcome.PARTIAL, record)
-    return Verdict(Outcome.DONE, record) if _covered(view) else Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
-
-
-def _advance(view: SittingView, verdict: Verdict) -> Optional[str]:
-    named = view.record.get(NEXT_LINE_FIELD)
-    if named in view.lines:
-        return str(named)
-    if not isinstance(view.line, SittingLine) or view.line.line not in view.lines:
-        return None
-    after = view.lines[view.lines.index(view.line.line) + 1:]
-    return after[0] if after else None
-
-
-LESSON_RULE: Final[SittingRule] = SittingRule(
-    opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback"),
-              Opener("call_review", SENT_CALL_ORIGIN)),
-    judge=_judge, advance=_advance, takes=_takes)
+    """Whether any of the evidence `written` (its ids) is work on the lesson's line: all but the homework, which is of the
+    lesson before, when it names nothing that is not on the line."""
+    return any(e.id in written and e.kind != HOMEWORK_DONE and not beside(view, (e.id,)) for e in view.evidence)
