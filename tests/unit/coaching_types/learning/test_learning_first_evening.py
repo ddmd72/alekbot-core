@@ -66,7 +66,7 @@ async def test_typed_words_are_a_sample_of_writing_and_reading_and_never_of_spea
     assert "learning:sample with skill speaking is not taken from a turn source; it takes file_quote" in answer.text
     spoken = await course.write(*(_sample(skill) for skill in SKILLS), modality=Modality.SPOKEN)
     assert spoken.refused == 4 and spoken.text.count("is not taken from spoken words; it takes typed") == 4
-    assert await course.samples() == {"listening": "open", "reading": "done", "speaking": "open", "writing": "done"}
+    assert await course.samples() == {"reading": "done", "speaking": "open", "writing": "done"}
 
 
 async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the_sample_later(course):

@@ -36,8 +36,8 @@ from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
                              Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
-from .vocabulary import (CALL_RESULT, CAN_DO, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH, LEVEL,
-                         LEVEL_CERTIFIED, SAMPLE, SKILLS, STAGE)
+from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
+                         LEVEL, LEVEL_CERTIFIED, SAMPLE, SKILLS, STAGE)
 
 EARLY_CHECK: Final[str] = "learning:early_check"
 SKILL_CHECK: Final[str] = "learning:skill_check"
@@ -77,8 +77,9 @@ def _asked(name: str, key: Optional[str] = None) -> ChecklistItem:
 # The language is asked at the start: the course's pack is chosen by it, and the intake's samples name its items.
 _START = (_asked("rhythm"), _asked("availability", "sittings"), _asked("availability", "window"),
           _asked(LESSON_LENGTH), _asked(LANGUAGE))
+# Every skill gets a level or `not_shown`; a sample is waited for in those the course asks for.
 _INTAKE = (tuple(_asked(LEVEL, skill) for skill in SKILLS) + (_asked(FIRST_LANGUAGE),)
-           + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in SKILLS))
+           + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in ASKED_SKILLS))
 
 USES: Tuple[StepUse, ...] = (
     StepUse("start", _INTAKE_TEXT, checklist=_START),

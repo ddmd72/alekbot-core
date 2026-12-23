@@ -429,7 +429,7 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort) -
         phrases = await reader.part(user_id, slug, now.facts, PHRASES_PART) if named else ()
         today, coming = ((line.at, line.fields) if line is not None else None for line in (now.today, now.coming))
         spent = (now.spent.entry, now.spent.outline) if now.spent is not None else None
-        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent)
+        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent, now.running)
 
     return course
 

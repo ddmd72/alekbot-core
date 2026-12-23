@@ -13,6 +13,7 @@ Two moments:
   minutes, how to talk)
   are empty: the profile they were read from went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3
   P5b2). A failure is logged and answers None: a call is never refused for a missing block.
+  A course says itself which stage the block has (`CallCourse.mode`): it knows one before the project has a mode.
   When the project is a coaching programme (`course`, a reader composition gives) the call takes more
   (COACHING_PLATFORM_RFC §5.6.2, `call_course`): the learner's languages and wishes, the task the lesson plan has for a
   call, a must_say_today that takes in the phrases on hold, and three lists to ask for (`call_word_lists`) in place of
@@ -214,7 +215,7 @@ class TutorCallService:
                              must_say=course_must_say(words, words_text, today))
         profile = {"language": course.language, "first_language": course.first_language,
                    "how_to_talk": course.how_to_talk}
-        block = render_course_block(profile, self._mode(project), lists, course.task.text if course.task else "",
+        block = render_course_block(profile, course.mode(self._mode(project)), lists, course.task.text if course.task else "",
                                     course.task.measure if course.task else None)
         return TutorCallContext(
             project.slug, block, lists.must_say, task=course.task,
