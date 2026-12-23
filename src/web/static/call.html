@@ -539,6 +539,30 @@
       .text-block .text-line.caller {
         font-size: 0.882em;
       }
+      .text-line.lelik.closed {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        font-size: 1em;
+        background: var(--bg-panel-solid);
+        border: 1px solid var(--border-light);
+        border-radius: 16px;
+      }
+      .text-line.closed svg {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        color: var(--text-muted);
+      }
+      .text-line.closed.reading svg {
+        color: var(--accent);
+      }
+      .text-line.closed .text-closed-note {
+        display: block;
+        font-size: 0.765em;
+        color: var(--text-muted);
+      }
       .text-pill {
         position: absolute;
         left: 50%;
@@ -875,6 +899,9 @@
           "geo.failed": "Could not share the location",
           "text.panel": "Call text",
           "text.you": "You",
+          "text.listen": "Listen",
+          "text.closed": "Listening text",
+          "text.closed_note": "The words open after the questions",
           "text.lelik": "Lelik",
           "text.latest": "Latest ↓",
           "text.heard_hint": "Your words as the recogniser heard them",
@@ -935,6 +962,9 @@
           "geo.failed": "Не вдалося поділитися місцем",
           "text.panel": "Текст розмови",
           "text.you": "Ви",
+          "text.listen": "Слухайте",
+          "text.closed": "Текст на слух",
+          "text.closed_note": "Слова відкриються після запитань",
           "text.lelik": "Лелік",
           "text.latest": "Останнє ↓",
           "text.heard_hint": "Ваші слова — так, як їх почув розпізнавач",
@@ -995,6 +1025,9 @@
           "geo.failed": "Impossible de partager la position",
           "text.panel": "Texte de l'appel",
           "text.you": "Vous",
+          "text.listen": "Écoutez",
+          "text.closed": "Texte à écouter",
+          "text.closed_note": "Les mots s'affichent après les questions",
           "text.lelik": "Lelik",
           "text.latest": "Dernier ↓",
           "text.heard_hint": "Vos paroles telles que la reconnaissance les a comprises",
@@ -1055,6 +1088,9 @@
           "geo.failed": "No se pudo compartir la ubicación",
           "text.panel": "Texto de la llamada",
           "text.you": "Tú",
+          "text.listen": "Escucha",
+          "text.closed": "Texto para escuchar",
+          "text.closed_note": "Las palabras aparecen después de las preguntas",
           "text.lelik": "Lelik",
           "text.latest": "Lo último ↓",
           "text.heard_hint": "Tus palabras tal como las entendió el reconocedor",
@@ -2203,6 +2239,10 @@
       const LIVE_TEXT_DOM_CAP = 50;
       const LIVE_TEXT_LIST_CAP = 2000;
       const LIVE_TEXT_ID = /^l\d+$/;
+      // A tutor call's listening text (VOICE_CALL_LIVE_TEXT_RFC §4.12): its words stay on the relay until it is opened,
+      // and a `closed_text` frame gives only its place. Such a record has `closed` and no text; the line's first text
+      // clears it.
+      const LIVE_TEXT_CLOSED = ["reading", "read"];
       const liveText = { live: false, lastSeq: -1, lines: [], els: null /* {wrap, panel, pill, hint} */, follow: true };
       const LIVE_TEXT_LINGER_MS = 3000;
       let liveTextLinger = null; // timer of a hang-up still waiting for the relay's `bye`
@@ -2301,7 +2341,32 @@
         liveTextEls.clear();
       }
 
+      // The mark that stands where a closed text will open.
+      function liveTextClosedEl(rec) {
+        const el = document.createElement("div");
+        el.className = "text-line lelik closed " + rec.closed;
+        const ns = "http://www.w3.org/2000/svg";
+        const icon = document.createElementNS(ns, "svg");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("fill", "currentColor");
+        icon.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", "M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h3v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h3a3 3 0 0 0 3-3v-6a9 9 0 0 0-9-9z");
+        icon.append(path);
+        const words = document.createElement("div");
+        const title = document.createElement("span");
+        title.textContent = t(rec.closed === "reading" ? "text.listen" : "text.closed");
+        const note = document.createElement("span");
+        note.className = "text-closed-note";
+        note.textContent = t("text.closed_note");
+        words.append(title, note);
+        el.append(icon, words);
+        liveTextEls.set(rec.line, { el, body: title });
+        return el;
+      }
+
       function liveTextLineEl(rec, inBlock) {
+        if (rec.closed) return liveTextClosedEl(rec);
         const el = document.createElement("div");
         el.className = "text-line " + rec.who + (rec.kind === "note" ? " note" : "");
         const body = document.createElement("span");
@@ -2379,7 +2444,31 @@
         liveTextNotify();
       }
 
-      // Returns { rebuild, touched } for a valid frame, null for one to ignore.
+      // A listening text opened above the visible part: go to it, so the learner reads what they have just heard. The
+      // call goes on below, one tap on "Latest" away.
+      function liveTextReveal(rec) {
+        const els = liveText.els;
+        const hit = liveTextEls.get(rec.line);
+        if (!els || !hit) return;
+        const top = hit.el.offsetTop - els.panel.offsetTop;
+        if (!(top < els.panel.scrollTop)) return;
+        els.panel.scrollTop = top;
+        liveText.follow = false;
+        els.pill.hidden = false;
+      }
+
+      // Returns true when the frame changed the list. A line that already has text is never closed.
+      function liveTextApplyClosed(item) {
+        if (!item || typeof item.line !== "string" || !LIVE_TEXT_ID.test(item.line)) return false;
+        if (!LIVE_TEXT_CLOSED.includes(item.state)) return false;
+        const rec = liveText.lines.find((l) => l.line === item.line);
+        if (rec && !rec.closed) return false;
+        if (rec) rec.closed = item.state;
+        else liveTextInsert({ line: item.line, who: "lelik", kind: undefined, text: "", status: "open", closed: item.state });
+        return true;
+      }
+
+      // Returns { rebuild, touched, opened? } for a valid frame, null for one to ignore.
       function liveTextApplyLine(msg) {
         if (typeof msg.line !== "string" || !LIVE_TEXT_ID.test(msg.line)) return null;
         const text = typeof msg.text === "string" ? msg.text : "";
@@ -2403,13 +2492,18 @@
           liveTextInsert(rec);
           rebuild = true;
         }
+        const opened = Boolean(rec.closed);
+        if (opened) {
+          rec.closed = null;
+          rebuild = true;
+        }
         rec.text = msg.op === "append" ? rec.text + text : text;
         if (LIVE_TEXT_KINDS.includes(msg.kind) && rec.kind !== msg.kind) {
           rec.kind = msg.kind;
           rebuild = true;
         }
         if (liveTextTrim()) rebuild = true;
-        return { rebuild, touched: rec };
+        return { rebuild, touched: rec, opened };
       }
 
       function liveTextApplySnapshot(msg) {
@@ -2421,6 +2515,7 @@
           const kind = LIVE_TEXT_KINDS.includes(item.kind) ? item.kind : undefined;
           const rec = liveText.lines.find((l) => l.line === item.line);
           if (rec) {
+            if (item.text !== "") rec.closed = null;
             rec.text = item.text;
             rec.status = status;
             rec.kind = kind;
@@ -2428,6 +2523,7 @@
             liveTextInsert({ line: item.line, who: item.who, kind, text: item.text, status });
           }
         });
+        if (Array.isArray(msg.closed_texts)) msg.closed_texts.forEach(liveTextApplyClosed);
         liveTextTrim();
       }
 
@@ -2438,7 +2534,7 @@
           return;
         }
         if (!msg || !liveText.live) return; // null = the socket closed: the view stays, the snapshot restores it
-        if (msg.v !== 1 || (msg.type !== "line" && msg.type !== "snapshot" && msg.type !== "status")) return;
+        if (msg.v !== 1 || !["line", "snapshot", "status", "closed_text"].includes(msg.type)) return;
         // `ask_state` frames carry their own `seq` (the press counter): they never reach this check.
         if (!Number.isInteger(msg.seq) || msg.seq <= liveText.lastSeq) return;
         liveText.lastSeq = msg.seq;
@@ -2450,8 +2546,13 @@
           liveTextRefresh(wasBottom, true, null);
           return;
         }
+        if (msg.type === "closed_text") {
+          if (liveTextApplyClosed(msg)) liveTextRefresh(wasBottom, true, null);
+          return;
+        }
         const done = liveTextApplyLine(msg);
         if (done) liveTextRefresh(wasBottom, done.rebuild, done.touched);
+        if (done && done.opened && wasBottom) liveTextReveal(done.touched);
       }
 
       function showLiveText() {
@@ -2496,6 +2597,12 @@
       function endLiveText() {
         if (!LIVE_TEXT_MODES.includes(window.VOICE_MODE)) return;
         liveText.live = false;
+        // The relay opens every closed text before its `bye`; a mark still here lost its text with the connection, and
+        // there is nothing to open, copy or send in its place.
+        if (liveText.lines.some((l) => l.closed)) {
+          liveText.lines = liveText.lines.filter((l) => !l.closed);
+          liveTextRebuild();
+        }
         if (!liveText.lines.length) liveTextTearDown();
         if (typeof showSaveRow === "function") showSaveRow();
       }
