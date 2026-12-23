@@ -113,6 +113,7 @@ attribute pauses
 attribute phase
 attribute plan_check
 attribute programme_plan
+attribute project_closed
 attribute replan_trigger
 attribute requests
 attribute rhythm
@@ -662,6 +663,9 @@ field:plan_finding text
 field:plan_finding version
 field:programme_plan plan
 field:programme_plan version
+field:project_closed closed_on
+field:project_closed opened_on
+field:project_closed outcome
 field:projection anchors
 field:projection attribute
 field:projection due

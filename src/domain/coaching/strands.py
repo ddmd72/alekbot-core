@@ -10,7 +10,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 
 | Strand | Whose | What it says |
 |---|---|---|
-| programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
+| programme | the kernel | in a chat, that the project was closed and opened again, with both days, for two weeks after (`project_closing.py`); the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
 | the open points | the kernel | of a type that declares them (`open_points.py`): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried; those of the units before as a count |
 | the last sittings | the kernel | the last two: the day, the line, how it ended, how many parts of its plan were finished and which came to what (`sitting_state.py`), what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
@@ -83,8 +83,8 @@ from .extension.boxes import NEXT_LINE_FIELD, NamedThings, SittingView
 from .extension.views import PageRead, PageSource
 from .extension.vocabulary import FieldKind
 from .facts import RECENT_DAYS, Facts
-from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS, REQUESTS, SITUATIONS,
-                    UNIT,
+from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS,
+                    PROJECT_CLOSED, REQUESTS, SITUATIONS, UNIT,
                     UNIT_RESULT,
                     EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
 from .open_points import DECIDE_AT, OpenPoint, open_points, point_words, unit_words
@@ -335,7 +335,7 @@ def _concluded(facts: Facts, standing: Optional[Standing]) -> str:
 def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fields]], in_progress: bool,
               text: Tuple[str, ...], uncut: bool, chat: bool = True) -> Tuple[Strand, ...]:
     """`text`: the lines after the next line and its answers, on where the text of a sitting is; the line after the next
-    one is a chat's alone."""
+    one is a chat's alone, and so is the project's close: the day's message is written with nobody there to answer."""
     standing = facts.standing
     unit = facts.value(UNIT) if in_progress else None
     head: List[str] = []
@@ -356,8 +356,16 @@ def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fi
         read = "" if standing.whole else f" since {standing.since.isoformat()}"
         below = [f"  done{read}: {' · '.join(_name(w, uncut) for w in done)}" if done else "",
                  "  passed over, not done: " + " · ".join(_named(i, f, uncut) for i, f in over) if over else ""]
-    top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "", *below])
+    top = (_closed(facts) if chat else ()) + _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "", *below])
     return (*top, *(_next(d, facts, standing, next_line, text, uncut, chat) if next_line is not None else ()))
+
+
+def _closed(facts: Facts) -> Tuple[Strand, ...]:
+    """That the project was closed and is opened again, for the recent days after it (`project_closing.py`)."""
+    value = facts.value(PROJECT_CLOSED)
+    if value is None or value.fields["opened_on"] < facts.day - timedelta(days=RECENT_DAYS):
+        return ()
+    return (Strand((texts.project_closed(_day(value.fields["closed_on"]), _day(value.fields["opened_on"])),)),)
 
 
 def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],

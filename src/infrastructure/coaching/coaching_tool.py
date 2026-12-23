@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Tupl
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
-from ...domain.coaching.names import PACK_VERSION, PlanKind
+from ...domain.coaching.names import PACK_VERSION, PROJECT_CLOSED, PlanKind
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.llm import ToolCall
 from ...utils.logger import logger
@@ -49,6 +49,8 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
             owners.setdefault(spec.name, []).append(spec.kind)
 
     for attribute in descriptor.attributes:
+        if attribute.key == PROJECT_CLOSED:         # code's alone, and no other attribute has its fields
+            continue
         add(attribute.fields)
         for _, specs in attribute.part_fields:
             add(specs)

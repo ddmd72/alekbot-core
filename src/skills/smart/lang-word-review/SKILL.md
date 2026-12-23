@@ -29,7 +29,7 @@ they arrive.
 ## After a miss
 
 Give the word at once, whole, with something to hold it by, and let them find it once more before the talk ends. That
-second answer is practice and is not recorded: the miss has already brought the word nearer. What you change about a
+second answer is practice and is not recorded: the miss has already brought the word nearer. What you have changed about a
 word that keeps failing is written on it as its `measure`; until then it counts as untouched.
 
 A word they need to say aloud is practised in a call with Lelik;

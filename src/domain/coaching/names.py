@@ -59,13 +59,14 @@ LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR = "last_replan", "replan_trigger", 
 FINDING, AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS = ("finding", "agreed_dates", "pauses", "last_return",
                                                               "check_progress")
 LET_GO: Final[str] = "let_go"           # an open point let go (`open_points.py`), of the types that declare open points
+PROJECT_CLOSED: Final[str] = "project_closed"   # the project's close and its opening again (`project_closing.py`), by code
 
 BELIEF_ATTRIBUTES: Tuple[str, ...] = (PATTERNS, ENGAGEMENT)
 GIVEN_ATTRIBUTES: Tuple[str, ...] = (RHYTHM, AVAILABILITY, TIME_OUTSIDE, EVENTS, SPAN, GROUND_RULES, HOW_COACHED,
                                      GOALS_ATTR, DIRECTION, SITUATIONS, REQUESTS, MATERIAL, INTERESTS, SELF_VIEW)
 PROCESS_ATTRIBUTES: Tuple[str, ...] = (PHASE, BOUND_FOR, FRAME, SETTING, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                                        UNIT_RESULT, LAST_REPLAN, REPLAN_TRIGGER, PLAN_CHECK_ATTR, FINDING,
-                                       AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS, LET_GO)
+                                       AGREED_DATES, PAUSES, LAST_RETURN, CHECK_PROGRESS, LET_GO, PROJECT_CLOSED)
 KERNEL_ATTRIBUTES: Tuple[str, ...] = BELIEF_ATTRIBUTES + GIVEN_ATTRIBUTES + PROCESS_ATTRIBUTES
 # Computed on every read, never stored: a type may not store a name of these either.
 COMPUTED_NAMES: Tuple[str, ...] = ("status", "sittings_run", "review_due", "silence", "sitting_day", "break_effect",
