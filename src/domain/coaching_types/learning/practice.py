@@ -31,7 +31,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Final, List, Sequence, Tuple
 
-from ...code_signal import signal_value
+from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import DayPlan, DayRow, Facts, SittingRecord
 from .learner_record_write import USE_FIELD, WORD_FIELD
 from .pages import WORDS_LEDGER, WORDS_PAGE
@@ -70,13 +70,18 @@ def last_lessons(facts: Facts, count: int = LESSONS_SHOWN) -> Tuple[SittingRecor
     return tuple(sorted(held, key=lambda s: (s.performed_on, s.opened_at), reverse=True)[:count])
 
 
+def _quoted(text: str, cap: int) -> str:
+    """A value as data, no word of it cut in two: the learner is asked by these lines."""
+    return signal_value(cut_at_word(text, cap), cap)
+
+
 def _lesson_lines(facts: Facts, count: int = LESSONS_SHOWN) -> List[str]:
     lines = []
     for lesson in last_lessons(facts, count):
         phrases = str(lesson.record.get("phrases") or "").strip()
         if phrases:
             lines.append(LESSON_LINE.format(day=lesson.performed_on.isoformat(),
-                                            phrases=signal_value(phrases, _PHRASES_CAP)))
+                                            phrases=_quoted(phrases, _PHRASES_CAP)))
     return lines
 
 
@@ -85,7 +90,7 @@ def _day(day: date) -> str:
 
 
 def _named(word: DueWord) -> str:
-    return f"{word.record_id} {signal_value(word.word, _WORD_CAP)}"
+    return f"{word.record_id} {_quoted(word.word, _WORD_CAP)}"
 
 
 def _going(facts: Facts) -> Tuple[str, ...]:

@@ -1,6 +1,6 @@
 # Spanish as it is spoken in Spain, A1 to B2. The layout is in RFC COACHING_PLATFORM section 5.6.4.
 code: es
-version: 3
+version: 4
 names: [spanish, español, espanol, castellano, castilian, испанский, іспанська]
 layers:
   uk_ru:

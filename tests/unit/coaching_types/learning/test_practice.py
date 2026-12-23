@@ -7,11 +7,13 @@ import pytest
 
 from src.domain.coaching.day_message import composed
 from src.domain.coaching.day_plan import DayLine, DayPlan, DayRow
+from src.domain.coaching.facts import TypeFacts
 from src.domain.coaching.names import Outcome, SittingStatus
 from src.domain.coaching_types.learning import practice
 from src.domain.coaching_types.learning.practice import last_lessons
+from src.domain.project_registry import read_registry
 from tests.support.coaching_store_kit import at, sitting
-from tests.support.learning_kit import DAY, facts, lesson
+from tests.support.learning_kit import DAY, WORDS, facts, lesson, word, words_file
 from tests.support.shipped_coaching_types import shipped_descriptors
 
 LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
@@ -87,3 +89,14 @@ def test_a_closed_sitting_of_another_box_is_no_lesson():
 def test_a_lessons_long_phrases_are_cut_on_the_days_line():
     [_, line] = _said(DayRow.PRACTICE, lesson(_ago(1), phrases="toy " * 500))
     assert 300 < len(line) < 500
+
+
+def test_no_word_is_cut_in_two_on_the_days_lines():
+    long = " ".join(f"toyword{n}" for n in range(200))
+    line = _said(DayRow.PRACTICE, lesson(_ago(1), phrases=long))[-1]
+    assert line.rsplit('"', 2)[1].split(" ")[-1] in long.split()
+    held = replace(facts(word_ids_due=("W1",), words_due=1, content_due=True),
+                   type_facts=TypeFacts(typed={"word_ids_due": ("W1",)}, ledgers={"words": tuple(
+                       {"id": r.record_id, **r.fields} for r in read_registry(words_file(word("W1", text=long)), WORDS))}))
+    round_ = composed(LEARNING, held, DayPlan(DayRow.PRACTICE))[-1]
+    assert round_.split('"')[1] == " ".join(f"toyword{n}" for n in range(6))

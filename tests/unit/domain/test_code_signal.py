@@ -5,7 +5,7 @@ from enum import Enum
 
 import pytest
 
-from src.domain.code_signal import CodeSignal, SignalCards, card_kind, in_card_order, signal_value
+from src.domain.code_signal import CodeSignal, SignalCards, card_kind, cut_at_word, in_card_order, signal_value
 
 _DUE = "playbook/moments/bill-due_by_code-signal_for_area.md"
 _LATE = "playbook/moments/reply-late_by_code-signal_for_area.md"
@@ -31,6 +31,14 @@ def test_a_fact_is_one_non_empty_line(fact):
 def test_a_record_value_is_quoted_on_one_line_and_capped():
     assert signal_value("Phone\n bill") == '"Phone bill"'
     assert signal_value("y" * 300, cap=5) == '"yyyyy"'
+
+
+@pytest.mark.parametrize("text, cap, cut", [
+    ("Phone\n bill", 20, "Phone bill"), ("Phone bill due", 10, "Phone bill"), ("Phone bill due", 12, "Phone bill"),
+    ("Phonebill", 5, "Phone"), ("", 5, "")],
+    ids=["fits", "ends-at-a-word", "inside-a-word", "one-long-word", "empty"])
+def test_a_text_is_cut_between_words(text, cap, cut):
+    assert cut_at_word(text, cap) == cut == cut_at_word(cut, cap)
 
 
 def test_the_registry_keeps_registration_order_and_answers_both_ways():

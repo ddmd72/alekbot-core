@@ -6,15 +6,17 @@ import pytest
 
 from src.composition import coaching_setup
 from src.composition.coaching_setup import learning_call_course, learning_course_cutoff
+from src.domain.call_local_tool import serve
 from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching.api import SittingLine
-from src.domain.coaching_types.learning.call_course import CallCourse, call_course
+from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, CallCourse, call_course
+from src.domain.coaching_types.learning.call_word_lists import course_tools, next_about
 from src.domain.coaching_types.learning.kept_call import TASK_MAX, CallTask
 from src.domain.coaching_types.learning.tutor_call_block import COURSE_WISHES_MAX, LessonLists, render_course_block
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.services.coaching.call_reader import CallReader
 from tests.support.coaching_store_kit import SLUG, USER, value
-from tests.support.learning_kit import facts
+from tests.support.learning_kit import DAY, WORDS, facts, words_file
 from tests.unit.coaching.write_world import ZONE, item
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
@@ -62,6 +64,22 @@ def test_a_long_task_is_cut_to_what_a_plan_line_may_hold():
     assert len(task.text) <= TASK_MAX and task.text.endswith("toy")
 
 
+def _whole_words(text, source):
+    """`text` is the beginning of `source`, cut between two words."""
+    return source.startswith(text) and source[len(text):][:1] in ("", " ")
+
+
+def test_no_task_is_cut_inside_a_word():
+    long = " ".join(f"toyword{n}" for n in range(200))
+    line = call_course(facts(), True, None, (_at("u1:l1"), {"call": long}), False).task
+    unit = call_course(facts(), True, None, None, False, spent=({"what": long}, ())).task
+    intake = call_course(facts(value("v1", "bound_for", {"value": "intake"}),
+                               value("s1", "situations", {"text": long}, key="s1")), True, None, None, False).task
+    assert _whole_words(line.text, long) and _whole_words(unit.text, UNIT_TASK + long)
+    assert _whole_words(intake.text, f"{INTAKE_TASK} The situation: {long}")
+    assert all(TASK_MAX - 15 < len(task.text) <= TASK_MAX for task in (line, unit, intake))
+
+
 def test_the_languages_go_by_their_names_and_the_open_wishes_together():
     held = facts(value("v1", "learning:language", {"value": "es"}),
                  value("v2", "learning:first_language", {"value": "other", "name": "Toylang"}),
@@ -75,7 +93,7 @@ def test_the_languages_go_by_their_names_and_the_open_wishes_together():
 
 
 def test_what_comes_next_is_the_coming_lines_phrases_or_its_subject():
-    records = [{"id": "F01", "text": "toy phrase"}]
+    records = [{"id": "F01", "text": 'a toy thing: "toy phrase"'}]
     named = (_at("u1:l2"), {"items": ("F01",), "what": "toy subject"})
     assert call_course(facts(), True, RUNNING, named, True, records).next_up == NextUp(phrases=("toy phrase",))
     assert call_course(facts(), True, RUNNING, COMING, True).next_up == NextUp(about="toy subject")
@@ -95,6 +113,24 @@ async def test_a_call_of_a_stored_course_has_its_lines_task_and_reads_a_bounded_
     assert course.language == "Spanish" and course.task == CallTask("Toy task one", _at("u1:l1"))
     assert course.next_up == NextUp() and course.read         # the line names an item that is no phrase of a copy
     assert await learning_course_cutoff(REGISTRY, world.store)(USER, SLUG) == 4
+
+
+@pytest.mark.parametrize("items, up", [
+    (["F14"], NextUp(phrases=("Buenos días", "Perdone", "Muchas gracias", "De nada", "Lo siento", "No pasa nada",
+                              "Hasta luego"))),
+    (["F01", "F02", "F03", "F04"], NextUp(phrases=("¿Puede repetirlo más despacio?", "¿Me lo puede escribir?",
+                                                   "¿Cómo se escribe?", "No he entendido la última parte"))),
+    (["F12"], NextUp(about="Toy line one")),                                     # a place, with no phrase named for it
+], ids=["a-function-with-phrases", "functions-of-one-phrase", "a-description"])
+async def test_a_stored_courses_next_phrases_are_those_its_pack_words_in_the_language(kit_db, items, up):
+    """Over the shipped pack's own copy: a line of language functions brings what is said, never what they are called."""
+    world = await LessonWorld(kit_db).begin(({"items": items, "what": "Toy line one"},))
+    turn = await world.turn()
+    await world.wrote(turn.coaching("start", item("set", attribute="learning:language", fields={"value": "es"})))
+    course = await learning_call_course(REGISTRY, world.store)(USER, SLUG, ZONE)
+    assert course.next_up == up
+    asked = serve(course_tools(WORDS, words_file(), None, "", DAY, (), course)[-1], {}, set())
+    assert (list(asked[1]) == [p.lower() for p in up.phrases]) if up.phrases else (asked[0] == next_about(up.about))
 
 
 async def test_the_evenings_call_is_of_the_lesson_the_day_had_and_the_next_days_of_the_next_line(kit_db, monkeypatch):

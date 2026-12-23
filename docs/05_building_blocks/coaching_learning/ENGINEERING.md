@@ -157,6 +157,12 @@ the project has a programme; before that a call, its file and its review are wha
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
+- **`next_phrases` holds only what can be said in the course's language**: the phrases that stand in double quotes in the
+  text of the pack's phrase items the line names. The rest of an item's text describes it in English, and nothing marks a
+  text without quotes as a phrase, so an item with none gives nothing. When no item gives any, the tool says
+  what the line is about. A new phrase in a pack goes in double quotes, or no call names it.
+- **A value too long for its place is cut between words** (`code_signal.cut_at_word`): in the three lists, in a course's
+  block, in the call's task and on the day's message.
 - **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
   ends a hold: `call_word_lists.py`'s docstring is the table.
 - **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under

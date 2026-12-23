@@ -47,8 +47,21 @@ def test_a_phrase_is_learnt_once_it_holds_and_every_other_kept_phrase_is_under_r
     (("F03",), NextUp(about="toy subject")),                                             # a record with no words
 ])
 def test_next_is_the_next_lines_phrases_or_in_words_what_it_is_about(items, up):
-    records = [{"id": "F01", "text": "toy one"}, {"id": "F02", "text": "toy two"}, {"id": "F03"}]
+    records = [{"id": "F01", "text": 'a toy thing: "toy one"'}, {"id": "F02", "text": 'another: "toy two"'}, {"id": "F03"}]
     assert next_up(items, " toy\n subject ", records) == up
+
+
+@pytest.mark.parametrize("items, up", [
+    (("F02", "G01", "F01"), NextUp(phrases=("toy three", "toy one", "toy two"))),       # the line's order, each once
+    (("F03", "F01"), NextUp(phrases=("toy one", "toy two"))),
+    (("F03",), NextUp(about="toy subject")),                    # a description alone: nothing in it can be said
+    (("F04",), NextUp(about="toy subject")),
+], ids=["in-quotes", "beside-a-description", "a-description", "empty-quotes"])
+def test_next_takes_from_a_phrase_item_what_stands_in_quotes_and_never_its_description(items, up):
+    records = [{"id": "F01", "text": 'doing a toy thing (F02), to say: "toy one", "toy  two"'},
+               {"id": "F02", "text": 'doing another: "toy three", "toy one"'},
+               {"id": "F03", "text": "a toy place"}, {"id": "F04", "text": 'an unfinished toy " "'}]
+    assert next_up(items, "toy subject", records) == up
 
 
 def test_todays_words_are_the_due_ones_the_most_overdue_first():

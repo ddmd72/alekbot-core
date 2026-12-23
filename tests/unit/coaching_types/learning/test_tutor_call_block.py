@@ -1,21 +1,27 @@
 """The tutor call's block (`domain/coaching_types/learning/tutor_call_block.py`): today's must-say words from the clock,
 the learner fields, the
 data form. The files are written by the same tool that writes them in production."""
+import json
+import re
 from datetime import date, timedelta
 
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.coaching_types.learning.learner_record_write import write_learner_record
+from src.domain.coaching_types.learning.call_measure import Measure
 from src.domain.project_template import ProjectType, RegistryRole
 from src.domain.coaching_types.learning.word_schedule import ROUND_CAP
 from src.domain.coaching_types.learning.tutor_call_block import (
     TUTOR_BLOCK_FRAMING,
+    TUTOR_BLOCK_NAME,
+    LessonLists,
     MustSayWord,
     lesson_lists,
     must_say_words,
     new_phrases,
     open_topics,
     practise_words,
+    render_course_block,
     render_tutor_block,
 )
 
@@ -346,3 +352,13 @@ def test_fewer_than_three_phrases_available_are_all_kept():
 
 def test_the_framing_says_the_three_lists_together_hold_at_most_three_phrases():
     assert "the three lists together hold at most three phrases, filled in that order" in TUTOR_BLOCK_FRAMING
+
+
+def test_a_courses_block_cuts_no_value_inside_a_word():
+    long = " ".join(f"toyword{n}" for n in range(200))
+    said = MustSayWord("W1", long, long)
+    lists = LessonLists((said,), (said,), (said,), (long,))
+    block = render_course_block({"language": long, "how_to_talk": long}, "", lists, long, Measure.UNIT)
+    quoted = [json.loads(value) for value in re.findall(r'"(?:[^"\\]|\\.)*"', block.split(TUTOR_BLOCK_NAME, 1)[1])]
+    cut = [value.split(" ")[-1] for value in quoted if "toyword" in value]
+    assert len(cut) == 10 and set(cut) <= set(long.split())
