@@ -18,8 +18,10 @@ Where the direction itself is in doubt, ask one open, plain question in passing 
 ## Two kinds
 
 - **`review`**: two units have ended since the last one, or about eight weeks have gone by. Read everything below.
-- **`triggered`**: something cannot wait. Look only at what the open triggers touch, and change only that. When the
-  regular one is due as well, do that one.
+- **`triggered`**: something cannot wait, such as a near day or a reason the plan rests on that is gone. Look only at
+  what the open triggers touch, and change only that: the lines still to run, a later unit where it hangs on the same
+  thing. When a reason is gone, most of the language stays; the people and the errands change. When the regular one is
+  due as well, do that one.
 Take every open trigger in either case. After a break of four weeks or more this waits until the return is concluded,
 unless a date cannot wait.
 

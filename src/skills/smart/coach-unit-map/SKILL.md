@@ -69,8 +69,9 @@ in the week: a unit that needs more of them than the rhythm gives will not finis
 - `setting` says how units are led: a task unit is built backwards from one of the learner's own situations, a book
   unit follows the pack and still ends in a real task. No situation of theirs, no task unit: a made-up need is a
   theme.
-- Themes are a few words each, taken from their life and what they like to talk about. If facts of the world matter,
-  look them up when the unit comes near; do not write them from memory.
+- Themes are a few words each, taken from their life and what they like to talk about. One they want wider or deeper
+  than the pack holds gets the lessons its talks need, over two units if need be; what the pack lacks is worked out in
+  the unit's plan.
 - The last unit or two bring no heavy new point; they gather, and lead to the level check.
 
 ## Writing it

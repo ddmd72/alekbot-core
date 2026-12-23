@@ -38,8 +38,9 @@ parts, one right, is accepted, with the part taken named.
 
 ## The answer
 
-One call of `plan_check`: `phase` plan_check; `bound_for`, unit_plan when no unit is running and sitting when one is;
-then `finding` for each id, `accepted` or `rejected`, last. Then the plan:
+One call of `plan_check`: `phase` plan_check; `bound_for`, unit_plan when no unit is running, sitting when one is,
+review, in the second call too, when a reason of theirs has gone meanwhile; then `finding` for each id, `accepted` or
+`rejected`, last. Then the plan:
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
   unit_plan for a unit (`coach-unit-plan`): the checked version whole, `derived_from` it, mended only where an

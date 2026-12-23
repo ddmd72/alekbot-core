@@ -61,9 +61,7 @@ weaker. The level is the highest half-level (`pre_A1`, `A1`, `A1+` and so on to 
 most of what it asks without help.
 - *Reading*: a short text at the level the talk suggests, a few questions with a key. Under half right, go one
   half-level down; four in five or more, go up; stop where it holds. Listening is left for later, since a call shows
-  its words on the screen: write its `learning:level` with standing `not_shown`. If understanding speech is part of
-  what they want, say in one plain sentence that lessons and calls give practice in it and that you cannot measure it
-  yet.
+  its words on the screen: write its `learning:level` with standing `not_shown`.
 - *Writing*: two short real messages, first drafts, no translator. The answer to "why this language" can be one.
 - *Speaking*: only a call they send is evidence; a voice message in the chat is a request, not a sample. Offer the
   call once, saying what it is for. Ask in it for a personal exchange, a role play of one of their situations and a
@@ -117,7 +115,7 @@ they want pull apart and only they can say which comes first.
 - `setting`: how units are led. `task_led` or `mixed` only when they brought real situations, `mixed` being about one
   unit in three built round a situation; else `book_led`, themes in the pack's order.
 - Weigh the goals against the week in lessons. If a date cannot be met, plan what can be useful by it and say so in
-  one plain sentence. Keep any other forecast in `why`.
+  one plain sentence. How long the whole way is, they hear when the map is in force.
 
 End with `phase` goals, last `bound_for` plan, and go on to the map in the same evening if it can hold that.
 

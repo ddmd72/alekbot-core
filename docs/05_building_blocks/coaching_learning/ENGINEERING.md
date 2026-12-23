@@ -305,32 +305,44 @@ line, how the last lessons ended, what waits), what makes a plan good and that a
 line is done (everything it names has had its try, over as many evenings as that takes) and says what the three marks of
 a part mean; the way there is the coach's, who reads each answer and picks the next move. The road for new things is the
 usual one, less what the answers make needless. It asks for what only the learner can tell, since a sentence handed over
-to be put into the language shows the form alone; so a line of the unit's plan says what is to be reached and who needs
-what from whom, and never the sentences. It has a way out for a call that never comes, an evening of voice messages and
-a learner who has had enough. What the summary, a parameter's description or a tool's answer already says is not said
-again: the reasons a lesson stopped, `next_line`, `mistake`, a lesson without a plan. What the coach does with the
-learner stands before what is written down. The unit's plan gives each line a shape and says which items are thought
-known; both are proposals and stand in fields of the line in free words, since no declared line field holds them. Step
-`sitting` has no text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line
-after the next line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is
-spoken to and what they are never told, where the record is silent, a refused write, what goes first, a request, a
-pause) is not repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a
-registered coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: until Learning is
-registered no list of skills holds them, since they name a tool no run has yet. **Can-dos of listening are left for
-later**: the texts were written when the call page printed every word Lelik says, so nothing showed that a learner
-understood by ear. A tutor call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that
-is switched off and no step text uses it yet: the map, the unit plan, the intake and the checks each still say in one
-sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole. The code says the same
-in one place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left out, and the intake's
-checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is still shown. The day a text
-asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the two together). Four rules the texts
-share:
+to be put into the language shows the form alone; so a line of the unit's plan says what is to be reached, who needs
+what from whom and which phrases it brings, and never the learner's answers. It has a way out for a call that never
+comes, an evening of voice messages and a learner who has had enough. What the summary, a parameter's description or a
+tool's answer already says is not said again: the reasons a lesson stopped, `next_line`, `mistake`, a lesson without a
+plan. What the coach does with the learner stands before what is written down. Before its final task the unit's plan
+pictures how the talk goes in life, both sides of it, and draws from it what the learner says and what they understand,
+so a theme wider than the pack is worked out there; the map only gives it lessons enough. People go on through a unit's
+lines where life would have it so, and the lesson goes on with whoever was there. A longer text of the learner's comes
+back whole, the changed words in bold, when it will be sent, and else once it is finished; below A2 one full of mistakes,
+and at any level one to be done again, gets a few points first (the lesson's text; the cards `many-mistakes` and `text-to-send` offer the same as options). Homework is set inside the
+lesson, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
+in fields of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an
+open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the
+intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are
+never told, where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the
+nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered coaching type's
+procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: until Learning is registered no list of
+skills holds them, since they name a tool no run has yet. **Can-dos of listening are left for later**: the texts were
+written when the call page printed every word Lelik says, so nothing showed that a learner understood by ear. A tutor
+call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that is switched off and no step
+text uses it yet: the map, the unit plan, the intake and the checks each still say in one sentence that listening stays
+`not_shown`, its can-dos stay open, and no level is certified whole; the learner hears it once, with the length of the
+course, in the first lesson after the map is in force (nothing records that it was said). The code says the same in one
+place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left out, and the intake's
+checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is still shown. The day a
+text asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the two together). Five
+rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
   the answers it would leave that step at work.
 - **`bound_for` stays `plan_check` while a level's first map is checked**, so that the summary shows the findings when
   they arrive; the first unit is planned and run meanwhile.
+- **A reason that is gone** (a goal or situation the plan rests on) is a `replan_trigger` with `bound_for` review: the
+  kernel's text has the coach ask once what takes its place (the same evening, or at the next message when it was told
+  with a goodbye), `coach-review` redraws the lines still to run when the lesson is over, and a check still awaited keeps `bound_for` until its findings are answered. Nothing starts that
+  review by itself: the next chat turn's summary names it. The goal or situation a unit is for stands in its plan's
+  `cites`.
 - **A name in code font is a name of the code.** `test_learning_step_texts.py` looks each up in the registry and holds
   each text to a size, because a loaded text stays in the conversation until the next fold. The same file's table
   `NUMBERS` ties a number that stands in a text and in code; a PR that gives code such a number adds its row.
