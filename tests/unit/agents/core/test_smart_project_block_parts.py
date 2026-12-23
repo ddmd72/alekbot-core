@@ -11,6 +11,7 @@ from src.adapters.firestore_coaching_store import FirestoreCoachingStore
 from src.composition.coaching_setup import coaching_prompt_parts, coaching_run_hooks
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.run import CoachingRun
+from src.domain.coaching.summary_texts import SUMMARY_HEADER
 from src.domain.project import ProjectExecutionSetting, RequestFrame
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.services.coaching.after_write import AfterWriteDispatch
@@ -79,7 +80,7 @@ async def world():
 
 def _summary(request) -> str:
     """The one part of the last message that holds the coaching summary."""
-    [text] = [p.text for p in request.messages[-1].parts if p.text and "coaching summary" in p.text.lower()]
+    [text] = [p.text for p in request.messages[-1].parts if p.text and SUMMARY_HEADER in p.text]
     return text
 
 
