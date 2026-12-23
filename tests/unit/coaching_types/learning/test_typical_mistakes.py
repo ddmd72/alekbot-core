@@ -133,7 +133,7 @@ def test_the_state_is_the_pack_the_first_language_and_the_level_the_learner_prod
 
 
 def test_a_language_no_pack_covers_gives_no_addresses_and_a_covered_one_names_pages_the_pack_has():
-    addresses = LEARNING.views.prompt.addresses
+    addresses = LEARNING.named.addresses
     assert addresses(_facts(language="other", writing="A1")) == ""
     words = addresses(_facts(writing="A1"))
     assert "client/programme-items/grammar-a1.md or client/programme-items/grammar-a1plus.md" in words
