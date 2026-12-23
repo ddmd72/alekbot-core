@@ -114,6 +114,17 @@ def test_startup_refuses_a_set_of_values_nobody_hands_in_and_one_named_as_the_ke
     assert "'steps' has the name of a set of the kernel's" in problem
 
 
+def test_a_set_nobody_hands_in_is_refused_in_a_lines_fields_and_in_those_of_one_part_too():
+    strange = (FieldSpec("slip", values_from="toy_slips"),)
+    lines = replace(CLEAN.vocabulary.plan_fields, line_fields=CLEAN.vocabulary.plan_fields.line_fields + strange)
+    of_lines = replace(CLEAN, vocabulary=replace(CLEAN.vocabulary, plan_fields=lines))
+    of_part = _plus("attributes", Attribute("toy:mood", Layer.GIVEN, parts=("day",), part_fields=(("day", strange),)))
+    for d, owner in ((of_lines, "the plan's lines"), (of_part, "attribute toy:mood.day")):
+        says = f"{owner}: field 'slip' takes its values from 'toy_slips', which is no set handed in"
+        assert says in descriptor_problems(d, ASSETS)
+        assert says not in descriptor_problems(replace(d, value_sets={"toy_slips": ("T1",)}), ASSETS)
+
+
 def test_a_type_turns_a_kernel_milestone_off_and_feeds_another_by_its_name():
     assert CLEAN.steps.milestones_off == ("setting_change",)
     fed = _steps(checker_inputs={"plateau_option": ("toy:level",)})

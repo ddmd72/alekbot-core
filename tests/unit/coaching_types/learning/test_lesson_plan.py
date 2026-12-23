@@ -289,6 +289,24 @@ async def test_a_close_refused_after_its_change_of_the_plan_says_both(world, mon
     assert "The lesson's record was not changed: " in neither.result_str
 
 
+async def test_a_close_refused_with_its_change_of_the_plan_refused_too_says_nothing_was_kept(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open"))
+    refused = await turn.lesson("close", lesson_plan={"why": "Toy", "leave_out": ["p9"]}, line_ran="yes", next_line="u1:l9")
+    assert "The lesson's plan was not changed: " in refused.result_str
+    assert "The lesson's record was not changed: next_line names a line" in refused.result_str
+    assert "is kept" not in refused.result_str and outcome(world.lessons()[0]) is None
+
+
+async def test_what_only_the_plan_works_on_is_not_offered_by_a_report_of_the_lessons_line(world):
+    await (await world.turn()).lesson("open", lesson_plan={}, evidence=[verdict("G01"), verdict("G02")])
+    world.night()
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", lesson_plan=plan(part("toy form", "G01", "G02"))))
+    note = (await world.turn()).note
+    assert summary_texts.answered_left_behind(["G01 on Mon 2027-03-08"]) in note        # G02 is another line's
+
+
 async def test_a_plan_may_name_a_spelling_rule_of_the_pack(world):
     await world.wrote((await world.turn()).lesson("open", lesson_plan=plan(part("toy form", "or17"))))
     assert parts_of(world.lessons()[0]) == [("p1", "toy form", ("OR17",))]

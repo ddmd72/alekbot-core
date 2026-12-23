@@ -10,9 +10,11 @@ from src.domain.coaching import summary_texts as texts
 from src.domain.coaching.facts import LOOKBACK_DAYS
 from src.domain.coaching.names import Outcome, RecordKind
 from src.domain.coaching.records import PlanRecord, SittingLine
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.sittings import SittingRead, left_behind
 from src.domain.coaching.store_calls import Page
 from src.domain.coaching.summary import RunKind, render_summary
+from src.domain.coaching.validation import TypeAssets
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.sitting_read import read_sittings
 from tests.fixtures.coaching_types import toy
@@ -254,6 +256,21 @@ async def test_what_no_report_would_bring_to_the_line_is_not_said_to_come_that_w
     assert "in no sitting" not in await world.text(1)
 
 
+async def test_an_answer_that_lies_in_another_lines_sitting_unasked_there_is_not_said_to_lie_in_none(world):
+    await world.evening("right", line="u1:l3")                      # that line names the left alone, and holds this one too
+    world.clock.day(1)
+    assert "in no sitting" not in await world.text(1)
+
+
+async def test_an_answer_in_no_sitting_of_a_thing_the_line_has_already_is_not_told(world):
+    await world.evening("left")
+    world.clock.day(1)
+    await world.side("left", days=1)
+    world.clock.day(1)
+    assert await world.says(2) == {"right": "left", NOT_YET: "right"}
+    assert "in no sitting" not in await world.text(2)
+
+
 async def test_an_answer_older_than_the_line_or_than_the_break_that_ends_an_evenings_count_is_not_offered(world):
     await world.side("left")
     world.clock.day(1)
@@ -263,6 +280,16 @@ async def test_an_answer_older_than_the_line_or_than_the_break_that_ends_an_even
     line = SittingLine("plan-1", 1, "u1", 1, "u1:l1")
     offered = [len(left_behind(line, toy.COVER_BOX, DAY + timedelta(days=n), read)) for n in range(5)]
     assert offered == [0, 1, 1, 0, 0]                               # three days on, that evening would not count
+
+
+async def test_the_break_a_type_declares_of_its_own_ends_the_offer(world):
+    await world.side("left")
+    world.clock.day(3)
+    assert _left(DAY, "left") in await world.text(3)
+    declared = replace(toy.cover_descriptor(), policies={"return_line_only_below": 3})
+    registry = CoachingRegistry.build([TypeRegistration(declared, assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    world.reader = ProgrammeReader(world.store, registry, {toy.PACKAGE: world.services})
+    assert "in no sitting" not in await world.text(3)
 
 
 # ----------------------------------------------------------------------------- how far back a close reads

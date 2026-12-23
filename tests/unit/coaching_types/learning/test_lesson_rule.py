@@ -7,7 +7,7 @@ import pytest
 
 from src.domain.coaching.api import Flag, Outcome, SittingLine, SittingView, missing_things
 from src.domain.coaching_types.learning.boxes import LESSON_BOX
-from src.domain.coaching_types.learning.lesson_rule import LESSON_THINGS, beside, counts, is_word
+from src.domain.coaching_types.learning.lesson_rule import LESSON_THINGS, CourseThings, beside, counts, is_word
 from tests.unit.coaching_types.learning.test_learning_records import LEARNING
 
 DAY = date(2027, 3, 8)
@@ -100,6 +100,11 @@ def test_every_id_a_can_do_uses_is_vouched_for_its_spelling_rules_too():
     used = {i for pack in things.packs for c in pack.can_dos if not c.retired for i in c.uses}
     assert used <= set(things.ids) and {i for i in used if i.startswith("OR")}
     assert not any(i.startswith(("FN", "NE", "NG", "TG", "XL")) for i in things.ids)     # lists nobody teaches from
+
+
+def test_a_typical_mistake_withdrawn_from_the_pack_is_offered_no_more():
+    kept, gone = (SimpleNamespace(id=i, retired=why) for i, why in (("XL001", ""), ("XL002", "toy reason")))
+    assert CourseThings((SimpleNamespace(errors=(kept, gone)),)).mistakes == ("XL001",)
 
 
 def test_the_ids_vouched_for_are_what_the_packs_teach_and_a_word_is_the_ledgers():
