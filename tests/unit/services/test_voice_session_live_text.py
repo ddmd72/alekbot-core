@@ -4,6 +4,7 @@ relay-owned for the RELAY barge-in). The transport is modelled on `SfuStreamHand
 and a clear marks everything sent as played, so a cut made AFTER the clear would visibly release unplayed text."""
 import asyncio
 import base64
+import json
 import logging
 from typing import Any, AsyncIterator, List, Optional
 
@@ -11,6 +12,10 @@ import pytest
 
 from src.domain.voice_audio_frame import AudioFrame
 from src.domain.voice_control_protocol import control_token_digest
+from src.domain.voice_listening_tools import (
+    CLOSE_LISTENING_TEXT, LISTENING_TOOLS, OPEN_LISTENING_TEXT, TEXT_CLOSED, TEXT_CLOSED_LATE, TEXT_NOT_OPENED,
+    TEXT_OPENED,
+)
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.domain.voice_turn_ownership import TurnOwnership
@@ -396,3 +401,187 @@ async def test_a_batch_cut_short_by_the_teardown_cancel_is_still_fully_sent_in_o
     seqs = [f["seq"] for f in lines]
     assert seqs == sorted(seqs) and len(set(seqs)) == 3
     assert call.page.frames()[-1]["type"] == "bye"
+
+
+# ------------------------------------------------------------------ listening texts (tutor calls, RFC §4.12)
+
+_TEXT_START = "El tren sale de la estación a las ocho de la mañana. "
+_TEXT_END = "El viaje dura dos horas y pasa junto al mar."
+_LISTENING_TEXT = _TEXT_START + _TEXT_END
+_QUESTION = " ¿A qué hora sale el tren?"
+
+
+class _ListeningProvider(_Provider):
+    """Keeps the declared tools, the tool answers and the count of the replies the relay asked for."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tools: List[Any] = []
+        self.answers: List[tuple] = []
+        self.replies = 0
+
+    async def open(self, instructions: str, reasoning_effort: str, tools: List[Any]) -> None:
+        self.tools = tools
+
+    async def submit_tool_result(self, call_id: str, output: str) -> None:
+        self.answers.append((call_id, output))
+
+    async def request_response(self) -> None:
+        self.replies += 1
+
+
+async def _listening_call(mode: str = "tutor", **kwargs: Any) -> _Call:
+    call = _Call(mode, **kwargs)
+    call.provider = _ListeningProvider()
+    await call.start()
+    call.provider.replies = 0   # the pickup's
+    return call
+
+
+async def _closes(call: _Call, call_id: str = "call-1", arguments: Optional[str] = None) -> None:
+    await call.says("tool_call", call_id=call_id, name=CLOSE_LISTENING_TEXT,
+                    arguments=json.dumps({"text": _LISTENING_TEXT}) if arguments is None else arguments)
+
+
+async def _reads(call: _Call) -> None:
+    """The reply after the close call: the text, then a question, all generated at once and not played yet."""
+    await call.says("response_created")
+    await call.audio(2400)
+    await call.delta(_TEXT_START, 0)
+    await call.delta(_TEXT_END, 100)       # byte 800
+    await call.delta(_QUESTION, 200)       # byte 1600
+    await call.says("response_done")
+
+
+async def _caller_says(call: _Call, text: str, item_id: str = "item-u7") -> None:
+    await call.says("speech_started", item_id=item_id)
+    await call.says("speech_stopped", item_id=item_id)
+    await call.says("user_transcript", text=text, item_id=item_id)
+
+
+def _said_to(page: FakeControlSocket) -> str:
+    return "\n".join(json.dumps(frame, ensure_ascii=False) for frame in page.frames())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,declared", [("tutor", True), ("interpreter", False), ("lelik", False)])
+async def test_only_a_tutor_call_declares_the_listening_tools(mode, declared):
+    call = await _listening_call(mode)
+    await call.end()
+    names = {tool.get("name") for tool in call.provider.tools}
+    assert (LISTENING_TOOLS <= names) if declared else not (LISTENING_TOOLS & names)
+
+
+@pytest.mark.asyncio
+async def test_a_tutor_call_without_live_text_declares_no_listening_tools(monkeypatch):
+    async def no_page(self: _Call, page: FakeControlSocket) -> None:
+        await asyncio.sleep(_SETTLE_S)
+
+    monkeypatch.setattr(_Call, "attach", no_page)
+    call = await _listening_call("tutor", extra={"control_token_sha256": None})   # no control channel, so no live text
+    await call.end()
+    assert not LISTENING_TOOLS & {tool.get("name") for tool in call.provider.tools}
+
+
+@pytest.mark.asyncio
+async def test_a_listening_text_is_a_mark_until_the_learner_answered_and_then_opens_in_its_place(caplog):
+    caplog.set_level(logging.DEBUG)
+    call = await _listening_call()
+    await call.says("response_created")
+    await _closes(call)
+    await call.says("response_done")
+    assert call.provider.answers == [("call-1", TEXT_CLOSED)] and call.provider.replies == 1
+
+    await _reads(call)
+    await call.play(2400)
+    page_of_a_reload = FakeControlSocket()
+    await call.attach(page_of_a_reload)
+    for page in (call.page, page_of_a_reload):
+        assert "tren sale de" not in _said_to(page) and "junto al mar" not in _said_to(page)
+        assert "¿A qué hora sale el tren?" in _said_to(page)
+    assert [(f["line"], f["state"]) for f in call.page.frames() if f["type"] == "closed_text"][-1] == ("l2", "read")
+    assert page_of_a_reload.frames()[1]["closed_texts"] == [{"line": "l2", "state": "read"}]
+
+    await _caller_says(call, "A las ocho.")
+    await call.says("response_created")
+    await call.audio(800, item_id="item-a9")
+    await call.delta("Muy bien. ", 0, item_id="item-a9")
+    await call.says("tool_call", call_id="call-2", name=OPEN_LISTENING_TEXT, arguments="{}")
+    await call.says("response_done")
+    assert call.provider.answers[-1] == ("call-2", TEXT_OPENED)
+    assert call.provider.replies == 1            # the comment was the reply: opening asks for no second one
+    assert _text_of(page_of_a_reload, "l2").strip() == _LISTENING_TEXT
+    await call.end()
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "El tren" not in logged and "junto al mar" not in logged
+
+
+@pytest.mark.asyncio
+async def test_an_opening_before_the_learner_spoke_is_refused_and_a_silent_response_owes_a_reply():
+    call = await _listening_call()
+    await call.says("response_created")
+    await _closes(call)
+    await call.says("response_done")
+    await _reads(call)
+    await call.play(2400)
+    asked = call.provider.replies
+
+    await call.says("response_created")
+    await call.says("tool_call", call_id="call-2", name=OPEN_LISTENING_TEXT, arguments="{}")
+    await call.says("response_done")
+
+    assert call.provider.answers[-1] == ("call-2", TEXT_NOT_OPENED)
+    assert call.provider.replies == asked + 1
+    assert "junto al mar" not in _said_to(call.page)
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_a_caller_talking_over_the_reading_gets_none_of_it_and_the_end_of_the_call_opens_what_was_heard():
+    call = await _listening_call()
+    await call.says("response_created")
+    await _closes(call)
+    await call.says("response_done")
+    await _reads(call)
+    await call.play(400)
+    await _caller_says(call, "Espera.")
+    await call.delta(_TEXT_END, 300)             # a late delta of the cut reply
+    await call.play(2400)
+    assert "El tren" not in _said_to(call.page) and "junto al mar" not in _said_to(call.page)
+
+    await call.end()
+
+    assert _text_of(call.page, "l2") == _TEXT_START   # only what was played
+    assert "junto al mar" not in _said_to(call.page)
+    assert call.page.frames()[-1]["type"] == "bye"
+
+
+@pytest.mark.asyncio
+async def test_a_close_call_nobody_can_read_still_keeps_the_next_reply_back():
+    call = await _listening_call()
+    await call.says("response_created")
+    await _closes(call, arguments="{not json")
+    await call.says("response_done")
+    await _reads(call)
+    await call.play(2400)
+
+    assert "El tren" not in _said_to(call.page) and "junto al mar" not in _said_to(call.page)
+    await call.end()
+    assert _text_of(call.page, "l2") == _LISTENING_TEXT + _QUESTION
+
+
+@pytest.mark.asyncio
+async def test_a_close_call_after_the_reading_in_the_same_response_asks_for_no_second_reading():
+    call = await _listening_call()
+    await call.says("response_created")
+    await call.audio(2400)
+    await call.delta(_TEXT_START, 100)
+    await call.delta(_TEXT_END, 200)
+    await _closes(call)
+    await call.says("response_done")
+    await call.play(2400)
+
+    assert call.provider.answers == [("call-1", TEXT_CLOSED_LATE)] and call.provider.replies == 0
+    assert "El tren" not in _said_to(call.page)
+    await call.end()
