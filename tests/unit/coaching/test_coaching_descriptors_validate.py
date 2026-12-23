@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from src.domain.coaching.descriptor import TypeDescriptor
+from src.domain.coaching.extension.boxes import Answer
 from src.domain.coaching.extension.dues import DueKind
 from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepUse
 from src.domain.coaching.extension.views import Views
@@ -137,3 +138,22 @@ def test_a_descriptor_exports_its_boxes_by_id():
     assert CLEAN.box(toy.SESSION).held and not CLEAN.box(toy.CHECKIN).presence
     with pytest.raises(KeyError):
         TypeDescriptor.box(CLEAN, "toy:none")
+
+
+def _naming(**fields):
+    named = toy.named_descriptor()
+    box = replace(named.boxes[0], named=replace(toy.NAMED, **fields))
+    return replace(named, boxes=(box, *named.boxes[1:]))
+
+
+@pytest.mark.parametrize("fields, problem", [
+    ({"line_fields": ("arms",)}, "box toy:session: named: 'arms' is no field of a plan line"),
+    ({"pages": ("arms.md",)}, "box toy:session: named: no page 'arms.md'"),
+    ({"pages": ("arms/",)}, "box toy:session: named: no page 'arms/'"),
+    ({"answers": (Answer("toy:drill", "side", ("up",)),)},
+     "box toy:session: named: 'side' of 'toy:drill' does not take up"),
+    ({"answers": (Answer("toy:hop"),)}, "state: reads: undeclared evidence kind 'toy:hop'"),
+])
+def test_startup_refuses_named_things_the_type_does_not_declare(fields, problem):
+    assert descriptor_problems(toy.named_descriptor(), ASSETS) == ()
+    assert descriptor_problems(_naming(**fields), ASSETS) == (problem,)

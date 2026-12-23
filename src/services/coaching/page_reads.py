@@ -1,10 +1,13 @@
 """What a type's page reads beside the facts (COACHING_PLATFORM_RFC §5.3.3, §5.5.5; the table is
 `domain/coaching/extension/views.py`'s): its declared reads, run only when that page is opened, each with its bound.
-No run's start comes here: hook 1 builds the facts and never a page.
+Hook 1 builds no page.
 
 A page that declares nothing reads nothing. A limited read asks one more than it may give, so what is left out is
 known without counting it. The page's evidence kinds share one query, at the longest of their windows and never
 before the programme's first day, and each kind keeps its own window. A failed read raises, as every read of a page.
+
+What a chat's summary needs of the type (`strands.state_reads`) is read by the same rules at the run's start
+(`ProgrammeReader`).
 
 **One call may open many pages** (a search of a folder). What its pages share is read once: they are given one `Once`,
 which keeps each read's answer until the call ends; a page opened alone has a `Once` of its own. Nothing is kept from
@@ -54,6 +57,13 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
         values[name] = found.records[:PAGE_READ_LIMIT]
         if len(found.records) + found.skipped > PAGE_READ_LIMIT:
             cut.append(name)
+    for read in (r for r in reads if r.source is PageSource.RECENT_VALUES):
+        log = (await store.history(programme.user_id, programme.slug, read.name,
+                                   since=max(start_on, facts.day - timedelta(days=read.days)))).records
+        newest: Dict[Optional[str], ValueRecord] = {}
+        for value in log:                       # newest first, and each write holds the key's whole value
+            newest.setdefault(value.key, value)
+        values[read.name] = tuple(newest.values())
     for name in (r.name for r in reads if r.source is PageSource.LEDGER):
         if services is None:            # startup refuses such a type (`validation.page_ledgers`)
             raise ValueError(f"no services read the ledger {name!r}")

@@ -47,6 +47,7 @@ from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
                     PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser,
                     Modality, RecordKind)
+from .strands import state_reads
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
@@ -93,15 +94,41 @@ def _fits(part: str, shapes: Tuple[str, ...]) -> bool:
     return any(re.fullmatch(pattern, part) for pattern in patterns)
 
 
+def _reads(d: TypeDescriptor) -> Tuple[Tuple[str, Tuple[PageRead, ...]], ...]:
+    """What the type's views read beside the facts, by who asks: each page, and the chat's strands."""
+    return *((f"page {p.name}", p.reads) for p in d.views.pages), ("state", state_reads(d))
+
+
+def _named_problems(d: TypeDescriptor) -> List[str]:
+    """What a box's named things (`boxes.NamedThings`) name that the type does not declare; the evidence kinds that
+    answer one are checked with the reads."""
+    v, problems = d.vocabulary, []
+    for box in d.boxes:
+        problems += [f"box {box.id}: named: {name!r} is no field of a plan line" for name in box.named.line_fields
+                     if name not in {f.name for f in v.plan_fields.line_fields}]
+        for answer in box.named.answers:
+            kind = v.evidence_kind(answer.kind)
+            spec = next((f for f in kind.fields if f.name == answer.field), None) if kind is not None else None
+            if kind is not None and answer.right and (spec is None or set(answer.right) - set(spec.values)):
+                problems.append(f"box {box.id}: named: {answer.field!r} of {answer.kind!r} does not take "
+                                f"{', '.join(answer.right)}")
+        problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
+                     if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
+    return problems
+
+
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
     if read.source is PageSource.EVIDENCE:
         if v.evidence_kind(read.name) is None:
             return f"undeclared evidence kind {read.name!r}"
         return None if 0 < read.days <= LOOKBACK_DAYS else f"{read.name!r}: a window of 1 to {LOOKBACK_DAYS} days"
-    if read.days:
+    if read.source is PageSource.RECENT_VALUES:
+        if not 0 < read.days <= LOOKBACK_DAYS:
+            return f"{read.name!r}: a window of 1 to {LOOKBACK_DAYS} days"
+    elif read.days:
         return f"{read.name!r}: a window of days is for evidence alone"
-    if read.source is PageSource.ATTRIBUTE:
+    if read.source in (PageSource.ATTRIBUTE, PageSource.RECENT_VALUES):
         keyed = any(a.key == read.name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v))
         return None if keyed else f"{read.name!r} is no attribute of open keys (the facts hold every other)"
     if read.source is PageSource.PACK_PART:
@@ -235,13 +262,15 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
                 say(f"evidence kind {e.id}: unknown modality {modality!r}")
         for problem in _sources_by_problems(e):
             say(f"evidence kind {e.id}: {problem}")
-    for page in d.views.pages:
-        for read in page.reads:
+    for where, reads in _reads(d):
+        for read in reads:
             problem = _page_read_problem(read, d)
             if problem:
-                say(f"page {page.name}: reads: {problem}")
-        for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in page.reads)):
-            say(f"page {page.name}: reads: {name!r} is read twice")
+                say(f"{where}: reads: {problem}")
+        for name in _repeated(tuple(f"{r.source.value} {r.name}" for r in reads)):
+            say(f"{where}: reads: {name!r} is read twice")
+    for problem in _named_problems(d):
+        say(problem)
     for wait in s.client_waits:
         if wait.step not in steps:
             say(f"client wait: unknown step {wait.step!r}")
@@ -276,8 +305,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
 
 
 def page_ledgers(d: TypeDescriptor) -> Tuple[str, ...]:
-    """The type's own ledgers its pages read, which its services must name."""
-    return tuple(sorted({r.name for p in d.views.pages for r in p.reads if r.source is PageSource.LEDGER}))
+    """The type's own ledgers its pages and its chat's strands read, which its services must name."""
+    return tuple(sorted({r.name for _, reads in _reads(d) for r in reads if r.source is PageSource.LEDGER}))
 
 
 def services_problems(d: TypeDescriptor, services: TypeServices) -> Tuple[str, ...]:

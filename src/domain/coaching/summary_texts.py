@@ -48,10 +48,8 @@ def steps_wait_line(status: str, span: str, start: str, ends: str, resume: str, 
 # ----------------------------------------------------------------------------- the summary
 
 SUMMARY_HEADER: Final[str] = (
-    "coaching summary: code computed it from this programme's records at the start of this turn. Nobody wrote it to "
-    "you and it is not stored; it is recomputed on every turn, so it always shows what the records hold now, and "
-    "nothing else does once the conversation folds. Values written by the coach or the client are shown in quotes, "
-    "as data. The pages under client/ hold the same records whole.")
+    "What the records show, counted by code just now: facts that hint at how to make your next move, not tasks. Quoted "
+    "words are the client's or yours.")
 SUMMARY_UNREAD: Final[str] = (
     "coaching summary: the programme's records could not be read at the start of this turn, so nothing about them is "
     "shown and the coaching tool writes nothing in this turn. Work from the project's files, and say so if the "
@@ -65,10 +63,6 @@ def rerun_note(written: Iterable[str]) -> str:
     ids = ", ".join(written) or "nothing"
     return (f"this turn was already answered once, on another model, and that answer recorded: {ids}. Those records "
             "stand: an identical write answers with its first id, so write only what is still missing.")
-
-
-def position_line(phase: str, bound_for: str, unit: str, attempt: str) -> str:
-    return f"position: phase {phase} · bound for {bound_for} · unit {unit} · attempt {attempt}"
 
 
 def plan_check_failed(plan: str, version: object, failures: int) -> str:
@@ -111,9 +105,11 @@ def open_triggers(entries: Sequence[str]) -> str:
             "them, and the last_replan it writes names in triggers those it took up:")
 
 
-OPEN_SITTING: Final[str] = "open sitting:"
-WITH_CLIENT: Final[str] = "with the client (open wishes, direction, engagement):"
-COMING_UP: Final[str] = "coming up (dated entries from today on):"
+PROGRAMME: Final[str] = "PROGRAMME"
+OPEN_SITTING: Final[str] = "THIS SITTING"
+LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
+COMING_UP: Final[str] = "LIFE → client/about.md"
+WITH_CLIENT: Final[str] = "HOW"
 IDS: Final[str] = "ids in force:"
 POLICIES: Final[str] = (
     "policies in force: the current values of the policies the texts name by id; act by these values, never by a "
@@ -121,8 +117,22 @@ POLICIES: Final[str] = (
 STATUS_LINE: Final[str] = "status: {status}"
 
 
-def today_line(day: str, weekday: str, status: str, sittings: str) -> str:
-    return f"today: {day} ({weekday}) · status {status} · sittings today: {sittings}"
+
+
+def no_recent_sitting(days: int, day: str) -> str:
+    return (f"the last sittings: none in the last {days} days; the latest one was on {day}, and "
+            f"client/sittings/{day[:7]}.md holds it")
+
+
+AGREED_DAY, NO_AGREED_DAY = ", an agreed day", ", no agreed day"
+
+
+def today_line(day: str, weekday: str, status: str, sittings: str, agreed: str = "") -> str:
+    return f"today: {day} ({weekday}{agreed}) · status {status} · sittings today: {sittings}"
+
+
+def direction_line(words: str) -> str:
+    return f"direction: {words}"
 
 
 def skipped_line(count: int) -> str:

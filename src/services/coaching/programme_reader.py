@@ -12,11 +12,18 @@ section, the evidence of the checklists' kinds since the earliest window of a st
 force (P14) and its checked plan not in force since, its findings (`records_on(plan_finding)` from the check's own
 day) and their answer documents, and plan_check's exit computed over them (once the checked plan is in force since
 the check, that value is the exit; no log is read, §5.2.5).
+
+**A chat reads further** (`read(state=True)`), into `Facts.standing` (`domain/coaching/standing.py`), for the strands of
+its summary: the sittings from the day of the running unit's first plan, at most the look-back (`LOOKBACK_DAYS`), in the
+one sittings query; that unit's plan versions, which the next line's read brings anyway; and what the type's sections and
+its named things need (`strands.state_reads`), each read with its own window (`page_reads.py`). `recent_sittings` stays
+the last two weeks. No other kind of run reads any of it. A failed read of the type's is logged and leaves
+`standing.extra` None.
 Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
 
 Public interface:
     ProgrammeReader(store, registry, services)
-    read(user_id, slug, package, day, floor) -> SummaryInput
+    read(user_id, slug, package, day, floor, state=False) -> SummaryInput
     descriptor(package) -> TypeDescriptor, switches(package) -> Switches
     services(package) -> Optional[TypeServices]
 """
@@ -28,21 +35,28 @@ from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_o
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.steps import ChecklistKind
+from ...domain.coaching.extension.views import PageExtra
 from ...domain.coaching.extension.vocabulary import KeyKind
-from ...domain.coaching.facts import RECENT_DAYS, Facts, type_facts_problems
+from ...domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, type_facts_problems
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.anchors import Anchors, every_entry_path
-from ...domain.coaching.names import BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, RecordKind
+from ...domain.coaching.names import (BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, UNIT, RecordKind,
+                                      SittingStatus)
 from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind
 from ...domain.coaching.projection import DocName, ProjectionDoc
-from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, ValueRecord
+from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
+from ...domain.coaching.sitting_day import missed_days
+from ...domain.coaching.sittings import counted
+from ...domain.coaching.standing import Standing
+from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
 from ...domain.coaching.summary import SummaryInput
 from ...domain.coaching.switches import Switches
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
-from .next_line import next_line
+from .next_line import UnitLines, unit_lines
+from .page_reads import Once, read_page_extra
 
 TYPE_FACTS = "type_facts"
 
@@ -64,9 +78,10 @@ class ProgrammeReader:
         """The type's own half, whose ledgers a page may read."""
         return self._services.get(package)
 
-    async def read(self, user_id: str, slug: str, package: str, day: date, floor: date) -> SummaryInput:
+    async def read(self, user_id: str, slug: str, package: str, day: date, floor: date,
+                   state: bool = False) -> SummaryInput:
         """The programme as of client day `day`; `floor` is the programme's first day (the root's `start_on`), the
-        earliest any window reaches. A failed read raises."""
+        earliest any window reaches. `state`: with a chat's longer read. A failed read raises."""
         entry = self._registry.entry(package)
         d = entry.descriptor
         attributes = KERNEL_VOCABULARY.attributes + d.vocabulary.attributes
@@ -82,10 +97,15 @@ class ProgrammeReader:
             values.setdefault(name.attribute, []).extend(doc.values)
         spans = self._spans(values.get(PAUSES, ()), d)
         open_sittings = (await self._store.open_sittings(user_id, slug)).records
-        since = day - timedelta(days=RECENT_DAYS)
-        recent = tuple(s for s in (await self._store.sittings_since(user_id, slug, since)).records
+        held = {k: tuple(v) for k, v in values.items()}
+        unit = await unit_lines(self._store, user_id, slug, Facts(day=day, values=held), read.pointer, always=state)
+        recent_from = day - timedelta(days=RECENT_DAYS)
+        since = min(recent_from, max(day - timedelta(days=LOOKBACK_DAYS), min(p.envelope.on for p in unit.versions))
+                    ) if state and unit.versions else recent_from
+        window = tuple(s for s in (await self._store.sittings_since(user_id, slug, since)).records
                        if s.performed_on <= day)
-        facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
+        recent = tuple(s for s in window if s.performed_on >= recent_from)
+        facts = Facts(day=day, values=held, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, spans=spans,
                       sittings=tuple(s for s in recent if s.performed_on == day), recent_sittings=recent)
         facts = await self._with_type_facts(facts, package, day, user_id, slug)
@@ -98,11 +118,15 @@ class ProgrammeReader:
         bound = facts.value(BOUND_FOR)
         at_work = steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                 str(bound.fields.get("value")) if bound else None, d)
-        next_line, in_progress = await self._next_line(user_id, slug, facts, read.pointer)
+        if state:
+            standing = self._standing(d, entry.switches, facts, unit, window, since, max(floor, recent_from), floor)
+            facts = replace(facts, standing=standing)
+            facts = replace(facts, standing=replace(standing, extra=await self._state_reads(
+                ProgrammeRef(user_id, slug), package, d, facts, floor)))
         epoch = await self._epoch(user_id, slug, floor) if INTAKE in at_work else None
         evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor)
         return SummaryInput(descriptor=d, switches=entry.switches, facts=facts, open_sittings=open_sittings,
-                            next_line=next_line, unit_in_progress=in_progress, epoch=epoch, evidence=evidence,
+                            next_line=unit.line, unit_in_progress=unit.in_progress, epoch=epoch, evidence=evidence,
                             skipped=read.skipped, check=check)
 
     # ------------------------------------------------------------------------- the parts
@@ -126,10 +150,33 @@ class ProgrammeReader:
             return replace(facts, unread_sources=facts.unread_sources + (TYPE_FACTS,))
         return replace(facts, type_facts=typed)
 
-    async def _next_line(self, user_id: str, slug: str, facts: Facts,
-                         pointer: Optional[str]) -> Tuple[Optional[Tuple[str, Mapping[str, Any]]], bool]:
-        """The next line (id and fields) while a unit is in progress (`next_line.next_line`)."""
-        return await next_line(self._store, user_id, slug, facts, pointer)
+    @staticmethod
+    def _standing(d: TypeDescriptor, switches: Switches, facts: Facts, unit: UnitLines,
+                  window: Tuple[SittingRecord, ...], since: date, missed_from: date, start_on: date) -> Standing:
+        """What the reads above say of where the programme stands (`standing.py`'s table), but for its `extra`."""
+        opened = facts.value(UNIT) if unit.in_progress else None
+        name = str(opened.fields.get("id") or "") if opened is not None else ""
+        attempt = int(opened.fields.get("attempt") or 1) if opened is not None else 0
+        open_now = next((s for s in reversed(window) if s.status is SittingStatus.OPEN), None)
+        line = SittingLine(unit.plan.envelope.id, unit.plan.version, name, attempt, unit.line[0]
+                           ) if unit.plan is not None and unit.line is not None else None
+        if open_now is not None:
+            line = open_now.line if isinstance(open_now.line, SittingLine) else None
+        box = next((b.id for b in d.boxes if b.makes_sittings), "")
+        return Standing(
+            since=since, sittings=window, unit=name, attempt=attempt, plan=unit.plan, versions=unit.versions, line=line,
+            missed=missed_days(replace(facts, sittings=facts.recent_sittings), start_on, missed_from),
+            begun=counted(window, box, line, facts.day, switches.return_line_only_below) if line is not None else ())
+
+    async def _state_reads(self, programme: ProgrammeRef, package: str, d: TypeDescriptor, facts: Facts,
+                           floor: date) -> Optional[PageExtra]:
+        reads = state_reads(d)
+        try:
+            return await read_page_extra(self._store, self.services(package), programme, reads, facts, floor, Once())
+        except Exception as e:      # the strands say what was not read; the rest of the summary still shows
+            logger.error("[CoachingRead] %s:%s state not read: %s: %s", programme.user_id[:8], programme.slug,
+                         type(e).__name__, e, exc_info=True)
+            return None
 
     async def _check(self, user_id: str, slug: str, doc: ProjectionDoc, d: TypeDescriptor,
                      facts: Facts) -> Tuple[Optional[CheckState], Optional[ValueRecord]]:

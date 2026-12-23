@@ -70,6 +70,7 @@ Public interface:
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on, line=None) -> Amend | NewSitting
+    counted(sittings, box, line, day, line_only_below) -> the closed sittings that count toward a line on a day
     closed(record, box, act, read) -> Judged
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
@@ -235,25 +236,29 @@ def _when(s: SittingRecord) -> Tuple[date, datetime]:
     return s.performed_on, s.opened_at
 
 
-def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, ...]:
-    """The sittings that count toward the record's line (module docstring), oldest first."""
-    if not isinstance(record.line, SittingLine):
+def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine, str], day: date,
+            line_only_below: int) -> Tuple[SittingRecord, ...]:
+    """The closed ones among `sittings` that count toward `line` on `day` (module docstring), oldest first."""
+    if not isinstance(line, SittingLine):
         return ()
-    before = sorted((s for s in read.sittings if s.box == record.box and s.status is SittingStatus.CLOSED
-                     and _when(s) < _when(record)), key=_when, reverse=True)
     found: List[SittingRecord] = []
-    later = record
-    for s in before:
-        if (later.performed_on - s.performed_on).days >= read.line_only_below:
+    later = day
+    for s in sorted((s for s in sittings if s.box == box and s.status is SittingStatus.CLOSED), key=_when, reverse=True):
+        if (later - s.performed_on).days >= line_only_below:
             break
-        later = s
-        if s.line != record.line:
+        later = s.performed_on
+        if s.line != line:
             continue
         if s.outcome is Outcome.DONE:
             break
         if s.outcome is Outcome.PARTIAL:
             found.append(s)
     return tuple(reversed(found))
+
+
+def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, ...]:
+    return counted((s for s in read.sittings if _when(s) < _when(record)), record.box, record.line,
+                   record.performed_on, read.line_only_below)
 
 
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:

@@ -1,15 +1,21 @@
 """`Facts.recent_sittings` (COACHING_PLATFORM_RFC §5.4.2): the sittings of the last two weeks and today, oldest first,
-from both fact readers, at no read of their own in the day task's."""
+from both fact readers, at no read of their own in the day task's; and what a chat's longer read adds to them
+(`Facts.standing`, §5.3.4)."""
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
-from src.domain.coaching.facts import RECENT_DAYS
-from src.domain.coaching.records import ProgrammeRoot
+from src.domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS
+from src.domain.coaching.names import Outcome, SittingStatus
+from src.domain.coaching.records import ProgrammeRoot, SittingLine
+from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.store_calls import CommitNames, CommitWrites, PointerMark, SittingChange
+from src.domain.coaching.validation import TypeAssets
 from src.services.coaching.engine_reader import EngineReader
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit, at, sitting, three_years, value
+from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit, at, closed, drill, plan, sitting, three_years, value
 from tests.unit.coaching.day_world import DAY, START, DayWorld
 from tests.unit.coaching.write_world import REGISTRY
 
@@ -65,3 +71,100 @@ async def test_the_summarys_read_over_three_years_holds_two_weeks_of_sittings_an
     assert reads <= SUMMARY_READ_BUDGET, reads
     await kit.store.sittings_since(USER, SLUG, today)
     assert kit.meter.take() == len(facts.sittings) < len(stored)
+
+
+# ----------------------------------------------------------------------------- a chat's longer read (`state=True`)
+
+NAMED = CoachingRegistry.build([TypeRegistration(toy.named_descriptor(), assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+UNIT_DAY = DAY - timedelta(days=30)
+
+
+async def _unit(kit, on=UNIT_DAY, revised=DAY - timedelta(days=5), line="u1:l2"):
+    """A unit since `on`, its plan revised on `revised`, the pointer on `line`."""
+    lines = ({"what": "toy stand"}, {"what": "toy walk", "sides": ("left", "right")})
+    first = replace(plan("plan-1", 1, on), plan_kind="unit_plan", for_="u1", outline=lines[:1])
+    second = replace(plan("plan-92", 2, revised), plan_kind="unit_plan", for_="u1", outline=lines)
+    in_force = (value("val-90101", "unit_plan", {"plan": "plan-92", "version": 2}, revised, by="unit_plan"),
+                value("val-90102", "unit", {"id": "u1", "attempt": 1, "kind": "block"}, on, by="unit_plan"))
+    await kit.store.commit(USER, SLUG, CommitNames(pointer=True), lambda reads: CommitWrites(
+        records=(first, second, *in_force), pointer=PointerMark(line, "plan-92", 2, 1) if line else None))
+
+
+async def _standing(world, registry=NAMED, services=None):
+    reader = ProgrammeReader(world.store, registry, {toy.PACKAGE: services or toy.ToyServices()})
+    return (await reader.read(USER, SLUG, toy.PACKAGE, DAY, START, state=True)).facts
+
+
+async def test_a_chat_reads_a_unit_back_to_its_first_plan_and_what_answers_its_line(world):
+    await _unit(world.kit)
+    for days, line in ((31, "u1:l1"), (25, "u1:l1"), (2, "u1:l2")):
+        at_line = SittingLine("plan-92" if line == "u1:l2" else "plan-1", 1 + (line == "u1:l2"), "u1", 1, line)
+        record = replace(sitting(2, DAY - timedelta(days=days)), line=at_line)
+        await world.kit.open(record)
+        await world.store.sitting_conditional(USER, SLUG, record.envelope.id, SittingStatus.OPEN, lambda s, _, d=line: (
+            SittingChange(replace(closed(s), outcome=Outcome.DONE if d == "u1:l1" else Outcome.PARTIAL))))
+    await world.kit.append(drill("ev-901", DAY - timedelta(days=2)), drill("ev-902", DAY - timedelta(days=RECENT_DAYS + 1)))
+    facts = await _standing(world)
+    held = facts.standing
+    assert held.since == UNIT_DAY and _days(held.sittings) == [25, RECENT_DAYS + 1, RECENT_DAYS, 3, 2, 0]
+    assert _days(facts.recent_sittings) == [RECENT_DAYS, 3, 2, 0]                  # these stay the last two weeks
+    assert (held.unit, held.attempt, held.line.line, held.done) == ("u1", 1, "u1:l2", ("toy stand",))
+    assert _days(held.begun) == [2] and held.plan.version == 2 and len(held.versions) == 2
+    assert [e.envelope.id for e in held.extra.evidence["toy:drill"]] == ["ev-901"]
+    assert (await ProgrammeReader(world.store, NAMED).read(USER, SLUG, toy.PACKAGE, DAY, START)).facts.standing is None
+
+
+async def test_the_look_back_is_the_furthest_a_chat_reads_and_with_no_unit_two_weeks_are(world):
+    assert (await _standing(world)).standing.since == DAY - timedelta(days=RECENT_DAYS)
+    await _unit(world.kit, on=DAY - timedelta(days=LOOKBACK_DAYS + 40), line=None)
+    held = (await _standing(world)).standing
+    assert held.since == DAY - timedelta(days=LOOKBACK_DAYS) and held.line is None and held.begun == ()
+    assert held.plan is not None                                    # with no line left what was done is still read
+
+
+async def test_an_open_sittings_line_is_the_line_at_hand(world):
+    await _unit(world.kit)
+    trial = replace(sitting(5, DAY), line="trial")
+    await world.kit.open(trial)
+    assert (await _standing(world)).standing.line is None
+    await world.kit.open(replace(sitting(6, DAY), line=SittingLine("plan-92", 2, "u1", 1, "u1:l1")))
+    held = (await _standing(world)).standing
+    assert held.open_sitting.seq == 6 and held.line.line == "u1:l1"
+
+
+async def test_a_failed_read_of_what_answers_leaves_the_rest_of_the_standing(world, monkeypatch):
+    await _unit(world.kit)
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("toy store down")
+
+    monkeypatch.setattr(world.store, "evidence_since", down)
+    held = (await _standing(world)).standing
+    assert held.extra is None and held.unit == "u1" and held.sittings
+
+
+@pytest.mark.slow
+async def test_a_chats_longer_read_over_three_years_adds_the_units_sittings_and_two_weeks_of_evidence(kit_db):
+    """The read grows with the unit up to the look-back and never with the course: the rest is its fixed windows."""
+    kit = CoachingStoreKit(kit_db)
+    fixture = await three_years(kit)
+    await kit.store.create_root(USER, SLUG, ProgrammeRoot(package=toy.PACKAGE, form_version=1,
+                                                         created_at=at(fixture.first), start_on=fixture.first))
+    today = fixture.last
+    await kit.append(value("val-90001", "bound_for", {"value": "unit_plan"}, on=today, minute=900, by="intake"))
+    reader = ProgrammeReader(kit.store, NAMED, {toy.PACKAGE: toy.ToyServices()})
+
+    async def cost(**more):
+        kit.meter.take()
+        await reader.read(USER, SLUG, toy.PACKAGE, today, fixture.first, **more)
+        return kit.meter.take()
+
+    def stored(sub, field, days):
+        first = (today - timedelta(days=days)).isoformat()
+        return sum(1 for d in kit.raw(sub).values() if first <= str(d[field]) <= today.isoformat())
+
+    two_weeks = stored("coaching_evidence", "on", RECENT_DAYS)
+    await _unit(kit, on=today - timedelta(days=40), revised=today)
+    base, chat = await cost(), await cost(state=True)
+    unit = stored("coaching_sittings", "performed_on", 40) - stored("coaching_sittings", "performed_on", RECENT_DAYS)
+    assert chat - base == unit + two_weeks, (base, chat)

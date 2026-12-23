@@ -1,0 +1,51 @@
+"""Where a programme stands (`src/domain/coaching/standing.py`, COACHING_PLATFORM_RFC §5.3.4): what was done of a unit
+over every version of its plan, what the course went past, the line after the one at hand. Every value is invented."""
+from dataclasses import replace
+from datetime import timedelta
+
+from src.domain.coaching.names import Outcome, PlanKind
+from src.domain.coaching.records import SittingLine
+from src.domain.coaching.standing import Standing
+from tests.support.coaching_store_kit import DAY, closed, plan, sitting
+
+
+def unit_plan(id_, version, *whats):
+    return replace(plan(id_, version), plan_kind=PlanKind.UNIT_PLAN.value, for_="u1",
+                   outline=tuple({"what": w} for w in whats))
+
+
+def held(line, version=1, days=0, outcome=Outcome.DONE, attempt=1, of=None):
+    record = closed(sitting(1, DAY + timedelta(days=days)))
+    return replace(record, line=SittingLine(of or f"plan-{version}", version, "u1", attempt, line), outcome=outcome)
+
+
+FIRST = unit_plan("plan-1", 1, "toy one", "toy two", "toy three")
+SECOND = unit_plan("plan-2", 2, "toy extra", "Toy  one", "toy two", "toy three", "toy four")
+
+
+def standing(*sittings, line="u1:l4", plans=(FIRST, SECOND), **over):
+    given = {"line": SittingLine("plan-2", 2, "u1", 1, line) if line else None, **over}
+    return Standing(since=DAY, sittings=sittings, unit="u1", attempt=1, plan=plans[-1], versions=plans, **given)
+
+
+def test_a_line_done_in_an_older_version_is_done_by_its_words_and_named_once():
+    now = standing(held("u1:l1"), held("u1:l2", days=1, outcome=Outcome.PARTIAL), held("u1:l2", 2, days=2),
+                   held("u1:l3", 2, days=3))
+    assert now.done == ("toy one", "toy two") and len(now.held) == 4
+    assert [line for line, _ in now.passed_over] == ["u1:l1"]           # the line the new version put first
+    assert now.after == ("u1:l5", {"what": "toy four"})
+
+
+def test_another_attempt_a_trial_and_an_open_sitting_are_no_part_of_what_was_done():
+    trial = replace(held("u1:l1"), line="trial")
+    now = standing(held("u1:l1", attempt=2), trial, sitting(2, DAY), line="u1:l1")
+    assert now.done == () and now.held == () and now.passed_over == () and now.open_sitting == sitting(2, DAY)
+
+
+def test_a_done_line_whose_version_was_not_read_goes_by_its_id():
+    assert standing(held("u1:l9", of="plan-0")).done == ("u1:l9",)
+
+
+def test_past_the_last_line_nothing_comes_after_and_every_line_not_done_was_passed_over():
+    now = standing(held("u1:l1"), line=None, plans=(FIRST,))
+    assert now.after is None and [line for line, _ in now.passed_over] == ["u1:l2", "u1:l3"]

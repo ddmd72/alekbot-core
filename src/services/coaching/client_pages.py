@@ -79,8 +79,9 @@ class ClientPagesService:
         d = self._reader.descriptor(root.package)
         type_pages = {p.name: p for p in d.views.pages}
         if path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
-            inp = await once(("programme",), partial(
-                self._reader.read, user_id, slug, root.package, day, root.start_on))
+            state = path == "now.md"                     # a chat's, with its longer read
+            inp = await once(("programme", "state") if state else ("programme",), partial(
+                self._reader.read, user_id, slug, root.package, day, root.start_on, state=state))
             if path == "now.md":
                 return render_summary(inp, RunKind.CHAT, uncut=True).text + "\n"
             if path == "for-client.md":

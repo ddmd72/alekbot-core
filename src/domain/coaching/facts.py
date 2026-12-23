@@ -3,7 +3,8 @@
 One frozen `Facts` per run, built by the fixed reader (`EngineReader.facts`, P13): the projection's current values
 with their anchors, the latest evidence per kind, the sitting records within the look-back (`sittings`; the summary's
 and the pages' reader puts today's alone there) and those of the last two weeks (`recent_sittings`, from both readers:
-what was done lately, for a run that opens with it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
+what was done lately, for a run that opens with it), the longer read of a chat (`standing`, `standing.py`: only the
+summary's reader fills it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
 side is closed: a new kind of kernel read is a kernel change; a type's computed fact is declared in its vocabulary.
 A read that fails yields `Facts.unread(day, source)`, which renders "dues not computed".
 
@@ -17,13 +18,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
 
 from .anchors import Anchors, exit_anchor
 from .breaks import PauseSpan
 from .extension.vocabulary import TypeFactKind, Vocabulary
 from .names import SITTING
 from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
+
+if TYPE_CHECKING:
+    from .standing import Standing
 
 # The fixed reader's look-back (§5.2.5 `facts.sittings_lookback`): the longest clock, 12 weeks, plus one review period
 # (`review.due`'s 8 weeks). The sittings, the inbound contact days and the return marks are read from that many client
@@ -55,6 +59,7 @@ class Facts:
     type_facts: TypeFacts = TypeFacts()
     unread_sources: Tuple[str, ...] = ()
     recent_sittings: Tuple[SittingRecord, ...] = ()        # of the last RECENT_DAYS days and today, oldest first
+    standing: Optional["Standing"] = None                  # a chat's alone
 
     @classmethod
     def unread(cls, day: date, source: str) -> "Facts":

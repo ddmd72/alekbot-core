@@ -11,12 +11,20 @@ opened, never at a run's start, and hands it to the renderer as `PageExtra`:
 | `PageSource` | `name` | What the page gets | Its bound |
 |---|---|---|---|
 | `attribute` | an attribute of open keys | the value in force of each of its keys | `PAGE_READ_LIMIT` keys |
+| `recent_values` | an attribute of open keys | the value in force of each key written in the last `days` client days | `days`, at most the facts' look-back: its cost is the writes of those days |
 | `evidence` | an evidence kind | its records of the last `days` client days and today, oldest first | `days`, at most the facts' look-back |
 | `pack_part` | a part a pack copy may hold | the part's records, from the copy in force (none: no copy, or not in it) | one part |
 | `ledger` | a ledger the type's services name | its rows (`TypeServices.ledger`) | `PAGE_READ_LIMIT` rows |
 
 A read that holds more than its limit gives the first ones, its name is in `cut`, and the kernel's line under the page
 says so. A read that fails fails the page. Startup refuses a read of anything the type does not declare.
+
+**A type's part of the chat's summary.** How a programme goes is the kernel's to say (`strands.py`): its lines, its
+sittings, the client's dates and wishes. A type adds, as `SummarySection`s, only what no other type has; a section stands
+among the kernel's strands and can take the place of none. What the sections need beside the facts is `Views.state`
+(`StateView.reads`), given as `Facts.standing.extra`: the reads of a page, with the same bounds, but on **every chat
+turn**, so each has a window of days or is one file. A read that fails leaves `extra` None: the summary says so, and the
+turn goes on.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
@@ -35,6 +43,7 @@ PAGE_READ_LIMIT = 2000      # keys, or rows, of one page read: above what a full
 
 class PageSource(str, Enum):
     ATTRIBUTE = "attribute"
+    RECENT_VALUES = "recent_values"
     EVIDENCE = "evidence"
     PACK_PART = "pack_part"
     LEDGER = "ledger"
@@ -42,7 +51,7 @@ class PageSource(str, Enum):
 
 @dataclass(frozen=True)
 class PageRead:
-    """One read of a page beside the facts (module docstring); `days` is an evidence read's window."""
+    """One read of a page beside the facts (module docstring); `days` is the window of `evidence` and `recent_values`."""
 
     source: PageSource
     name: str
@@ -69,9 +78,21 @@ class Page:
 
 @dataclass(frozen=True)
 class SummarySection:
+    """A type's part of the summary. In the chat it stands among the kernel's strands: with no sitting open unless
+    `outside` is False, and with one open only when `inside` is True (`strands.py`)."""
+
     id: str
     budget: int                                 # bytes
     render: Callable[[Facts, str], str]         # (facts, run kind)
+    outside: bool = True
+    inside: bool = False
+
+
+@dataclass(frozen=True)
+class StateView:
+    """What the type's chat sections read beside the facts (module docstring)."""
+
+    reads: Tuple[PageRead, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,3 +108,4 @@ class Views:
     page_by: Optional[str] = None
     artefacts: Tuple[str, ...] = ()
     feeds: Tuple[FeedRender, ...] = ()
+    state: StateView = StateView()

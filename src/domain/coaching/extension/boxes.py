@@ -17,6 +17,10 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
   pointer moves at all, and where it may move to, is `sittings.py`'s (its table);
 - `compose(facts, plan) -> lines`: the content of the practice rows (the ladder's "smaller" and a span's practice).
 
+**What a line works on** (`named`, of the box that makes sittings). A line may name things by id, as an exercise or an
+item of a list; `NamedThings` says which fields hold them and what answers one, so that the kernel can say of a line
+what was answered and what still lacks an answer (`strands.py`). Nothing is asked of a type that declares none.
+
 **The view** (`SittingView`) is everything the rule sees, built by code, so a rule reads nothing itself: the box, the
 origin and the client day; the line the sitting runs with its fields and the ids of its plan's lines, in order; the
 evidence that belongs to the sitting; what the closing call reported and what the record holds so far, the report
@@ -96,6 +100,31 @@ class SittingRule:
     takes: Callable[[Mapping[str, Any], SittingEvidence], bool] = _everything
 
 
+@dataclass(frozen=True)
+class Answer:
+    """An evidence kind that answers a named thing; `right`: the values of `field` that are a success (None: every record
+    of the kind is one; empty: none is)."""
+
+    kind: str
+    field: str = ""
+    right: Optional[Tuple[str, ...]] = None
+
+    def success(self, fields: Mapping[str, Any]) -> bool:
+        return self.right is None or fields.get(self.field) in self.right
+
+
+@dataclass(frozen=True)
+class NamedThings:
+    """The things a line names (module docstring): the fields of a plan line, and of a sitting's record, that hold their
+    ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
+    is looked up in."""
+
+    line_fields: Tuple[str, ...] = ()
+    evidence_fields: Tuple[str, ...] = ()
+    answers: Tuple[Answer, ...] = ()
+    pages: Tuple[str, ...] = ()
+
+
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     return ()
 
@@ -115,3 +144,4 @@ class Box:
     rule: Optional[SittingRule] = None
     record_fields: Tuple[FieldSpec, ...] = ()
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing
+    named: NamedThings = NamedThings()
