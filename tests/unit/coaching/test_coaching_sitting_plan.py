@@ -293,7 +293,7 @@ THE PLAN OF THIS PRACTICE, u1:l2, as you made it at 10:05 UTC: what you meant to
 why: "the left side was shaky last time"
 p1 warm stand: "stands on both feet, eyes closed" · left, right
 p2 left first: "holds the left side twice as long" · left
-p3 new drill: "tries the walk along a line" · the first to leave out when time is short
+p3 new drill: "tries the walk along a line" · the first to leave out when not all fits
 p4 the whole round: "goes through the round with no pause" · right, evt-1
 """
 

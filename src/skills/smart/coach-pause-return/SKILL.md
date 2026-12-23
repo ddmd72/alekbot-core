@@ -15,8 +15,7 @@ when there is something to see. Much of what seems lost comes back within days, 
 evening looks worse than it is.
 
 This is for an absence of about four weeks or more, counted from the last lesson. After a shorter one the course goes
-on where it was, by `lang-comeback`. Checks and the review wait until the return is concluded; only a near date does
-not.
+on where it was. Checks and the review wait until the return is concluded; only a near date does not.
 
 A return starts with their own message, never with yours. In the middle of a pause, or after an end, it opens the
 course again only when they want lessons; the summary names the write. If they only write something, or do a few
@@ -24,7 +23,7 @@ words, the course goes on waiting.
 
 ## The first contact (`return_entry`)
 
-Answer what they wrote first. Then one warm line that they are here; no count of days, no question about where they
+Answer what they wrote first. Then one line that they are here; no count of days, no question about where they
 were, no word about missed lessons. After an illness or a loss, nothing about it at all unless they speak of it. Then
 something small they can do at once, from what they knew well, preferably out of their own life, and let them feel it
 is still there. No test, no list, no new material.

@@ -280,7 +280,7 @@ not per programme: `coaching_client_days` (§5.4.7).
 | `coaching_code_findings/{find-N}` | plan findings (`plan_finding`) | the plan check task | the coach, I7 |
 | `coaching_code_pack_copies/{pc-N}` and `…/{pc-N}/parts/{part}` | pack copies (`pack_copy`), one document per part (`part`, `records`: maps as the type gave them) | the write service at the copy points, the copy and its parts in one commit | references, the checker |
 | `coaching_code_epochs/{epoch-N}` | epochs (`epoch`), opened by an intake | the write service | M3 |
-| `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim (`day_claim`): `state` `claimed` · `started` · `sent` · `released`, `attempt` | the day tick and task | the tick, the task |
+| `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim (`day_claim`): `state` `claimed` · `started` · `sent` · `released`, `attempt`, `invited` (the message reached the client and offered the sitting) | the day tick and task | the tick, the task |
 | `coaching_code_return_marks/{entry}` | `return_mark`, create-only by its entry key | the return service | the return kinds |
 | `coaching_code_contacts_in/{yyyy-mm-dd}:{origin}` | `contact_in`: one per client day and origin their own contact came from, create-only (ruling 8) | the contact service | silence, presence |
 | `{prefix}coaching_client_days/{user_id}:{yyyy-mm-dd}` | the client's unprompted course messages of one day across all their programmes: `sent` (slugs) | the day task, in its send transaction | the day task's limit (ruling 14) |
@@ -294,7 +294,7 @@ every code kind, written by code:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | code id: `val-231`, `ev-140`, `note-31`, `plan-7`, `find-2`, `pc-1`, `epoch-2`; list entries by a short prefix per attribute declared in the vocabulary (`goal-3`, `wish-5`, `trig-1`, `brk-1`, `date-4`, situations `situ-`); a sitting by its key; the plan's own `u1`, `u1:l3`. Lowercase with a hyphen, so no id can parse as a pack item (`[A-Z]{1,3}\d{2,3}[a-z]?`, `src/domain/course_map.py:49`) |
+| `id` | string | code id: `val-231`, `ev-140`, `note-31`, `plan-7`, `find-2`, `pc-1`, `epoch-2`; list entries by a short prefix per attribute declared in the vocabulary (`goal-3`, `wish-5`, `trig-1`, `brk-1`, `date-4`, situations `situ-`, `req-` for `requests`, `mat-` for `material`, `like-` for `interests`); a sitting by its key; the plan's own `u1`, `u1:l3`. Lowercase with a hyphen, so no id can parse as a pack item (`[A-Z]{1,3}\d{2,3}[a-z]?`, `src/domain/course_map.py:49`) |
 | `kind` | string | the record kind (§5.2.9 namespace `record_kind`) |
 | `form_version` | int | the shape's version |
 | `on` | date | the client day (§5.4.1; the call's day for a call review) |
@@ -450,6 +450,9 @@ The kernel's attributes (stored keys): `patterns`, `engagement`; `rhythm`, `avai
 `finding`, `agreed_dates`, `pauses`, `last_return`, `check_progress`, `let_go` (a list, its one field `thing`: an open point
 the coach gave up, §5.3.4; only of a type that declares open points, for any other the word does not exist). Computed, never
 stored: the open points, `status`, `sittings_run`, `review_due`, `silence`, `sitting_day`, `break_effect`, the agenda.
+`requests`, `material` and `interests` are lists like `how_coached` (as built): each thing the client asked for, brought or
+likes is an entry with its own id, so a second one erases none, the one that is met is ended alone, and a unit's plan or a
+sitting's part can name the request it answers.
 
 ### 5.3 The write tool, the pages, the turn summary
 
@@ -574,14 +577,15 @@ and the actor are the run's. Learning's lesson is its first user (P16f), through
 it with this client, today, it decides at the opening. Kept nowhere, that decision lived in one reply, and the later ones
 went by what the coach remembered of it. So a box may declare that its sittings open with a plan (`Planned`, §5.5.5):
 - **the plan**: `why`, a few words, and one to eight parts, each a short name, a sentence and the ids it works on. Code
-  numbers them p1, p2 and on, in the order sent. The coach may name the part to **leave out first** when time is short,
-  so that what the parts build up to keeps its time; it is shown, and code never acts on it;
+  numbers them p1, p2 and on, in the order sent. The coach may name the part to **leave out first** when not all of it fits
+  (as built: a count of what an evening holds, never clock time, which nothing here measures), so that what the parts
+  build up to keeps its place; it is shown, and code never acts on it;
 - **the opening brings it.** The kernel gives the piece of schema (`plan_schema`) and the checks, and the type's opener
   puts the piece into its own tool; the kernel's tool still opens nothing. An opening is refused without a plan, with nine
   parts, with more than can stand under every message (one bound on the whole, none on a single text), or with an id
   nobody knows, and the refusal says everything to put right at once: by how much it is too long, and the known ids
-  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations and
-  events, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
+  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations,
+  events and requests, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
   that meets an open sitting with no plan gives it the plan it brings, when it names that sitting's own line (else it is
   refused with the line that is open);
 - **a change comes the same way**, in the same piece beside any later call while the sitting is open (`change_plan`):
@@ -660,9 +664,9 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
 | chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; the voice-note note when the turn is spoken |
-| day message | no agenda; the day plan's row and lines; engagement | words due and the words of the last two lessons, in the event (the practice box's `compose`, P16e), so no section repeats them |
+| day message | no agenda; the day plan's row and lines, in the event; the strands (below) but for what the client asked for and the line after the next one, which serve a plan, and the lists of ids in the last sittings' records, and with a sitting open without its plan and how that stands; a small message (`DayMessage.small`: the welcome, the comeback, a pause's rows, the ladder's smaller day) has the dates ahead, how they want to be coached and today alone, and in a pause no day is called an agreed one; today with the status and whether it is an agreed day | in the event (the practice box's `compose`): on an ordinary day how the words go, the words due with the way each is asked, the phrases of the last two lessons; among the strands the stage, the levels and `return_pace`, and on an ordinary day the forms and what came of the homework set last |
 | call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
-| reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
+| reminder run | status; the next line's `what` through `signal_value` (no ids); the client's open wishes on how to be coached, since that run speaks to them (as built) | — |
 
 Each type section has a byte budget declared in `views`; the kernel cuts a type section that exceeds it, says so in one
 line and logs it.
@@ -678,7 +682,8 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), how many parts of its plan were finished and what the others came to, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
-| how | how the client wants to be coached; their engagement | kernel |
+| how | how the client wants to be coached, each wish whole or, with no room left, not at all, since half a wish reads as another, the newest first, so that it is the oldest that go; their engagement | kernel |
+| asked for | in a chat alone: the open requests (whole, or by the id alone when the others leave no room), the situations with no date and, short, the interests, each by its id, so that the next plan and an answer about a wish find them | kernel |
 
 **With a sitting open** only what touches its line stands: what the coach planned for it, whole and never cut, when it has
 a plan (§5.3.2): its reason, each part with its number and ids, the part to leave out first, and a line for each change,
@@ -908,8 +913,21 @@ hook, summary section or type writes a card or a text that does a card's work
   `day < _claims.last_claimed_on`; it creates `coaching_code_day_claims/{day}` with `state: claimed`, `attempt: 1`, or
   takes an existing claim whose `state` is `released` again (`attempt + 1`, HR M8); it sets `last_claimed_on`. A
   time-zone move west never replays a day; a skipped day costs nothing, since dues carry their dates.
+- **The message does not go into a talk** (`day_hold.py`): it speaks to a client who is not there. While a sitting of the
+  client day is open, or the client's last message in the programme's channel is less than `day.quiet_minutes` (30) old,
+  the tick claims nothing and the next one of the same client day looks again. A sitting left open in silence holds its
+  own day only: the day's end is what the kernel takes it as broken off by. A sitting code opened because nobody had
+  (origin `fallback`: a phrase saved at noon), which nobody planned or closed since, holds nothing and is no sitting held that day, for the
+  message, the invitation and the missed days alike (`SittingRecord.by_code_alone`). The task looks again after its reads,
+  and once more right before it counts the day, each time on a fresh read, since a talk may begin after the tick; it then
+  moves its claim to `released`. A client day that ends while held had no message.
+- **The latest hour** (`day.latest_hour`, 22 in the client's zone; `client_day.message_until`): from then on the tick claims
+  nothing and the task posts nothing, since a message in the night is worse than none; the day passes and is no missed
+  one. The first hour from the window start is always allowed, so a client who chose a later hour is written to in it, and
+  one whose window opens shortly before the latest hour still meets the hourly tick.
 - **The fan-out** follows `StartDailyEmailReviewTask` (`src/services/start_daily_email_review_task.py:34-95`): one
-  named task `coaching_day` per programme and day (`dedup_key = coaching_day:<user>:<slug>:<day>`, mapped to a valid
+  named task `coaching_day` per programme, day and attempt (`dedup_key = coaching_day:<user>:<slug>:<day>`, from the
+  second attempt on with `:<attempt>`, or the queue's memory of a used name would swallow the second look; mapped to a valid
   task name by `enqueue_worker_task` as the daily review's is); a failed enqueue marks the claim `released`. The
   fan-out is kept (ruling 19): an inline run of every programme's turn cannot finish within the job's 180 s deadline.
 - **The task** (the `/worker` blueprint already refuses an inactive user for a task whose payload names one,
@@ -992,24 +1010,31 @@ Nothing is stored; the agenda is recomputed on every run.
   **present** when it has one from an origin whose `presence` is yes, or a sitting of a box whose `presence` is yes (an
   origin may override its box). Silence counts days with no inbound contact, as today's code does
   (`learning_silence.project_last_active_day` counts any owner turn); days away count days since the last present day.
-- **The silence ladder** (`ladder.py`, moved from `src/domain/learning_silence.py`, neutralised): smaller after two
-  silent days, one comeback line on day 7, then quiet (`day.ladder`); the type composes "smaller". Silence is counted
-  from the latest of their last active day and the last span's `resumes_on` or `ended_on`, so a pause's days are never
+- **The silence ladder** (`ladder.py`, moved from `src/domain/learning_silence.py`, neutralised): smaller after three
+  silent days (the owner's decision of 2026-12-23; two before), one comeback line on day 7, then quiet (`day.ladder`);
+  the type composes "smaller". Silence is counted from the latest of their last active day and the last span's `resumes_on` or `ended_on`, so a pause's days are never
   silent days, and **after a dated pause the ladder restarts from the welcome** (ruling 9, PP-12): the welcome day is
-  ladder day 0; unanswered, practice continues, smaller on day 2, the comeback on day 7.
+  ladder day 0; unanswered, practice continues, smaller on day 3, the comeback on day 7.
 
 #### 5.4.6 The day plan, the sitting day, the return
 
-- **`plan_day(facts, descriptor) -> DayPlan`**, one row, checked in order: `nothing` (stopped; daily message off) ·
+- **`plan_day(facts, descriptor) -> DayPlan`**, one row, checked in order: `nothing` (stopped; daily message off; a
+  sitting of today, open or closed: a second call on one evening is one too many, and what is due waits for the next day) ·
   `welcome` (the `resumes_on` day of a dated span, not active since) · `pause_note` (start + 30 days of an open span
   whose kind has `open_note` on, contact unsaid) · `pause_practice` (paused, the kind and their word allow practice) ·
   `nothing` (paused otherwise; past the ladder) · `comeback` (silence exactly day 7) · `practice`. On an agreed sitting
-  day with a next line and no sitting yet, the practice row carries the **sitting offer** (the next line's `what`, no
-  ids); on PP-13's day the **scheduling question**; under a limit of one, a re-ask (PP-33). Each line starts with its
-  kind word, so the box can tell a pause round from an ordinary one. A `lighter` daily message sends only on a sitting
-  day or when the provider says `content_due`.
+  day the practice row carries the **sitting offer** (the next line's `what`, no
+  ids; without a theme when the line has none; with no line ahead, what the records say stands instead: the unit's end is
+  still to be held, no plan of the next unit is in force, no unit plan yet, the intake not through); on PP-13's day the **scheduling question**; under a limit of one, a
+  re-ask (PP-33). Each line starts with its kind word, so the box can tell a pause round from an ordinary one. The offer
+  is reason enough for the message: on a day for which the type composes nothing it goes alone (`DayPlan.invites`). A
+  `lighter` daily message sends only on a sitting day or when the provider says `content_due`.
 - **`sitting_day(facts)`** (pure): agreed today (the weekday in `availability:sittings`, minus agreed moves away, plus
-  moves onto today), a sitting today, the next line, the agreed days missed in a row. It opens nothing.
+  moves onto today), a sitting today, the next line, the days missed in a row. A day is missed when its
+  message invited to the sitting and none was held; a day whose message carried no invitation is never one, whatever
+  the reason: the welcome, the comeback, a day held to its end by a talk, no message at all. The day claim keeps it
+  (`invited`). Where no message can invite, the daily message being off or no hour agreed, every agreed day without a
+  sitting is a missed one, so the coach does not lose sight of it. It opens nothing.
 - **The return.** `return_entry(facts, contact) -> ReturnMark | None` is pure; `ReturnService.enter(...)` builds the
   facts, writes the mark create-only by its entry key (`brk-N`, `silence:<last active day>`, `sittings:<last sitting
   day>`, BP X13) and returns the line. It runs at three places: at run start of a run their own contact started, after
@@ -1102,8 +1127,17 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 #### 5.5.4 `dues` (3)
 
 `DuesSpec`: due kinds (`DueKind(id, evaluate, ends_with, waits_for)`, the same protocol as the kernel's), ranked cards
-(`CardKind(id, evaluate, card_file)`, registered into the host's open code-signal card registry, `code_signal.py`), and
+(`CardKind(id, evaluate, card_file, fact, runs)`, registered into the host's open code-signal card registry, `code_signal.py`), and
 `return_sign(facts) -> bool` for PP-4's band. They read only `Facts`, the type facts by declared name.
+
+**As built, the cards.** `evaluate` gives nothing, one `RankedCard(kind, card_file, fields, subject)` or several; `fact`
+is the kind's sentence, filled from `fields`; `runs` are the kinds of run it is counted in (the chat when none is named).
+Hook 1 evaluates them on the facts of the run and hands them over in `RunStart.cards`; one that fails or is late never
+stops a run. The day's message has its event as its one ranked piece (`InputShape.DAY_TASK`), so a card can come to it
+by the same ranking and placement, and its tool results are not ranked. Learning declares four: `word-keeps-failing`,
+`daily-words-in-a-new-dress`, `nothing-due-today`, `lesson-offer`; the other counted cards follow. A word keeps failing
+while it fails now: the misses its rule needs lie among its last ten answers and one among its last two; those missed
+last come first. The card of the daily words does not come on the smaller day, whose last rounds went unanswered.
 
 #### 5.5.5 `boxes` (4) and `views` (5)
 
@@ -2188,7 +2222,7 @@ files, ≈ 2,900 as cases inside kept files). **Re-counted with P16's split:** i
 
 | PR | Contents | Depends | Size | Before deploy | Live after |
 |---|---|---|---|---|---|
-| P19 Agenda (by day 7 of a programme) | the agenda section and its due kinds, the waits. **Note from P12:** the cards for what code counts, handed to the one ranking through `RunStart.cards` and never written into the summary (§5.3.7; held in P12: a ranked card carries no fact text yet). **Note from P14:** `plan_check_answers` ends on the computed exit, so `EngineReader` must read the findings and the `finding/<id>` documents. **Note from P16a:** `no_replan` becomes a list of parts and gets its reader, the re-plan's trigger: `learning:homework` keeps it for the part `load` only, `availability` for `limit` and `daily_message`. **Note from P15:** the summary reads the one `plan_check` projection, so a check of another frame can hide a failed check's line; the agenda reads the checks per frame. **From P16:** Learning's leech card, through `RunStart.cards`, and its homework-load due, which shows on the agenda alone (`words_stuck` and the homework records are kept from P16) | P18 | 400 + 650 | — | the agenda in the chat summary |
+| P19 Agenda (by day 7 of a programme) | the agenda section and its due kinds, the waits. **Note from P12:** the cards for what code counts, handed to the one ranking through `RunStart.cards` and never written into the summary (§5.3.7), are built ahead of this phase (§5.5.4). **Note from P14:** `plan_check_answers` ends on the computed exit, so `EngineReader` must read the findings and the `finding/<id>` documents. **Note from P16a:** `no_replan` becomes a list of parts and gets its reader, the re-plan's trigger: `learning:homework` keeps it for the part `load` only, `availability` for `limit` and `daily_message`. **Note from P15:** the summary reads the one `plan_check` projection, so a check of another frame can hide a failed check's line; the agenda reads the checks per frame. **From P16:** Learning's homework-load due, which shows on the agenda alone (`words_stuck` and the homework records are kept from P16) | P18 | 400 + 650 | — | the agenda in the chat summary |
 | P20 Learning early check (by day 14 of a programme) | `learning:early_check`: its due, step text, page. **From P16:** the `check-<skill>.md` page and the exact listening text in the call's task (pack point 7) | P19 | 300 + 400 | — | the early check comes due |
 
 Before day 14 of a programme: **≈ 700 + 1,050**.

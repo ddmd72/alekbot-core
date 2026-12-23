@@ -13,15 +13,16 @@ force (P14) and its checked plan not in force since, its findings (`records_on(p
 day) and their answer documents, and plan_check's exit computed over them (once the checked plan is in force since
 the check, that value is the exit; no log is read, §5.2.5).
 
-**A chat reads further** (`read(state=True)`), into `Facts.standing` (`domain/coaching/standing.py`), for the strands of
+**A chat and the day's message read further** (`read(state=True)`), into `Facts.standing` (`domain/coaching/standing.py`), for the strands of
 its summary: the sittings from the day of the running unit's first plan, at most the look-back (`LOOKBACK_DAYS`), in the
-one sittings query; that unit's plan versions, which the next line's read brings anyway; and what the type's sections and
+one sittings query, and beside it the day claims of the last two weeks, which say on which days the message offered the
+sitting (`Facts.invited_days`: what a missed day is); that unit's plan versions, which the next line's read brings anyway; and what the type's sections and
 its named things need (`strands.state_reads`), each read with its own bound (`page_reads.py`), the evidence that answers
 the line at hand back to the day the line was begun. For a type that declares open points (`open_points.py`) the same
 queries reach further, and no round trip is added: the plan versions are those of every unit, with the log of `unit` read
 beside them; the sittings and the evidence that answers a thing go back to the look-back; and the values that hold the days its taught things are checked on are read beside the last ones. `recent_sittings` stays the last two weeks. No other kind of run
 reads any of it. These reads, the type's facts and the check in force run at the same time, and a ledger the type's
-facts were made of comes with them, so a chat waits no longer than another run while the type gives its ledgers so. A
+facts were made of comes with them, so such a run waits no longer than another while the type gives its ledgers so. A
 failed read of the type's is logged and named in `standing.extra.unread`.
 Every other read is the pages' own. P13's fixed reader (`EngineReader.facts`) takes over the facts part with the engine's look-back.
 
@@ -34,7 +35,7 @@ Public interface:
 import asyncio
 from dataclasses import replace
 from datetime import date, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_of
 from ...domain.coaching.descriptor import TypeDescriptor
@@ -49,9 +50,9 @@ from ...domain.coaching.names import (BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_C
 from ...domain.coaching.open_points import taught_things
 from ...domain.coaching.plan_check import CheckState, answered_exit, check_state, milestone_kind
 from ...domain.coaching.projection import DocName, ProjectionDoc
-from ...domain.coaching.records import EpochRecord, EvidenceRecord, PlanFinding, SittingLine, SittingRecord, ValueRecord
+from ...domain.coaching.records import DayClaim, EpochRecord, EvidenceRecord, PlanFinding, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
-from ...domain.coaching.sitting_day import missed_days
+from ...domain.coaching.sitting_day import can_invite, missed_days
 from ...domain.coaching.standing import PointsRead, Standing
 from ...domain.coaching.strands import state_reads
 from ...domain.coaching.step_at_work import step_exit, steps_at_work
@@ -85,7 +86,7 @@ class ProgrammeReader:
     async def read(self, user_id: str, slug: str, package: str, day: date, floor: date,
                    state: bool = False) -> SummaryInput:
         """The programme as of client day `day`; `floor` is the programme's first day (the root's `start_on`), the
-        earliest any window reaches. `state`: with a chat's longer read. A failed read raises."""
+        earliest any window reaches. `state`: with the longer read of a chat and of the day's message. A failed read raises."""
         entry = self._registry.entry(package)
         d = entry.descriptor
         attributes = d.attributes
@@ -109,13 +110,17 @@ class ProgrammeReader:
                     ) if state and unit.in_progress and unit.versions else recent_from
         # The open points of a chat are of the units before this one too: their sittings come with the same query.
         wide = min(since, max(floor, day - timedelta(days=LOOKBACK_DAYS))) if state and d.open_points is not None else since
-        every = tuple(s for s in (await self._store.sittings_since(user_id, slug, wide)).records
-                      if s.performed_on <= day)
+        page, invited = await asyncio.gather(self._store.sittings_since(user_id, slug, wide),
+                                             self._invited(user_id, slug, recent_from, state))
+        every = tuple(s for s in page.records if s.performed_on <= day)
         window = tuple(s for s in every if s.performed_on >= since)
         recent = tuple(s for s in window if s.performed_on >= recent_from)
         facts = Facts(day=day, values=held, anchors=read.anchors(),
                       latest_evidence=read.latest_evidence, spans=spans,
-                      sittings=tuple(s for s in recent if s.performed_on == day), recent_sittings=recent)
+                      sittings=tuple(s for s in recent if s.performed_on == day), recent_sittings=recent,
+                      invited_days=invited)
+        if not can_invite(facts, entry.switches.day_daily_message):
+            facts = replace(facts, invited_days=None)
         plan_check = read.docs[DocName(PLAN_CHECK_ATTR)]
         if state:       # none of the three reads waits for another, and the client waits for them all
             programme = ProgrammeRef(user_id, slug)
@@ -161,6 +166,13 @@ class ProgrammeReader:
     @staticmethod
     def _spans(pauses: Any, d: TypeDescriptor) -> Tuple[PauseSpan, ...]:
         return spans_of(pauses, registered_break_kinds(d.vocabulary))
+
+    async def _invited(self, user_id: str, slug: str, since: date, state: bool) -> Optional[FrozenSet[date]]:
+        """The days from `since` on whose message offered the sitting; None in a run that shows no missed day."""
+        if not state:
+            return None
+        claims = (await self._store.records_on(user_id, slug, RecordKind.DAY_CLAIM, since)).records
+        return frozenset(r.day for r in claims if isinstance(r, DayClaim) and r.invited)
 
     async def _with_type_facts(self, facts: Facts, package: str, day: date, user_id: str, slug: str) -> Facts:
         services = self.services(package)

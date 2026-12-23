@@ -274,7 +274,7 @@ or a sound of the course map that comes out not yet learnt round after round (tw
 code noticed it (this check went with the daily messages), and the assistant decided whether an earlier step was
 missing or another kind of practice was needed, rather than running the same round again. When the learner goes quiet (no
 message in the project and no call with the tutor sent to the project), the reminders get smaller,
-not more: after two silent days the daily round brings only the fifteen most overdue words; a week into the silence
+not more: after three silent days the daily round brings only the fifteen most overdue words; a week into the silence
 the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
 learner is back. A learner who returns after a week or more is welcomed without comment on the gap and starts again
 with one small task; the assistant notes a return mode in the profile and asks for less until the learner has been

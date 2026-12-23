@@ -1,17 +1,22 @@
 """The day plan: the one row of a client day's daily message (COACHING_PLATFORM_RFC §5.4.6). Pure.
 
-Checked in order: `nothing` (stopped; daily message off) · `welcome` (the `resumes_on` day of a dated span, not active
+Checked in order: `nothing` (stopped; daily message off; a sitting of today, open or closed) · `welcome` (the `resumes_on` day of a dated span, not active
 since) · `pause_note` (start + 30 days of an open span whose kind has `open_note` on, contact unsaid) ·
 `pause_practice` (paused, the kind and their word allow practice) · `nothing` (paused otherwise; past the ladder) ·
 `comeback` (silence exactly the ladder's day) · `practice`. The kernel chooses the row; the type's box composes the
 practice rows' content (`Box.compose`), the ladder's "smaller" included. A `lighter` daily message sends only on a
 sitting day or when the provider says `content_due`.
 
+A day that had its sitting gets no message: a second call on one evening is one too many, and what is due waits for the
+next day.
+
 The practice row carries the day's lines, in this order:
-- the **sitting offer**: an agreed sitting day with a next line and no sitting yet;
+- the **sitting offer**: an agreed sitting day. With no line ahead (a unit just over, no plan yet) it says what stands
+  instead. It is reason enough for the message
+  (`DayPlan.invites`): the coach is told that agreed days come back by themselves, so a day on which the type has no
+  practice to give is not silent;
 - the **scheduling question** (PP-13, `sittings.missed_question`): the first client day after the agreed sitting day
-  that brings the days missed in a row to the switch's count, and only while a unit is in progress (a next line: before
-  the first unit plan no sitting can be held, so no agreed day is a missed one), so it is asked once per gap;
+  that brings the days missed in a row to the switch's count, and only with a next line, so it is asked once per gap;
 - the **re-ask** (PP-33): under a contact limit of one, the daily message is the one unprompted message of the day,
   so it also carries what the coach would otherwise ask apart.
 
@@ -59,13 +64,15 @@ class DayLine(str, Enum):
 @dataclass(frozen=True)
 class SittingDay:
     """What a client day holds for sittings (`sitting_day(facts)`, §5.4.6): agreed today, a sitting today, the next
-    line of the unit plan in force (no ids), the agreed days missed in a row and the days since the latest of them."""
+    line of the unit plan in force (no ids; empty when it does not say what it is about; None with no line ahead, and `instead` says in a few words what stands
+    in its place), the agreed days missed in a row and the days since the latest of them."""
 
     agreed_today: bool = False
     sat_today: bool = False
     next_line: Optional[str] = None
     missed_in_a_row: int = 0
     since_missed: Optional[int] = None
+    instead: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,10 @@ class DayPlan:
     lines: Tuple[DayLine, ...] = ()
     smaller: bool = False
     span: Optional[PauseSpan] = None
+
+    @property
+    def invites(self) -> bool:
+        return DayLine.SITTING_OFFER in self.lines
 
 
 def _welcome(facts: Facts) -> bool:
@@ -87,7 +98,7 @@ def _welcome(facts: Facts) -> bool:
 
 def _lines(switches: Switches, sitting: SittingDay, limit: Optional[int]) -> Tuple[DayLine, ...]:
     lines = []
-    if sitting.agreed_today and sitting.next_line is not None and not sitting.sat_today:
+    if sitting.agreed_today:
         lines.append(DayLine.SITTING_OFFER)
     if (sitting.next_line is not None and sitting.missed_in_a_row == switches.sittings_missed_question
             and sitting.since_missed == 1):
@@ -102,7 +113,7 @@ def plan_day(facts: Facts, switches: Switches, kinds: Mapping[str, BreakKind], s
     day = facts.day
     message = daily_message or switches.day_daily_message
     status = programme_status(facts.spans, day)
-    if status is ProgrammeStatus.STOPPED or message == OFF:
+    if status is ProgrammeStatus.STOPPED or message == OFF or sitting.sat_today:
         return DayPlan(DayRow.NOTHING)
     if _welcome(facts):
         return DayPlan(DayRow.WELCOME)

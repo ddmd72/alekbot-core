@@ -9,14 +9,19 @@ unbound (ruling 15: no workroom, no day run):
 1. reads `availability` (one projection read); a programme with no `window` part has no day run (the client's window
    is when the day fires; with none set there is no time to fire it, as the learning clock skipped one);
 2. the client day of the tick (their zone, `day.cutoff_hour`) fires once the tick is at or past that day's window
-   start (`client_day.window_start`); before it, nothing;
-3. claims the day forward-only (`claim_day`, one transaction): a day already claimed, or one before the last claimed
+   start (`client_day.window_start`); before it, nothing, and nothing from the day's latest hour on
+   (`client_day.message_until`): the day then passes with no message;
+3. leaves a day unspent while something holds its message (`day_hold.py`: a sitting of today still open, the client in
+   the talk): nothing is claimed, and the next tick of the same client day looks again;
+4. claims the day forward-only (`claim_day`, one transaction): a day already claimed, or one before the last claimed
    day, is refused and nothing more happens, so the claim, not the tick's timing, makes the day run once; a tick that
    fails or a claim released by a failed enqueue is taken by the next tick of the same client day;
-4. enqueues `coaching_day` with the payload `{user_id, account_id, slug, day}` under the dedup key
-   `coaching_day:<user>:<slug>:<day>` (a queue call that errored after creating the task cannot yield a second one);
+5. enqueues `coaching_day` with the payload `{user_id, account_id, slug, day}` under the dedup key
+   `coaching_day:<user>:<slug>:<day>`, from the claim's second attempt on with `:<attempt>` after it: the queue holds a
+   name for about an hour after its task ran, which would swallow the second look of a day the task gave back. The
+   claim, never the name, keeps two tasks of one day from posting twice;
    a failed enqueue moves the claim `claimed → released`, and so does an enqueue the queue answers with no task (the
-   name is taken: an earlier attempt's task, see `_programme`), so a later tick enqueues again once the name is free.
+   name is taken, see `_programme`), so a later tick enqueues again.
 A failure of one programme is logged and the others go on. Answers the counts, 200.
 
 Public interface:
@@ -26,7 +31,8 @@ Public interface:
 from datetime import datetime, time, timezone
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
-from ...domain.coaching.client_day import client_day, window_start
+from ...domain.coaching.client_day import client_day, message_until, window_start
+from ...domain.coaching.day_hold import holds
 from ...domain.coaching.names import AVAILABILITY, ClaimState
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
@@ -47,8 +53,8 @@ class Dispatch(Protocol):
                                   dedup_key: Optional[str] = None) -> Optional[str]: ...
 
 
-def day_dedup_key(user_id: str, slug: str, day: str) -> str:
-    return f"{DAY_TASK}:{user_id}:{slug}:{day}"
+def day_dedup_key(user_id: str, slug: str, day: str, attempt: int = 1) -> str:
+    return f"{DAY_TASK}:{user_id}:{slug}:{day}" + (f":{attempt}" if attempt > 1 else "")
 
 
 def _utc_now() -> datetime:
@@ -71,8 +77,8 @@ class DayTickTask:
         if not self._registry.descriptors():
             return {"skipped": "no_coaching_type"}, 200
         now = self._clock()
-        counts = {"programmes": 0, "enqueued": 0, "claimed_before": 0, "not_yet": 0, "no_window": 0, "name_taken": 0,
-                  "failed": 0}
+        counts = {"programmes": 0, "enqueued": 0, "claimed_before": 0, "not_yet": 0, "too_late": 0, "no_window": 0,
+                  "held": 0, "name_taken": 0, "failed": 0}
         for listed in await self._users.list_users():
             user = await self._users.get_user(listed.user_id)      # fresh: the lock may have landed since the list
             if user is None or not user.is_active or not user.account_id:
@@ -94,7 +100,8 @@ class DayTickTask:
 
     async def _programme(self, user: UserProfile, project: Project, now: datetime) -> str:
         who = f"{user.user_id[:8]}:{project.slug}"
-        cutoff = self._registry.entry(project.template).switches.day_cutoff_hour
+        switches = self._registry.entry(project.template).switches
+        cutoff = switches.day_cutoff_hour
         read = await self._store.read_projection(user.user_id, project.slug, (AVAILABILITY,))
         doc = read.docs.get(DocName(AVAILABILITY))
         value = doc.value(WINDOW_PART) if doc is not None else None
@@ -105,10 +112,18 @@ class DayTickTask:
         day = client_day(now, zone, cutoff)
         if now < window_start(day, window, zone, cutoff):
             return "not_yet"
-        key = day_dedup_key(user.user_id, project.slug, day.isoformat())
-        claim = await self._store.claim_day(user.user_id, project.slug, day, now, task=key)
+        if now >= message_until(day, window, zone, switches.day_latest_hour, cutoff):
+            return "too_late"
+        held = holds(day, now, project.session.last_owner_turn_started_at,
+                     (await self._store.open_sittings(user.user_id, project.slug)).records, switches.day_quiet_minutes)
+        if held is not None:
+            logger.info("[CoachingTick] %s: day %s waits, %s", who, day.isoformat(), held.value)
+            return "held"
+        claim = await self._store.claim_day(user.user_id, project.slug, day, now,
+                                            task=day_dedup_key(user.user_id, project.slug, day.isoformat()))
         if claim is None:
             return "claimed_before"
+        key = day_dedup_key(user.user_id, project.slug, day.isoformat(), claim.attempt)
         try:
             name = await self._dispatch.enqueue_worker_task(
                 "coaching_day",
@@ -121,10 +136,9 @@ class DayTickTask:
             await self._store.mark_day(user.user_id, project.slug, day, ClaimState.CLAIMED, ClaimState.RELEASED)
             return "failed"
         if name is None:
-            # The queue already holds the name (it dedupes a name for about an hour after its task ran): the task of
-            # an earlier attempt, which found the claim released and did nothing, or one still queued. Release again,
-            # so a later tick re-enqueues once the name is free; a task still queued finds the claim released and
-            # posts nothing, so the day posts at most once whichever runs.
+            # The queue already holds this attempt's name: an enqueue it repeated on its own. Release, so a later tick
+            # enqueues the next attempt; a task still queued finds the claim released and posts nothing, so the day
+            # posts at most once whichever runs.
             logger.warning("[CoachingTick] %s: the day %s's task name is taken; released for a later tick", who,
                            day.isoformat())
             await self._store.mark_day(user.user_id, project.slug, day, ClaimState.CLAIMED, ClaimState.RELEASED)

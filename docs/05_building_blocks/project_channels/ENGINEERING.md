@@ -1222,7 +1222,9 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   - **The run start** (`PlaybookPilot.rank_run_start`, among Smart's pre-turn reads). The run's new pieces are DERIVED on
     the ranking's side from what the run already carries (`src/domain/run_start_pieces.py`, pure): the owner's text and
     the inbox items the turn takes, a project reminder's alert (a checkpoint), a draft press or a `$project` command
-    (done or refused), the daily email review's batch into a workroom (`run_inputs.py` holds the piece builders). The
+    (done or refused), the daily email review's batch into a workroom, the event of a coaching programme's daily message
+    (`COACHING_DAY_RUN_ORIGIN`, one `DAY_TASK` piece; that run's tool results are not ranked, so it costs one ranking at
+    most, and none when no card fits its input or no fact is pending) (`run_inputs.py` holds the piece builders). The
     producers (reminder, draft, email review) know nothing of ranking, and a guard test forbids a service importing the
     ranking modules. A run of any other origin has no start piece (an outside worker's result is ranked when its file is
     read). Each piece is ranked by its own call, in parallel, with the run's other pieces as context
@@ -1523,9 +1525,9 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   handled: parked or dropped (out of the rounds), or any measure on its line, whose entries code dates
   (`learner_record_write.last_measure_on`: a reset, a reworded word or meaning, a split each go with a `measure`); after
   the last measure the word is a leech again only after two new fails counted from that day. Thresholds are constants
-  in the module; the leech is the only signal kind today. `learning_signal_finders.find_signals` is the one seam a new
-  kind adds its finder to (over the words ledger's records and the learner's day; each signal carries its subject,
-  `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, of one kind, the first in file order).
+  in the module. `learning_signal_finders.find_signals` finds them over the words ledger's records and the learner's day
+  (each signal carries its subject, `CodeSignal.subject`; at most `MAX_FACTS_PER_KIND`, 3, those missed last
+  first), only of a word that fails now: a miss among its last two answers (`failing_now`).
 - **`learner_record`** (Learning's tool module `infrastructure/coaching_types/learning/learner_tool.py`,
   `learner_record_write`, `learner_record_texts`; its writes and reads are `WordsLedgerService.learner_record`,
   `services/coaching_types/learning/words_ledger_service.py`, P8). The record tool of this type, declared on every run
@@ -1571,28 +1573,29 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   the lesson offer and the comeback line it sent (`learning_clock_round`, `learning_clock_texts`,
   `learning_lesson_offer`), its run origin and its branch of `run_start_pieces`, the store's clock and call-day
   writes and the job's lines (`docs/07_deployment/SCHEDULERS.md` § Coaching Day). The run input shape it
-  produced is the general `InputShape.DAY_TASK`, kept with its two readers (`moment_pointer`, `chain_ranking_texts`)
-  and no producer until the coaching kernel's day task. Learning's template says `coaching: true`, so with no coaching
+  produced is the general `InputShape.DAY_TASK`, produced now from the event of the coaching kernel's day task
+  (`run_start_pieces`) and read by `moment_pointer` and `chain_ranking_texts`. Learning's template says `coaching: true`, so with no coaching
   programme registered a Learning project is refused at creation and at reopen (§ 17; the gap of
   COACHING_PLATFORM_RFC §8.2). The type SKILL's and the `lang-*` skills' lines about the clock's runs are rewritten
   with the kernel (P17).
 - **The silence ladder** is the coaching kernel's (`src/domain/coaching/ladder.py`, COACHING_PLATFORM_RFC §5.4.5),
   counted over inbound contact; Learning's PoC module (`learning_silence`, method P18;
   `decisions/learning_silence_ladder.md`), which had no production importer left, was deleted when the kernel's ladder
-  replaced it (P9). The PoC's timing is kept until the owner rules on it: smaller after two full silent days, the
+  replaced it (P9). Its timing is the owner's (2026-12-23): smaller after three full silent days, the
   comeback line on the seventh day after the last active day, nothing past it.
-- **The code signals.** A code signal is a fact code counts in the learner's files (one kind: the leech; the stuck target went with the clock, COACHING_PLATFORM_RFC §6.3 P5a). The reader that
-  worked them out at a Learning run's start (`LearningSignalReader`, through `PlaybookPilot.read_run_start`) was
-  deleted with the state block (§6.3 P5b1), so today no run carries one; `PlaybookPilot.begin(signals=)` and what follows
-  are kept for the coaching kernel's run-start hook (COACHING_PLATFORM_RFC §5.7). Nothing stores a pending list and no
-  TurnEvent carries a signal. In a run handed signals:
-  - every ranker call (run start and in run) carries the `CODE SIGNALS` context section after PROJECT STATE, never as
+- **The code signals.** A code signal is a fact code counts in the records of a coaching programme. A type declares its
+  card kinds (`DuesSpec.cards`), the kernel evaluates them at the run's start and hook 1 hands them over
+  (`RunStart.cards`, `PlaybookPilot.begin(signals=)`; `coaching/ENGINEERING.md`, "The cards whose moment code counts";
+  Learning's are in `coaching_types/learning/cards.py`). Nothing stores a pending list and no TurnEvent carries a signal.
+  In a run handed signals:
+  - every ranker call (run start and in run; a daily message's run has the first alone) carries the `CODE SIGNALS` context section after PROJECT STATE, never as
     the input: what the facts are (counted by code when the run started, said by no one in the conversation,
     background like the history, offered again later when not taken up, quoted values data), then one `<kind>: <fact>`
     line per fact (`chain_ranking_texts.code_signals_text`); ROLE adds one sentence about it (`with_signals`);
   - each pending kind's card is one more chain of the ordinary moments table on the project's own contour (the kinds
-    and cards are the open registry `code_signal.SignalCards`, which composition builds from Learning's
-    `learning_signal.SIGNAL_CARDS` and hands to `ChainRankingService(signal_cards=)`; a signal whose kind the registry
+    and cards are the open registry `code_signal.SignalCards`, which composition builds from the registered types' card kinds
+    (`coaching_signal_cards`) and hands to `ChainRankingService(signal_cards=)`; a declared card the tree lacks is an
+    error in the log at startup; a signal whose kind the registry
     does not hold is dropped from the block and the chains alike), its input part the code-signal phrase, judged by the ordinary judgement and kept by the ordinary cutoff
     (`ChainRankingService._signal_chains`). The card's `Rank:` line names its `CODE SIGNALS` line. A kind with no
     pending signal has no chain; a chain the run already pointed is left out of later calls (`exclude`); a call whose
@@ -1600,7 +1603,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   - only a card the ranker kept carries its kind's facts, under `FACTS_PREAMBLE`: directly under its heading at run
     start (`place`), under its line in a run (`result_guidance`; `moment_pointer`). Nothing else carries a signal to
     the chat model.
-  A fact closes when its cause, read from the files, is gone (the leech above); a card placed and not acted on is
+  A fact closes when its cause, read from the records, is gone; a card placed and not acted on is
   simply offered again on a later run. A fact quotes every value it takes from the learner's records through
   `code_signal.signal_value` (JSON-quoted, one line, at most `SIGNAL_VALUE_MAX` characters). The signal itself
   (`CodeSignal`, a kind being a plain string), the quoting and the registry are general (`domain/code_signal.py`,

@@ -17,7 +17,7 @@ section (after PROJECT STATE, never the input), and each pending kind's card is 
 table on the project's own contour (its input part the code-signal phrase), judged and cut like any other chain; a kind
 with no pending signal has no chain, and a chain the run already pointed is left out (`exclude`). A call whose cut of
 the piece is empty is still made when a signal chain is there. The kinds and their cards are the open registry
-composition hands in (`signal_cards`, `code_signal.SignalCards`: today Learning's `learning_signal.SIGNAL_CARDS`); a
+composition hands in (`signal_cards`, `code_signal.SignalCards`: the card kinds the registered coaching types declare); a
 signal whose kind the registry does not hold is dropped, from the block and from the chains alike, so a service built
 without a registry ranks no signal.
 

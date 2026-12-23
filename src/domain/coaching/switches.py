@@ -29,8 +29,12 @@ def _switch(default: Any, id: str, reader: str) -> Any:
 @dataclass(frozen=True)
 class Switches:
     day_cutoff_hour: int = _switch(4, "day.cutoff_hour", CODE)               # the client day's boundary (§5.4.1)
-    day_ladder: Tuple[int, int] = _switch((2, 7), "day.ladder", CODE)        # smaller from day 2, the comeback on 7
+    day_ladder: Tuple[int, int] = _switch((3, 7), "day.ladder", CODE)        # smaller after 3 silent days, the comeback on day 7
     day_daily_message: str = _switch(DailyMessage.ON.value, "day.daily_message", CODE)       # PP-40: on · lighter · off
+    # The day's message waits until the client has written nothing for this long (`day_hold.py`).
+    day_quiet_minutes: int = _switch(30, "day.quiet_minutes", CODE)
+    # From this hour of the client's day on no day's message goes out (`client_day.message_until`).
+    day_latest_hour: int = _switch(22, "day.latest_hour", CODE)
     pause_open_message_days: int = _switch(30, "pause.open_message", CODE)  # PP-9's note, start + 30 days
     # PP-13: the scheduling question after this many agreed sitting days missed in a row, once per gap (§5.4.6).
     sittings_missed_question: int = _switch(2, "sittings.missed_question", CODE)

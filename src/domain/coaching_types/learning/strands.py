@@ -11,6 +11,7 @@ instruction, and names the page that holds more.
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
 | `kinds_of_work` | the last day each skill was worked at, and the last call |
+| `homework` | what came of the homework set last, or that nothing is recorded of it yet |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -26,7 +27,7 @@ skill is named as absent.
 
 Public interface:
     READS                                                   what these read beside the facts, each with its window
-    words, forms, kinds_of_work, lesson(facts) -> str       a section's text, "" for none
+    words, forms, kinds_of_work, homework, lesson(facts) -> str       a section's text, "" for none
 """
 from __future__ import annotations
 
@@ -36,12 +37,12 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence
 
 from ...code_signal import signal_value
 from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource, SittingLine, ValueRecord
-from ...project_registry import RegistryRecord
 from .lesson_rule import LESSON_THINGS, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
-from .vocabulary import CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, SAMPLE, SKILLS, TASK_STEP, VERDICT
+from .practice import last_lessons
+from .vocabulary import CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, SAMPLE, SKILLS, TASK_STEP, VERDICT
 from .word_leech import RECENT_WINDOW, LeechReason
-from .word_lists import Failing, WordsGoing, words_going
+from .word_lists import Failing, WordsGoing, word_records, words_going
 from .word_schedule import DueWord
 
 EVIDENCE_DAYS: Final[int] = RECENT_DAYS     # the kernel's window for the answers: one read serves both
@@ -102,9 +103,7 @@ def _going(facts: Facts) -> Optional[WordsGoing]:
     extra = _extra(facts, WORDS_LEDGER)
     if extra is None:
         return None
-    rows = extra.ledgers.get(WORDS_LEDGER, ())
-    return words_going([RegistryRecord(str(r["id"]), "", {k: str(v) for k, v in r.items() if k != "id"} or None)
-                        for r in rows], facts.day)
+    return words_going(word_records(extra.ledgers.get(WORDS_LEDGER, ())), facts.day)
 
 
 def _word(word: DueWord) -> str:
@@ -203,6 +202,19 @@ def kinds_of_work(facts: Facts) -> str:
         f"last: {', '.join(worked)}" if worked else "",
         f"nothing in {EVIDENCE_DAYS} days: {', '.join(absent)}" if absent else "",
         f"last call reviewed {_day(call.envelope.on)}" if call is not None else "no call reviewed yet"])
+
+
+def homework(facts: Facts) -> str:
+    """The evidence of a homework names the lesson that set it. The facts hold the newest alone: when that one is of
+    another lesson and given since, what is recorded of this one is not known, and nothing is said."""
+    asked = next((s for s in last_lessons(facts) if str(s.record.get("homework") or "").strip()), None)
+    if asked is None:
+        return ""
+    done, title = facts.latest_evidence.get(HOMEWORK_DONE), f"set on {_day(asked.performed_on)}"
+    if done is not None and asked.envelope.id in done.about:
+        return _block("HOMEWORK", [f"{title}: {done.fields.get('outcome')}, recorded on {_day(done.envelope.on)}"])
+    since = done is not None and done.envelope.on >= asked.performed_on
+    return "" if since else _block("HOMEWORK", [f"{title}: nothing recorded of it yet"])
 
 
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:

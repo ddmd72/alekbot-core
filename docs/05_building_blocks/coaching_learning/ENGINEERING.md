@@ -33,7 +33,8 @@ except for their import paths, but for the first group (P16a):
   name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
-  two milestones, what the plan checker reads, the client waits) and `boxes.py` (lesson, sent call, daily practice).
+  two milestones, what the plan checker reads (the learner's requests too, which a unit's plan may name), the client
+  waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
   (P19–P22).
 - **The lesson** (P16f): `lesson_rule.py` (declarations only: what a line names and what answers it, a success, the
@@ -45,9 +46,10 @@ except for their import paths, but for the first group (P16a):
   the part with the call's task). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
-  due some days ago, new, failing), `practice.py` (what the
-  daily message practises, by the day plan's row), `views.py` (the summary's sections), `strands.py` (what the chat's
-  say: the words, the checks of forms, the kinds of work, and with a lesson open what of them touches its line or its
+  due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
+  daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
+  they go), `views.py` (the summary's sections and the runs each stands in), `strands.py` (what they
+  say: the words, the checks of forms, the kinds of work, the homework set last, and with a lesson open what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
@@ -80,7 +82,10 @@ except for their import paths, but for the first group (P16a):
     last, with its reasons: `part_reads` names the copy's parts it needs.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
-- Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`. The silence ladder
+- The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when
+  it is over: its docstring is the table), `learning_signal.py` (the kinds and their card files),
+  `learning_signal_finders.py` (the word that keeps failing), `learning_signal_texts.py`. A new kind is a value, a card
+  file and a row of `cards.py`. The silence ladder
   (`learning_silence.py`) was deleted in P9: the kernel's ladder replaced it (`src/domain/coaching/ladder.py`).
 - The voice tutor's pure side: `tutor_binding.py`, `tutor_call_block.py`, `tutor_call_review_texts.py`,
   `tutor_lesson_opening.py`, `voice_learnt_phrases.py`, `voice_lesson_note.py`, `lesson_call.py`.
@@ -273,8 +278,11 @@ store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`
 know about a moment of a course, in three lists (`List: learner | answer | tutor`), chosen by the ranker on the learner's
 message and shown to the tutor for that run only. They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
-[project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The one other card of the type is the
-leech's (`word-leech_by_code-signal_for_learning.md`), raised by a fact code counts.
+[project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The type's other cards are
+those whose moment code counts (`*_by_code-signal_for_learning.md`, `cards.py`): `word-keeps-failing` in a chat and the
+daily message, and in the daily message alone `daily-words-in-a-new-dress`, `nothing-due-today` and `lesson-offer`. A word
+keeps failing while it fails now (`learning_signal_finders.failing_now`: a miss among its last two answers); those missed
+last take the three places, and stand first in the chat's line.
 
 ## Invariants and traps
 

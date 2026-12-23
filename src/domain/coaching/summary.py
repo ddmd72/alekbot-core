@@ -16,15 +16,20 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 - **call review**: the status and today's sittings, the plan of the day's sitting and how its parts stand (that run says
   it anew, as a chat's does: `sitting_state.py`), the type's sections, and the client's open wishes, which the review
   of a call is held against;
-- **reminder** (and any other run without the owner): the status and the next line's `what` (no ids);
-- **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): no agenda; the status, the next line's `what` and
-  the engagement. The day plan's row and lines reach the run as its event (`day_message.day_event`), which the day task
-  computed before it started the run, so the summary does not plan the day a second time.
+- **reminder** (and any other run without the owner): the status, the next line's `what` (no ids) and the client's open
+  wishes on how to be coached, since that run speaks to them;
+- **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): how the programme goes, as a chat reads it but for what
+  serves a reply or a plan (`strands.py`), and today with the status and whether it is an agreed day; a small message
+  (the way back, a pause, a client gone quiet) has the dates ahead, their wishes and today alone. No anchor
+  lines, progress, ids or policies: that run records nothing. The day plan's row and lines reach the run as its event
+  (`day_message.day_event`), which the day task computed before it started the run, so the summary does not plan the day
+  a second time; what a type's section needs of them it finds in `Facts.day_message`.
 The agenda joins the chat row with its due kinds (P19).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
 text a reader could take for an instruction; the chat's next line, or the open sitting's, is quoted whole, never capped
-(the reminder's `what` keeps the cap).
+(the reminder's `what` keeps the cap). A wish on how to be coached is shown whole or left out with the cut line, an open
+request whole or by its id alone.
 `client/now.md` renders the same sections uncut (`uncut`).
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
@@ -36,7 +41,6 @@ whole, and `Summary.cut` names it for the run line. So the bound holds whatever 
 lines alone pass it (a line at hand or the held sittings' anchors that large).
 
 Public interface:
-    RunKind                                        chat · call_review · reminder · day_message
     SummaryInput(...)                              what the summary is computed from
     AnchorShown(name, skill, shown)                one anchor line placed (for the run line)
     Summary(text, anchors, cut)
@@ -46,7 +50,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields as dataclass_fields
 from datetime import date, timedelta
-from enum import Enum
 from typing import Any, Iterable, List, Mapping, Optional, Tuple
 
 from . import strands, summary_texts as texts
@@ -55,11 +58,12 @@ from .check_run import overdue
 from .descriptor import TypeDescriptor
 from .extension.views import SummarySection
 from .facts import Facts
-from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, ENGAGEMENT, GOALS, PLAN, PLAN_CHECK, PLATEAU,
+from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, PLAN, PLAN_CHECK, PLATEAU,
                     PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
 from .plan_check import CheckState
 from .records import EvidenceRecord, SittingRecord
+from .run_kind import RunKind
 from .sitting_day import SITTINGS_PART, agreed_on
 from .status import programme_status, status_span
 from .step_at_work import ProgressState, progress, step_exit, steps_at_work
@@ -74,13 +78,6 @@ RERUN_MAX = 400
 # The steps that write by the direction and the ids in force.
 PLANNING = frozenset({GOALS, PLAN, PLAN_CHECK, UNIT_PLAN, UNIT_END, PLATEAU, REVIEW})
 CHARACTERS, BYTES = "characters", "bytes"
-
-
-class RunKind(str, Enum):
-    CHAT = "chat"
-    CALL_REVIEW = "call_review"
-    REMINDER = "reminder"
-    DAY_MESSAGE = "day_message"
 
 
 @dataclass(frozen=True)
@@ -262,8 +259,8 @@ def _today(inp: SummaryInput, agreed: str = "") -> str:
 
 
 def _agreed(facts: Facts) -> str:
-    """Whether today is an agreed day; nothing of it while no weekdays are agreed."""
-    if facts.value(AVAILABILITY, SITTINGS_PART) is None:
+    """Whether today is an agreed day; nothing of it while no weekdays are agreed, or in a pause or after an end."""
+    if facts.value(AVAILABILITY, SITTINGS_PART) is None or status_span(facts.spans, facts.day) is not None:
         return ""
     return texts.AGREED_DAY if agreed_on(facts, facts.day) else texts.NO_AGREED_DAY
 
@@ -276,6 +273,7 @@ class _Block:
     id: str = ""
     budget: int = 0
     unit: str = CHARACTERS
+    row: Optional[strands.Strand] = None                # the strand whose one line is cut at its pieces
 
     @property
     def size(self) -> int:
@@ -288,8 +286,9 @@ def _note(block: _Block, limit: int) -> str:
 
 def _cut(block: _Block, limit: int) -> List[str]:
     """`block` cut to `limit` characters (bytes for a type section), its newline included: the lines that fit, then
-    the one cut line; a type section's text, or a first line longer than the limit, is cut inside the line. The cut
-    line alone when nothing else fits (`_fit` reserves room for it)."""
+    the one cut line; a type section's text, or a first line longer than the limit, is cut inside the line; a line
+    made of pieces keeps those that fit, each whole. The cut line alone when nothing else fits (`_fit` reserves room for
+    it)."""
     note = _note(block, limit)
     left = limit - len(note.encode("utf-8")) - 2
     weights = [len(line.encode("utf-8")) if block.unit == BYTES else len(line) for line in block.lines]
@@ -298,7 +297,14 @@ def _cut(block: _Block, limit: int) -> List[str]:
         left -= weights[n] + 1
         n += 1
     kept = list(block.lines[:n])
-    if block.unit == BYTES or not kept:
+    if block.row is not None:
+        opening, joiner = block.row.opening, block.row.joiner
+        whole: List[str] = []
+        for part in block.row.pieces:
+            if len(opening + joiner.join([*whole, part])) + 1 <= left:
+                whole.append(part)
+        kept = [opening + joiner.join(whole)] if whole else []
+    elif block.unit == BYTES or not kept:
         piece = block.lines[n].encode("utf-8")[:max(left, 0)].decode("utf-8", "ignore").rstrip()
         if piece:
             kept.append(piece)
@@ -315,21 +321,24 @@ def _type_blocks(inp: SummaryInput, kind: RunKind, sections: Optional[Iterable[S
 
 
 def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
-    return [_Block(s.lines, s.id, s.budget) for s in shown]
+    return [_Block(s.lines, s.id, s.budget, row=s if s.pieces else None) for s in shown]
 
 
-def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool) -> List[_Block]:
+def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool, kind: RunKind = RunKind.CHAT) -> List[_Block]:
     """How the programme goes (`strands.py`): whole with no sitting open, else what touches the open one. A type's
     section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is."""
+    chat = kind is RunKind.CHAT
     facts, d, next_line = inp.facts, inp.descriptor, inp.next_line[0] if inp.next_line is not None else None
     if inp.open_sittings:
-        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone)),
-                *_type_blocks(inp, RunKind.CHAT, (s for s in d.views.sections if s.inside)),
+        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone, chat)),
+                *_type_blocks(inp, kind, (s for s in d.views.sections if s.inside)),
                 *_blocks(strands.how(facts, uncut))]
-    return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut)),
-            *_blocks(strands.points(d, facts, next_line, uncut)), *_blocks(strands.last_sittings(d, facts, uncut)),
-            *_type_blocks(inp, RunKind.CHAT, (s for s in d.views.sections if s.outside)),
-            *_blocks(strands.life(facts, uncut)), *_blocks(strands.how(facts, uncut))]
+    return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut, chat)),
+            *_blocks(strands.points(d, facts, next_line, uncut)),
+            *_blocks(strands.last_sittings(d, facts, uncut, ids=chat)),
+            *_type_blocks(inp, kind, (s for s in d.views.sections if s.outside)),
+            *_blocks(strands.life(facts, uncut)), *_blocks(strands.how(facts, uncut)),
+            *(_blocks(strands.asked_for(facts, uncut)) if chat else ())]
 
 
 def _weight(block: _Block) -> int:
@@ -366,25 +375,25 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     """The summary of one run (module docstring); `uncut` is `client/now.md`'s form (no anchor lines, nothing cut)."""
     facts = inp.facts
     if kind is RunKind.REMINDER:
-        reminder = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
+        head = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
         what = inp.next_line[1].get("what") if inp.next_line else None
         if what:
-            reminder.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
-        return Summary("\n".join(reminder))
+            head.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
+        lines, cut = _fit([_Block(tuple(head)), *_blocks(strands.wishes(facts, uncut))], uncut)
+        return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.CALL_REVIEW:
         lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))),
                            *_blocks(strands.reviewed(inp.descriptor, facts, uncut, inp.zone)), *_type_blocks(inp, kind),
                            *_blocks(strands.wishes(facts, uncut))], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.DAY_MESSAGE:
-        day = [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status=_status(inp))]
-        what = inp.next_line[1].get("what") if inp.next_line else None
-        if what:
-            day.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")
-        engagement = facts.value(ENGAGEMENT)
-        if engagement is not None:
-            day.append(f"{ENGAGEMENT}: {value_words(engagement, inp.descriptor, uncut)}")
-        lines, cut = _fit([_Block(tuple(day)), *_type_blocks(inp, kind)], uncut)
+        today = _Block((_today(inp, _agreed(facts)),))
+        if facts.day_message is not None and facts.day_message.small:
+            shown = [*_blocks(strands.life(facts, uncut, ahead_only=True)), *_blocks(strands.wishes(facts, uncut))]
+            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *shown, today], uncut)
+            return Summary("\n".join(lines), (), tuple(cut))
+        left = [texts.NO_NEXT_LINE] if inp.unit_in_progress and inp.next_line is None else []
+        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, *left)), *_strand_blocks(inp, (), uncut, kind), today], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     bound = _one(facts, BOUND_FOR)
     span = status_span(facts.spans, facts.day)          # while one covers the day, no step is at work: they wait

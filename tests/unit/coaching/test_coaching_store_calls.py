@@ -29,7 +29,7 @@ def test_apply_reads_only_what_the_commit_named_and_allocates_per_attempt():
 @pytest.mark.parametrize("expected, state, allowed", [
     (ClaimState.CLAIMED, ClaimState.STARTED, True), (ClaimState.CLAIMED, ClaimState.RELEASED, True),
     (ClaimState.STARTED, ClaimState.SENT, True), (ClaimState.STARTED, ClaimState.CLAIMED, True),
-    (ClaimState.STARTED, ClaimState.RELEASED, False), (ClaimState.SENT, ClaimState.CLAIMED, False),
+    (ClaimState.STARTED, ClaimState.RELEASED, True), (ClaimState.SENT, ClaimState.CLAIMED, False),
     (ClaimState.RELEASED, ClaimState.CLAIMED, False), (ClaimState.CLAIMED, ClaimState.SENT, False),
 ])
 def test_the_day_claim_moves_forward_only(expected, state, allowed):

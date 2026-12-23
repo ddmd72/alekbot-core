@@ -48,7 +48,7 @@ from . import summary_texts as texts
 from .descriptor import TypeDescriptor
 from .extension.vocabulary import Attribute, Layer
 from .kernel_vocabulary import KERNEL_VOCABULARY, OPEN_POINTS_PAGE
-from .names import ENGAGEMENT, PATTERNS
+from .names import ENGAGEMENT, PATTERNS, EntryStatus
 from .names import UNCHECKED, UNDER_CHECK
 from .open_points import Points, point_words, unit_words
 from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
@@ -188,8 +188,9 @@ def for_client_page(values: Mapping[str, Tuple[ValueRecord, ...]], descriptor: T
             plain = ValueRecord(envelope=value.envelope, attribute=value.attribute, fields=value.fields,
                                 key=value.key)
             words = value_words(plain, descriptor, True)
+            over = " · ended" if value.status == EntryStatus.ENDED.value else ""
             body.extend(_wrapped(f"{value.envelope.id} {value.envelope.kind}",
-                                 _plain(f"{name}{':' + value.key if value.key else ''} · {words}")))
+                                 _plain(f"{name}{':' + value.key if value.key else ''} · {words}{over}")))
     return _page("for-client.md", body)
 
 

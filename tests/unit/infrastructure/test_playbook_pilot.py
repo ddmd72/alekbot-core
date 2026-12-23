@@ -1605,7 +1605,7 @@ from src.domain.coaching_types.learning.learning_signal import CodeSignal, Signa
 from src.domain.moment_pointer import FACTS_PREAMBLE, RUN_START_ORDER, TUTOR_HINTS_ORDER  # noqa: E402
 from src.domain.coaching_types.learning.word_leech import LeechReason  # noqa: E402
 
-_LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
+_LEECH = "playbook/moments/word-keeps-failing_by_code-signal_for_learning.md"
 _VOKABELN = Contour(("Vokabeln",), ContourType.LEARNING, "learning-words")
 
 
@@ -1636,7 +1636,7 @@ class TestCodeSignalsRanked:
         pilot = _result_pilot(start, result)
         signal = _leech_signal()
         trace = await _begin_learning(pilot, [signal])
-        assert trace.signals == ["word-leech"] and trace.code_signals == (signal,) and trace.event_pointers == []
+        assert trace.signals == ["word-keeps-failing"] and trace.code_signals == (signal,) and trace.event_pointers == []
         await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["signals"] for c in start.calls + result.calls] == [(signal,), (signal,)]

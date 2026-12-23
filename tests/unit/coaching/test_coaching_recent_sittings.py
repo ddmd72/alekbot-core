@@ -234,4 +234,4 @@ async def test_a_chats_longer_read_over_three_years_adds_the_units_sittings_and_
     await _unit(kit, on=today - timedelta(days=40), revised=today)
     base, chat = await cost(), await cost(state=True)
     unit = stored("coaching_sittings", "performed_on", 40) - stored("coaching_sittings", "performed_on", RECENT_DAYS)
-    assert chat - base == unit + two_weeks, (base, chat)
+    assert chat - base == unit + two_weeks + 1, (base, chat)        # the day claims of two weeks: none, one read

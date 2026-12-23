@@ -36,8 +36,8 @@ unless a date cannot wait.
 - **Life**: situations and events that have passed. Ask how it went if you do not know, and write the `outcome`:
   something managed in the real world outweighs any check. A goal takes the `outcome` `reached`, `past` when its day
   has gone by without it, `dropped` only when they say so. What is new and dated goes first.
-- **What they asked for** (`requests`, `how_coached`, `direction`): done, answered, or still open. `status` ended
-  closes a wish that is met. A wish no one answered costs more trust than a refusal.
+- **What they asked for** (`requests`, `how_coached`, `direction`): done, answered, or still open. `status` ended,
+  set on its id, closes the one that is met and leaves the others. A wish no one answered costs more trust than a refusal.
 - **How they are in it** (`engagement`, its last weeks): when it sinks, look first at size, usefulness and choice of
   theme, before the method.
 - **How units are led** (`setting`): one step towards tasks when they keep bringing situations of their own; one step

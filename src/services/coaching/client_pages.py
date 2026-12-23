@@ -44,7 +44,8 @@ from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, fo
                                       record_lines, sittings_page, unit_attempts)
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark
-from ...domain.coaching.summary import RunKind, render_summary
+from ...domain.coaching.run_kind import RunKind
+from ...domain.coaching.summary import render_summary
 from ...domain.exceptions import WorkspaceRefused
 from ...domain.run_project import current_run_zone
 from ...domain.workspace import VIEW_MAX_BYTES

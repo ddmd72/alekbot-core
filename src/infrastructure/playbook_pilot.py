@@ -14,8 +14,8 @@ A turn under the pilot:
    (`ChainRankingService`: the `CODE SIGNALS` section and one chain per pending kind's card in the ordinary table), and
    a signal card reaches the run only when ranked over the cutoff, carrying its kind's facts under it (`place`,
    `result_guidance`). State lines handed in as `learning_state` ride the trace to every ranker call the same way
-   (`LEARNING STATE`). Since the Learning PoC's run-start read was deleted (COACHING_PLATFORM_RFC §6.3 P5b1) no
-   caller hands either in; the kernel's run-start hook does (§5.7 hook 1).
+   (`LEARNING STATE`). Both come from the coaching kernel's run-start hook (COACHING_PLATFORM_RFC §5.7 hook 1). The run
+   of a programme's daily message is ranked once, on the event it was started with: its tool results are not.
 2. `select` (the owner's turn only) runs ONE selector call over the groups, `common/` and the project's type folder,
    on the owner's message, the bot's last reply and the generation's earlier turns (`history_reader`); the chosen entries ride the keyed turn note.
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
@@ -43,6 +43,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from ..domain.chain_ranking_texts import ContourState
 from ..domain.chain_selection import ChainSelection, chain_identity
 from ..domain.exceptions import PlaybookError
+from ..domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from ..domain.code_signal import CodeSignal, SignalCards
 from ..domain.llm import ToolCall
 from ..domain.playbook import (
@@ -540,10 +541,11 @@ class PlaybookPilot:
     async def _rank_result(self, trace: PlaybookTrace, tool_call: ToolCall, tool_result: ToolResult,
                            account_id: Optional[str]) -> List[Tuple[Chain, str]]:
         """The chains ranked on one tool result that is a decision input, the ones the run pointed already left out;
-        empty when the result is no input, there is no result ranker, or the ranking failed (recorded)."""
+        empty when the result is no input, there is no result ranker, the run is a daily message's (module docstring), or the
+        ranking failed (recorded)."""
         ranker = self._result_ranker
         contours = self._contours(trace)
-        if ranker is None or not contours:
+        if ranker is None or not contours or trace.run_origin == COACHING_DAY_RUN_ORIGIN:
             return []
         piece = tool_result_piece(tool_call, tool_result, self._result_natures)
         if piece is None:

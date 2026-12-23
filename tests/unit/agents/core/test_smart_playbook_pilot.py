@@ -834,6 +834,37 @@ class TestRunStartReachesThePilot:
         assert [(s.kind, s.subject) for s in kwargs["signals"]] == [("stub", "R1")]
         assert kwargs["return_gap_days"] == 3 and trace.signals == ["stub"]
 
+    async def test_a_coaching_day_run_ranks_its_event_once_and_carries_the_card_into_its_one_message(self, monkeypatch):
+        from src.domain.code_signal import CodeSignal
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+        from src.domain.turn_event import TurnEvent
+        from src.services.coaching.day_task import DAY_FRAME, ORIGIN_DETAIL
+        from src.services.user_notification_service import NotificationKind
+        from tests.unit.agents.core import project_prefix_world
+        monkeypatch.setitem(project_prefix_world._NOTIFY, "day_message", dict(
+            system_alert=DAY_FRAME, kind=NotificationKind.REMINDER, origin_detail=ORIGIN_DETAIL, framing_suffix="",
+            suppress_transient_retry=True, project_slug=SLUG,
+            turn_event=TurnEvent("toy header", ("row: practice", "toy practice"))))
+        start, result = _SpyRanker(SHED_CHAINS[:1]), _SpyRanker(SHED_CHAINS[1:2])
+        world = await _RankedResultWorld(start, result).create()
+        smart, signal = world.process.smart, CodeSignal("stub", "A pending fact about the roof.")
+
+        async def run_start(project, run):
+            return RunStart(cards=(signal,))
+
+        def with_hooks(llm):
+            agent = smart(llm)
+            agent._project_run_hooks = ProjectRunHooks(run_start=run_start)
+            return agent
+        world.process.smart = with_hooks
+        world.scripts.append([tools(("delegate_to_specialist", {"intent": "search_web", "query": "felt price"})), DELIVER])
+        request = await world.run("day_message", world.process)
+        (call,) = start.calls
+        assert [(p.shape, p.text) for p in call["pieces"]] == [(InputShape.DAY_TASK, "row: practice\ntoy practice")]
+        assert tuple(call["signals"]) == (signal,) and result.calls == []
+        assert _carried(request).count("## Behaviour hints for the day's message") == 1
+        assert SHED_CHAINS[0].moment.path in _carried(request)
+
     async def test_the_no_op_hook_hands_no_card_and_no_gap(self):
         kwargs, trace = await self._begin_kwargs()
         assert tuple(kwargs["signals"]) == () and kwargs["return_gap_days"] is None and trace.signals == []

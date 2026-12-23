@@ -77,8 +77,11 @@ SHIPPED_MOMENTS = (
     "topic-news_for_area-topic",
     "unfamiliar-field",
     "watch-missed_by_owner-message_for_area-topic",
-    # the learning type's own card, raised by the learning clock's code signal
-    "word-leech_by_code-signal_for_learning",
+    # the learning type's cards whose moment code counts
+    "daily-words-in-a-new-dress_by_code-signal_for_learning",
+    "lesson-offer_by_code-signal_for_learning",
+    "nothing-due-today_by_code-signal_for_learning",
+    "word-keeps-failing_by_code-signal_for_learning",
 )
 # Learning's cards on the learner's message (each named `<moment>_by_owner-message_for_learning`), by the list each names.
 LISTED_MOMENTS = {

@@ -8,7 +8,7 @@ is read further back and by words: a line's id belongs to one version of the pla
 |---|---|
 | `sittings` | the sittings from `since` to today, the open ones too, oldest first |
 | `since` | the first day read: that of the unit's first plan, at most the facts' look-back and at least `RECENT_DAYS` back |
-| `missed` | the agreed days of the last `RECENT_DAYS` with no sitting |
+| `missed` | the agreed days of the last `RECENT_DAYS` on which the message offered the sitting and none was held (`sitting_day.py`) |
 | `unit`, `attempt` | the unit in progress and its attempt; "" and 0 when none is |
 | `plan`, `versions` | its plan in force, and every version of it, oldest first; with no unit in progress, those of the unit concluded last |
 | `line` | the line at hand: the open sitting's, else the next one; None when none is left |

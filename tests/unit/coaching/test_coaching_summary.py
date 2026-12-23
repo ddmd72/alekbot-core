@@ -301,7 +301,8 @@ async def test_a_large_programme_stays_under_6000_its_lists_cut_and_now_md_whole
     assert sittings[-1].envelope.id in here and texts.COMING_UP not in summary.text
     assert summary.text.split("\n")[0].startswith("open sitting of")          # anchor lines are never cut
     assert sum(1 for line in summary.text.split("\n") if line.startswith(("step at work", "open sitting of"))) == 30
-    assert "toy wish 59" in render_summary(inp, RunKind.CHAT, uncut=True).text and "toy wish 59" not in summary.text
+    assert "toy wish 00" in render_summary(inp, RunKind.CHAT, uncut=True).text and "toy wish 00" not in summary.text
+    assert "toy wish 59" in summary.text                                      # the newest stands, the oldest goes
     outside = replace(inp, open_sittings=())                    # the dates ahead stand while no sitting is open
     summary = render_summary(outside, RunKind.CHAT)
     assert len(summary.text) < 6000
@@ -310,7 +311,7 @@ async def test_a_large_programme_stays_under_6000_its_lists_cut_and_now_md_whole
         assert f"section `{section}` was cut" in summary.text
     whole = render_summary(outside, RunKind.CHAT, uncut=True).text
     assert "toy wish 59" in whole and "toy goal 59" in whole
-    assert "toy wish 59" not in summary.text and "toy goal 59" not in summary.text
+    assert "toy wish 00" not in summary.text and "toy goal 59" not in summary.text
 
 
 async def test_the_next_line_is_quoted_whole_and_other_values_keep_the_cap(world):
@@ -536,11 +537,12 @@ async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(
         assert empty not in summary.cut and f"section `{empty}`" not in summary.text
 
 
-async def test_a_day_messages_rows_are_the_status_the_next_line_and_the_types_sections(world):
+async def test_a_day_message_with_no_unit_in_progress_is_its_header_and_today_with_the_status(world):
     await _bound_to_intake(world)
     summary = render_summary(await _input(world), RunKind.DAY_MESSAGE)
     lines = summary.text.split("\n")
-    assert lines[:2] == [texts.SUMMARY_HEADER, texts.STATUS_LINE.format(status="active")]
+    assert lines[0] == texts.SUMMARY_HEADER and len(lines) == 2
+    assert lines[1].startswith("today: ") and " · status active · " in lines[1]
     assert summary.anchors == () and texts.progress_header("intake", True) not in summary.text
     assert not any(line.startswith(texts.NEXT_LINE) for line in lines)      # no unit in progress
 
@@ -594,4 +596,4 @@ async def test_a_day_message_carries_the_next_line_cut_and_the_engagement(world)
     summary = render_summary(await _input(world, next_line=("u1:l1", {"what": "toy stand"})), RunKind.DAY_MESSAGE)
     lines = summary.text.split("\n")
     assert any(line.startswith(texts.NEXT_LINE) and "toy stand" in line for line in lines)
-    assert any(line.startswith("engagement: ") and "toy keen" in line for line in lines)
+    assert any(line.startswith("HOW") and 'engagement "toy keen"' in line for line in lines)

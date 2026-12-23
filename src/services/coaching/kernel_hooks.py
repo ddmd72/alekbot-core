@@ -1,7 +1,7 @@
 """The kernel's part of hooks 1 and 2 (COACHING_PLATFORM_RFC §5.3.4, §5.3.7, §5.4.7, §5.7): the `coaching` tool
 declared for a project whose type is a registered coaching type, its handler bound to the run, the turn summary and
-the run line, the inbound contact and the status mirror. The cards and the return gap join with the agenda and the
-return (P19, P21).
+the run line, the inbound contact, the status mirror and the cards whose moment code counts. The return gap joins with
+the return (P21).
 
 - **Hook 2** (`project_tools`): the tool's declaration for the project's type, from the descriptor alone (built once
   per type at construction), so every run of a generation declares the same tools; nothing for any other project.
@@ -26,6 +26,12 @@ return (P19, P21).
   reminder's. Its anchor lines read the skill names the host saw in this
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
+- **The cards** (`domain/coaching/cards.py`): the card kinds the type declares for this kind of run are evaluated on the
+  facts just read, and what they found goes to the host as code signals (`RunStart.cards`), which ranks and places them
+  with every other card of the turn. They cost no read. Each is evaluated apart and for `CARD_SECONDS` at most: one that
+  fails or is late is logged and left out, and the run goes on without it. A run whose record was not read has none.
+- **The day's message** (`domain/coaching/day_message.py`): the day run's event says which row the day has and which day
+  lines; they are read back from it into `Facts.day_message`, for the type's sections and cards. The day is planned once.
 - **What the frozen project block is behind on** (`domain/coaching/prompt_block.py`) ends the summary's own text, from
   the same read, in every run kind: the host asks for the summary beside its block (`RunStart.summary_for`) once it
   knows which block the run sends.
@@ -47,7 +53,8 @@ return (P19, P21).
   cannot show, and the tool's calls, records written, refused, flagged and corrected, its references by name that
   resolved to no record (unresolved), and what came of the state (`state`: an outcome of `StateOutcome`, `no_reply` or
   `not_asked`; "" for a type without the key), so that misses are counted against the replies that owed one. No personal
-  data: the user by its first eight characters, no slug, no text. The agenda's kinds, the day plan's row and the gate decisions join it
+  data: the user by its first eight characters, no slug, no text. Of the cards it names the kinds found (`cards`) and
+  those that failed or were late (`cards_failed`). The agenda's kinds, the day plan's row and the gate decisions join it
   with their PRs (P19, P13).
 - **The attempt** a run serves is counted here: every run start of one turn id counts one more (Smart re-runs a whole
   turn on another provider with the same context, so the same id). The count is in-process, bounded to the latest
@@ -72,19 +79,25 @@ from ...domain.answer_field import AnswerField, AnswerOutcome
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.bound_programme import BoundProgramme
+from ...domain.coaching.cards import kinds_of, signals_of
+from ...domain.coaching.day_message import day_message_of
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
+from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import COMMON_TEXT, Modality
 from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
+from ...domain.coaching.run_kind import RunKind
 from ...domain.coaching.sitting_state import SITTING_STATE, StateOutcome, StateStep, state_field
-from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
+from ...domain.coaching.summary import Summary, SummaryInput, render_summary
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.coaching_hooks import (COACHING_DAY_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart,
                                      ToolHandler)
+from ...domain.code_signal import CodeSignal
 from ...domain.external_task_entry import REMINDER_RUN_ORIGIN
 from ...domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, SPOKEN_TURN_KEY, record_day_of, run_file_of
+from ...domain.turn_event import TurnEvent
 from ...domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
@@ -103,6 +116,7 @@ Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
 KeepState = Callable[[CoachingRun, Optional[str], bool], Awaitable[StateStep]]
 CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
 STATE_SECONDS = 2.0             # the longest a reply waits for its state to be kept
+CARD_SECONDS = 1.0              # the longest a run waits for one card kind; it computes over facts already read
 TURNS_COUNTED = 256
 RUN_LINE = "coaching.run"
 STATE_LINE = "coaching.sitting_state"
@@ -207,13 +221,17 @@ class KernelRunHooks:
                          type(e).__name__, e, exc_info=True)
         try:
             inp = await self._read(run.user_id, project.slug, package, day, root.start_on,
-                                   state=kind is RunKind.CHAT)              # the longer read is a chat's alone
+                                   state=kind in (RunKind.CHAT, RunKind.DAY_MESSAGE))       # the two that decide what comes next
         except Exception as e:      # §9: "record not read"; no write is attempted
             logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
             return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
         if self._mirror is not None:
             await self._mirror(run.user_id, project.slug, inp.facts.spans, day)
+        if kind is RunKind.DAY_MESSAGE:
+            event = TurnEvent.from_context(run.context)
+            inp = replace(inp, facts=replace(inp.facts, day_message=day_message_of(event.lines if event else ())))
+        cards, cards_failed = await self._cards(run, package, kind, inp.facts)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone), kind)
         tally = _Tally()
@@ -231,14 +249,29 @@ class KernelRunHooks:
 
         async def finish(end: RunEnd) -> None:
             said = await self._keep_state(coaching, kind, end)
-            self._run_line(run, package, kind, summary, inp.skipped, tally, end, said)
+            self._run_line(run, package, kind, summary, inp.skipped, tally, end, said, cards, cards_failed)
 
         def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
 
-        return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
+        return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write),
                         summary_for=beside)
+
+    async def _cards(self, run: ProjectRun, package: str, kind: RunKind,
+                     facts: Facts) -> Tuple[Tuple[CodeSignal, ...], Tuple[str, ...]]:
+        """The cards whose moment has come, by the order declared, and the kinds that failed or were late (module
+        docstring). In a thread, so that a slow one holds up neither the loop nor the run."""
+        found: List[CodeSignal] = []
+        failed: List[str] = []
+        for card in kinds_of(self._registry.entry(package).descriptor, kind):
+            try:
+                found.extend(await asyncio.wait_for(asyncio.to_thread(signals_of, card, facts), CARD_SECONDS))
+            except Exception as e:      # a card is a hint: the run goes on without it
+                logger.error("[CoachingHooks] %s: card %s not evaluated: %s: %s", run.user_id[:8], card.id,
+                             type(e).__name__, e, exc_info=True)
+                failed.append(card.id)
+        return tuple(found), tuple(failed)
 
     def _unread_step(self, package: str, run: ProjectRun, step: str) -> str:
         """The note on a write by a step whose skill's text is not in this generation (§5.3.7 item 4): neither in the
@@ -294,7 +327,8 @@ class KernelRunHooks:
 
     @staticmethod
     def _run_line(run: ProjectRun, package: str, kind: RunKind, summary: Optional[Summary], skipped: int,
-                  tally: _Tally, end: RunEnd, state: str = "") -> None:
+                  tally: _Tally, end: RunEnd, state: str = "", cards: Tuple[CodeSignal, ...] = (),
+                  cards_failed: Tuple[str, ...] = ()) -> None:
         loaded = set(end.skills_loaded)
         anchors: List[Dict[str, Any]] = [
             {"name": a.name, "skill": a.skill, "shown": a.shown, "loaded": a.skill in loaded}
@@ -307,6 +341,7 @@ class KernelRunHooks:
             "sections_cut": list(summary.cut) if summary is not None else [], "skipped": skipped,
             "calls": tally.calls, "written": tally.written, "refused": tally.refused, "flagged": tally.flagged,
             "corrected": tally.corrected, "unresolved": tally.unresolved, "state": state,
+            "cards": list(dict.fromkeys(card.kind for card in cards)), "cards_failed": list(cards_failed),
         }
         logger.info("[CoachingRun] user=%s package=%s kind=%s read=%s steps=%s anchors=%d unloaded=%d cut=%d "
                     "calls=%d written=%d refused=%d flagged=%d corrected=%d unresolved=%d state=%s", fields["user"], package,

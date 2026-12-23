@@ -77,7 +77,8 @@ async def test_a_client_with_no_inbound_contact_has_no_ladder(world):
 
 @pytest.mark.parametrize("last_contact, lines", [
     (3, PRACTICE),                                                       # two full silent days: full still
-    (4, ("row: practice", "Practice smaller: toy item one, toy item two")),   # three silent days: smaller
+    (4, ("row: practice", "Practice smaller: toy item one, toy item two",      # three silent days: smaller
+         "smaller message: the client has written nothing for some days")),
     (9, ("row: comeback", "Comeback: one balance drill")),               # the comeback, on day 9
     (10, None),                                                          # quiet past it
 ])

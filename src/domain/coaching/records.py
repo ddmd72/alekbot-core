@@ -24,7 +24,7 @@ from datetime import date, datetime
 from typing import Any, Mapping, Optional, Tuple, Union
 
 from .envelope import Envelope
-from .names import Actor, Outcome, SittingStatus
+from .names import FALLBACK, Actor, KernelCloser, Outcome, SittingStatus
 from .sitting_plan import SittingPlan
 from .sitting_state import SittingState
 
@@ -146,6 +146,14 @@ class SittingRecord:
     plan: Optional[SittingPlan] = None
     state: Optional[SittingState] = None
 
+    @property
+    def by_code_alone(self) -> bool:
+        """Whether code opened it because nobody had (a phrase saved at noon) and nobody planned or closed it since: a
+        place to keep what was recorded, which says nothing of whether the client sat down with the coach that day. One
+        closed by the coach or by a closer of the type was held, though nobody opened it."""
+        return (self.origin == FALLBACK and self.plan is None
+                and self.closed_by in (None, *(closer.value for closer in KernelCloser)))
+
 
 @dataclass(frozen=True)
 class PlanFinding:
@@ -189,6 +197,7 @@ class DayClaim:
     state: str
     attempt: int
     task: str = ""
+    invited: bool = False       # the day's message reached the client and offered the sitting
 
 
 @dataclass(frozen=True)

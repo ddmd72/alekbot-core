@@ -194,6 +194,14 @@ def answered_left_behind(days: Sequence[str]) -> str:
 
 COMING_UP: Final[str] = "LIFE → client/about.md"
 WITH_CLIENT: Final[str] = "HOW"
+ASKED_FOR: Final[str] = "ASKED FOR → client/about.md"
+
+
+def on_the_page(ids: Sequence[str]) -> str:
+    """The entries of a line that opens with the page holding them, which do not fit it whole."""
+    return f"{', '.join(ids)}: too long to show here, whole on that page"
+
+
 IDS: Final[str] = "ids in force:"
 POLICIES: Final[str] = (
     "policies in force: the current values of the policies the texts name by id; act by these values, never by a "

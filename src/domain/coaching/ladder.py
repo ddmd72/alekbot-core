@@ -10,8 +10,8 @@ the last span's first active day (`resumes_on` or `ended_on`), so a pause's days
 pause the ladder restarts from the welcome, ladder day 0. With no known contact and no ended span there is no silence
 and no ladder, as in the PoC (the RFC is silent on it). A contact before the programme's first day is not counted.
 
-Timing, the PoC's (`day.ladder` (2, 7)): smaller after two full silent days (on the third day after the last active
-day; after the welcome, which is itself silent, on day 2), the comeback line on day 7 counted from the anchor day,
+Timing (`day.ladder` (3, 7), the owner's decision): smaller after three full silent days (on the fourth day after the
+last active day; after the welcome, which is itself silent, on day 3), the comeback line on day 7 counted from the anchor day,
 quiet past it.
 
 Public interface:
@@ -61,8 +61,7 @@ def ladder_step(quiet: Optional[Silence], ladder: Tuple[int, int]) -> LadderStep
     if quiet is None:
         return LadderStep.FULL
     smaller_after, comeback_on = ladder
-    # Open question for the owner: the RFC says both "smaller after two silent days" and, from the welcome, "smaller on
-    # day 2" (§5.4.5); until he rules, the PoC's timing holds: the anchor's own day is silent only when it is a welcome.
+    # The anchor's own day is silent only when it is a welcome.
     silent_days = quiet.days if quiet.since_welcome else quiet.days - 1
     if quiet.days > comeback_on:
         return LadderStep.QUIET
