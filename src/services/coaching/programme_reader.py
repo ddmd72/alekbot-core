@@ -19,7 +19,7 @@ one sittings query, and beside it the day claims of the last two weeks, which sa
 sitting (`Facts.invited_days`: what a missed day is); that unit's plan versions, which the next line's read brings anyway; and what the type's sections and
 its named things need (`strands.state_reads`), each read with its own bound (`page_reads.py`), the evidence that answers
 the line at hand back to the day the line was begun. For a type that declares open points (`open_points.py`) the same
-queries reach further, and no round trip is added: the plan versions are those of every unit, with the log of `unit` read
+queries reach further, and no round trip is added: the plan versions are those of every unit and the programme's own, with the log of `unit` read
 beside them; the sittings and the evidence that answers a thing go back to the look-back; and the values that hold the days its taught things are checked on are read beside the last ones. `recent_sittings` stays the last two weeks. No other kind of run
 reads any of it. These reads, the type's facts and the check in force run at the same time, and a ledger the type's
 facts were made of comes with them, so such a run waits no longer than another while the type gives its ledgers so. A
@@ -129,7 +129,8 @@ class ProgrammeReader:
                 standing.fields_of(standing.line) if standing.line is not None else None) or {}
             first = [s.performed_on for s in standing.begun[:1]]
             if d.open_points is not None:       # all but the days their checks fall on
-                standing = replace(standing, points=PointsRead(wide, unit.plans, unit.units, every))
+                standing = replace(standing, points=PointsRead(
+                    wide, unit.plans, unit.units, every, programmes=unit.programmes, programme=unit.programme))
                 first.append(wide)
             reads = state_reads(d, (day - min(first)).days if first else 0, open_line, standing.touched)
             ledgers = tuple(r for r in reads if r.source is PageSource.LEDGER)

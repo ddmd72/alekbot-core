@@ -24,7 +24,7 @@ and holds the map back until the check is answered.
 
 `client/about.md` (goals, situations and events with dates, the week), `client/levels.md`, `client/can-dos.md`, and of
 the pack `client/programme-items/` (`client/index.md` has the exact names): the half-levels from where each skill
-stands to the end of the level, `order-<half>` for the order inside each, `sounds`, `phrases`,
+stands until the level ends (a level is two of them, the second named with a plus), `order-<half>` for the order inside each, `sounds`, `phrases`,
 `errors-<layer>-<half>`. At a revision also the plan in force and what the trigger says. If a fact the map turns on is
 missing, name it in the plan's prose and plan the part that does not depend on it; do not invent it.
 
@@ -40,7 +40,10 @@ Take every open point of the level and give it a place, with a role:
   (`excused`). An honest excuse is fine, a silent hole is not: the level cannot be closed over it.
 The can-dos are placed too, each in a unit whose final task needs it. Those of listening are left for later, since a
 call shows its words on the screen: no unit takes one, the prose says so, and they stay open, neither reached nor
-excused. Sounds go with the forms and phrases that carry them. A skill that lags gets more of the units' work, not
+excused. Sounds go with the forms and phrases that carry them.
+The answer to the write says what code counted: the points still ahead with neither a unit nor a label that settles them,
+and the new ones beside each unit's lessons. Act on both, at a revision too: the check sees one half-level ahead of each
+skill, and most revisions are checked by nobody. A skill that lags gets more of the units' work, not
 units of its own.
 
 ## The order

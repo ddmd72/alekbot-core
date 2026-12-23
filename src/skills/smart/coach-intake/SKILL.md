@@ -113,7 +113,7 @@ they want pull apart and only they can say which comes first.
 - `goals`: up to eight, each something they will do in the language (`what`), what success looks like to them
   (`success`), `priority`, and a `date` where life has one. "Improve grammar" is not a goal; find what it is for.
 - `frame`: the full level the course now works towards, the one above their weakest shown skill and never past B2;
-  `learning:level_certified` with that `level` and `not_done`.
+  `learning:level_certified` with that `level` and `status` not_done.
 - `setting`: how units are led. `task_led` or `mixed` only when they brought real situations, `mixed` being about one
   unit in three built round a situation; else `book_led`, themes in the pack's order.
 - Weigh the goals against the week in lessons. If a date cannot be met, plan what can be useful by it and say so in

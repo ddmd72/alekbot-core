@@ -95,9 +95,11 @@ from ..code_signal import signal_value
 from .breaks import PauseSpan, overlap, parse_span, registered_break_kinds
 from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
+from .extension.pack import PackRecords
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
 from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
+from .facts import Facts
 from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY, THING_FIELD
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
@@ -153,7 +155,8 @@ class PreRead:
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
-    (`sittings`); and what letting a point go is judged by (`letting`)."""
+    (`sittings`); what letting a point go is judged by (`letting`); and what the type counts a programme plan over, None when
+    it was not read (`counted`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -170,6 +173,7 @@ class PreRead:
     filed: Tuple[EvidenceRecord, ...] = ()
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
     letting: LetGoRead = LetGoRead()
+    counted: Optional[Tuple[Facts, PackRecords]] = None
 
 
 @dataclass(frozen=True)
@@ -864,6 +868,9 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         "derived_from") and derived_from is None else ""
     unused += texts.IN_FORCE_NOT_FLAG if not isinstance(args.get("in_force") or False, bool) else ""
     version_counter = f"{kind}:{for_}"
+    count = ctx.descriptor.pack.plan_count if kind == PROGRAMME_PLAN else None
+    counted = "" if count is None else texts.PLAN_NOT_COUNTED if ctx.pre.counted is None else texts.plan_counted(
+        count.say(for_, *ctx.pre.counted, outline))
     # What the milestones read (their triggers, §5.3.6 item 2), and what coming into force reads.
     docs = (DocName(kind), DocName(BOUND_FOR), DocName(LAST_REPLAN)) + _check_docs(ctx)
     docs += tuple(n for n in _in_force_docs(kind) if n not in docs)
@@ -911,7 +918,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 tail += done.tail
                 entered = True
         tail += unused + (texts.source_unknown_tail(source, entered) if source else "")
-        tail += texts.outline_dropped(pid, dropped, entered)
+        tail += texts.outline_dropped(pid, dropped, entered) + counted
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))
