@@ -117,10 +117,11 @@ the project has a programme; before that a call, its file and its review are wha
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
 - **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
   the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
-  and the task: the `call` part of the line of today's open lesson, else of the line that comes next, and none in a
-  pause. The block is then `render_course_block`, and three tools stand in place of the one learnt list:
-  `learnt_phrases`, `phrases_under_review` and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is
-  logged; the call runs without a task, and `next_phrases` says that it does not know.
+  and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
+  the day taught; on a day with no lesson, of the line that comes next; and none in a pause. The block is then
+  `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
+  and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
+  `next_phrases` says that it does not know.
 - **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
   ends a hold: `call_word_lists.py`'s docstring is the table.
 - **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under

@@ -7,7 +7,7 @@ given the part a voice partner can use. Drawn once, when the call begins:
 |---|---|---|
 | `language`, `first_language` | the languages the course records, by their English name; the name given for one no pack covers | none is recorded |
 | `how_to_talk` | the learner's open wishes about how they are taught, joined | they have none |
-| `task` | the `call` part of the line of today's open lesson; with none open, of the line that comes next | the line has no such part, no line is left, or the course is paused or stopped: a call in a pause is practice |
+| `task` | the `call` part of the line of today's lesson, open or closed; on a day with no lesson, of the line that comes next | the line has no such part, no line is left, or the course is paused or stopped: a call in a pause is practice |
 | `next_up` | the phrases the coming line names, else what it is about (`word_lists.next_up`) | no line is left |
 | `read` | False when the course could not be read: the call then runs without the rest | |
 
@@ -16,7 +16,7 @@ Public interface:
     CallCourse(language, first_language, how_to_talk, task, next_up, read)
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
-    call_course(facts, active, running, coming, open_now, phrase_records) -> CallCourse
+    call_course(facts, active, today, coming, had_today, phrase_records) -> CallCourse
 """
 from __future__ import annotations
 
@@ -60,10 +60,10 @@ def _task(line: Optional[CourseLine]) -> Optional[CallTask]:
     return CallTask(text, line[0]) if line is not None and text else None
 
 
-def call_course(facts: Facts, active: bool, running: Optional[CourseLine], coming: Optional[CourseLine],
-                open_now: bool, phrase_records: Iterable[Mapping[str, Any]] = ()) -> CallCourse:
-    """The course as a call takes it. `running`: the line of today's open lesson (None for one that runs no plan's
-    line, `open_now` then says that a lesson is open); `coming`: the line that comes next; `phrase_records`: the
+def call_course(facts: Facts, active: bool, today: Optional[CourseLine], coming: Optional[CourseLine],
+                had_today: bool, phrase_records: Iterable[Mapping[str, Any]] = ()) -> CallCourse:
+    """The course as a call takes it. `today`: the line of today's lesson (None for one that runs no plan's
+    line, `had_today` then says that there was a lesson); `coming`: the line that comes next; `phrase_records`: the
     phrases of the course's own copy of its pack."""
     wishes = [" ".join(str(w.fields.get("value") or "").split()) for w in facts.values.get(_WISHES, ())
               if w.status != EntryStatus.ENDED.value]
@@ -71,5 +71,5 @@ def call_course(facts: Facts, active: bool, running: Optional[CourseLine], comin
     return CallCourse(
         language=_language(facts, LANGUAGE), first_language=_language(facts, FIRST_LANGUAGE),
         how_to_talk="; ".join(w for w in wishes if w),
-        task=_task(running if open_now else coming) if active else None,
+        task=_task(today if had_today else coming) if active else None,
         next_up=next_up(tuple(fields.get("items") or ()), str(fields.get("what") or ""), phrase_records))
