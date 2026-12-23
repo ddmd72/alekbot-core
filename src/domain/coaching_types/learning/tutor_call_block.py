@@ -37,8 +37,9 @@ Public interface:
 import json
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, Final, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, Final, List, Mapping, Optional, Sequence, Tuple
 
+from ...code_signal import cut_at_word
 from ...project_registry import read_registry
 from ...project_template import LedgerFile
 from .call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure
@@ -146,6 +147,11 @@ def _value(text: str, cap: int = _VALUE_MAX) -> str:
     return json.dumps(" ".join(str(text).split())[:cap], ensure_ascii=False)
 
 
+def _whole(text: str, cap: int = _VALUE_MAX) -> str:
+    """`_value` with no word cut in two, as a course's block has it."""
+    return _value(cut_at_word(text, cap), cap)
+
+
 def _id_number(record_id: str) -> int:
     digits = "".join(c for c in record_id if c.isdigit())
     return int(digits) if digits else 0
@@ -229,16 +235,16 @@ def lesson_lists(words: LedgerFile, words_text: str, today: date, blocks: Option
 
 
 def _list_lines(words: Sequence[MustSayWord], practise: Sequence[MustSayWord], new: Sequence[MustSayWord],
-                topics: Sequence[str]) -> List[str]:
+                topics: Sequence[str], value: Callable[[str], str] = _value) -> List[str]:
     lines = ["    must_say_today: ["]
-    lines += [f"        {{id: {_value(w.record_id)}, word: {_value(w.word)}, meaning: {_value(w.meaning)}}}"
+    lines += [f"        {{id: {value(w.record_id)}, word: {value(w.word)}, meaning: {value(w.meaning)}}}"
               for w in words]
     lines += ["    ]", "    new_phrases: ["]
-    lines += [f"        {{word: {_value(w.word)}, meaning: {_value(w.meaning)}}}" for w in new]
+    lines += [f"        {{word: {value(w.word)}, meaning: {value(w.meaning)}}}" for w in new]
     lines += ["    ]", "    practise_today: ["]
-    lines += [f"        {{word: {_value(w.word)}, meaning: {_value(w.meaning)}}}" for w in practise]
+    lines += [f"        {{word: {value(w.word)}, meaning: {value(w.meaning)}}}" for w in practise]
     lines += ["    ]", "    topics: ["]
-    lines += [f"        {_value(name)}" for name in topics]
+    lines += [f"        {value(name)}" for name in topics]
     return lines + ["    ]", "}"]
 
 
@@ -259,11 +265,11 @@ def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonList
     measures; the block says so, and why no help is given in it, only for a call that is one."""
     opening = HEARD_ALONE if measure else ""
     lines = [COURSE_MEASURE_FRAMING if measure else COURSE_BLOCK_FRAMING, f"{TUTOR_BLOCK_NAME} {{",
-             f"    language: {_value(profile.get('language', ''))}",
-             f"    first_language: {_value(profile.get('first_language', ''))}",
-             f"    minutes_per_day: {_value(profile.get('minutes_per_day', ''))}",
-             f"    how_to_talk: {_value(profile.get('how_to_talk', ''), COURSE_WISHES_MAX)}",
-             f"    mode: {_value(mode)}",
-             f"    task: {_value(opening + task, len(opening) + _TASK_MAX)}",
-             *([f"    measure: {_value(measure.value)}"] if measure else [])]
-    return "\n".join(lines + _list_lines(lists.must_say, lists.practise, lists.new, lists.topics))
+             f"    language: {_whole(profile.get('language', ''))}",
+             f"    first_language: {_whole(profile.get('first_language', ''))}",
+             f"    minutes_per_day: {_whole(profile.get('minutes_per_day', ''))}",
+             f"    how_to_talk: {_whole(profile.get('how_to_talk', ''), COURSE_WISHES_MAX)}",
+             f"    mode: {_whole(mode)}",
+             f"    task: {_whole(opening + task, len(opening) + _TASK_MAX)}",
+             *([f"    measure: {_whole(measure.value)}"] if measure else [])]
+    return "\n".join(lines + _list_lines(lists.must_say, lists.practise, lists.new, lists.topics, _whole))

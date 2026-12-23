@@ -30,6 +30,7 @@ from datetime import date
 from typing import Any, Dict, Final, List, Optional, Sequence, Tuple
 
 from ...call_local_tool import DAYS_BACK, FOLDED, ListFilter, ListItem, ServeList, fold
+from ...code_signal import cut_at_word
 from ...project_registry import read_registry
 from ...project_template import LedgerFile
 from .call_course import CallCourse
@@ -131,7 +132,7 @@ def course_must_say(words: LedgerFile, words_text: str, today: date) -> Tuple[Mu
 
 
 def _text(text: str) -> str:
-    return " ".join(str(text).split())[:_VALUE_MAX].rstrip()
+    return cut_at_word(text, _VALUE_MAX)
 
 
 def _weakness(phrase: Phrase) -> Tuple[bool, int, int, int]:

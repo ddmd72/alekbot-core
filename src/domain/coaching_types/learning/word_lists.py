@@ -8,7 +8,12 @@ things, which never read as one pool:
 |---|---|
 | learnt | the phrases that hold: recalled on two later days after their lesson, no recheck pending (`topic_map.is_held`) |
 | under review | every other phrase still kept, a parked one included: taught, not yet holding. Said only when asked for |
-| next | the phrases the next lesson line brings, taken from the pack's phrase items the line names; when it names none, what the line is about in plain words |
+| next | the phrases the next lesson line brings, taken from the pack's phrase items the line names; when they give none, what the line is about in plain words |
+
+**A pack's phrase item is mostly a description**, in the course's own working language, of what is done with words
+("asking the way"), and the phrases that do it stand in it in double quotes. Only these can be said, so only they are
+"next"; the description never is, nor is an item's text with nothing in quotes, since nothing tells a phrase from a
+description there.
 
 A dropped word is in no list. A phrase that held and then failed is under review again: the list says how it stands
 now, not that it once held.
@@ -58,6 +63,7 @@ Public interface:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -73,6 +79,7 @@ SMALLER_ROUND: Final[int] = 15
 PAUSE_ROUND: Final[int] = 5
 DIRECTION_DAYS: Final[int] = 4      # far enough back to show a direction, near enough that the course was the same
 NEW_DAYS: Final[int] = 14
+_SAID: Final = re.compile(r'"([^"]+)"')      # a phrase in the text of a pack's phrase item
 
 
 @dataclass(frozen=True)
@@ -176,16 +183,17 @@ def under_review(phrases: Iterable[Phrase]) -> Tuple[Phrase, ...]:
 
 @dataclass(frozen=True)
 class NextUp:
-    """What the next lesson brings: its phrases as the pack words them, or, when its line names none, what the line is
-    about (`about`); one of the two is empty."""
+    """What the next lesson brings: its phrases as they are said, or, when its line gives none, what the line is about
+    (`about`); one of the two is empty."""
 
     phrases: Tuple[str, ...] = ()
     about: str = ""
 
 
 def next_up(items: Sequence[str], what: str, phrase_records: Iterable[Mapping[str, Any]]) -> NextUp:
-    """The next line's phrases: its pack `items` found among `phrase_records` (the records of the programme's own copy
-    of the pack that are phrases), in the line's order; else `what`."""
+    """The next line's phrases, each once: what stands in quotes in its pack `items` found among `phrase_records` (the
+    phrase records of the programme's own copy of the pack), in the line's order; else `what`."""
     texts = {str(r.get("id")): str(r.get("text") or "") for r in phrase_records}
-    named = tuple(texts[item] for item in items if texts.get(item))
+    named = tuple(dict.fromkeys(" ".join(said.split()) for item in items for said in _SAID.findall(texts.get(item, ""))
+                                if said.strip()))
     return NextUp(phrases=named) if named else NextUp(about=" ".join(what.split()))

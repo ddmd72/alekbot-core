@@ -8,7 +8,7 @@ given the part a voice partner can use. Drawn once, when the call begins:
 | `language`, `first_language` | the languages the course records, by their English name; the name given for one no pack covers | none is recorded |
 | `how_to_talk` | the learner's open wishes about how they are taught, the newest first, whole ones as far as `COURSE_WISHES_MAX` allows | they have none |
 | `task` | the table below | the course is paused or stopped: a call in a pause is practice |
-| `next_up` | the phrases the coming line names, else what it is about (`word_lists.next_up`) | no line is left |
+| `next_up` | the phrases the coming line brings, else what it is about (`word_lists.next_up`) | no line is left |
 | `read` | False when the course could not be read: the call then runs without the rest | |
 
 Which task a call gets, the first row that holds. A voice partner with no task makes one up, so each stretch of a course
@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Tuple
 
+from ...code_signal import cut_at_word
 from ...coaching.api import EntryStatus, Facts, SittingLine, ValueRecord
 from ...voice_language_pair import LANGUAGE_NAMES
 from .call_measure import Measure
@@ -94,12 +95,12 @@ def _wishes(facts: Facts) -> str:
         if len(longer) <= COURSE_WISHES_MAX:
             out = longer
         elif not out:
-            out = said[:COURSE_WISHES_MAX + 1].rsplit(" ", 1)[0][:COURSE_WISHES_MAX]
+            out = cut_at_word(said, COURSE_WISHES_MAX)
     return out
 
 
 def _cut(text: str) -> str:
-    return text[:TASK_MAX].rstrip()
+    return cut_at_word(text, TASK_MAX)
 
 
 def _line_task(line: Optional[CourseLine]) -> Optional[CallTask]:
