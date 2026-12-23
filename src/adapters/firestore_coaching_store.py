@@ -648,8 +648,8 @@ class FirestoreCoachingStore(CoachingStorePort):
         return result
 
     async def _free(self, base: Any, keys: List[str], transaction: Any) -> None:
-        """The keys of new sittings, read so that the transaction holds them: a query locks what it found, not the
-        document another opener creates meanwhile. One taken since the day's sittings were read is contention: the
+        """The keys of new sittings, read so that the transaction holds them, whatever the query of the day's
+        sittings holds of a document another opener creates meanwhile. One taken since the day's sittings were read is contention: the
         commit runs again over the day as it is now, and its opener is answered with the sitting that is open."""
         if keys:
             log = self._log(base, RecordKind.SITTING)

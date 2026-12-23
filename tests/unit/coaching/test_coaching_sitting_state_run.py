@@ -146,6 +146,16 @@ async def test_a_reply_that_adds_a_part_and_leaves_one_out_owes_what_then_stands
     assert [(m["outcome"], m["due"], m["unread"]) for m in misses()] == [("partly", ["p1", "p3"], ["p3"])]
 
 
+async def test_a_close_that_wins_over_the_states_write_is_met_and_the_state_is_kept_on_the_closed_sitting(world, outcomes):
+    """The close reads the sitting first, so the state's transaction waits for it, aborts and runs again over a closed
+    one: what the reply said is not told as kept until it is on the record."""
+    await world.begin()
+    run = await world.start()
+    await asyncio.gather(world.shut(), run.finish(_end(WHOLE)))
+    assert (await world.held()).status is SittingStatus.CLOSED
+    assert await world.said() == WHOLE and outcomes() == ["kept"]
+
+
 async def test_a_reply_that_closes_the_sitting_owes_its_state_and_the_close_stays_as_judged(world, misses):
     await world.begin()
     await world.reply(WHOLE)
