@@ -118,6 +118,7 @@ EVIDENCE_SOURCES = {
     "learning:can_do_attempt": ("turn", "file_quote"), "learning:task_step": ("turn", "file_quote"),
     "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
     "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
+    "learning:call_unread": ("file_quote",),
 }
 
 
@@ -127,7 +128,8 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
     assert skills == {vocabulary.SKILLS}
 
 
-BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result"))
+BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result",
+                                                                 "learning:call_unread"))
 
 
 @pytest.mark.parametrize("kind_id", BY_SKILL)

@@ -438,7 +438,7 @@ P14's (below).
 | `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the hold, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
 | `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started; to `released` when something holds the message by now), settle, the read, the mirror, the plan, the count, the run through `notify` |
 | `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the day claims from the last sitting before the day on, the spans, the type facts (a failure: "not computed"), the next line; 44 documents for a small programme (`test_coaching_engine_reader.py` pins it), 283 on the three-year fixture, 563 with two contacts and a claim on every look-back day (`ENGINE_READ_BUDGET`, the same test: 600) |
-| `src/services/coaching/call_reader.py` | where a programme stands when a voice call begins (P16g): `CallReader.read`, the root, one `read_projection` of the attributes a type names and the kernel's own few, the day's sittings and the unit's plan; `part`, one part of the pack copy. A person waits for the call, so it is no `ProgrammeReader` |
+| `src/services/coaching/call_reader.py` | where a programme stands when a voice call begins (P16g): `CallReader.read`, the root, one `read_projection` of the attributes a type names and the kernel's own few, the day's sittings and the unit's plan; for a unit in progress with no line left, also what the programme plan in force says of it (`SpentUnit`); `part`, one part of the pack copy. A person waits for the call, so it is no `ProgrammeReader` |
 | `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by the readers |
 | `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
 | `src/services/coaching/status_mirror.py` | `StatusMirror`: the computed status written through the host's Passport writer (`ProjectCommandService.passport_status_writer`), at every run start after the read and after a span write |
@@ -449,7 +449,7 @@ P14's (below).
 Composition: `coaching_setup.coaching_kernel` builds the write service, the one sitting service, the contact service,
 the status mirror and hook 1-2's kernel part once (`CoachingKernel`); `coaching_engine_setup.build_coaching_wiring`,
 called in `build_application_graph` after the project commands (the mirror writes through their Passport writer),
-returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate,
+returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate, the kernel's `write` for what code itself records,
 the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask` and `DayTask` from them (501 without
 the engine, the task queue or the project store) and gives `ExecuteReminderTask` the gate.
 

@@ -104,9 +104,10 @@ def event_header(path: str) -> str:
         f"{_LAYOUT}{_WORK}")
 
 
-def course_event_header(path: str) -> str:
+def course_event_header(path: str, measured: str = "", again: str = "") -> str:
     """The header of a call of a course (COACHING_PLATFORM_RFC §5.6.2): the same account of the file, that its lines are
-    material, and what of the call goes where in the course's record."""
+    material, and what of the call goes where in the course's record. `measured`: how a call that was a measure is judged
+    (`call_measure.review_of_measure`); `again`: what an earlier reading that failed left (`call_evidence.read_again`)."""
     return (
         f"{_STARTED}"
         f"posted in this channel as a file and kept as workspace:{path}, where a later turn can open it. The block "
@@ -118,12 +119,12 @@ def course_event_header(path: str) -> str:
         "In a course that list also holds phrases the learner once said wrongly and was given right: the course brings "
         "them back until they are said right in a call, so a result pass for a listed phrase is recorded for the call "
         "also when a round has answered it today, and code keeps what the call adds. "
-        f"Before that part the file may have one under {TASK_HEADING}: the plan line whose task the call was given "
-        "and the task's words. What the learner did in the call is this course's evidence, recorded with "
+        f"Before that part the file may have one under {TASK_HEADING}: the task's words, after the plan line they are "
+        "from, or after the words that say it is of no plan line, and under them whether the task was a measure. What the learner did in the call is this course's evidence, recorded with "
         "learner_record, op lesson, action record, one item per answer, each quoting the learner's own words from their "
         "lines, the ones starting with >: code finds the quote there and takes nothing Lelik said for theirs. Given first "
         "is not recall here either: an answer that repeats the form asked for once Lelik has said or mended it gets no "
         "verdict right and no sample, and an attempt that rests on it is with_help. With a "
-        "task, action close with line_ran then says whether the task was held to its end, and the call is on record as "
-        "a lesson of that line; without one the call was practice, and no lesson. "
-        f"{_WORK}")
+        "task of a plan line, action close with line_ran then says whether the task was held to its end, and the call is "
+        "on record as a lesson of that line; without one the call was practice, and no lesson. "
+        f"{measured}{again}{_WORK}")

@@ -15,6 +15,7 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `reader` | the fixed fact reader (`EngineReader`) over the types' fact providers |
 | `settle`, `mirror` | the kernel's one `settle` and status mirror, shared with hook 1 (`coaching_setup.coaching_kernel`) |
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
+| `write` | the kernel's one write, for what code itself records (a sent call's mark) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
@@ -30,6 +31,7 @@ from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional
 from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
+from ..domain.coaching.write_call import WriteAnswer
 from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
 from ..domain.notification_kind import NotificationKind
 from ..infrastructure.notification_sla import dispatch_deadline_s
@@ -58,6 +60,7 @@ class CoachingEngine:
     mirror: Optional[StatusMirror]
     gate: ReminderFireHook
     deadline_seconds: int
+    write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]      # what code itself records
 
 
 class CoachingReads(NamedTuple):
@@ -96,5 +99,5 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,
-                            deadline_seconds=dispatch_deadline_s(NotificationKind.REMINDER))
+                            deadline_seconds=dispatch_deadline_s(NotificationKind.REMINDER), write=kernel.write)
     return CoachingWiring(hooks, engine)

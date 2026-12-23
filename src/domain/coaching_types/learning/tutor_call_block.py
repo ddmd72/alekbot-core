@@ -21,6 +21,7 @@ The module holds the word and the call's lists on purpose (one concept), waiving
 Public interface:
     TUTOR_BLOCK_FRAMING                                         model text: what the data are, for the call's model
     COURSE_BLOCK_FRAMING                                        the same of a course's block
+    COURSE_MEASURE_FRAMING                                      the same when the call's task is a measure
     MUST_SAY_CAP, NEW_PHRASES_CAP, CALL_PHRASES_CAP, TOPICS_CAP
     COURSE_WISHES_MAX                                           characters of a course's how_to_talk
     MustSayWord(record_id, word, meaning)
@@ -31,7 +32,7 @@ Public interface:
     open_topics(blocks, blocks_text, words, words_text) -> Tuple[str, ...]
     lesson_lists(words, words_text, today, blocks=None, blocks_text="", must_say=None) -> LessonLists
     render_tutor_block(profile, mode, words, practise=(), new=(), topics=()) -> str
-    render_course_block(profile, mode, lists, task) -> str
+    render_course_block(profile, mode, lists, task, measure=None) -> str
 """
 import json
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ from typing import Dict, Final, List, Mapping, Optional, Sequence, Tuple
 
 from ...project_registry import read_registry
 from ...project_template import LedgerFile
+from .call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure
 from .topic_map import BlockStatus, block_states, latest_lesson, read_blocks, read_phrases
 from .word_schedule import ROUND_CAP, DueWord, WordResult, clock_from_fields, due_today
 
@@ -59,6 +61,7 @@ _TASK = (
     "task is what the learner's current lesson in the project asks of a call, as their lesson plan words it: it says "
     "what this call is for, and the lists below are what it works with. An empty task is not a missing value: the "
     "lesson asks nothing of a call now, and the call is practice of the lists. ")
+_MEASURED_TASK = "task is what the project asks of this call, in its records' words. "
 _MUST_SAY = (
     "must_say_today lists the words due today that the learner "
     "needs to say in this call, at most three, the longest due first, each with "
@@ -102,8 +105,10 @@ _SENT = (
 _TASK_SENT = (" A sent call is also judged on its task, by what the learner said in it themselves: a call that is not "
               "sent counts neither as done nor as missed.")
 TUTOR_BLOCK_FRAMING = _WHAT_IT_IS + _HOW_THEY_LEARN + _MUST_SAY + _LISTS + _LEARNT_TOOL + _SENT
-COURSE_BLOCK_FRAMING = (_WHAT_IT_IS + _FIRST_LANGUAGE + _HOW_THEY_LEARN + _TASK + _COURSE_MUST_SAY + _LISTS
-                        + _COURSE_TOOLS + _SENT + _TASK_SENT)
+_COURSE_BEFORE = _WHAT_IT_IS + _FIRST_LANGUAGE + _HOW_THEY_LEARN
+_COURSE_AFTER = _COURSE_MUST_SAY + _LISTS + _COURSE_TOOLS + _SENT + _TASK_SENT
+COURSE_BLOCK_FRAMING = _COURSE_BEFORE + _TASK + _COURSE_AFTER
+COURSE_MEASURE_FRAMING = _COURSE_BEFORE + _MEASURED_TASK + MEASURE_FRAMING + _COURSE_AFTER
 TUTOR_BLOCK_NAME = "tutor_project"
 SAY_USE = "say"
 _VALUE_MAX = 80
@@ -248,13 +253,17 @@ def render_tutor_block(profile: Mapping[str, str], mode: str, words: Sequence[Mu
     return "\n".join(lines + _list_lines(words, practise, new, topics))
 
 
-def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonLists, task: str) -> str:
-    """The block of a call of a course; `task` is "" when its line asks nothing of a call."""
-    lines = [COURSE_BLOCK_FRAMING, f"{TUTOR_BLOCK_NAME} {{",
+def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonLists, task: str,
+                        measure: Optional[Measure] = None) -> str:
+    """The block of a call of a course; `task` is "" when its line asks nothing of a call. `measure`: what the task
+    measures; the block says so, and why no help is given in it, only for a call that is one."""
+    opening = HEARD_ALONE if measure else ""
+    lines = [COURSE_MEASURE_FRAMING if measure else COURSE_BLOCK_FRAMING, f"{TUTOR_BLOCK_NAME} {{",
              f"    language: {_value(profile.get('language', ''))}",
              f"    first_language: {_value(profile.get('first_language', ''))}",
              f"    minutes_per_day: {_value(profile.get('minutes_per_day', ''))}",
              f"    how_to_talk: {_value(profile.get('how_to_talk', ''), COURSE_WISHES_MAX)}",
              f"    mode: {_value(mode)}",
-             f"    task: {_value(task, _TASK_MAX)}"]
+             f"    task: {_value(opening + task, len(opening) + _TASK_MAX)}",
+             *([f"    measure: {_value(measure.value)}"] if measure else [])]
     return "\n".join(lines + _list_lines(lists.must_say, lists.practise, lists.new, lists.topics))

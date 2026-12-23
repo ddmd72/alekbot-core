@@ -25,6 +25,8 @@ UNREAD_BY_DESIGN = {
 UNWRITTEN_BY_DESIGN = {
     ("video_generation_polling", "provider"): "video is Grok-only by decision (docs/10_rfcs/VIDEO_GENERATION_RFC.md "
                                               "decision #8); a second provider would be polled through Grok",
+    ("tutor_call_review", "attempt"): "written by a later try of a review that failed alone; the task the call's send "
+                                      "queues is the first try, which the runner takes when there is no number",
     (SLACK_EVENT_BRANCH, "task_type"): "the branch tests for its absence",
 }
 

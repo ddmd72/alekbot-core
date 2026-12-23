@@ -72,7 +72,7 @@ from .memory_inbox_setup import MemoryInbox
 from .owner_inbox_setup import OwnerInbox
 from .project_fold_setup import ProjectFold
 from .project_keepalive_setup import ProjectKeepalive
-from .tutor_call_setup import tutor_review_cutoff
+from .tutor_call_setup import review_again, tutor_call_record, tutor_review_cutoff
 
 
 def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRepository,
@@ -223,5 +223,5 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
     else:
         tasks["tutor_call_review"] = TutorCallReviewTask(
             users=user_repo, projects=project_store, workspace=workspace_store, notification_service=notification_service,
-            ensure_agents=ensure_agents, course_cutoff=tutor_review_cutoff(coaching))
+            ensure_agents=ensure_agents, course_cutoff=tutor_review_cutoff(coaching), call_record=tutor_call_record(coaching), again=review_again(task_dispatch))
     return tasks

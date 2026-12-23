@@ -17,23 +17,29 @@ the review says how the line ran. Any other call is practice: what the learner d
 - The evidence is written first, and stays whatever becomes of the rest.
 - A call never takes from a lesson: `cut_short` said of a call does not lower what the lesson has, and a lesson closed
   before keeps its homework and its next line as they were given.
+- It never sets the course back: the review may run after lessons that came after the call, so the next line it names
+  counts only while the course still stands on the task's line; else it is left out, and the answer says so.
 - It closes no lesson but the one it writes itself, and leaves a lesson open on another line as it is.
 - A lesson held in a pause is kept as one, as a report of the tutor's is.
 - A call that was never sent has no run, so nothing here can count it as missed.
 - It plans no lesson: one written from a call is told whole at once, and a plan sent here is said not to be kept.
+- A piece an earlier, failed review of this call wrote is not written again (`call_evidence.already_held`); the answer
+  says so, and the rest goes on.
 - One `learning:call_result` a call: the first time a sample of the learner's speech is written from it, with the task's
   words when it had one. It rests on the longest line the learner said, not on the sample chosen, so the same call
   reviewed again finds it written.
 
 Public interface:
-    CallDesk(sittings, programme, call_lines, task)
+    CallDesk(sittings, programme, call_lines, task, held)       `held`: what stood of the call when the run began
         .op(args) -> LessonAnswer        never raises; phrases and sheets keep no lesson here
 """
 from typing import Any, List, Mapping, Optional, Tuple
 
-from ....domain.coaching.api import RAN_FIELD, BoundProgramme, SittingInterface, SittingRecord, SittingStanding, WriteAnswer
+from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingInterface, SittingLine,
+                                         SittingRecord, SittingStanding, WriteAnswer)
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
+from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_held
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
 from ....domain.coaching_types.learning.lesson_ops import OPEN, RECORD, LessonCall, parse_lesson
 from ....domain.coaching_types.learning.lesson_rule import TUTOR, YES
@@ -43,14 +49,20 @@ from .lesson_desk import SITTING_STEP, LessonAnswer, LessonDesk, Written, _Refus
 _SPEAKING = "speaking"
 
 
+def _speech(item: Any) -> bool:
+    return isinstance(item, dict) and item["kind"] == SAMPLE and item["fields"].get("skill") == _SPEAKING
+
+
 class CallDesk(LessonDesk):
     """See the module docstring; one per run."""
 
     def __init__(self, sittings: SittingInterface, programme: BoundProgramme, call_lines: str,
-                 task: Optional[CallTask]) -> None:
+                 task: Optional[CallTask], held: Tuple[HeldPiece, ...] = ()) -> None:
         super().__init__(sittings, programme, learner_present=False)
         self._lines = call_lines
         self._task = task
+        self._task_line = task.line if task is not None else None
+        self._held = held
         self._result_written = False
 
     async def op(self, args: Mapping[str, Any]) -> LessonAnswer:
@@ -59,19 +71,23 @@ class CallDesk(LessonDesk):
             standing = await self._sittings.standing(self._run, LESSON)
         except Exception as e:                  # the evidence is written all the same
             self._failed("read", e)
-        evidence = await self._evidence(args, standing)
+        items = self._items(args, standing)
+        held = tuple(item for item in items if already_held(item, self._held, self._lines))
+        new = [item for item in items if item not in held]
+        evidence = await self._sent(new) if new else None
         said = texts.evidence_written(evidence.text, False) if evidence is not None else ""
+        said += texts.call_held_already(len(held)) if held else ""
         written = evidence.written if evidence is not None else ()
         kept = bool(written)
         try:
-            if evidence is not None:
-                await self._result(self._items(args, standing), evidence)
+            if items:
+                await self._result(held, new, evidence)
             if standing is None:
                 raise _Refused(texts.REASON_STORE)
             call = parse_lesson(args, standing.today)
             if isinstance(call, str):
                 raise _Refused(call)
-            if call.action == RECORD and evidence is None:
+            if call.action == RECORD and not items:
                 raise _Refused(texts.REASON_NO_EVIDENCE)
             if call.action == RECORD and not kept:      # refused, or on record already: no lesson has anything new
                 failed = evidence is not None and evidence.failed
@@ -89,11 +105,11 @@ class CallDesk(LessonDesk):
             raise _Refused(texts.CALL_OPENS_NONE)
         if call.day != standing.today:
             raise _Refused(texts.call_other_day(standing.today.isoformat()))
-        if self._task is None:
+        line = self._task_line
+        if line is None:
             if call.action == RECORD:
                 return texts.CALL_RECORDED_ALONE
             raise _Refused(texts.CALL_HAS_NO_TASK)
-        line = self._task.line
         if call.line not in ("", line.line):
             raise _Refused(texts.call_other_line(line.line, call.line))
         held = self._lesson_of_line(standing)
@@ -108,27 +124,36 @@ class CallDesk(LessonDesk):
             return texts.call_recorded(line.line)
         if RAN_FIELD not in call.fields:
             raise _Refused(texts.REASON_SAY_LINE_RAN)
-        done = await self._sittings.report(self._run, LESSON, TUTOR, standing.today, call.fields,
+        fields, left = dict(call.fields), ""
+        if NEXT_LINE_FIELD in fields and not self._stands_on(standing, line):
+            left = texts.CALL_COURSE_WENT_ON
+            del fields[NEXT_LINE_FIELD]
+        done = await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
                                            call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True)
-        return self._closed(self._took(done), standing, written)
+        return self._closed(self._took(done), standing, written) + left
+
+    @staticmethod
+    def _stands_on(standing: SittingStanding, line: SittingLine) -> bool:
+        at = standing.pointer
+        return at is not None and (at.plan, at.version, at.attempt, at.line) == (
+            line.plan, line.version, line.attempt, line.line)
 
     def _still_open(self, line: str) -> str:
         return texts.call_beside_open(line)
 
     def _lesson_of_line(self, standing: SittingStanding) -> Optional[SittingRecord]:
         """The latest lesson of the call's day that runs the task's line, of the plan version the call had it from."""
-        return next((s for s in reversed(standing.sittings) if self._task is not None
-                     and s.performed_on == standing.today and s.line == self._task.line), None)
+        return next((s for s in reversed(standing.sittings) if self._task_line is not None
+                     and s.performed_on == standing.today and s.line == self._task_line), None)
 
-    async def _result(self, items: Tuple[Any, ...], evidence: WriteAnswer) -> None:
-        """The call's own result beside its first sample of speech (module docstring)."""
+    async def _result(self, held: Tuple[Any, ...], new: List[Any], evidence: Optional[WriteAnswer]) -> None:
+        """The call's own result beside its first sample of speech (module docstring). A sample `held` stands already."""
         if self._result_written:
             return
-        samples = [item for item in items if isinstance(item, dict) and item["kind"] == SAMPLE
-                   and item["fields"].get("skill") == _SPEAKING]
-        if evidence.failed and samples:         # which of the items was refused is told apart by asking again: a
-            samples = [s for s in samples if not (await self._sent([s])).failed]     # piece written is found written
-        if not samples:
+        samples = [item for item in new if _speech(item)]
+        if evidence is not None and evidence.failed:        # which of the items was refused is told apart by asking
+            samples = [s for s in samples if not (await self._sent([s])).failed]    # again: a piece written is found so
+        if not samples and not any(map(_speech, held)):
             return
         fields = {"task": self._task.text} if self._task is not None else {}
         answer = await self._sent([{"op": "observe", "kind": CALL_RESULT, "fields": fields,
