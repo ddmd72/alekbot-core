@@ -317,9 +317,12 @@ def test_the_times_are_the_clients_own():
     assert "plan of 19:05 · why" in page and "changed 19:20, " in page and "UTC" not in page
 
 
-def test_the_plan_is_shown_to_a_chat_alone_and_whole_on_the_page_of_now():
-    for kind in (RunKind.CALL_REVIEW, RunKind.REMINDER, RunKind.DAY_MESSAGE):
+def test_the_plan_is_shown_to_a_chat_and_to_the_review_of_a_call_and_whole_on_the_page_of_now():
+    for kind in (RunKind.REMINDER, RunKind.DAY_MESSAGE):
         assert "warm stand" not in render_summary(_open(), kind).text
+    line = 'p1 warm stand: "stands on both feet, eyes closed" · left, right'
+    for kind in (RunKind.CHAT, RunKind.CALL_REVIEW):
+        assert line in render_summary(_open(), kind).text
     assert "p1 warm stand: stands on both feet, eyes closed · left, right" in render_summary(_open(), RunKind.CHAT, uncut=True).text
 
 

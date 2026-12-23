@@ -81,6 +81,22 @@ def test_a_value_that_reads_in_part_keeps_that_and_names_the_rest(said, left):
     assert {n: now[n] for n in left} == {n: before[n] for n in left} and tuple(now) == step.due and step.state.at == LATER
 
 
+def test_a_line_that_does_not_read_costs_only_its_own_part_and_a_word_before_the_numbers_costs_what_it_opens():
+    assert _step("p1 went well\np2 in work\np3 not reached\np4 not reached").unread == ("p1",)
+    assert _step("not yet p1 finished alone, p2 in work; p3 not reached; p4 not reached").unread == ("p1", "p2")
+
+
+def test_a_very_long_value_is_read_from_its_start_alone():
+    step = _step("p1 in work; " + "toy " * 2000 + "; p2 in work")
+    assert (step.outcome, set(_parts(step))) == (PARTLY, {"p1"})
+
+
+def test_a_miss_after_a_partly_read_reply_no_longer_names_that_replys_parts():
+    partly = _step("p1 finished alone; p2 went well; p3 not reached; p4 not reached").state
+    missed = _step(None, partly, at=LATER.replace(minute=30)).state
+    assert partly.unread == ("p2",) and (missed.unread, missed.parts) == ((), partly.parts)
+
+
 def test_a_part_never_said_is_not_made_up():
     assert set(_parts(_step("p1 in work"))) == {"p1"}
 
@@ -310,6 +326,14 @@ def test_the_fullest_plan_with_its_state_stays_under_the_summarys_bound():
         shown = _shown(one, plan)
         assert len(shown.text) < SUMMARY_MAX and shown.text.count("no answer recorded for toy-0, toy-1, toy-2, toy-3, 4 more") == 8
         assert "`sitting_state` in your answer" in shown.text
+
+
+def test_the_times_of_the_state_are_the_clients_own():
+    missed = _step(None, STATE, at=LATER.replace(minute=30)).state
+    inp = _open(PLAN)
+    text = render_summary(replace(inp, zone="Asia/Tokyo", open_sittings=(held := replace(inp.open_sittings[0], state=missed),),
+                                  facts=replace(inp.facts, sittings=(held,))), RunKind.CHAT).text
+    assert "your last reply, at 19:30, carried no sitting_state that reads; what follows stands as of 19:20\n" in text
 
 
 def test_a_sitting_with_no_plan_is_shown_as_before():

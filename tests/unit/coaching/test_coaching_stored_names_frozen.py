@@ -23,6 +23,7 @@ from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRe
                                          NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot,
                                          ReturnMark, SittingLine, SittingRecord, ValueRecord, stored_fields)
 from src.domain.coaching.sitting_plan import PlanChange, PlanPart, SittingPlan
+from src.domain.coaching.sitting_state import PartState, SittingState
 from tests.support.shipped_coaching_types import shipped_descriptors, stored_name_lines
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
@@ -39,7 +40,8 @@ RECORDS = {
 }
 # What a record holds nested, by where its fields stand; the envelope and its turn are walked by their own lists.
 NESTED = {"evidence.source": EvidenceSource, "sitting.line": SittingLine, "sitting.amendment": Amendment,
-          "sitting.plan": SittingPlan, "sitting.plan.part": PlanPart, "sitting.plan.change": PlanChange}
+          "sitting.plan": SittingPlan, "sitting.plan.part": PlanPart, "sitting.plan.change": PlanChange,
+          "sitting.state": SittingState, "sitting.state.part": PartState}
 
 
 def _values(enum: type) -> List[str]:
@@ -73,7 +75,8 @@ def generated() -> Set[str]:
     for enum, owner in ((n.Actor, "envelope.actor"), (n.Flag, "envelope.flags"), (n.EntryStatus, "value.status"),
                         (n.Modality, "source.modality"), (n.PlanKind, "plan.plan_kind"),
                         (n.SittingStatus, "sitting.status"), (n.Outcome, "sitting.outcome"),
-                        (n.KernelCloser, "sitting.closed_by"), (n.ClaimState, "day_claim.state")):
+                        (n.KernelCloser, "sitting.closed_by"), (n.PartStands, "sitting.state.part.stands"),
+                        (n.PartMark, "sitting.state.part.mark"), (n.ClaimState, "day_claim.state")):
         add(f"value:{owner}", _values(enum))
     add("value:envelope.by", [n.ENGINE])     # `by` is a step (namespace `step`) or `engine` (§5.2.3)
     add("value:value.standing", (n.PROVISIONAL, n.NOT_SHOWN))

@@ -329,6 +329,22 @@ async def test_a_sitting_closed_while_its_state_is_kept_takes_it_all_the_same(wo
     assert met and held.status is SittingStatus.CLOSED and await world.said() == WHOLE and outcomes()[-1] == "kept"
 
 
+async def test_a_later_runs_state_that_lands_between_the_read_and_the_write_stands(world, monkeypatch, misses, outcomes):
+    await world.begin()
+    run, later, read, met = await world.start(), await world.start(turn="t-2"), world.store.sittings_since, []
+
+    async def said_since(user_id, slug, day):
+        page = await read(user_id, slug, day)
+        if not met:
+            met.append(day)
+            await later.finish(_end(LATER_ON))
+        return page
+
+    monkeypatch.setattr(world.store, "sittings_since", said_since)
+    await run.finish(_end(WHOLE))
+    assert met and await world.said() == LATER_ON and outcomes()[-1] == "overtaken" and misses() == []
+
+
 # ----------------------------------------------------------------------------- what it costs, and what it never costs
 
 
