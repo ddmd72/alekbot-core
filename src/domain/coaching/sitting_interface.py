@@ -42,8 +42,8 @@ from .write_rules import line_unit
 @dataclass(frozen=True)
 class SittingAnswer:
     """What a call did: the sitting as stored; `opened`, whether this call wrote it as a new one (False: it was open
-    already, and an opener that did not open it leaves its close to whoever did; a plan sent with it was not taken, and the
-    record holds the one that stands); at a close, an amendment and a late
+    already, and an opener that did not open it leaves its close to whoever did; the record holds the plan that stands,
+    and the one sent with it only when it had none); at a close, an amendment and a late
     report, the `view` its rule judged (what the outcome rests on, for the type to say what is still missing), and the
     `pointer` when the call moved it (its line None: none is left)."""
 

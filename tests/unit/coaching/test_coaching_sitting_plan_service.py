@@ -3,14 +3,20 @@ an opening that brings one, one that is refused or fails, a change while the sit
 the sitting closes, is told of later or was stored before there were plans. The real services over the store kit, on the
 toy, whose opener is raised as ever. Every value is invented."""
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
+from src.composition.coaching_setup import coaching_run_hooks
 from src.domain.coaching.names import TRIAL_LINE, SittingStatus
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets
+from src.domain.coaching_hooks import ProjectRun, ProjectView
+from src.domain.run_project import run_zone_scope
+from src.services.coaching.client_pages import ClientPagesService
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.sitting_service import SittingService
 from src.services.coaching.write_service import CoachingWriteService
@@ -173,6 +179,40 @@ async def test_a_sitting_code_opens_has_no_plan_until_the_coach_sends_one(world)
     given = await world.change(**SENT)
     assert [p.id for p in given.record.plan.parts] == ["p1", "p2"] and given.record.plan.changes == ()
     assert "THE PLAN OF THIS PRACTICE" in await world.says()
+
+
+async def test_an_opening_gives_a_sitting_code_opened_the_plan_it_has_not(world):
+    opened = (await world.begin(None, origin="toy:phone")).record
+    refused = await world.begin({**SENT, "parts": [part("stand", "gone")]}, turn="t-2")
+    assert "no record knows gone (part 1)" in refused
+    assert (await world.store.open_sittings(USER, SLUG)).records == (opened,)
+    given = await world.begin(turn="t-2")
+    assert not given.opened and [p.id for p in given.record.plan.parts] == ["p1", "p2"]
+    assert replace(given.record, plan=None) == opened and given.record.plan.turn.id == "t-2"
+    assert (await world.store.open_sittings(USER, SLUG)).records == (given.record,)
+    other = await world.begin({"why": "another reason", "parts": [part("lean", "right")]}, turn="t-3")
+    assert other.record == given.record                                       # a plan that stands stays
+
+
+async def test_two_openings_at_once_give_a_sitting_with_no_plan_one(world):
+    await world.begin(None, origin="toy:phone")
+    answers = await asyncio.gather(*(world.begin({**SENT, "parts": [part(f"stand {n}")]}, turn=f"t-{n}") for n in range(3)))
+    assert len({a.record.plan for a in answers}) == 1 and answers[0].record.plan.changes == ()
+
+
+async def test_a_runs_summary_and_the_pages_say_the_clients_own_time(world):
+    await world.root()
+    held = (await world.begin()).record
+    local = f"{held.plan.at.astimezone(ZoneInfo('Asia/Tokyo')):%H:%M}"
+    hooks = coaching_run_hooks(PLANNED, world.store, {toy.PACKAGE: world.services}, clock=world.clock)
+    run = ProjectRun(user_id=USER, owner_present=True, zone="Asia/Tokyo", run_origin="chat", generation=1, context={})
+    [summary] = (await hooks.run_start(ProjectView(slug=SLUG, project_type=toy.PACKAGE), run)).summary
+    assert f"as you made it at {local}: what" in summary and f"opened {local} · " in summary
+    pages = ClientPagesService(world.reader, world.store, clock=world.clock)
+    with run_zone_scope("Asia/Tokyo"):
+        assert f"as you made it at {local}: what" in await pages.read(USER, SLUG, "now.md")
+        assert f"plan of {local} · why" in await pages.read(USER, SLUG, f"sittings/{DAY:%Y-%m}.md")
+    assert f"as you made it at {held.plan.at:%H:%M} UTC: what" in await pages.read(USER, SLUG, "now.md")     # no zone known
 
 
 async def test_code_that_opens_may_bring_a_plan_and_it_is_held_to_the_same(world):

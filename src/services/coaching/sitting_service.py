@@ -13,8 +13,8 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
 - **a plan** (`sitting_plan.py`): an opening through a box that declares one brings the sitting's plan and is refused
   without it, unless its origin is one whose sittings code opens. The ids its parts name are held to what the unit's plan
   versions name (read before the transaction), the entries of the client's goals, situations and events (read in it) and
-  what the type vouches for. An opening that feeds the open sitting leaves its plan alone, whatever it brings. A report
-  asks for none.
+  what the type vouches for. An opening that feeds the open sitting leaves the plan that stands alone; when that sitting has none
+  (code opened it), the plan sent becomes its plan, as `change_plan` would take it. A report asks for none.
 - **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -143,8 +143,10 @@ class SittingService:
         of_line = plan_of(line, versions)
         planned = spec.plan if plan or (spec.plan is not None and origin not in spec.plan.unplanned) else None
         at = self._clock()
+        read: List[CommitReads] = []
 
         def apply(reads: CommitReads) -> CommitWrites:
+            read.append(reads)
             spans = spans_of(reads.doc(DocName(PAUSES)).values, kinds)
             there = {s.envelope.id: s for s in reads.open_sittings + reads.day_sittings}
             decision = open_decision(tuple(there.values()), box, performed_on,
@@ -166,7 +168,10 @@ class SittingService:
 
         names = CommitNames(docs=(DocName(PAUSES), *(_ENTRIES if planned else ())), open_sittings=True, pointer=True,
                             sittings_on=performed_on)
-        return await self._commit(run, f"{box} of {performed_on}", names, apply)
+        answer = await self._commit(run, f"{box} of {performed_on}", names, apply)
+        if plan and spec.plan is not None and isinstance(answer, SittingAnswer) and answer.record.plan is None:
+            return await self._plan_put(run, spec, answer.record, plan, read[-1], known, onto_a_plan=False)
+        return answer
 
     async def close(self, run: CoachingRun, box: str, closer: str,
                     record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
@@ -262,11 +267,20 @@ class SittingService:
             return NONE_OPEN.format(box=box)
         entries: CommitReads = (await self._store.commit(
             run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda found: CommitWrites(answer=found))).answer
+        return await self._plan_put(run, spec, record, change, entries, known)
+
+    async def _plan_put(self, run: CoachingRun, spec: Box, record: SittingRecord, sent: Mapping[str, Any],
+                        entries: CommitReads, known: Collection[str],
+                        onto_a_plan: bool = True) -> Union[SittingAnswer, str]:
+        """The open sitting `record` with `sent` as its plan or as a change of it; without `onto_a_plan` (an opening's) a
+        plan another call gave it meanwhile stays."""
         ids = _known(spec, await read_versions(self._store, run.user_id, run.slug, record.line), entries, known)
-        at, word = self._clock(), spec.plan.word
+        at, word = self._clock(), spec.plan.word if spec.plan is not None else ""
 
         def changed(held: SittingRecord) -> Union[SittingRecord, str]:
-            plan = changed_plan(held.plan, change, ids, at, run.turn, word)
+            if held.plan is not None and not onto_a_plan:
+                return held
+            plan = changed_plan(held.plan, sent, ids, at, run.turn, word)
             return plan if isinstance(plan, str) else replace(held, plan=plan)
 
         return await self._while_open(run, record, changed)

@@ -74,7 +74,7 @@ from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
 from .sitting_plan import plan_words
 from .standing import Standing
-from .value_words import quoted, whole_words
+from .value_words import clock_words, quoted, whole_words
 
 Fields = Mapping[str, Any]
 
@@ -407,16 +407,18 @@ def how(facts: Facts, uncut: bool) -> Tuple[Strand, ...]:
 # ----------------------------------------------------------------------------- a sitting open
 
 
-def _plan(d: TypeDescriptor, held: SittingRecord, line: str, uncut: bool) -> Tuple[Strand, ...]:
+def _plan(d: TypeDescriptor, held: SittingRecord, line: str, uncut: bool, zone: str) -> Tuple[Strand, ...]:
     """The open sitting's plan, whole; nothing when its record has none."""
     if held.plan is None:
         return ()
     declared = next((b.plan for b in d.boxes if b.id == held.box), None)
-    head = texts.sitting_plan_header(declared.word if declared is not None else "sitting", line, f"{held.plan.at:%H:%M}")
-    return (Strand((head, *plan_words(held.plan, lambda text: whole_words(text, uncut)))),)
+    head = texts.sitting_plan_header(declared.word if declared is not None else "sitting", line,
+                                     clock_words(held.plan.at, zone))
+    return (Strand((head, *plan_words(held.plan, lambda text: whole_words(text, uncut),
+                                      lambda at: clock_words(at, zone)))),)
 
 
-def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -> Tuple[Strand, ...]:
+def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
     named, standing = d.named, facts.standing
     fields: Fields = {}
     name = str(held.line)
@@ -426,7 +428,7 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) -
     ids = named.ids(fields)
     asked = standing is not None and bool(ids and named.answers)
     first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {name}",
-                     f"opened {held.opened_at.strftime('%H:%M')} UTC", *_words(fields, uncut, named.line_fields if asked else ())])
+                     f"opened {clock_words(held.opened_at, zone)}", *_words(fields, uncut, named.line_fields if asked else ())])
     answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
-    return *_plan(d, held, name, uncut), Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])
+    return *_plan(d, held, name, uncut, zone), Strand((first,)), *_strand("this sitting", LINE_MAX, [answers])

@@ -25,6 +25,7 @@ Public interface:
     ClientPagesService(reader, store, clock)
     read, texts, listing, history
 """
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from functools import partial
 from typing import Callable, Dict, List, Optional, Tuple
@@ -83,7 +84,7 @@ class ClientPagesService:
             inp = await once(("programme", "state") if state else ("programme",), partial(
                 self._reader.read, user_id, slug, root.package, day, root.start_on, state=state))
             if path == "now.md":
-                return render_summary(inp, RunKind.CHAT, uncut=True).text + "\n"
+                return render_summary(replace(inp, zone=self._zone()), RunKind.CHAT, uncut=True).text + "\n"
             if path == "for-client.md":
                 return for_client_page(inp.facts.values, d)
             if path == "about.md":
@@ -100,7 +101,8 @@ class ClientPagesService:
         month = self._month(path, root, day)
         if month is not None and path.startswith("sittings/"):
             first = date.fromisoformat(f"{month}-01")
-            return sittings_page(month, (await self._store.sittings_since(user_id, slug, first)).records, d)
+            return sittings_page(month, (await self._store.sittings_since(user_id, slug, first)).records, d,
+                                 self._zone())
         if month is not None:
             first = date.fromisoformat(f"{month}-01")
             return evidence_page(month, (await self._store.evidence_since(user_id, slug, first)).records, d)
@@ -170,7 +172,11 @@ class ClientPagesService:
         if root is None:
             raise WorkspaceRefused(texts.NO_CLIENT_ROOT, reason="not_found")
         cutoff = self._reader.switches(root.package).day_cutoff_hour
-        return root, client_day(self._clock(), current_run_zone() or "UTC", cutoff)
+        return root, client_day(self._clock(), self._zone(), cutoff)
+
+    @staticmethod
+    def _zone() -> str:
+        return current_run_zone() or "UTC"
 
     @staticmethod
     def _month(path: str, root: ProgrammeRoot, day: date) -> Optional[str]:

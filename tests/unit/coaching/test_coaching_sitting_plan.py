@@ -11,8 +11,8 @@ from src.domain.coaching.api import PageSource, Planned, SummarySection, plan_sc
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.extension.views import PageExtra, PageRead
 from src.domain.coaching.pages import WRAP, sittings_page
-from src.domain.coaching.sitting_plan import (MAX_PARTS, NAME_MAX, TEXT_MAX, WHY_MAX, PlanChange, PlanPart,
-                                              changed_plan, first_plan, plan_problem)
+from src.domain.coaching.sitting_plan import (MAX_PARTS, PLAN_MAX, PlanChange, PlanPart, changed_plan,
+                                              first_plan, plan_problem)
 from src.domain.coaching.store_calls import sitting_change_problem
 from src.domain.coaching.strands import state_reads
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, render_summary
@@ -74,10 +74,6 @@ def test_an_opening_without_a_plan_is_told_what_to_send(raw):
     ({"parts": [part(), part("lean", "leans to one side", "gone", "left", "lost")], "leave_out_first": ""},
      "no record knows gone (part 2), lost (part 2): name things by their ids, such as left, right, evt-1, or leave the id out"),
     ({"why": " "}, "why is missing: say the reason in a few words"),
-    ({"why": "a" * (WHY_MAX + 1)}, f"why is {WHY_MAX + 1} characters long and holds {WHY_MAX}: say it shorter"),
-    ({"parts": [part("n" * (NAME_MAX + 1), "t" * (TEXT_MAX + 1))], "leave_out_first": ""},
-     f"the name of part 1 is {NAME_MAX + 1} characters long and holds {NAME_MAX}: say it shorter; "
-     f"the text of part 1 is {TEXT_MAX + 1} characters long and holds {TEXT_MAX}: say it shorter"),
     ({"parts": [{"ids": ["left"]}], "leave_out_first": ""}, "part 1 has no name and no text: send a short name and one sentence"),
     ({"parts": ["short stand"], "leave_out_first": ""}, "part 1 is no object: send its name, text and ids"),
     ({"leave_out_first": "p7"}, "leave_out_first names no part of it: send one of p1, p2, p3, p4"),
@@ -88,9 +84,11 @@ def test_a_plan_that_does_not_hold_is_refused_with_what_to_send(change, said):
 
 
 def test_everything_a_plan_lacks_is_said_at_once_and_what_just_fits_is_taken():
-    refused = _first({"parts": [part("", "", "gone")] * 9})
-    assert all(word in refused for word in ("why is missing", "has 9 parts", "part 9 has no name", "knows gone (part 1)"))
-    full = _first({"why": "a" * WHY_MAX, "parts": [part("n" * NAME_MAX, "t" * TEXT_MAX)] * MAX_PARTS})
+    refused = _first({"parts": [part("", "t" * 400, "gone")] * 9, "leave_out_first": "p10", "leave_out": ["p1"]})
+    assert all(word in refused for word in (
+        "why is missing", "has 9 parts", "part 9 has no name", "knows gone (part 1)", "leave_out_first names no part of it",
+        "leave_out is for a change", "more than the 3000 it holds"))
+    full = _first({"why": "a" * 300, "parts": [part("n" * 60, "t" * 240)] * MAX_PARTS})
     assert len(full.parts) == MAX_PARTS and full.leave_out_first == "" and full.touches == ()
     assert "such as" not in _first({"why": "toy reason", "parts": [part("lean", "leans", "gone")]}, known=())
 
@@ -98,8 +96,38 @@ def test_everything_a_plan_lacks_is_said_at_once_and_what_just_fits_is_taken():
 def test_ids_without_end_are_too_much_for_a_plan_too():
     many = tuple(f"toy-{n}" for n in range(500))
     assert _first({"why": "toy reason", "parts": [part("lean", "leans", *many)]}, known=many) == (
-        "the plan of the practice is not taken: it would be 4422 characters long and holds 3000: say it in fewer words, or "
-        "name fewer ids")
+        "the plan of the practice is not taken: it is 4426 characters long, 1426 more than the 3000 it holds: say it in fewer "
+        "words, or name fewer ids")
+
+
+def test_a_single_text_has_no_bound_of_its_own_and_the_whole_is_measured_as_it_is_shown():
+    assert _first({"why": "toy reason", "parts": [part("lean", "t" * 2900)]}).parts[0].text == "t" * 2900
+    assert f"more than the {PLAN_MAX} it holds" in _first({"why": "toy reason", "parts": [part("lean", '"' * 1600)]})
+
+
+@pytest.mark.parametrize("sent", [["left", "right"], "left, right", '["left", "right"]', ["left, right"], "Left, RIGHT",
+                                  ["LEFT", "left", "Right"]])
+def test_ids_come_as_a_list_a_text_with_commas_or_json_and_are_stored_as_the_records_know_them(sent):
+    plan = _first({"why": "toy reason", "parts": [{"name": "lean", "text": "leans", "ids": sent}]})
+    assert plan.parts[0].ids == ("left", "right")
+
+
+@pytest.mark.parametrize("sent", [["p1", "p2"], "p1, p2", '["p1", "p2"]', "1,2", [1, 2], "[1, 2]", "P1, P2"])
+def test_the_parts_left_out_come_as_a_list_a_text_with_commas_or_json(sent):
+    assert _changed(PLAN, why="late", leave_out=sent).changes[0].left_out == ("p1", "p2")
+
+
+def test_an_id_known_in_two_spellings_is_the_one_sent_and_broken_json_is_shown_as_it_came():
+    assert _first({"why": "toy reason", "parts": [part("lean", "leans", "Left")]}, known=("left", "Left")).touches == ("Left",)
+    broken = _first({"why": "toy reason", "parts": [{"name": "lean", "text": "leans", "ids": '["left"'}]})
+    assert 'no record knows ["left" (part 1)' in broken
+
+
+def test_an_unknown_id_is_answered_with_the_known_ones_closest_to_it_first():
+    many = tuple(f"drill-{n}" for n in range(100, 200)) + ("lean-7", "hop-31")
+    refused = _first({"why": "toy reason", "parts": [part("lean", "leans", "Lean7", "hop_31")]}, known=many)
+    assert "no record knows Lean7 (part 1), hop_31 (part 1): name things by their ids, such as lean-7, hop-31, " in refused
+    assert refused.count("drill-") == 28                    # thirty are named, not the whole unit
 
 
 def test_a_text_is_kept_on_one_line_and_an_id_once():
@@ -113,6 +141,7 @@ def test_the_schema_names_what_the_check_reads_and_says_the_types_word():
     items = schema["properties"]["parts"]["items"]
     assert set(items["properties"]) == {"name", "text", "ids"} and items["required"] == ["name", "text"]
     assert schema["required"] == ["why"]                    # a change need not add a part
+    assert "sees what you decided at its start" in schema["description"] and "the order stays free" in schema["description"]
     assert "sitting" not in str(schema)
 
 
@@ -136,7 +165,8 @@ def test_a_change_stands_under_the_plan_as_first_written():
     ({"why": "late", "leave_out": ["p1", "p2", "p3", "p4"]}, "no part would stand: keep one, or close the practice"),
     ({"why": "late"}, "it changes nothing: send parts to add, or leave_out with the numbers of those left out"),
     ({"leave_out": ["p1"]}, "why is missing: say the reason in a few words"),
-    ({"why": "more", "parts": [part()] * 5}, "9 parts would stand and a plan holds 8: leave some out with leave_out, or add fewer"),
+    ({"why": "more", "parts": [part()] * 5, "leave_out": ["p9"]},
+     "leave_out: p9 does not stand in the plan: send one of p1, p2, p3, p4; 9 parts would stand and a plan holds 8: leave some out with leave_out, or add fewer"),
     ({"why": "more", "parts": [part("lean", "leans", "gone")]},
      "no record knows gone (part 1): name things by their ids, such as left, right, evt-1, or leave the id out"),
     ({"why": "late", "leave_out": ["p1"], "leave_out_first": "p2"},
@@ -165,7 +195,26 @@ def test_a_change_made_already_in_its_turn_changes_nothing():
     assert [p.id for p in both.parts_now] == ["p1", "p3"]
     assert changed_plan(PLAN, SENT, KNOWN, LATER, T1, toy.PRACTICE) is PLAN                     # the opening's own piece
     assert _changed(PLAN, T1_AGAIN, why="late", leave_out=["p1"]) is PLAN                       # its turn run again
-    assert len(_changed(_changed(PLAN, None, why="late", parts=[part()]), None, why="late", parts=[part()]).changes) == 2
+
+
+def test_a_part_that_stands_already_is_not_added_again():
+    assert _changed(PLAN, **SENT) is PLAN                                                       # the whole plan, a turn later
+    turned = {"name": "warm stand", "text": SENT["parts"][0]["text"], "ids": "right, left"}
+    assert _changed(PLAN, why="again", parts=[turned]) is PLAN
+    more = _changed(PLAN, **{**SENT, "parts": [*SENT["parts"], part("lean", "leans", "left")]})
+    assert [(p.id, p.name) for p in more.changes[0].added] == [("p5", "lean")]
+    less = _changed(PLAN, why="late", parts=[turned], leave_out=["p2"])
+    assert less.changes[0].added == () and less.changes[0].left_out == ("p2",)
+    assert [p.id for p in _changed(less, None, why="time after all", parts=[SENT["parts"][1]]).parts_now] == [
+        "p1", "p3", "p4", "p5"]                                                                 # left out, so not standing
+    assert "leave_out_first is said with the plan" in _changed(PLAN, **{**SENT, "leave_out_first": "p2"})
+
+
+def test_everything_a_change_lacks_is_said_at_once():
+    refused = _changed(PLAN, parts=[part("lean", "t" * 3600, "gone")], leave_out=["p9"], leave_out_first="p2")
+    assert all(word in refused for word in (
+        "why is missing", "knows gone (part 1)", "p9 does not stand", "leave_out_first is said with",
+        "the plan with its changes is ", "more than the 3600 it holds"))
 
 
 def test_a_part_may_name_what_the_plan_works_on_already():
@@ -234,6 +283,14 @@ def test_a_change_is_one_line_under_the_plan_as_first_written():
                     "THIS SITTING ") in text
 
 
+def test_the_times_are_the_clients_own():
+    text = render_summary(replace(_open(MORE), zone="Asia/Tokyo"), RunKind.CHAT).text
+    assert "as you made it at 19:05: what you meant" in text and "changed 19:20, " in text and " · opened 18:20 · " in text
+    assert "UTC" not in text
+    page = sittings_page(f"{DAY:%Y-%m}", _open(MORE).open_sittings, D, "Asia/Tokyo")
+    assert "plan of 19:05 · why" in page and "changed 19:20, " in page and "UTC" not in page
+
+
 def test_the_plan_is_shown_to_a_chat_alone_and_whole_on_the_page_of_now():
     for kind in (RunKind.CALL_REVIEW, RunKind.REMINDER, RunKind.DAY_MESSAGE):
         assert "warm stand" not in render_summary(_open(), kind).text
@@ -252,17 +309,18 @@ def test_a_trials_plan_stands_over_no_line():
 
 
 def test_the_fullest_plan_with_its_changes_stands_whole_under_the_summarys_bound():
-    full = _first({"why": "a" * WHY_MAX, "parts": [part("n" * NAME_MAX, "t" * TEXT_MAX, "left", "right")] * MAX_PARTS})
+    text = "t" * 240
+    full = _first({"why": "a" * 300, "parts": [part("n" * 60, text, "left", "right")] * MAX_PARTS})
     turns = (TurnRef(f"t-{n}", 1, n, 1) for n in range(2, 40))
-    while not isinstance(more := _changed(full, next(turns), why="toy " * 10, parts=[part()],
-                                          leave_out=[full.parts_now[-1].id]), str):
+    while not isinstance(more := _changed(full, next(turns), why="toy " * 10, leave_out=[full.parts_now[-1].id],
+                                          parts=[part(f"stand {len(full.changes)}")]), str):
         full = more
-    assert len(full.changes) > 2 and "the plan with its changes would be 36" in more and "holds 3600: say it in fewer" in more
+    assert len(full.changes) > 2 and "the plan with its changes is 36" in more and "more than the 3600 it holds" in more
     assert not isinstance(_changed(full, next(turns), why="late", leave_out=["p1"]), str)      # a word always fits
     loud = replace(D, views=replace(D.views, sections=(
         SummarySection("toy:loud", 4000, lambda facts, kind: "toy " * 900, inside=True),)))
     shown = render_summary(_open(full, d=loud), RunKind.CHAT)
-    assert shown.text.count("t" * TEXT_MAX) == MAX_PARTS and "THIS SITTING" in shown.text
+    assert shown.text.count(text) == MAX_PARTS and "THIS SITTING" in shown.text
     assert len(shown.text) < SUMMARY_MAX and shown.cut == ("toy:loud",)
 
 

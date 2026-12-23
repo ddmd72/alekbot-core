@@ -577,12 +577,15 @@ went by what the coach remembered of it. So a box may declare that its sittings 
   so that what the parts build up to keeps its time; it is shown, and code never acts on it;
 - **the opening brings it.** The kernel gives the piece of schema (`plan_schema`) and the checks, and the type's opener
   puts the piece into its own tool; the kernel's tool still opens nothing. An opening is refused without a plan, with nine
-  parts, with a text too long to stand under every message, or with an id nobody knows, and the refusal says everything
-  to put right at once. Known ids are what the unit plan names in any version, the entries of the goals, situations and
-  events, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing;
+  parts, with more than can stand under every message (one bound on the whole, none on a single text), or with an id
+  nobody knows, and the refusal says everything to put right at once: by how much it is too long, and the known ids
+  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations and
+  events, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
+  that meets an open sitting with no plan gives it the plan it brings;
 - **a change comes the same way**, in the same piece beside any later call while the sitting is open (`change_plan`):
   parts added under the next numbers, parts left out, and why. The plan as first written stays, the change stands under
-  it on one line, and at least one part and at most eight stand after it. A turn that is run again changes nothing twice;
+  it on one line, and at least one part and at most eight stand after it. A turn that is run again changes nothing twice,
+  and a part that stands already is not added again when the plan is sent once more;
 - **none**: a sitting code opens (the origins the box names in `unplanned`) has no plan until the coach sends one; one
   told of afterwards (`report`) and one kept before there were plans have none. A closed sitting keeps its plan.
 
@@ -647,7 +650,7 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 
 **With a sitting open** only what touches its line stands: what the coach planned for it, whole and never cut, when it has
 a plan (§5.3.2): its reason, each part with its number and ids, the part to leave out first, and a line for each change,
-under the type's own word for a sitting; the line whole, how each thing it names was answered today or
+under the type's own word for a sitting, the times on the client's clock; the line whole, how each thing it names was answered today or
 before, the type's sections that ask to stand there, and how the client wants to be coached. A type's section
 (`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
 placed among the kernel's strands and can take the place of none.

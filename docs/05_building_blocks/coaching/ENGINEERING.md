@@ -31,6 +31,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `names.py` | every stored name of the kernel, by namespace; the closed enumerations; the kernel milestones; each kernel step's exit write (`EXIT_WRITES`: an attribute or a record kind, or none) |
+| `id_list.py` | ids sent as one text, with commas or as JSON: the one reading of them, for the write tool's id fields and a sitting's plan |
 | `ids.py` | the id maker: `val-231`, `goal-3`, `<day>:<box>:<seq>`; every id starts with a small letter or a digit |
 | `envelope.py`, `records.py` | the envelope and the record shapes of §5.2.3 (frozen dataclasses); `envelope_problem`; a sitting's `Amendment` and its `plan` |
 | `extension/vocabulary.py` | extension point 1's shapes: attributes (with part fields), typed fields (a value set by `values_from` where the registry holds it; a number's bounds, a text's greatest length) and `field_problems`, merge rules, standing schemes, evidence kinds (their sources, also by a value of a field: `SourcesBy`), origins, break kinds, type facts |
@@ -190,10 +191,13 @@ plan: `why` and one to eight parts, each a name, a sentence and the ids it works
 own tool carries the piece `plan_schema(word)` and hands it on as it came: `open(..., plan, known)` at the opening,
 `change_plan(run, box, change, known)` beside any later call while the sitting is open. The plan is judged only where a
 new sitting would be written, in the opening's own transaction, so a repeated opening changes nothing and a refused one
-writes nothing. The plan as first written never changes; a change (parts added, parts left out, why) is appended under
-it, and the store refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one
-reported afterwards and one stored before there were plans have none; an open one takes its first plan from
-`change_plan`. `known` is for the ids of a type's own ledgers, which the kernel cannot read.
+writes nothing. An opening that meets an open sitting with no plan gives it the plan sent, by the way of `change_plan`.
+The plan as first written never changes; a change (parts added, parts left out, why) is appended under it, and the store
+refuses anything else (`sitting_change_problem`). A sitting code opens (an origin in `unplanned`), one reported
+afterwards and one stored before there were plans have none; an open one takes its first plan from the next opening or
+`change_plan` that brings one. A part that stands already is not added again. Ids come as a list, a text with commas or
+JSON (`id_list.py`), and one that differs only by case is stored as the known one. `known` is for the ids of a type's
+own ledgers, which the kernel cannot read.
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
@@ -296,12 +300,13 @@ window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the at
 its records. `history client/<page> pattern=<text>` lists every value of the page's attributes, an attribute and key
 a group, newest first, filtered case-folded, cut at `VIEW_MAX_BYTES`. Pages compute on the client day in the run's zone
 (`run_project.current_run_zone`: the owner's profile zone, which Smart sets around its tool loop; UTC when unknown),
-so `now.md` dates as the run's summary does.
+so `now.md` dates as the run's summary does. The times of day (a sitting's opening, its plan and the changes) are the
+client's in both: `SummaryInput.zone` is the run's (`value_words.clock_words`; with no zone known, UTC, and it says so).
 
 **The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
 
 **Bounds.** The summary stays under 6,000 characters (what it says of an older block comes on top), a progress section
-at most 800. The anchor lines, the header, the line at hand (the next one, or the open sitting's), the open sitting's plan (3,000 characters at most at the opening, 3,600 with its changes: more is refused), today, the ids, the
+at most 800. The anchor lines, the header, the line at hand (the next one, or the open sitting's), the open sitting's plan (3,000 characters at most at the opening, 3,600 with its changes, measured as shown: more is refused, saying by how much), today, the ids, the
 policies and the skipped count are never cut; every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):

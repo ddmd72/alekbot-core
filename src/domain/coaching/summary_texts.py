@@ -111,7 +111,7 @@ OPEN_SITTING: Final[str] = "THIS SITTING"
 
 def sitting_plan_header(word: str, line: str, at: str) -> str:
     """Over the plan of the open sitting; `word` is the type's for a sitting."""
-    return (f"THE PLAN OF THIS {word.upper()}, {line}, as you made it at {at} UTC: what you meant to reach. The order is "
+    return (f"THE PLAN OF THIS {word.upper()}, {line}, as you made it at {at}: what you meant to reach. The order is "
             "free, and what the client brings can open any part.")
 
 

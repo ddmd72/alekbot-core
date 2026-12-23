@@ -195,7 +195,7 @@ class KernelRunHooks:
         if self._mirror is not None:
             await self._mirror(run.user_id, project.slug, inp.facts.spans, day)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
-        summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded), kind)
+        summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone), kind)
         tally = _Tally()
         noted: Set[str] = set()         # the steps this run was told of
 

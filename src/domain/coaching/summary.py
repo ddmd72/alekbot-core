@@ -95,6 +95,7 @@ class SummaryInput:
     skill_names: Tuple[str, ...] = ()                   # the skill bodies visible in this generation
     skipped: int = 0
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
+    zone: str = "UTC"                                   # the client's, for a time of day
     check: Optional[CheckState] = None                  # the plan check in force, its findings and answers (P14)
 
 
@@ -321,7 +322,7 @@ def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool) -> Lis
     section stands among the kernel's strands and takes the place of none. `text`: where the text of a sitting is."""
     facts, d = inp.facts, inp.descriptor
     if inp.open_sittings:
-        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], uncut)),
+        return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], uncut, inp.zone)),
                 *_type_blocks(inp, RunKind.CHAT, (s for s in d.views.sections if s.inside)),
                 *_blocks(strands.how(facts, uncut))]
     return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut)),

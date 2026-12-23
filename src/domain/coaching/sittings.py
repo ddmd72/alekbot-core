@@ -14,7 +14,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | Step | The open sitting | The pointer | The line |
 |---|---|---|---|
 | open | a new record with the next sequence number of the box on that client day; refused while the programme is not active, while one of another client day is open, for a line of another plan, version, attempt or unit than the pointer's, or for a line its plan does not hold | stays | not begun by it |
-| a second opener the same day | the open record, fed: no second one, whoever comes first | stays | same |
+| a second opener the same day | the open record, fed: no second one, whoever comes first; its plan stays, and one with none takes the plan sent | stays | same |
 | the plan of the sitting changed (`sitting_plan.py`) | the change put under its plan, which came with the opening when the box asks for one | stays | same |
 | record (evidence) | nothing is written in it; the evidence of its day is its own up to its close, but for what a sitting of the box closed before its opening that day had taken; and that of the turns that open, close and amend it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
