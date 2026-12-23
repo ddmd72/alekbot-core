@@ -320,8 +320,10 @@ class SittingService:
                     return None
                 return SittingChange(replace(stored, state=steps[-1].state))
 
-            await self._store.sitting_conditional(run.user_id, run.slug, record.envelope.id, record.status, change)
-            if steps:
+            kept = await self._store.sitting_conditional(run.user_id, run.slug, record.envelope.id, record.status, change)
+            # A transaction that lost to a close runs again and finds the sitting closed before it asks `change`: the
+            # step of its first body was not written, so the sitting is read again.
+            if steps and (kept is not None or steps[-1].outcome in (StateOutcome.NOT_DUE, StateOutcome.OVERTAKEN)):
                 return steps[-1]
         raise RuntimeError(f"the day's sitting changed twice while its state was kept ({day})")
 
