@@ -10,6 +10,7 @@ that calls it is built.
 | Function | What it gives | Host service |
 |---|---|---|
 | `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
+| `programme_lifecycle` | hook 5's kernel part: a new project of a registered type gets its programme's root, and a project without one is not reopened; the no-op until a type registers. It is joined before Learning's | `ProjectCommandService` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry`, at the switch (P18) |
 | `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None until Learning is registered | `build_tutor_calls` |
@@ -94,12 +95,14 @@ from ..infrastructure.coaching_types.learning.learner_tool import (
 )
 from ..ports.coaching_store_port import CoachingStorePort
 from ..ports.project_store_port import ProjectStorePort
+from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.after_write import AfterWriteDispatch
 from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.kernel_hooks import KernelRunHooks
+from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.prompt_parts import PromptPartsReader
 from ..services.coaching.sitting_service import SittingService
@@ -361,6 +364,12 @@ def learning_packs(packages: ProjectPackages) -> Tuple[AnyPack, ...]:
     TemplateError (startup refused) when a pack does not parse or two claim one name."""
     package = packages.types.get(ProjectType.LEARNING)
     return parse_packs(package.pack_files, load_yaml_text) if package is not None else ()
+
+
+def programme_lifecycle(registry: CoachingRegistry, store: CoachingStorePort, users: UserRepository) -> LifecycleHook:
+    """Hook 5's kernel part (RFC §5.7 row 5): the programme's root at a create, the refusal of a reopen without one
+    (`ProgrammeLifecycle`); the no-op while no type is registered."""
+    return ProgrammeLifecycle(registry, store, users).lifecycle if registry.descriptors() else no_lifecycle
 
 
 def learning_lifecycle(binding: Optional[TutorBindingService]) -> LifecycleHook:

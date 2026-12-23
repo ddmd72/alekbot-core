@@ -37,6 +37,7 @@ Public interface:
     ProjectRunHooks(run_start, project_tools, answer_fields)
                                                   the pair Smart carries (hooks 1 and 2) and the types' answer keys
     joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
+    joined_lifecycle(first, second)               hook 5 told to both (the kernel's part, a type's own)
     ReadRoot(folder, tree, pages)                 one read-only root of the workspace (hook 3)
     ClientPages(read, texts, listing, history)    a root whose pages are rendered per read for the run's project
     GateAnswer                                    RUN | HOLD (hook 4)
@@ -342,6 +343,18 @@ PromptPartsHook = Callable[[str, Project], Awaitable[PromptParts]]
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
     """Hook 5 without the kernel and without a type's part: nothing more happens, nothing is refused."""
     return None
+
+
+def joined_lifecycle(first: LifecycleHook, second: LifecycleHook) -> LifecycleHook:
+    """Both parts of hook 5 (the kernel's, then a type's own), told in that order. A reopen `first` refuses is not told
+    to `second`: it is not made. At a create and a close both are told, and the first refusal is answered."""
+    async def lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
+        refusal = await first(event, project)
+        if refusal is not None and event is LifecycleEvent.REOPENED:
+            return refusal
+        own = await second(event, project)
+        return refusal if refusal is not None else own
+    return lifecycle
 
 
 async def no_feed(project: Project, name: str) -> Optional[Feed]:

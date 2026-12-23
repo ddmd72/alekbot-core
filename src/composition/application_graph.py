@@ -45,7 +45,7 @@ from src.domain.coaching_hooks import FeedHook
 from src.services.voice_bound_project import VoiceBoundProject
 from src.composition.coaching_checker_setup import build_plan_checker
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
-from src.composition.coaching_setup import coaching_export, learning_feed, with_client_root
+from src.composition.coaching_setup import coaching_export, learning_feed, programme_lifecycle, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -300,7 +300,8 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=project_default_source(main_setting, container.config_service.built_in.catalogue),
-        type_execution=type_default_source(projects.packages, container.config_service.built_in.catalogue))
+        type_execution=type_default_source(projects.packages, container.config_service.built_in.catalogue),
+        programme=programme_lifecycle(project_basis.coaching_registry, project_basis.coaching_store, identity.user_repo))
     container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
