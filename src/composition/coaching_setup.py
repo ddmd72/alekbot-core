@@ -78,11 +78,12 @@ from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
-from ..domain.project import Project
+from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
 from ..domain.project_template import COACHING_CLASS, ProjectType, TemplateError
 from ..domain.skill import Skill
+from ..domain.user import PerformanceTier
 from ..domain.voice_mode import VoiceMode
 from ..infrastructure.coaching.coaching_tool import build_coaching_declaration, make_coaching_handler
 from ..infrastructure.coaching_types.learning.learner_tool import (
@@ -134,11 +135,20 @@ class TypeEntry:
     services)`): its package id, its descriptor factory, called with the package's own data, and its services factory,
     called once per process with the host ports (`ServicesDeps`; None: a type with no I/O of its own). A type's own
     tools are not here: they are declared for its projects whether or not it is registered (`learning_run_hooks`), and
-    what of them needs the kernel is given to them there (`learning_lessons`)."""
+    what of them needs the kernel is given to them there (`learning_lessons`). `execution` is the setting its new
+    projects start on (None: every project's default, `project_setup.PROJECT_DEFAULT_EXECUTION`)."""
 
     package: str
     descriptor: Callable[[TypeData], TypeDescriptor]
     services: Optional[Callable[[ServicesDeps], TypeServices]] = None
+    execution: Optional[ProjectExecutionSetting] = None
+
+
+# What a new Learning project runs on (owner decision): Claude at
+# PERFORMANCE with effort high, on this model and not on the one the tier names, which every user of the tier shares.
+# Used once Learning is registered (P18). The plan checker runs on its project's own setting, so it follows.
+LEARNING_EXECUTION = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE,
+                                             thinking_effort="high", model="claude-opus-5-6")
 
 
 # The coaching types composition registers. Empty until the switch registers Learning (P18).

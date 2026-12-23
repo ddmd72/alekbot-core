@@ -176,6 +176,13 @@ def render_spec(spec: ModuleSpec) -> str:
 
 
 SettingSource = Callable[[], Awaitable[ProjectExecutionSetting]]
+# The setting a new project of a type starts on, by the type's value; None: the type has none, `main_setting` gives it.
+TypeExecution = Callable[[str], Optional[ProjectExecutionSetting]]
+
+
+def no_type_execution(_project_type: str) -> Optional[ProjectExecutionSetting]:
+    """The default source: no type has a setting of its own."""
+    return None
 
 
 class ProjectCommandEvents(Protocol):
@@ -193,11 +200,13 @@ class ProjectCommandEvents(Protocol):
 class ProjectCommandQueues:
     """What a project change sets off outside the project's own record, built in composition: the fold scheduler (the
     folds an unbind, a close and a fresh model switch request; None: no fold is queued), the turn after a module the
-    command attached (`events`; None: no such turn) and what the project's type does at a create, a close and a reopen
-    (`lifecycle`, hook 5; the no-op default does nothing)."""
+    command attached (`events`; None: no such turn) and what the project's type brings: what it does at a create, a
+    close and a reopen (`lifecycle`, hook 5; the no-op default does nothing) and the setting a project the command
+    creates starts on (`type_execution`; the default: no type has its own)."""
     folds: Optional["ProjectFoldScheduler"] = None
     events: Optional[ProjectCommandEvents] = None
     lifecycle: LifecycleHook = no_lifecycle
+    type_execution: TypeExecution = no_type_execution
 
 
 _LISTING_INDENT = "\n   "          # a continuation line under a part of `$project subprojects`
@@ -229,6 +238,7 @@ class ProjectCommandService:
         self._new_id = new_id
         self._events = queues.events
         self._lifecycle = queues.lifecycle
+        self._type_execution = queues.type_execution
         self._clock: Callable[[], datetime] = _utcnow     # when a close is recorded (tests set it)
 
     async def live_state(self, user_id: str, slug: str, subproject: Optional[str] = None) -> str:
@@ -740,7 +750,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=str(e))
 
         async def main_setting() -> ProjectExecutionSetting:
-            return await self._main_setting(user_id)
+            return self._type_execution(project_type) or await self._main_setting(user_id)
         return await self._create_project(user_id, slug, project_type, attached, main_setting, None, mode=mode)
 
     async def _create_project(self, user_id: str, slug: str, project_type: str, attached: List[AttachedModule],

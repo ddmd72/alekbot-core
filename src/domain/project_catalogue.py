@@ -4,7 +4,8 @@
 The owner describes the work; the specialist proposes a type and modules with a reason for each. It can only propose
 what is built, and it must not invent a module's purpose or parameters, so code writes the catalogue from the loaded
 packages: each type with its purpose (the `description` of its `SKILL.md` front matter), the heading of its owner-only
-section and how that section starts in the skeleton (the Brief the specialist drafts fills it), the modules a new
+section and how that section starts in the skeleton (the Brief the specialist drafts fills it), the model setting its
+new projects start on when the type has one of its own, the modules a new
 project of it is created with (never proposed again) and the catalogue kinds it suggests; each module with its purpose
 (the first paragraph of its `AGENT.md`) and its parameters (`module.yaml`). A type of the vocabulary with no package
 (Work, Case) is named as not built, so the specialist says so and proposes the nearest built one instead of a type that
@@ -20,6 +21,7 @@ from __future__ import annotations
 from typing import List, Mapping, Optional
 
 from .moment_vocabulary import MODES
+from .project import ProjectExecutionSetting
 from .project_composition import ModuleSpec, ParamValue
 from .project_mode import modes_of
 from .project_packages import ProjectPackages, TypePackage
@@ -98,7 +100,7 @@ _MODE_TESTS: Mapping[str, str] = {
 }
 
 
-def _type_lines(name: str, package: TypePackage) -> List[str]:
+def _type_lines(name: str, package: TypePackage, execution: Optional[ProjectExecutionSetting] = None) -> List[str]:
     pack = package.pack
     purpose = package_purpose(package.skill_text) or "no purpose stated"
     lines = [f"- type {name}: {purpose}"]
@@ -111,6 +113,10 @@ def _type_lines(name: str, package: TypePackage) -> List[str]:
                      f"line with its name, in this order, and its content may run over several lines, several "
                      f"items listed one per line.")
     started = {params.get(_KIND_PARAM) for _, params in pack.start_modules}
+    if execution is not None:
+        effort = f", thinking effort {execution.thinking_effort}" if execution.thinking_effort else ""
+        lines.append(f"  The owner chose a model for this type, in place of the general default for project work: a new "
+                     f"project of it starts from provider {execution.provider}, tier {execution.tier.value}{effort}.")
     if pack.start_modules:
         modules = "; ".join(_start_module(name, params) for name, params in pack.start_modules)
         lines.append(f"  A new project of this type is created with these modules already attached, so a proposal of "
@@ -146,7 +152,8 @@ def render_catalogue(packages: ProjectPackages) -> str:
     """Every built type and module (module docstring), sorted by name, then the types not built yet."""
     lines = ["Project types:"]
     for project_type in sorted(packages.types, key=lambda t: t.value):
-        lines.extend(_type_lines(project_type.value, packages.types[project_type]))
+        lines.extend(_type_lines(project_type.value, packages.types[project_type],
+                                 packages.default_execution(project_type)))
     lines.append("Modules (any number, attached to any type):")
     for name in sorted(packages.modules):
         package = packages.modules[name]

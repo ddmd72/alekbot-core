@@ -444,7 +444,7 @@ class ProjectManagementService:
         problem = mode_problem(project_type, mode)      # after the type is known built, so its refusal names the type
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        setting = self._setting(provider, tier, thinking_effort)
+        setting = self._setting(project_type, provider, tier, thinking_effort)
         existing = await self._store.get_project(user_id, slug)
         if existing is not None:
             closed = existing.archived is not None
@@ -554,7 +554,7 @@ class ProjectManagementService:
         problem = _text_problem("trade_off", trade_off)
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        setting = self._setting(provider, tier, thinking_effort)
+        setting = self._setting(project.template, provider, tier, thinking_effort)
         if setting == project.execution:
             raise ProjectDraftRejected("the project already runs on this model")
         await self.check(user_id, {"reason": reason, "trade_off": trade_off}, ProjectDraftRejected)
@@ -1262,7 +1262,10 @@ class ProjectManagementService:
         except TemplateError as e:
             raise ProjectDraftRejected(str(e)) from None
 
-    def _setting(self, provider: str, tier: str, thinking_effort: Optional[str]) -> ProjectExecutionSetting:
+    def _setting(self, project_type: str, provider: str, tier: str,
+                 thinking_effort: Optional[str]) -> ProjectExecutionSetting:
+        """The proposed setting, checked; on the provider and tier of the type's own default it runs that default's
+        model (`ProjectPackages.execution_on`)."""
         try:
             setting = ProjectExecutionSetting(provider=provider, tier=PerformanceTier(tier),
                                               thinking_effort=thinking_effort or None)
@@ -1271,7 +1274,7 @@ class ProjectManagementService:
         problem = self._execution_problem(setting)
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        return setting
+        return self._packages.execution_on(project_type, setting)
 
     async def check(self, user_id: str, texts: Dict[str, str], rejected: Optional[type],
                      draft: Optional[ProjectDraft] = None) -> None:
