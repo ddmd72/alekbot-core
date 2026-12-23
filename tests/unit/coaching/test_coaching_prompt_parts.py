@@ -32,6 +32,7 @@ from tests.unit.coaching.test_coaching_page_reads import _copied
 from tests.unit.coaching.write_world import REGISTRY, Clock, World, item
 
 VIEW = ProjectView(slug=SLUG, project_type=toy.PACKAGE)
+ROOT_ALONE = PromptParts(read_root="client/")             # a programme with no part to show
 OUTLINE = [{"drill": "stand"}, {"drill": "heel walk"}]
 SECTION = PromptSection(
     "toy_drills", "the drills of this grade",
@@ -90,7 +91,7 @@ async def test_a_project_with_no_programme_and_a_programme_with_no_unit_give_no_
     world = World(kit_db)
     assert await _parts(world) == PromptParts()
     await world.root()
-    assert await _parts(world) == PromptParts()
+    assert await _parts(world) == ROOT_ALONE
 
 
 async def test_a_programme_names_its_pages_root_from_its_first_day_and_a_project_without_one_does_not(kit_db):
@@ -155,17 +156,17 @@ async def test_a_unit_that_ended_is_in_no_new_block_and_a_block_that_holds_its_p
                                run=world.run("t-2"))
     assert not answer.failed, answer.text
     assert await _notice(world, holds) == UNIT_ENDED
-    assert await _parts(world) == PromptParts() and await _notice(world, ()) == ""
+    assert await _parts(world) == ROOT_ALONE and await _notice(world, ()) == ""
 
 
 async def test_a_types_section_shows_the_parts_it_chose_from_the_copy_in_force(world):
     assert descriptor_problems(TYPED, TypeAssets(toy.SKILLS, toy.TEXTS)) == ()
     await _copied(world, **{"drills-left": ({"id": "D1"}, {"id": "D2"}), "drills-right": ({"id": "D9"},)})
-    assert await _parts(world, SECTIONED) == PromptParts()               # no grade yet: the section has no state
+    assert await _parts(world, SECTIONED) == ROOT_ALONE                  # no grade yet: the section has no state
     await world.kit.append(value("val-91", "toy:level", {"grade": 3}))
     found = await _parts(world, SECTIONED)
     assert found == PromptParts((PromptPart("toy_drills", "the drills of this grade", "- D1\n- D2"),),
-                                ("toy_drills=grade-3",))
+                                ("toy_drills=grade-3",), "client/")
     await _planned(world)
     both = await _parts(world, SECTIONED)
     assert [p.name for p in both.parts] == ["unit_plan", "toy_drills"]
@@ -176,7 +177,7 @@ async def test_a_types_section_shows_the_parts_it_chose_from_the_copy_in_force(w
 async def test_a_state_with_nothing_to_show_is_held_so_that_the_coach_is_not_told_of_it(world):
     await world.kit.append(value("val-91", "toy:level", {"grade": 3}))
     found = await _parts(world, SECTIONED)
-    assert found == PromptParts((), ("toy_drills=grade-3",)) and await _notice(world, found.holds, SECTIONED) == ""
+    assert found == PromptParts((), ("toy_drills=grade-3",), "client/") and await _notice(world, found.holds, SECTIONED) == ""
 
 
 async def test_a_sections_new_state_is_told_by_the_type_after_the_plans(world):

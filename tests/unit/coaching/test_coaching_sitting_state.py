@@ -70,6 +70,19 @@ def test_no_other_words_read_as_a_mark(said):
     assert _step(f"p1 {said}; p2 in work; p3 not reached; p4 not reached").unread == ("p1",)
 
 
+@pytest.mark.parametrize("said, unread", [
+    ("p1 in work with_help; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("p1 in work, alone; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("only p1 alone; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("p1 alone is left; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("p1 not_done with_help; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("p1 finished, p2 alone; p3 not reached; p4 not reached", ("p1", "p2")),
+    ("p1 alone not_done, p2 with_help; p3 not reached; p4 not reached", ("p1", "p2")),
+])
+def test_a_mark_beside_other_words_is_no_answer(said, unread):
+    assert _step(said).unread == unread
+
+
 def test_numbers_that_stand_together_share_what_follows():
     step = _step("p1 finished with_help; p2, p3, p4 not reached")
     assert _parts(step) == {"p1": (FINISHED, WITH_HELP), **{n: (NOT_REACHED, None) for n in ("p2", "p3", "p4")}}

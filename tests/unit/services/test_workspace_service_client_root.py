@@ -109,6 +109,12 @@ async def test_the_pages_are_found_inside_the_runs_own_folder_and_the_answer_sho
     ("create", {"path": "projects/toy-room/client/new.md", "content": "x"}),
     ("str_replace", {"path": "projects/toy-room/client/now.md", "old_str": "toy", "new_str": "y"}),
     ("rename", {"path": "projects/toy-room/a.md", "new_path": "projects/toy-room/client/a.md"}),
+    ("rename", {"path": "projects/toy-room/client/now.md", "new_path": "projects/toy-room/now.md"}),
+    ("insert", {"path": "workspace:projects/toy-room/client/now.md", "insert_line": "end", "insert_text": "x"}),
+    ("delete", {"path": "/projects/toy-room/client/now.md"}),
+    ("restore", {"path": "projects/toy-room/client/now.md", "generation": "1"}),
+    ("copy", {"path": "projects/toy-room/client/Toy Plan (1).md", "source": "projects/toy-room/a.md"}),
+    ("create", {"path": "projects/toy-room/client", "content": "x"}),
 ])
 async def test_a_write_to_the_pages_inside_the_runs_own_folder_is_refused_as_read_only(command, args):
     service, _ = _service()
@@ -132,6 +138,25 @@ async def test_another_projects_pages_and_a_like_named_folder_are_not_the_runs_p
     other = await _run(service, "view", path="projects/plain-room/client/now.md")
     alike = await _run(service, "view", path="projects/toy-room/clients/now.md")
     assert other.failed and "toy summary line" not in other.text + alike.text and pages.asked == []
+
+
+@pytest.mark.parametrize("path", [
+    "projects/toy-room/client/../a.md", "projects/toy-room/client/../../plain-room/a.md", "projects/toy-room/client//now.md",
+    "projects/toy-room/./client/now.md", "projects/toy-room/../toy-room/client/now.md", "projects/toy-room/Client/now.md"])
+async def test_no_spelling_of_a_page_leads_out_of_the_pages(path):
+    service, _ = _service()
+    for slug in (ROOM, "plain-room"):
+        service._store.seed(USER, f"projects/{slug}/a.md", "toy secret")
+    for command, args in (("view", {}), ("grep", {"pattern": "toy"})):
+        result = await _run(service, command, path=path, **args)
+        assert result.failed and "toy secret" not in result.text
+
+
+async def test_the_ordinary_chat_reads_a_projects_own_folder_as_it_is():
+    service, pages = _service()
+    service._store.seed(USER, "projects/toy-room/client/offer.md", "toy offer")
+    shown = await _run(service, "view", room=None, path="projects/toy-room/client/offer.md")
+    assert "toy offer" in shown.text and not shown.failed and pages.asked == []
 
 
 async def test_a_run_of_no_project_and_a_missing_page_are_refused():
