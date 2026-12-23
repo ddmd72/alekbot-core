@@ -407,7 +407,11 @@ was found over as code signals, `RunStart.cards`: never into the summary, and wi
 placed, which the host's one ranking decides (`project_channels/ENGINEERING.md` § 16, "The code signals"). A kind is
 pending while its evaluation finds it and over when it does not; nothing is stored. Each is evaluated in a thread for at
 most `CARD_SECONDS`; one that fails, is late or names another card is logged, stands in the run line's `cards_failed`
-and is left out, and the run goes on. A day run's event is read back first (`day_message.day_message_of`), so
+and is left out, and the run goes on. Many facts can stand on one evening, and each pending kind is one more line in the
+ranker's request and one more rival for the three places. So hook 1 hands over at most `MOST_KINDS` kinds, those whose
+facts began last (`RankedCard.since`; a card that names no day began today), in the order the type declares them
+(`cards.foremost`); of two kinds of one day the one declared first goes. The kinds held back are named in the log and
+are found again in the next run, for as long as they hold. A day run's event is read back first (`day_message.day_message_of`), so
 `Facts.day_message` tells a card or a section which row and which day lines the message was given; the day is planned once.
 
 Held, each to its PR: the agenda (P19), the return gap (P21), the sentence that a grep of the project folder never searches `client/`

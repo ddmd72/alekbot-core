@@ -55,14 +55,45 @@ MAX_FACTS_PER_KIND: Final[int] = 3
 class SignalKind(str, Enum):
     """A fact code counts. Its value is the card's moment word (`<kind>_by_code-signal_for_learning.md`)."""
 
+    UNIT_FAILED = "unit-task-failed"
+    UNIT_MANAGED = "unit-managed"
+    THEME_OPEN = "choosing-the-theme"
+    LAST_TASK_OPEN = "choosing-the-last-task"
+    UNIT_OPENS = "unit-opens"
+    LESSON_ENDS = "lesson-ends"
+    LESSON_BEGINS = "lesson-begins"
+    NEW_FORM = "new-form-begins"
+    NEW_WORDS = "new-words-begin"
+    NO_RHYTHM = "rhythm-not-agreed"
+    NO_GAIN = "no-gain-for-weeks"
+    CAME_OUT_WORSE = "check-came-out-worse"
+    DAY_PASSED = "day-passed-no-word"
     WORD_LEECH = "word-keeps-failing"
+    RIGHT_ON_PAPER = "right-on-paper-not-in-speech"
+    DOES_NOT_COME = "form-does-not-come"
+    NOW_AND_THEN = "now-right-now-wrong"
+    KNOWN_THERE_ONLY = "knows-it-only-there"
+    ONLY_IN_TRANSCRIPT = "mistake-only-in-the-transcript"
+    LESS_HELP = "needs-less-help-than-before"
+    SOUND = "sound-stays-wrong"
+    STANDING_STILL = "stuck-at-getting-by"
+    TIME_TO_JUDGE = "time-to-judge"
+    LONG_UNSEEN = "long-unseen"
+    FIRST_WEEKS = "first-weeks-over"
+    LOOK_BACK = "looking-back-together"
+    LESSONS_MISSED = "words-but-no-lessons"
+    DOES_NOT_SPEAK = "writes-but-does-not-speak"
+    LIFE_QUIET = "life-goes-quiet"
+    NUDGE_UNANSWERED = "nudge-unanswered"
     DAILY_WORDS = "daily-words-in-a-new-dress"
     NOTHING_DUE = "nothing-due-today"
     LESSON_OFFER = "lesson-offer"
 
 
 # Signal kind -> its card, an ordinary chain of the moments table while the kind is pending. The order is the order of
-# the lines in the `CODE SIGNALS` block.
+# the lines in the `CODE SIGNALS` block, and of two kinds whose facts began on one day the first here goes first when only
+# a few are handed over (`coaching/cards.foremost`): the news of a unit and of this evening, then what the answers show,
+# then what has been so for weeks.
 SIGNAL_CARDS: Mapping[SignalKind, str] = MappingProxyType({
     kind: f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning.md" for kind in SignalKind})
 

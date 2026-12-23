@@ -69,9 +69,16 @@ the first, because there two cards close together answer the same question.
 - Cards are held to what the tutoring research describes and name no one language. A case no research describes is left
   out, unless the owner takes it in as an experiment (below).
 - Hints that depend on something code must count (a word that keeps failing, a list that has piled up) are not in this
-  set; they need the fact and come with their own cards. The first four are declared to the coaching kernel
+  set; they need the fact and come with their own cards. They are declared to the coaching kernel
   (`src/domain/coaching_types/learning/cards.py`: when each is counted, and when it is over). They name no list, so the
-  ordinary rank cut chooses among them, and beside the listed cards they compete for the same three places.
+  ordinary rank cut chooses among them, and beside the listed cards they compete for the same three places. At most six
+  kinds reach one ranking request, those whose facts began last, so an evening on which much has gathered neither fills
+  the request nor lets an old fact stand before tonight's.
+- Five hints wait for a record that does not exist: `fading-for-weeks` (the length and the delay of each message),
+  `never-asks` (that the learner asked something in the language), `never-uses-it` (that an occasion called for a thing
+  and it was avoided), `urgent-overruns` (that a lesson went to something urgent instead of its line),
+  `one-kind-of-work-for-weeks` (what kind of work an evening held: the records hold the answers that were kept, and an
+  evening of talk that left only verdicts on forms would read as an evening of drill).
 
 ## Experimental hints
 
@@ -89,7 +96,7 @@ do not say so, since the tutor reads them; this list is the record.
 | `message-lands-in-unfinished-talk` | the bot writes first and the last talk ended open | with the runs the bot starts |
 | `lesson-offer` | the invitation on an agreed lesson day | yes |
 | `nothing-due-today` | the daily message on a day with no words due | yes |
-| `never-asks` | the learner has long asked nothing in the language | with the fact code counts |
+| `never-asks` | the learner has long asked nothing in the language | no: nothing records a question of theirs |
 
 They are the first to be judged when real lessons are read after the switch: whether each came at the right moment and
 helped. One that did not is dropped without further proof; a new hint with no research behind it joins this table.

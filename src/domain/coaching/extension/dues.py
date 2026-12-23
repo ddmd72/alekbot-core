@@ -16,7 +16,8 @@ The kernel evaluates them at the start of a run, on the facts it has read, and h
 (`RunStart.cards`); there the host's own ranking, cut and placement decide, beside every other card, whether one is
 shown. So no card kind places a card, and a card is never part of the summary or the agenda. Nothing is stored: a card
 is pending while its fact holds in the records and is over the moment it does not, so each kind says in its own words
-what ends it.
+what ends it. Of many that stand at once the kernel hands over a few, those that began last first (`cards.foremost`), so a
+card says since when its fact holds.
 
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
@@ -47,6 +48,7 @@ class RankedCard:
     card_file: str
     fields: Mapping[str, Any] = field(default_factory=dict)     # what the kind's sentence names
     subject: str = ""                                           # what it is about, by its record's id
+    since: Optional[date] = None                                # the day its fact began; None: this run's own day
 
 
 Evaluation = Optional[Union[DueLine, RankedCard]]

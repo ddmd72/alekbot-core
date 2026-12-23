@@ -8,6 +8,7 @@ close its sittings (`SittingInterface`, for the `CoachingRun` its handler is bou
 may refer to.
 """
 from .bound_programme import BoundProgramme
+from .breaks import span_end
 from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
@@ -23,17 +24,18 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
                                    MergeRule, Origin, PlanFields, StandingScheme, TypeFact, TypeFactKind, Vocabulary)
 from .day_message import DayMessage
 from .day_plan import DayLine, DayPlan, DayRow
-from .facts import RECENT_DAYS, Facts, TypeFacts
+from .facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, TypeFacts
 from .line_rule import missing_things, with_line_rule
 from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
-                    STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome, Practice)
+                    STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome,
+                    PartStands, Practice)
 from .pages import page_lines, type_page
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .run_kind import RunKind
-from .sitting_day import agreed_on
+from .sitting_day import agreed_days, agreed_on
 from .sitting_interface import SittingAnswer, SittingInterface, SittingStanding
-from .sitting_plan import Planned, SittingPlan, plan_schema
+from .sitting_plan import Planned, PlanPart, SittingPlan, plan_schema
 from .standing import Standing
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
@@ -44,15 +46,15 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CardsFound", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayLine", "DayMessage", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
-    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PlanFields", "Planned", "Practice", "ProgrammeRef",
+    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_on", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "span_end", "type_page", "with_line_rule",
 ]

@@ -28,7 +28,8 @@ the return (P21).
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The cards** (`domain/coaching/cards.py`): the card kinds the type declares for this kind of run are evaluated on the
   facts just read, and what they found goes to the host as code signals (`RunStart.cards`), which ranks and places them
-  with every other card of the turn. They cost no read. Each is evaluated apart and for `CARD_SECONDS` at most: one that
+  with every other card of the turn: of the kinds found, the few whose facts began last (`cards.foremost`), the others
+  named in the log. They cost no read. Each is evaluated apart and for `CARD_SECONDS` at most: one that
   fails or is late is logged and left out, and the run goes on without it. A run whose record was not read has none.
 - **The day's message** (`domain/coaching/day_message.py`): the day run's event says which row the day has and which day
   lines; they are read back from it into `Facts.day_message`, for the type's sections and cards. The day is planned once.
@@ -79,7 +80,7 @@ from ...domain.answer_field import AnswerField, AnswerOutcome
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.bound_programme import BoundProgramme
-from ...domain.coaching.cards import kinds_of, signals_of
+from ...domain.coaching.cards import Found, foremost, found_in, kinds_of
 from ...domain.coaching.day_message import day_message_of
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
@@ -260,18 +261,23 @@ class KernelRunHooks:
 
     async def _cards(self, run: ProjectRun, package: str, kind: RunKind,
                      facts: Facts) -> Tuple[Tuple[CodeSignal, ...], Tuple[str, ...]]:
-        """The cards whose moment has come, by the order declared, and the kinds that failed or were late (module
-        docstring). In a thread, so that a slow one holds up neither the loop nor the run."""
-        found: List[CodeSignal] = []
+        """The cards whose moment has come, by the order declared, at most `cards.MOST_KINDS` kinds of them, and the kinds
+        that failed or were late (module docstring). In a thread, so that a slow one holds up neither the loop nor the run."""
+        found: List[Found] = []
         failed: List[str] = []
         for card in kinds_of(self._registry.entry(package).descriptor, kind):
             try:
-                found.extend(await asyncio.wait_for(asyncio.to_thread(signals_of, card, facts), CARD_SECONDS))
+                found.append(await asyncio.wait_for(asyncio.to_thread(found_in, card, facts), CARD_SECONDS))
             except Exception as e:      # a card is a hint: the run goes on without it
                 logger.error("[CoachingHooks] %s: card %s not evaluated: %s: %s", run.user_id[:8], card.id,
                              type(e).__name__, e, exc_info=True)
                 failed.append(card.id)
-        return tuple(found), tuple(failed)
+        kept = foremost(found)
+        left = [f.signals[0].kind for f in found if f.signals and f not in kept]
+        if left:
+            logger.info("[CoachingHooks] %s: %d cards wait, their facts are older: %s", run.user_id[:8], len(left),
+                        ", ".join(left))
+        return tuple(signal for f in kept for signal in f.signals), tuple(failed)
 
     def _unread_step(self, package: str, run: ProjectRun, step: str) -> str:
         """The note on a write by a step whose skill's text is not in this generation (§5.3.7 item 4): neither in the
