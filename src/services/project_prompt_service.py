@@ -23,6 +23,12 @@ they are frozen per generation like the block: a module attached mid-generation 
 template that does not compose (None) gives no tools and no procedure, so a module text naming a tool never ships
 without it.
 
+What the project's type shows of its own records is an optional input as well (`prompt_parts`, hook 7 of
+`domain/coaching_hooks.py`: a coaching programme's unit plan in force, and what its type adds). It is read when the
+block is built and at no other time, a failed read is any other failed read of the block (it raises: no block is built or
+held, and the next turn tries again), and what it says the block holds (`PromptParts.holds`) goes with the context into
+the stored prefix. A project with none renders byte for byte as without the hook.
+
 The nonce that marks the block's file bodies (`state_snapshot`, `recent_log`) is derived, never drawn: it is the keyed
 digest (`keyed_digest`, purpose `PROJECT_BLOCK_NONCE_PURPOSE`) of what the block is held by (the user, the project's
 slug and creation instant, and the stamp: the generation), under the server's digest key, cut to 16 hex characters. So
@@ -42,6 +48,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Tuple
 
+from ..domain.coaching_hooks import PromptPartsHook, no_prompt_parts
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_prompt import project_log_path, project_rules_path, recent_log_tail, render_project_block
 from ..domain.project_template import LedgerFile
@@ -121,6 +128,9 @@ class ProjectPromptContext:
     # The project's latest turn note, read from the record on every load (both paths) and never part of the stamp: a
     # note stored after the block was built shows at the next run (`domain/turn_note.py`).
     turn_note: Optional[TurnNote] = None
+    # What the block holds of the type's records (`PromptParts.holds`), held with it: Smart puts it on the prefix's
+    # candidate, and reads it back from the prefix the request sends.
+    block_holds: Tuple[str, ...] = ()
 
 
 class ProjectPromptService:
@@ -129,7 +139,7 @@ class ProjectPromptService:
     def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
                  skill_source: SkillSource = no_template_skill, nonce_source: Optional[NonceSource] = None, *,
                  nonce_key: Optional[bytes] = None, prefixes: Optional["ProjectPrefixService"] = None,
-                 registries: RegistrySource = no_registries) -> None:
+                 registries: RegistrySource = no_registries, prompt_parts: PromptPartsHook = no_prompt_parts) -> None:
         """`nonce_key` is the server's digest key (`SECRET_DIGEST_KEY`), the default nonce's key (`block_nonce`).
         `nonce_source` replaces that nonce with a fixed one (tests that pin the block's bytes). One of the two is
         required: a block with no nonce is never built. `prefixes` is handed to every context this service loads
@@ -147,8 +157,9 @@ class ProjectPromptService:
         self._skill_source = skill_source
         self._prefixes = prefixes
         self._registries = registries
+        self._prompt_parts = prompt_parts
         self._lock = asyncio.Lock()
-        self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool, Tuple[LedgerFile, ...]]] = {}
+        self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool, Tuple[LedgerFile, ...], Tuple[str, ...]]] = {}
 
     async def load(self, user_id: str, slug: str) -> Optional[ProjectPromptContext]:
         """The project's prompt inputs; None when there is no such project."""
@@ -163,7 +174,7 @@ class ProjectPromptService:
                                             project.session.generation, project.template, _stamp_text(stamp),
                                             self._prefixes, title=project.title, description=project.description,
                                             mode=project.mode, subprojects=tuple(project.open_subprojects),
-                                            registries=held[3], turn_note=project.turn_note)
+                                            registries=held[3], turn_note=project.turn_note, block_holds=held[4])
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -173,21 +184,23 @@ class ProjectPromptService:
             rules = await self._read_rules(user_id, rules_path) if rules_generation else ""
             log_tail = recent_log_tail(await self._read_text(user_id, project_log_path(slug)))
             snapshot = await self._store.get_state_snapshot(user_id, slug) or ""
+            typed = await self._prompt_parts(user_id, project)
             skill_text = skill[1] if skill else ""
             block = render_project_block(slug, skill_text, rules, snapshot, self._nonce(user_id, project, stamp),
                                          generation=project.session.generation, recent_log=log_tail,
                                          title=project.title, aliases=project.aliases, mode=project.mode,
                                          subprojects=project.subprojects, structure=project.structure,
-                                         structure_logged=project.session.structure_logged)
+                                         structure_logged=project.session.structure_logged, parts=typed.parts)
             has_skill = bool(skill_text.strip())
-            self._built[(user_id, slug)] = (stamp, block, has_skill, registries or ())
+            self._built[(user_id, slug)] = (stamp, block, has_skill, registries or (), typed.holds)
             logger.info("[ProjectPrompt] block rebuilt project=%s generation=%s rules_generation=%s",
                         project.record_id, stamp[0], rules_generation)
         return ProjectPromptContext(slug, project.current_key, project.execution, block, has_skill,
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
                                     title=project.title, description=project.description, mode=project.mode,
                                     subprojects=tuple(project.open_subprojects),
-                                    registries=registries or (), turn_note=project.turn_note)
+                                    registries=registries or (), turn_note=project.turn_note,
+                                    block_holds=typed.holds)
 
     async def _read_rules(self, user_id: str, path: str) -> str:
         return await self._read_text(user_id, path)
