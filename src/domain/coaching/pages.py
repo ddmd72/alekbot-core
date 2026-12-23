@@ -5,7 +5,7 @@ read. Pure: stdlib and domain.
   summary, rendered by `summary.py`), `for-client.md` (plain words: their givens, goals, situations and what they can
   do now, the type's beliefs without standings; never engagement, notes, standings or the agenda), `about.md` (givens
   and direction), `programme.md` (phase, bound for, plans and unit in force, attempts, results, open triggers, breaks
-  with their return marks), `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
+  with their return marks), `sittings/<yyyy-mm>.md` (a sitting's plan with it), `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
   month), and `plans/<kind>-<for>-v<n>.md`, one page per plan version (a version counts per kind and `for`, so the
   name carries both; P14): the version's record, whether it is in force (and under check), its prose, its outline line
   by line, and the findings of its plan check with the coach's answer to each.
@@ -49,7 +49,8 @@ from .names import ENGAGEMENT, PATTERNS
 from .names import UNCHECKED, UNDER_CHECK
 from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
 from .references import cited_ids
-from .value_words import value_words
+from .sitting_plan import plan_words
+from .value_words import clock_words, value_words
 
 WRAP = 1000                     # characters of text per physical line, under the view's 2,000-character cut
 OTHER_PAGE_VALUE = "other"      # the gate page of evidence that has no `page_by` value
@@ -82,8 +83,9 @@ def _fields(values: Mapping[str, Any]) -> str:
                       for k, v in values.items() if v is not None)
 
 
-def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False) -> List[str]:
-    """A record's physical lines (module docstring); `gate` renders evidence from what a gate reads alone."""
+def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False, zone: str = "UTC") -> List[str]:
+    """A record's physical lines (module docstring); `gate` renders evidence from what a gate reads alone, `zone` is the
+    client's, for the times of a sitting's plan."""
     env = record.envelope
     head = f"{env.id} {env.kind}"
     if isinstance(record, ValueRecord):
@@ -109,6 +111,9 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False)
                                                                 f"attempt {record.line.attempt})"
         parts = [f"box {record.box}", f"line {line}", f"origin {record.origin}", f"status {record.status.value}"]
         parts += [f"outcome {record.outcome.value}", f"closed by {record.closed_by}"] if record.outcome else []
+        if record.plan is not None:
+            parts += [f"plan of {clock_words(record.plan.at, zone)}",
+                      *plan_words(record.plan, str, lambda at: clock_words(at, zone))]
         parts += [f"record: {_fields(record.record)}"] if record.record else []
         parts += [f"amended {a.on.isoformat()}: {_fields(a.record)}" for a in record.amendments]
     elif isinstance(record, PlanRecord):
@@ -201,16 +206,17 @@ def notes_page(notes: Sequence[NoteRecord], descriptor: TypeDescriptor) -> str:
     return _page("notes.md", body)
 
 
-def _month_page(path: str, what: str, records: Sequence[Record], descriptor: TypeDescriptor) -> str:
+def _month_page(path: str, what: str, records: Sequence[Record], descriptor: TypeDescriptor,
+                zone: str = "UTC") -> str:
     lines = [texts.page_header(path, texts.PAGE_WHAT[what])]
     for record in records:
-        lines.extend(record_lines(record, descriptor))
+        lines.extend(record_lines(record, descriptor, zone=zone))
     return "\n".join(lines) + "\n"
 
 
-def sittings_page(month: str, sittings: Sequence[SittingRecord], descriptor: TypeDescriptor) -> str:
+def sittings_page(month: str, sittings: Sequence[SittingRecord], descriptor: TypeDescriptor, zone: str = "UTC") -> str:
     chosen = sorted((s for s in sittings if s.performed_on.strftime("%Y-%m") == month), key=lambda s: s.opened_at)
-    return _month_page(f"sittings/{month}.md", "sittings", chosen, descriptor)
+    return _month_page(f"sittings/{month}.md", "sittings", chosen, descriptor, zone)
 
 
 def evidence_page(month: str, evidence: Sequence[EvidenceRecord], descriptor: TypeDescriptor) -> str:

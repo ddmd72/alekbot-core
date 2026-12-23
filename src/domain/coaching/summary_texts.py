@@ -107,6 +107,14 @@ def open_triggers(entries: Sequence[str]) -> str:
 
 PROGRAMME: Final[str] = "PROGRAMME"
 OPEN_SITTING: Final[str] = "THIS SITTING"
+
+
+def sitting_plan_header(word: str, line: str, at: str) -> str:
+    """Over the plan of the open sitting; `word` is the type's for a sitting."""
+    return (f"THE PLAN OF THIS {word.upper()}, {line}, as you made it at {at}: what you meant to reach. The order is "
+            "free, and what the client brings can open any part.")
+
+
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")

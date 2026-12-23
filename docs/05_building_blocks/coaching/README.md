@@ -69,6 +69,11 @@ there, and why they change only when the conversation folds. If a new plan, anot
 before that, or the unit ends, the summary under the client's message says so and names the page to read instead. If these
 texts cannot be read for a moment, the client still gets an answer, and the next message tries again.
 
+What the coach means to do in the sitting that is open is a smaller plan of its own. A type can ask for it when a sitting
+opens: a reason and up to eight parts. It then stands whole in the summary under every message until the sitting closes,
+with whatever the coach changed on the way, so a later reply sees what was decided at the start and nobody has to
+remember it. It binds nobody: the order stays free, and the plan can change. No type asks for it yet.
+
 ## Why the boundary is where it is
 
 The Learning proof of concept showed what a tutor needs, but its code is woven into general files: the general project

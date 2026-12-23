@@ -323,7 +323,8 @@ fields), `text`. A plan is never "in force" by itself: coming into force is a va
 `opened_at`, `status` (`open` · `closed`), `closed_at`, `closed_by` (a type closer id, `day_end` or `pause`),
 `closed_turn` (the turn whose write closed it, empty for the day's end), `outcome` (`done` · `partial` · `unknown`;
 `done`: the line was gone through with the client, never that the client has learnt it), `record` (the type's "what was
-done" fields), `amendments` (later additions, each dated and with its `turn`).
+done" fields), `amendments` (later additions, each dated and with its `turn`), `plan` (what the coach meant to do in it, §5.3.2; none for a
+sitting nobody planned).
 **Code kinds:** `plan_finding` (`plan`, `version`, `milestone`, `part`, `criterion`, `text`), `pack_copy` (`pack`,
 `pack_version`, `serves`: `start` or a frame value, `parts`), `epoch` (`opened_by`), `day_claim` (`day`, `state`,
 `attempt`, `task`), `return_mark` (`entry`, `days_away`, `band`), `contact_in` (`day`, `origin`, `turn_id`).
@@ -521,7 +522,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
 
 The kernel tool opens no sitting. A type's tool or service raises an opener through `SittingService` (injected into
 the type's services by composition; its protocol `SittingInterface` is in `src/domain/coaching/api.py`):
-- `open(run, box, origin, line, performed_on)` → the box's open record if one is open (a second opener while it is
+- `open(run, box, origin, line, performed_on, plan, known)` → the box's open record if one is open (a second opener while it is
   open feeds it); otherwise a new record with the next **sequence number of that box on that client day** (ruling 12: the
   intake's trial and the first lesson on one evening are two records, `…:lesson:1` and `…:lesson:2`). Refused while
   the status is not active, computed after the batch's earlier items, and for a line whose plan, version or attempt is
@@ -568,6 +569,27 @@ with its invariants; a walk of short step sequences checks them against its own 
 and the actor are the run's. Learning's lesson is its first user (P16f), through
 `standing`, `look` and `feed` beside the four.
 
+**As built: a sitting's plan** (`sitting_plan.py`). A line says what a sitting is about; how the coach means to go through
+it with this client, today, it decides at the opening. Kept nowhere, that decision lived in one reply, and the later ones
+went by what the coach remembered of it. So a box may declare that its sittings open with a plan (`Planned`, §5.5.5):
+- **the plan**: `why`, a few words, and one to eight parts, each a short name, a sentence and the ids it works on. Code
+  numbers them p1, p2 and on, in the order sent. The coach may name the part to **leave out first** when time is short,
+  so that what the parts build up to keeps its time; it is shown, and code never acts on it;
+- **the opening brings it.** The kernel gives the piece of schema (`plan_schema`) and the checks, and the type's opener
+  puts the piece into its own tool; the kernel's tool still opens nothing. An opening is refused without a plan, with nine
+  parts, with more than can stand under every message (one bound on the whole, none on a single text), or with an id
+  nobody knows, and the refusal says everything to put right at once: by how much it is too long, and the known ids
+  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations and
+  events, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
+  that meets an open sitting with no plan gives it the plan it brings, when it names that sitting's own line (else it is
+  refused with the line that is open);
+- **a change comes the same way**, in the same piece beside any later call while the sitting is open (`change_plan`):
+  parts added under the next numbers, parts left out, and why. The plan as first written stays, the change stands under
+  it on one line, and at least one part and at most eight stand after it. A turn that is run again changes nothing twice,
+  and a part that stands already is not added again when the plan is sent once more;
+- **none**: a sitting code opens (the origins the box names in `unplanned`) has no plan until the coach sends one; one
+  told of afterwards (`report`) and one kept before there were plans have none. A closed sitting keeps its plan.
+
 `sittings_run` and a type's hour clock count records, so two lessons in one day count two.
 
 #### 5.3.3 The pages: `client/`
@@ -579,7 +601,7 @@ changing command, and is not searched by a grep of the project folder; the kerne
   uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
   they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`
   (phase, bound for, plan and unit in force, attempts, results, open triggers, breaks with return marks),
-  `sittings/<yyyy-mm>.md`, `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
+  `sittings/<yyyy-mm>.md` (a sitting's plan with its changes, after the close too), `plans/<version>.md`, `evidence/<yyyy-mm>.md`, `notes.md`.
 - **Gate pages, paged** (ruling 11, HR H4): the evidence a gate judges (a unit end, a level check) is rendered from the
   fields the gate reads (typed fields, `answer_text`, ids; never `asked_text`), split by the type's `page_by` field
   (Learning: the skill) as `evidence/unit-<u>-a<n>/<page>-<k>.md`, each window at most 100 KB
@@ -627,9 +649,11 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
 | how | how the client wants to be coached; their engagement | kernel |
 
-**With a sitting open** only what touches its line stands: the line whole, how each thing it names was answered today or
+**With a sitting open** only what touches its line stands: what the coach planned for it, whole and never cut, when it has
+a plan (§5.3.2): its reason, each part with its number and ids, the part to leave out first, and a line for each change,
+under the type's own word for a sitting, the times on the client's clock; the line whole, how each thing it names was answered today or
 before, the type's sections that ask to stand there, and how the client wants to be coached. A type's section
-(`SummarySection`, §5.5.5) says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
+(`SummarySection`, §5.5.5) can show only what the plan works on (`Facts.standing.touched`) and says where it stands, outside a sitting (`outside`), inside one (`inside`) or both; it is
 placed among the kernel's strands and can take the place of none.
 
 **What a line names** is the type's declaration on the box that makes sittings (`named`: `NamedThings`): the fields of
@@ -658,7 +682,7 @@ running unit back to its first plan, at most the 140 days of the look-back (§5.
 unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
 kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
 declare (`views.state`). What falls due is read to a limit, so with a sitting open a read that says which keys its line
-stands on (`line_keys`) is of those keys instead: nothing due on the line is lost to the limit. So the cost grows with the unit, never with the course. These reads run at the same time as the
+stands on (`line_keys`), or its plan touches (`plan_keys`), is of those keys instead: nothing due on them is lost to the limit. So the cost grows with the unit, never with the course. These reads run at the same time as the
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
 fails alone: "not computed" stands in its place and the rest of the summary is whole.
 
@@ -1007,7 +1031,8 @@ write, and an optional `checklist` (attributes and keys, evidence kinds and keys
 #### 5.5.5 `boxes` (4) and `views` (5)
 
 `Box(id, texts, held, slice, evidence_kinds, makes_sittings, activity, presence, origins, closers, record_fields, rule,
-compose, named)`; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
+compose, named, plan)`; `plan` (`Planned(word, unplanned)`): its sittings open with a plan (§5.3.2), with the type's own
+word for a sitting and the origins whose sittings code opens; none: nothing is asked and nothing shown; `held`: an open sitting of the box carries an anchor line naming its text (§5.3.7); `closers`: the type's own
 values of a sitting's `closed_by`, beside the kernel's (`day_end`, `pause`). The sitting rule:
 `opens_on` (the openers the type's services raise, each with its origin), `judge(view) -> Verdict(outcome, record,
 flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of §5.3.2, and `takes(line_fields, evidence)
@@ -1713,7 +1738,7 @@ quote), one due kind and one card, one page and a `page_by`; one check kind with
 that moves the frame without goals, one that exits to `goals`); one milestone of its own with a checker input, and one
 kernel milestone turned off; one break kind of its own with `practice: none`; two boxes with different `activity` and
 `presence` and one origin override; one opener through the sitting interface, and two sittings of one box in one day;
-the kernel's rule of a line, by declarations alone;
+the kernel's rule of a line, and a sitting's plan, by declarations alone;
 a fact provider with one typed fact and a `return_sign`; one `after_write`; one client wait; one policy override.
 **The kernel suite runs on the toy only** (`tests/unit/coaching/`), uses a type only through its descriptor, and
 never names a Learning kind, so a Learning change can never fail a kernel test. **Learning has its own suite**

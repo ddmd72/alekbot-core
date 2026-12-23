@@ -44,6 +44,7 @@ from .names import ClaimState, SittingStatus
 from .projection import DocName, ProjectionDoc
 from .records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord,
                       ProgrammeRoot, ReturnMark, SittingRecord, ValueRecord)
+from .sitting_plan import plan_problem
 
 CoachingRecord = Union[ValueRecord, EvidenceRecord, NoteRecord, PlanRecord, SittingRecord, PlanFinding, PackCopy,
                        EpochRecord, DayClaim, ReturnMark, ContactIn]
@@ -221,7 +222,8 @@ def _opened_as(record: SittingRecord) -> Tuple[Any, ...]:
 def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> Optional[str]:
     """Why `new` may not replace `old`, or None (§5.2.7): a new sitting is open with nothing closed; a stored one keeps
     what it was opened with, closes once (`open` → `closed`, with its close fields), never reopens, and afterwards
-    only gains amendments (each earlier one kept as it was) and the record fields they bring."""
+    only gains amendments (each earlier one kept as it was) and the record fields they bring. Its plan stays as first
+    written and gains changes only while the sitting is open (`sitting_plan.plan_problem`)."""
     if old is None:
         if new.status is not SittingStatus.OPEN or new.closed_at or new.closed_by or new.outcome or new.amendments:
             return "a sitting is opened open, with nothing closed or amended"
@@ -231,6 +233,9 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
     changed = [name for name, a, b in zip(_FIXED_AT_OPEN, _opened_as(new), _opened_as(old)) if a != b]
     if changed:
         return f"a sitting keeps what it was opened with: {', '.join(changed)} changed"
+    planned = plan_problem(old.plan, new.plan, new.status is SittingStatus.OPEN)
+    if planned:
+        return planned
     if old.status is SittingStatus.CLOSED:
         if new.status is not SittingStatus.CLOSED:
             return "a closed sitting never reopens"

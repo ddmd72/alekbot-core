@@ -24,6 +24,7 @@ over.
 Public interface:
     Standing(...)
         .open_sitting, .held, .whole, .done, .passed_over, .after
+        .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
         .fields_of(line) -> its fields, None: not found         .id_now(line) -> its id in the plan in force, or None
         .held_now(line) -> whether its words stand in the plan in force
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
@@ -63,6 +64,12 @@ class Standing:
     @property
     def open_sitting(self) -> Optional[SittingRecord]:
         return next((s for s in reversed(self.sittings) if s.status is SittingStatus.OPEN), None)
+
+    @property
+    def touched(self) -> Optional[Tuple[str, ...]]:
+        """What the open sitting's plan touches (`SittingPlan.touches`), for a type's section to show only that."""
+        held = self.open_sitting
+        return held.plan.touches if held is not None and held.plan is not None else None
 
     @property
     def held(self) -> Tuple[SittingRecord, ...]:

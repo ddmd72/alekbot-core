@@ -13,18 +13,22 @@ next, stamped with the plan it is of, which the type cannot do itself), `look` w
 `feed` adds record fields to it while it is open: what a type's own ledger did in it is then on the record whoever
 closes it, a pause and the day's end too.
 
+**A sitting's plan** (`sitting_plan.py`) comes with its opening when the box declares one, and `change_plan` adds parts to
+it or leaves some out while the sitting is open. The type's tool carries the piece of schema the kernel gives and hands
+it on as it came; `known` is what the type vouches for: ids of its own ledgers that a part may name.
+
 This module holds one protocol and its answers' shapes, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     SittingAnswer(record, opened, view, pointer)
     SittingStanding(today, status, bound_for, sittings, pointer, lines) with .active, .open_now, .last, .next, .at(line)
-    SittingInterface.open, .close, .report, .settle, .standing, .look, .feed
+    SittingInterface.open, .close, .report, .settle, .standing, .look, .feed, .change_plan
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Callable, Mapping, Optional, Protocol, Tuple, Union
+from typing import Any, Callable, Collection, Mapping, Optional, Protocol, Tuple, Union
 
 from .extension.boxes import SittingView
 from .names import SittingStatus
@@ -38,7 +42,8 @@ from .write_rules import line_unit
 @dataclass(frozen=True)
 class SittingAnswer:
     """What a call did: the sitting as stored; `opened`, whether this call wrote it as a new one (False: it was open
-    already, and an opener that did not open it leaves its close to whoever did); at a close, an amendment and a late
+    already, and an opener that did not open it leaves its close to whoever did; the record holds the plan that stands,
+    and the one sent with it only when it had none and the line is its own); at a close, an amendment and a late
     report, the `view` its rule judged (what the outcome rests on, for the type to say what is still missing), and the
     `pointer` when the call moved it (its line None: none is left)."""
 
@@ -93,8 +98,9 @@ class SittingStanding:
 
 class SittingInterface(Protocol):
     async def open(self, run: CoachingRun, box: str, origin: str, line: Union[SittingLine, str],
-                   performed_on: date) -> Union[SittingAnswer, str]:
-        """The box's open record, fed or new, or why none opens."""
+                   performed_on: date, plan: Optional[Mapping[str, Any]] = None,
+                   known: Collection[str] = ()) -> Union[SittingAnswer, str]:
+        """The box's open record, fed or new, or why none opens. `plan`: what the coach sent as the sitting's plan."""
 
     async def close(self, run: CoachingRun, box: str, closer: str,
                     record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
@@ -120,3 +126,8 @@ class SittingInterface(Protocol):
                    add: Callable[[Mapping[str, Any]], Mapping[str, Any]]) -> Union[SittingAnswer, str]:
         """The box's open record with the fields `add` gives for what it holds (merged onto it, in one transaction);
         it stays open and nothing is judged. Or why there is none to feed."""
+
+    async def change_plan(self, run: CoachingRun, box: str, change: Mapping[str, Any],
+                          known: Collection[str] = ()) -> Union[SittingAnswer, str]:
+        """The box's open record with `change` under its plan (or with it as the plan, when the sitting has none yet);
+        the record as it is for a change made already. Or why it is refused."""

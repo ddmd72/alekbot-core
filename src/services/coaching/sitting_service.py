@@ -10,6 +10,12 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   version is read before the transaction, since a saved one never changes. With no pointer to compare with, or no plan
   found, nothing is refused. A report of a day with no record may be of an older plan, since it tells what was run
   then; it is held to its own plan's lines, and in the pointer's plan to that plan's version, attempt and unit.
+- **a plan** (`sitting_plan.py`): an opening through a box that declares one brings the sitting's plan and is refused
+  without it, unless its origin is one whose sittings code opens. The ids its parts name are held to what the unit's plan
+  versions name (read before the transaction), the entries of the client's goals, situations and events (read in it) and
+  what the type vouches for. An opening that feeds the open sitting leaves the plan that stands alone; when that sitting has none
+  (code opened it), the plan sent becomes its plan, as `change_plan` would take it, but only with that sitting's own
+  line: a plan for another line is refused, naming the line that is open. A report asks for none.
 - **close** and an amendment read the evidence, the plan version and the earlier sittings
   (`sitting_read.py`), then judge the stored record inside `sitting_conditional`, one transaction on the sitting's key
   and the pointer: a close never overwrites a close, and the pointer is compared where it is moved.
@@ -21,21 +27,23 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   Hook 1 runs it at every run start (`kernel_hooks.py`).
 - **standing** and **look** write nothing: the pointer with the breaks and `bound_for` in one transaction, the plan's
   versions of the unit and the box's sittings of the last weeks (`RECENT_DAYS`); and what an open sitting is judged over.
-- **feed** merges record fields onto the open record in one transaction on its key; it judges nothing.
+- **feed** merges record fields onto the open record in one transaction on its key; it judges nothing. **change_plan**
+  puts a change under its plan the same way.
 
 A refusal is an answer, a sentence the type's tool passes on; a failed read or write raises, logged.
 
 Public interface:
     SittingService(store, registry, replay, clock)
-    open(run, box, origin, line, performed_on), close(run, box, closer, record_fields),
+    open(run, box, origin, line, performed_on, plan=None, known=()), close(run, box, closer, record_fields),
     report(run, box, closer, performed_on, record_fields, why, origin, line, of_line=False)
         -> SittingAnswer | str
     settle(run) -> the sittings closed
     standing(run, box) -> SittingStanding, look(run, record) -> SittingView, feed(run, box, add) -> SittingAnswer | str
+    change_plan(run, box, change, known=()) -> SittingAnswer | str
 """
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, List, Mapping, Optional, Tuple, Union
+from typing import Any, Awaitable, Callable, Collection, List, Mapping, Optional, Tuple, Union
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.envelope import FORM_VERSION, Envelope
@@ -43,13 +51,15 @@ from ...domain.coaching.extension.boxes import Box, SittingView
 from ...domain.coaching.extension.vocabulary import field_problems
 from ...domain.coaching.facts import RECENT_DAYS
 from ...domain.coaching.merge import merge_fields
-from ...domain.coaching.names import (BOUND_FOR, FALLBACK, PAUSES, SITTING, TRIAL_LINE, UNIT, Actor, Flag, KernelCloser,
-                                      PlanKind, RecordKind, SittingStatus)
+from ...domain.coaching.line_versions import same_line
+from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, SITTING, SITUATIONS, TRIAL_LINE,
+                                      UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import Amendment, PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
+from ...domain.coaching.sitting_plan import changed_plan, first_plan
 from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, late_report,
                                          line_problem, look, next_line_problem, open_decision)
 from ...domain.coaching.status import ProgrammeStatus, programme_status
@@ -57,10 +67,11 @@ from ...domain.coaching.store_calls import (CommitNames, CommitReads, CommitWrit
 from ...domain.coaching.write_rules import line_ids, line_unit
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
-from .sitting_read import read_plan, read_sittings
+from .sitting_read import plan_of, read_sittings, read_versions
 
 Replay = Callable[[str, str, str], Awaitable[None]]
 Line = Union[SittingLine, str]
+Alter = Callable[[SittingRecord], Union[SittingRecord, str]]
 Judge = Callable[[SittingRecord], Union[Judged, Tuple[str, ...]]]
 
 NO_BOX = "there is no box {box!r}"
@@ -74,12 +85,37 @@ LINE_REPLACED = ("the line {line} (plan {plan}, version {version}, attempt {atte
 NEXT_LINE = "{line}, the next line of the plan in force"
 NO_LINE_LEFT = "a line of the plan in force to run again (none of its lines is left to run)"
 DAY_AHEAD = "{day} has not come yet; a sitting is of today or of a day before it"
+KEEPS_NO_PLAN = "a sitting of the box {box!r} keeps no plan; send the call without one"
+OTHER_LINE = ("the {word} open now is on {held}, not on {sent}, so this plan is not taken. To plan the one that is open, send a "
+              "plan for its line, with this call or a later one while it is open; to run another line, close it first")
 NONE_OPEN = "no sitting of the box {box!r} is open"
 MOVED = "the sitting {key} changed while this was written; read it again and send what is still missing"
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _line_name(line: Line) -> str:
+    return f"{line.line} (version {line.version} of the plan)" if isinstance(line, SittingLine) else f"the {line}"
+
+
+def _one_line(a: Line, b: Line, versions: Tuple[PlanRecord, ...]) -> bool:
+    """Whether both name one line; over two versions of a plan by its words (`line_versions.py`)."""
+    return same_line(a, b, versions) if isinstance(a, SittingLine) and isinstance(b, SittingLine) else a == b
+
+
+# The client's entries a part of a sitting's plan may name.
+_ENTRIES = (DocName(GOALS_ATTR), DocName(SITUATIONS), DocName(EVENTS))
+
+
+def _known(spec: Box, versions: Tuple[PlanRecord, ...], entries: CommitReads,
+           vouched: Collection[str]) -> Tuple[str, ...]:
+    """The ids a part of a sitting's plan may name (`sitting_plan.py`, "An id")."""
+    nameless = spec.rule.by_line.nameless.things if spec.rule is not None and spec.rule.by_line is not None else {}
+    return (*(i for p in versions for fields in p.outline for i in spec.named.ids(fields)),
+            *(i for ids in nameless.values() for i in ids),
+            *(str(v.key) for name in _ENTRIES for v in entries.doc(name).values if v.key), *vouched)
 
 
 def _replaced(line: Line, pointer: Optional[PointerMark]) -> str:
@@ -105,35 +141,52 @@ class SittingService:
     # ------------------------------------------------------------------------- the interface
 
     async def open(self, run: CoachingRun, box: str, origin: str, line: Line,
-                   performed_on: date) -> Union[SittingAnswer, str]:
+                   performed_on: date, plan: Optional[Mapping[str, Any]] = None,
+                   known: Collection[str] = ()) -> Union[SittingAnswer, str]:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
-        problem = self._opening_problem(run, spec, origin, line, performed_on)
+        problem = self._opening_problem(run, spec, origin, line, performed_on) or (
+            KEEPS_NO_PLAN.format(box=box) if plan and spec.plan is None else "")
         if problem:
             return problem
         await self._end_days(run, performed_on, (spec,))
         kinds = registered_break_kinds(self._registry.entry(run.package).descriptor.vocabulary)
-        plan = await read_plan(self._store, run.user_id, run.slug, line)
+        versions = await read_versions(self._store, run.user_id, run.slug, line)
+        of_line = plan_of(line, versions)
+        planned = spec.plan if plan or (spec.plan is not None and origin not in spec.plan.unplanned) else None
         at = self._clock()
+        read: List[CommitReads] = []
 
         def apply(reads: CommitReads) -> CommitWrites:
+            read.append(reads)
             spans = spans_of(reads.doc(DocName(PAUSES)).values, kinds)
-            known = {s.envelope.id: s for s in reads.open_sittings + reads.day_sittings}
-            decision = open_decision(tuple(known.values()), box, performed_on,
+            there = {s.envelope.id: s for s in reads.open_sittings + reads.day_sittings}
+            decision = open_decision(tuple(there.values()), box, performed_on,
                                      programme_status(spans, performed_on) is ProgrammeStatus.ACTIVE)
             if isinstance(decision, str):
                 return CommitWrites(answer=decision)
             if isinstance(decision, Feed):
-                return CommitWrites(answer=SittingAnswer(known[decision.key]))
-            refused = _replaced(line, reads.pointer) or line_problem(line, plan)
+                return CommitWrites(answer=SittingAnswer(there[decision.key]))
+            refused = _replaced(line, reads.pointer) or line_problem(line, of_line)
             if refused:
                 return CommitWrites(answer=refused)
-            record = self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at)
+            meant = None if planned is None else first_plan(plan, _known(spec, versions, reads, known), at, run.turn,
+                                                            planned.word)
+            if isinstance(meant, str):
+                return CommitWrites(answer=meant)
+            record = replace(self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at),
+                             plan=meant)
             return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
 
-        names = CommitNames(docs=(DocName(PAUSES),), open_sittings=True, pointer=True, sittings_on=performed_on)
-        return await self._commit(run, f"{box} of {performed_on}", names, apply)
+        names = CommitNames(docs=(DocName(PAUSES), *(_ENTRIES if planned else ())), open_sittings=True, pointer=True,
+                            sittings_on=performed_on)
+        answer = await self._commit(run, f"{box} of {performed_on}", names, apply)
+        if plan and spec.plan is not None and isinstance(answer, SittingAnswer) and answer.record.plan is None:
+            if not _one_line(answer.record.line, line, versions):
+                return OTHER_LINE.format(word=spec.plan.word, held=_line_name(answer.record.line), sent=_line_name(line))
+            return await self._plan_put(run, spec, answer.record, plan, read[-1], known, onto_a_plan=False)
+        return answer
 
     async def close(self, run: CoachingRun, box: str, closer: str,
                     record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
@@ -206,24 +259,65 @@ class SittingService:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
-        today = self._today(run)
-        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
-        record = next((s for s in open_now if s.box == box and s.performed_on == today), None)
+        record = await self._open_today(run, box)
         if record is None:
             return NONE_OPEN.format(box=box)
+
+        def fed(held: SittingRecord) -> Union[SittingRecord, str]:
+            fields = add(held.record)
+            return "; ".join(field_problems(spec.record_fields, fields)) or replace(
+                held, record=merge_fields(held.record, fields))
+
+        return await self._while_open(run, record, fed)
+
+    async def change_plan(self, run: CoachingRun, box: str, change: Mapping[str, Any],
+                          known: Collection[str] = ()) -> Union[SittingAnswer, str]:
+        spec = self._box(run, box)
+        if isinstance(spec, str):
+            return spec
+        if spec.plan is None:
+            return KEEPS_NO_PLAN.format(box=box)
+        record = await self._open_today(run, box)
+        if record is None:
+            return NONE_OPEN.format(box=box)
+        entries: CommitReads = (await self._store.commit(
+            run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda found: CommitWrites(answer=found))).answer
+        return await self._plan_put(run, spec, record, change, entries, known)
+
+    async def _plan_put(self, run: CoachingRun, spec: Box, record: SittingRecord, sent: Mapping[str, Any],
+                        entries: CommitReads, known: Collection[str],
+                        onto_a_plan: bool = True) -> Union[SittingAnswer, str]:
+        """The open sitting `record` with `sent` as its plan or as a change of it; without `onto_a_plan` (an opening's) a
+        plan another call gave it meanwhile stays."""
+        ids = _known(spec, await read_versions(self._store, run.user_id, run.slug, record.line), entries, known)
+        at, word = self._clock(), spec.plan.word if spec.plan is not None else ""
+
+        def changed(held: SittingRecord) -> Union[SittingRecord, str]:
+            if held.plan is not None and not onto_a_plan:
+                return held
+            plan = changed_plan(held.plan, sent, ids, at, run.turn, word)
+            return plan if isinstance(plan, str) else replace(held, plan=plan)
+
+        return await self._while_open(run, record, changed)
+
+    async def _open_today(self, run: CoachingRun, box: str) -> Optional[SittingRecord]:
+        today = self._today(run)
+        open_now = (await self._store.open_sittings(run.user_id, run.slug)).records
+        return next((s for s in open_now if s.box == box and s.performed_on == today), None)
+
+    async def _while_open(self, run: CoachingRun, record: SittingRecord, alter: Alter) -> Union[SittingAnswer, str]:
+        """The open sitting `record` as `alter` leaves it, in one transaction on its key: it stays open and nothing is
+        judged. A sentence of `alter` writes nothing."""
         answer: Union[SittingAnswer, str] = MOVED.format(key=record.envelope.id)
 
         def change(stored: Optional[SittingRecord], pointer: Optional[PointerMark]) -> Optional[SittingChange]:
             nonlocal answer
-            held = stored or record
-            fields = add(held.record)
-            problem = "; ".join(field_problems(spec.record_fields, fields))
-            if problem:
-                answer = problem
+            altered = alter(stored or record)
+            if isinstance(altered, str):
+                answer = altered
                 return None
-            fed = replace(held, record=merge_fields(held.record, fields))
-            answer = SittingAnswer(fed)
-            return SittingChange(fed)
+            answer = SittingAnswer(altered)
+            return SittingChange(altered)
 
         moved, key = answer, record.envelope.id
         try:

@@ -116,7 +116,8 @@ class ProgrammeReader:
             standing = self._standing(d, entry.switches, facts, unit, window, since, max(floor, recent_from), floor)
             open_line = None if standing.open_sitting is None else (
                 standing.fields_of(standing.line) if standing.line is not None else None) or {}
-            reads = state_reads(d, (day - standing.begun[0].performed_on).days if standing.begun else 0, open_line)
+            reads = state_reads(d, (day - standing.begun[0].performed_on).days if standing.begun else 0, open_line,
+                                standing.touched)
             ledgers = tuple(r for r in reads if r.source is PageSource.LEDGER)
             facts, (check, passed), extra = await asyncio.gather(
                 self._with_type_facts(facts, package, day, user_id, slug),

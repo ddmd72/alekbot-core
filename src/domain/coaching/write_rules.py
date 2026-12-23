@@ -41,7 +41,6 @@ Public interface:
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 from datetime import date, time
@@ -55,6 +54,7 @@ from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
+from .id_list import id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT)
@@ -131,15 +131,7 @@ def _parsed(text: str, kind: FieldKind) -> Any:
             raise ValueError(f"not a flag: {text!r}")
         return _FLAGS[text.casefold()]
     if kind is FieldKind.IDS:
-        if text.startswith("["):
-            try:
-                ids = json.loads(text)
-            except json.JSONDecodeError as e:
-                raise ValueError(str(e)) from e
-            if not isinstance(ids, list):
-                raise ValueError(f"not a list of ids: {text!r}")
-            return tuple(ids)
-        return tuple(part.strip() for part in text.split(",") if part.strip())
+        return id_list(text)
     return text
 
 

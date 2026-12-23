@@ -11,14 +11,16 @@ Public interface:
     quoted_whole(text) -> str
     whole_words(value, uncut=False) -> str
     value_words(value, descriptor, uncut=False) -> str
+    clock_words(at, zone) -> str                    the time of day in the client's zone; one in UTC says so
 """
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from ..code_signal import signal_value
+from ..local_time import local_moment
 from .descriptor import TypeDescriptor
 from .extension.vocabulary import FieldKind
 from .kernel_vocabulary import KERNEL_VOCABULARY
@@ -47,6 +49,12 @@ def whole_words(value: Any, uncut: bool = False) -> str:
     if isinstance(value, (int, float, bool, date)):
         return str(value)
     return quoted(value, uncut=True) if uncut else quoted_whole(value)
+
+
+def clock_words(at: datetime, zone: str) -> str:
+    """`19:05` on the client's clock. Where their zone is not known it is read in UTC and says so."""
+    local = local_moment(at, zone)
+    return f"{local:%H:%M}" + (" UTC" if local.tzname() == "UTC" else "")
 
 
 def value_words(value: ValueRecord, descriptor: TypeDescriptor, uncut: bool = False) -> str:
