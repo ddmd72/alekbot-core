@@ -132,7 +132,8 @@ the project has a programme; before that a call, its file and its review are wha
 - **Whose words they are.** The review's run gets `RUN_FILE_KEY` with the learner's lines alone (`learner_lines`), so the
   kernel's quote check cannot find what the voice partner said, and `span` counts within those lines. A partner's reply
   that begins with `>` is written with a backslash before it in every call file, so it never reads as the learner's.
-  The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request.
+  The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request,
+  and that what the learner repeated after the partner is no recall: no right verdict, no sample, an attempt with help.
 - **What the review writes** is `call_desk.py`'s table: evidence always; a lesson (origin `learning:sent_call`) only for a
   call that was given a line's task, and only when the review says how the line ran. It never closes a lesson that is
   open in the chat, and never lowers one that is closed. A call that was never sent starts no review, so nothing can
@@ -198,18 +199,21 @@ load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the le
 result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
 `coach-lesson`, is the lesson box's text (`boxes.py`). It fixes the end of an evening (an answer of the learner's own on
 each thing the line names) and leaves the way there to the coach, who reads each answer and picks the next move; the
-road for new things is the usual one, less what the answers make needless. What the coach does with the learner stands
-before what is written down. The unit's plan gives each line a shape and says which items are thought known; both are
-proposals and stand in fields of the line in free words, since no declared line field holds them. Step `sitting` has no
-text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next
-line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and
-what they are never told, where the record is silent, a refused write, what goes first, a request, a pause) is not
-repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered
-coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: until Learning is registered
-no list of skills holds them, since they name a tool no run has yet. **Can-dos of listening are left for later**: the
-call page prints every word Lelik says, so nothing yet shows that a learner understood by ear. The map, the unit plan,
-the intake and the checks each say it in one sentence, to be changed when a call can hide its text; until then listening
-stays `not_shown`, its can-dos stay open, and no level is certified whole. Four rules the texts share:
+road for new things is the usual one, less what the answers make needless. It asks for what only the learner can tell,
+since a sentence handed over to be put into the language shows the form alone; so a line of the unit's plan says who
+needs what from whom, and never the sentences. What the coach does with the learner stands before what is written down.
+The unit's plan gives each line a shape and says which items are thought known; both are proposals and stand in fields
+of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an open
+lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the intake,
+for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are never told,
+where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the nine: it is the
+kernel's common text (the form of address too, kept as a wish in `how_coached`, which the summary and a call both read),
+`src/skills/projects/coaching/SKILL.md`, which a registered coaching type's procedure carries (RFC §5.5.6). **The nine
+are marked `programme: true`**: until Learning is registered no list of skills holds them, since they name a tool no run
+has yet. **Can-dos of listening are left for later**: the call page prints every word Lelik says, so nothing yet shows
+that a learner understood by ear. The map, the unit plan, the intake and the checks each say it in one sentence, to be
+changed when a call can hide its text; until then listening stays `not_shown`, its can-dos stay open, and no level is
+certified whole. Four rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
