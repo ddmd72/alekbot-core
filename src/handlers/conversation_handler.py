@@ -71,6 +71,7 @@ from ..domain.skill import (
     is_valid_skill_name,
     render_skill_md,
     short_description,
+    skill_contexts_missing_from,
     skill_file_name,
 )
 from ..infrastructure.agent_coordinator import AgentCoordinator
@@ -1264,6 +1265,7 @@ class ConversationHandler(ConversationHandlerPort):
 
             history_text, response_text = await self._prepare_history_texts(
                 response, response_text, history_text, structured_data, context,
+                stored_activity=self._tool_activity(response) if mode.is_project else "",
             )
 
             # Clean up temporary file paths before saving to history
@@ -1435,7 +1437,7 @@ class ConversationHandler(ConversationHandlerPort):
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
                     mode.project_owner_id, mode.project_slug, turn_id=turn_id,
                     started_at=started_at or datetime.now(timezone.utc), text=text,
-                    tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "", answer=answer,
+                    tool_activity=self._tool_activity(response), answer=answer,
                     prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark,
                     native=native, note=note if isinstance(note, ReplyNote) else None,
                     run_started_at=run_started_at),
@@ -1817,7 +1819,8 @@ class ConversationHandler(ConversationHandlerPort):
             # full_text starts from the sanitised text, as on the normal path — the raw text
             # must not reach history, where it is re-injected into later prompts.
             history_text, full_text = await self._prepare_history_texts(
-                response, shown, history_text, structured, context)
+                response, shown, history_text, structured, context,
+                stored_activity=self._tool_activity(response) if project_owner_turn else "")
             if mode is not None and mode.is_project and lt.history_session_id:
                 # The owner turn, stored as the normal path stores it: the inbox note heads its tool activity (Smart put
                 # it there) and the items it showed are taken by its seq (`_save_project_owner_turn`).
@@ -1914,14 +1917,21 @@ class ConversationHandler(ConversationHandlerPort):
                          context.session_id, e, exc_info=True)
             return None
 
+    @staticmethod
+    def _tool_activity(response) -> str:
+        """The run's tool calls and results as text, which a project owner turn is stored with; "" when it has none."""
+        return (response.metadata or {}).get(TOOL_ACTIVITY_METADATA_KEY) or ""
+
     async def _prepare_history_texts(
-        self, response, response_text: str, history_text: str, structured_data, context,
+        self, response, response_text: str, history_text: str, structured_data, context, *, stored_activity: str = "",
     ) -> tuple[str, str]:
         """(history_text, full_text) for the session pair.
 
         Shared by the normal and the late-answer path, so both persist the same shape.
         `response_text` is the delivered text; the returned full_text extends it with the
-        `*_context` blocks, skill bodies and the rich_content block.
+        `*_context` blocks, skill bodies and the rich_content block. `stored_activity` is the tool activity the
+        turn is stored with (a project owner turn; "" for a chat session, which keeps none): a skill body it holds is
+        not added again, since the history sends the activity and the full_text together.
         """
         # Resolve history_summary after Slack delivery (task was running concurrently)
         # SESSION_2026-02-18: Async postprocessing — summary generates while Slack delivers
@@ -1956,8 +1966,9 @@ class ConversationHandler(ConversationHandlerPort):
 
         # Skill bodies: raw block in full_text (json.dumps would escape the markdown), one
         # neutral stub per skill in the summary. Runs after the async summary has resolved,
-        # so the summary cannot overwrite the stub.
-        skill_contexts = (response.metadata or {}).get(SKILL_CONTEXT_KEY)
+        # so the summary cannot overwrite the stub. A body the turn's stored tool activity already holds is left out.
+        skill_contexts = skill_contexts_missing_from(
+            stored_activity, (response.metadata or {}).get(SKILL_CONTEXT_KEY) or [])
         if skill_contexts:
             response_text, history_text = fold_skill_contexts(response_text, history_text, skill_contexts)
 

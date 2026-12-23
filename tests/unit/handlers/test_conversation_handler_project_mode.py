@@ -24,6 +24,7 @@ from src.domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY,
 )
 from src.domain.settings import ConsolidationSettings
+from src.domain.skill import SKILL_CONTEXT_KEY
 from src.domain.ui_messages import UIMessage
 from src.domain.user import PerformanceTier
 from src.handlers.command_services import CommandServices
@@ -43,6 +44,8 @@ from tests.unit.services.test_file_conversion_service_audio import MemoryStorage
 OWNER, MEMBER, SLUG, CHANNEL = "u1", "u2", "demo-project", "C0PROJ1"
 SETTING = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE)
 ANSWER = "Monday: topic alpha"
+SHED_CONTEXT = {"name": "shed-check", "version": 2, "body": "Look at the roof first."}
+SHED_BLOCK = '[Skill "shed-check" v2]\nLook at the roof first.'      # what `use_skill` answers with
 
 
 class Bindings(ChannelBindingPort):
@@ -257,6 +260,30 @@ class TestOwnerTurn:
         await world.handler.handle_message(turn_context("plan the week"), Channel())
         [turn] = await world.turns()
         assert turn.message_at is None
+
+    @pytest.mark.parametrize("version_run, added", [(2, False), (3, True)])
+    async def test_a_skill_body_goes_into_the_answer_only_when_the_kept_tool_activity_lacks_it(
+            self, world, version_run, added):
+        await world.bind()
+        world.response.metadata.update({
+            TOOL_ACTIVITY_METADATA_KEY: f"Tool call: use_skill({{}})\n\nTool result: {SHED_BLOCK}",
+            SKILL_CONTEXT_KEY: [{**SHED_CONTEXT, "version": version_run}]})
+        await world.handler.handle_message(turn_context("check the shed"), Channel())
+        [turn] = await world.turns()
+        body = SHED_BLOCK.replace(" v2]", " v3]")
+        assert turn.answer == (f"{ANSWER}\n\n{body}" if added else ANSWER)
+        assert SHED_BLOCK in turn.prompt_text
+
+    async def test_a_skill_body_cut_in_the_kept_tool_activity_goes_into_the_answer_whole(self, world):
+        """The marker line alone is no proof: the same name and version with half the text keeps nothing."""
+        await world.bind()
+        cut = SHED_BLOCK[:-5]
+        world.response.metadata.update({
+            TOOL_ACTIVITY_METADATA_KEY: f"Tool call: use_skill({{}})\n\nTool result: {cut}",
+            SKILL_CONTEXT_KEY: [SHED_CONTEXT]})
+        await world.handler.handle_message(turn_context("check the shed"), Channel())
+        [turn] = await world.turns()
+        assert turn.answer == f"{ANSWER}\n\n{SHED_BLOCK}"
 
     async def test_a_redelivered_turn_id_is_stored_once(self, world):
         await world.bind()
@@ -902,6 +929,15 @@ class TestLongTurnLateAnswer:
         project = await world.projects.get_project(OWNER, SLUG)
         assert project is not None and project.session.last_finished_owner_turn_started_at == turn.started_at
 
+    async def test_the_late_answer_holds_no_second_copy_of_a_skill_body_either(self, world):
+        await world.bind()
+        world.response.metadata.update({
+            TOOL_ACTIVITY_METADATA_KEY: f"Tool call: use_skill({{}})\n\nTool result: {SHED_BLOCK}",
+            SKILL_CONTEXT_KEY: [SHED_CONTEXT]})
+        self._long_turns(world, world.response)
+        await world.handler.handle_message(turn_context(OWN, turn_id="slack:E1", event_time=100.1), _LateChannel())
+        [turn] = await world.turns()
+        assert turn.answer == ANSWER and turn.prompt_text.count(SHED_BLOCK) == 1
 
 
 class _LiteralChannel(Channel):

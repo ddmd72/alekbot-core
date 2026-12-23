@@ -226,6 +226,10 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost stores the owner's
    words as his own turn, unanswered for `long_turn` (`_save_unanswered_long_turn`), never quoted inside a `late:`
    system note: a note is the system's voice, and the fold would not count the words as the owner's.
+   The stored answer is the delivered text with what `_prepare_history_texts` adds to a chat's `full_text`, except a
+   skill body the turn's tool activity already holds as `use_skill`'s result (`skill.skill_contexts_missing_from`): the
+   prompt text sends the activity before the answer, so the body is in the session once, for as long as its turn is. A
+   turn stored before this rule keeps its second copy until it leaves the session: a stored turn is never rewritten.
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom: `text` is the bare alert
    every reader reads, `sent_text` the user message as the run sent it (the `[System: …]` frame; for an alert whose

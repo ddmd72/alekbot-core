@@ -73,7 +73,8 @@ What they are not:
    with references to the skill's other text files.
 3. The loaded body is kept in the turn's full history text and a neutral stub in its summary. When the turn ages out,
    the body drops from the prompt and the stub tells Smart it can load it again. A body still visible in history is not
-   loaded twice, unless a newer version exists.
+   loaded twice, unless a newer version exists. In a project channel the turn's kept tool results already hold the
+   body, so it is stored once, there, and stays until that turn leaves the project's session.
 4. Authoring happens only in an interactive chat. Smart can propose a skill; the proposal is checked and shown to the
    owner as a rendered preview, with a save command. **Only the owner pasting that command saves it.** Listing,
    deleting and reading skills are owner commands too; reading sends the owner the whole skill as files.

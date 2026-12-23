@@ -9,7 +9,8 @@ Skills are named procedures (`SKILL.md`: trigger + body) served by Smart's own `
 `DelegationEngine(local_tools=)` — never `delegate_to_specialist`, never `AgentCoordinator`. The
 handler factory is `src/infrastructure/skill_tools.py` (not `agents/core/` — REQ-ARCH-24: no agent
 imports a sibling `agents/` module). A loaded body persists as a raw `[Skill "<name>" v<n>]` block in
-history until tiering compresses it to a neutral stub; the model reloads via `use_skill`. Delivery A
+history until tiering compresses it to a neutral stub; the model reloads via `use_skill`. (A project channel keeps the
+tool result itself, so no block is added there: RFC §7.) Delivery A
 is read-only: seeded by `scripts/skills/seed_custom_skill.py`; owner authoring (`$skill save <code>`)
 is delivery B, gated on `scripts/skills/skill_trigger_eval.py`.
 
