@@ -366,7 +366,8 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
   `deliver_response` parameters). The OUTPUT_FORMAT_JSON token also carries the schema
   (`prompts_snapshot/tokens/system/OUTPUT_FORMAT_JSON.groovy`), and on Claude with tools it is the only
   carrier (Quick and Smart's main chat: OUTPUT_FORMAT_JSON; Smart project runs: OUTPUT_FORMAT_JSON_PROJECT, the
-  same schema plus the three turn-note keys).
+  same schema plus the three turn-note keys). A project type's own answer keys (`domain/answer_field.py`) follow the
+  same rule from code: in the project schema, and in a system-prompt block, their only carrier on Claude with tools.
 
 - **`rich_content.data.rows` format: `[{"cells": [...]}, ...]`.** Each table row is an object with
   a `cells` key (array of strings). Never use `[[...], [...]]` (Gemini hangs on
