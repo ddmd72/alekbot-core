@@ -1,4 +1,4 @@
-"""GeminiDecisionRankerAdapter: the ranker port on the Gemini Decisions API (`gemini-decision-1`).
+"""GeminiDecisionRankerAdapter: the ranker port on the Gemini Decisions API (`gemini-decision-2`).
 
 The engine reads one shared input (`domain/ranking_texts.render_ranking_input`) and answers one `score` question per
 item: the table's judgement of the item, graded on the table's grades. The API answers with a distribution over the
@@ -47,7 +47,7 @@ from ..utils.genai_sdk_compat import GENAI_API_VERSION, NETWORK_ERRORS, TIMEOUT_
 from ..utils.logger import logger
 from ..utils.telemetry import get_tracer
 
-_MODEL = "gemini-decision-1"
+_MODEL = "gemini-decision-2"
 _PROVIDER = "gemini"
 _AGENT = "chain_ranker"
 # The prefix of the chain ranking's log lines; an alert or a grep may match it, so the default never changes.
