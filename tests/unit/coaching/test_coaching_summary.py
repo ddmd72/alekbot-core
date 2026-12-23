@@ -295,13 +295,22 @@ async def test_a_large_programme_stays_under_6000_its_lists_cut_and_now_md_whole
     inp = _long_intake(await _input(world, open_sittings=sittings, recorded=tuple(f"val-{n}" for n in range(300))))
     summary = render_summary(inp, RunKind.CHAT)
     assert len(summary.text) < 6000
-    assert {"with the client", "coming up", "open sittings", "re-run note", "progress of intake"} <= set(summary.cut)
-    for section in ("with the client", "coming up", "open sittings"):
-        assert f"section `{section}` was cut" in summary.text
+    assert {"with the client", "re-run note", "progress of intake"} <= set(summary.cut)
+    assert "section `with the client` was cut" in summary.text
+    [here] = [line for line in summary.text.split("\n") if line.startswith(texts.OPEN_SITTING)]     # of 29, the last
+    assert sittings[-1].envelope.id in here and texts.COMING_UP not in summary.text
     assert summary.text.split("\n")[0].startswith("open sitting of")          # anchor lines are never cut
     assert sum(1 for line in summary.text.split("\n") if line.startswith(("step at work", "open sitting of"))) == 30
-    whole = render_summary(inp, RunKind.CHAT, uncut=True).text
-    assert "toy wish 59" in whole and "toy goal 59" in whole and "toy wish 59" not in summary.text
+    assert "toy wish 59" in render_summary(inp, RunKind.CHAT, uncut=True).text and "toy wish 59" not in summary.text
+    outside = replace(inp, open_sittings=())                    # the dates ahead stand while no sitting is open
+    summary = render_summary(outside, RunKind.CHAT)
+    assert len(summary.text) < 6000
+    assert {"with the client", "coming up", "re-run note", "progress of intake"} <= set(summary.cut)
+    for section in ("with the client", "coming up"):
+        assert f"section `{section}` was cut" in summary.text
+    whole = render_summary(outside, RunKind.CHAT, uncut=True).text
+    assert "toy wish 59" in whole and "toy goal 59" in whole
+    assert "toy wish 59" not in summary.text and "toy goal 59" not in summary.text
 
 
 async def test_the_next_line_is_quoted_whole_and_other_values_keep_the_cap(world):
@@ -314,8 +323,10 @@ async def test_the_next_line_is_quoted_whole_and_other_values_keep_the_cap(world
                               RunKind.REMINDER)
     assert f'{texts.NEXT_LINE} "{long.strip()[:80]}"' in reminder.text.split("\n")      # the reminder's is capped
     await world.write("intake", item("set", attribute="direction", value=long))
-    capped = render_summary(await _input(world), RunKind.CHAT).text
-    assert f'- direction: "{long.strip()[:80]}"' in capped
+    assert "direction:" not in render_summary(await _input(world), RunKind.CHAT).text    # no step at work writes by it
+    assert not (await world.write("plan", item("note", topic="footing", text="toy note"))).failed    # now one does
+    capped = render_summary(await _input(world), RunKind.CHAT).text.split("\n")
+    assert f'direction: "{long.strip()[:80]}"' in capped
 
 
 async def test_a_done_progress_value_is_quoted_on_one_line(world):
@@ -515,11 +526,14 @@ async def test_an_empty_section_is_never_cut_when_the_fixed_lines_fill_the_room(
     """A next line is shown whole (§5.3.4), so it can take the room; a list section with lines is then cut to its
     one line, and a section with nothing to show adds no cut line."""
     await _bound_to_intake(world)
+    assert not (await world.write("intake", item("add", attribute="goals", fields={
+        "what": "toy goal", "date": "2027-06-01"}))).failed
     huge = {"what": "toy " * 1500}
-    summary = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", huge),
-                                          open_sittings=(sitting(),)), RunKind.CHAT)
-    assert "open sittings" in summary.cut and "section `open sittings` was cut" in summary.text
-    assert "coming up" not in summary.cut and "section `coming up`" not in summary.text
+    summary = render_summary(await _input(world, unit_in_progress=True, next_line=("u1:l1", huge)), RunKind.CHAT)
+    assert huge["what"].strip() in summary.text
+    assert "coming up" in summary.cut and "section `coming up` was cut" in summary.text and "toy goal" not in summary.text
+    for empty in ("with the client", "the last sittings", "the next line"):
+        assert empty not in summary.cut and f"section `{empty}`" not in summary.text
 
 
 async def test_a_day_messages_rows_are_the_status_the_next_line_and_the_types_sections(world):

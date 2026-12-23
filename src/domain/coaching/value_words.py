@@ -9,11 +9,13 @@ JSON-quoted; a line of the unit plan in force is quoted whole (`quoted_whole`: t
 Public interface:
     quoted(text, uncut=False) -> str
     quoted_whole(text) -> str
+    whole_words(value, uncut=False) -> str
     value_words(value, descriptor, uncut=False) -> str
 """
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 from ..code_signal import signal_value
@@ -37,6 +39,14 @@ def quoted(text: Any, uncut: bool = False) -> str:
 def quoted_whole(text: Any) -> str:
     """Free text on one line, JSON-quoted, uncut."""
     return json.dumps(_one_line(text), ensure_ascii=False)
+
+
+def whole_words(value: Any, uncut: bool = False) -> str:
+    """A field the coach acts on all of (a line of the plan, a trigger): a text or a list never capped, another kind as
+    stored."""
+    if isinstance(value, (int, float, bool, date)):
+        return str(value)
+    return quoted(value, uncut=True) if uncut else quoted_whole(value)
 
 
 def value_words(value: ValueRecord, descriptor: TypeDescriptor, uncut: bool = False) -> str:

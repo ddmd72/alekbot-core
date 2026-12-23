@@ -9,7 +9,7 @@ from src.domain.coaching.breaks import PauseSpan
 from src.domain.coaching.day_plan import SittingDay
 from src.domain.coaching.facts import Facts
 from src.domain.coaching.names import AGREED_DATES, AVAILABILITY, Contact, EntryStatus, Practice
-from src.domain.coaching.sitting_day import agreed_on, sitting_day
+from src.domain.coaching.sitting_day import agreed_days, agreed_on, missed_days, sitting_day
 from tests.support.coaching_store_kit import sitting, value
 
 DAY = date(2027, 3, 8)                  # a Monday
@@ -62,3 +62,18 @@ def test_a_paused_day_is_passed_over_and_the_walk_stops_at_the_floor():
     assert sitting_day(_facts(), START, floor=DAY - timedelta(days=4)).missed_in_a_row == 1    # the look-back
     late = value("val-s", AVAILABILITY, {"value": ("monday", "thursday")}, DAY - timedelta(days=4), key="sittings")
     assert sitting_day(_facts(agreed=late), START).missed_in_a_row == 1            # agreed only since Thursday
+
+
+def test_every_agreed_day_with_no_sitting_is_missed_but_a_paused_one_today_and_those_before_the_floor():
+    pause = PauseSpan(id="brk-1", start=DAY - timedelta(days=7), break_kind="toy:travel", practice=Practice.NONE,
+                      contact=Contact.UNSAID, resumes_on=DAY - timedelta(days=5))
+    facts = _facts(sat=[DAY - timedelta(days=11)], spans=[pause])
+    back = [(DAY - d).days for d in missed_days(facts, START, DAY - timedelta(days=18))]
+    assert back == [18, 14, 4]                      # a Monday paused, a Thursday sat; today is not over yet
+    assert [(DAY - d).days for d in missed_days(facts, DAY - timedelta(days=6), START)] == [4]
+    assert missed_days(_facts(agreed=None), START, START) == ()
+
+
+def test_the_agreed_days_of_a_span_are_both_its_ends_and_a_span_that_ends_before_it_begins_has_none():
+    assert agreed_days(_facts(), DAY, DAY + timedelta(days=7)) == (DAY, DAY + timedelta(days=3), DAY + timedelta(days=7))
+    assert agreed_days(_facts(), DAY, DAY - timedelta(days=1)) == ()

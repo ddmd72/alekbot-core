@@ -221,7 +221,7 @@ async def test_the_chats_summary_after_weeks_away_names_the_last_lesson_at_no_re
     await CoachingStoreKit.open(course, held)
     await course.close(held)
     later, after = await start(DAY + timedelta(days=21))
-    assert "last lessons" not in never and "the latest one was on 2027-03-08, and client/sittings/2027-03.md" in later
+    assert "last sittings" not in never and "the latest one was on 2027-03-08, and client/sittings/2027-03.md" in later
     assert after == before
 
 

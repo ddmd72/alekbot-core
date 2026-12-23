@@ -5,7 +5,9 @@ from datetime import timedelta
 import pytest
 
 from src.domain.coaching_types.learning.topic_map import read_phrases
-from src.domain.coaching_types.learning.word_lists import NextUp, WordsToday, learnt, next_up, under_review, words_today
+from src.domain.coaching_types.learning.word_leech import LeechFinding, LeechReason
+from src.domain.coaching_types.learning.word_lists import (DIRECTION_DAYS, NEW_DAYS, NextUp, WordsToday, learnt, next_up,
+                                                              under_review, words_going, words_today)
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from src.domain.project_registry import read_registry
 from tests.support.learning_kit import DAY, WORDS, word, words_file
@@ -68,3 +70,45 @@ def test_a_word_that_keeps_failing_is_stuck_until_it_is_handled_or_leaves_the_ro
                  word("W2", history=failing, measure=f"{_ago(5).isoformat()} toy measure"),
                  word("W3", history=failing, dropped=_ago(1)), word("W4"))
     assert got.stuck_ids == ("W1",)
+
+
+# ----------------------------------------------------------------------------- how the words go
+
+
+def _going(*lines):
+    return words_going(read_registry(words_file(*lines), WORDS), DAY)
+
+
+def _named(words):
+    return [w.record_id for w in words]
+
+
+def test_how_the_words_go_names_the_due_the_new_and_what_was_answered_today():
+    going = _going(word("W1", due=_ago(1)), word("W2", due=_ago(6)), word("W3", due=_ago(-2)),
+                   word("W4", due=_ago(-5), history=(HistoryEntry(DAY, PASS),)),
+                   word("W5", due=_ago(-1), history=(HistoryEntry(DAY, FAIL),)),
+                   word("W6", due=_ago(-2), added=_ago(NEW_DAYS - 1)), word("W7", due=_ago(-2), added=_ago(NEW_DAYS)),
+                   word("W8", due=_ago(9), dropped=_ago(8)), "W9 · toy unreadable")
+    assert _named(going.due) == ["W2", "W1"] and _named(going.new) == ["W6"]
+    assert (_named(going.passed), _named(going.missed)) == (["W4"], ["W5"])
+
+
+@pytest.mark.parametrize("line, stood", [
+    (word("W1", due=_ago(DIRECTION_DAYS)), 1),                                      # due that very day
+    (word("W1", due=_ago(DIRECTION_DAYS - 1)), 0),
+    (word("W1", due=_ago(-9), history=(HistoryEntry(_ago(2), PASS),)), 1),          # answered since: it was new then
+    (word("W1", due=_ago(-9), history=tuple(HistoryEntry(_ago(n), PASS) for n in (6, 5, 1))), 0),   # its pause ran then
+    (word("W1", due=_ago(9), dropped=_ago(2)), 1),                                  # dropped since
+    (word("W1", due=_ago(9), dropped=_ago(6)), None),
+    (word("W1", due=DAY, added=_ago(2)), None),                                     # no word was kept yet
+])
+def test_how_many_stood_due_some_days_ago_is_worked_out_from_each_words_own_history(line, stood):
+    going = _going(line)
+    assert (going.before, going.before_on) == (stood, None if stood is None else _ago(DIRECTION_DAYS))
+
+
+def test_a_word_that_keeps_failing_is_named_with_the_misses_its_rule_counted():
+    days = [HistoryEntry(_ago(20 - 2 * n), result) for n, result in enumerate((PASS, FAIL, PASS, FAIL, FAIL))]
+    [failing] = _going(word("W1", due=DAY, history=tuple(days)), word("W2", history=tuple(days[:2]))).failing
+    assert failing.word.record_id == "W1"
+    assert failing.finding == LeechFinding(LeechReason.FAILS_AFTER_PASS, 3)

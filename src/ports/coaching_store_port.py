@@ -17,7 +17,8 @@ the Firestore adapter to it on the fake and on the test database):
 - **Bounded reads (§5.2.5).** No run re-reads the growing log: the projection documents, the small documents and the
   look-back reads (`sittings_since`, `records_on`) are what a run reads; `history`, `plan_versions` and
   `programme_records` are for pages, a coach write that names a saved plan, the rebuild and the data export;
-  `values_by_key` is for a page that shows a `keyed: open` attribute whole, and takes a limit.
+  `values_by_key` is for a page that shows a `keyed: open` attribute whole, and takes a limit;
+  `values_due` gives the earliest due of its values, to a limit, and is a chat's.
 - **Typed fields stay typed.** A field declared `date` comes back a `date`, `time` a `time`, `integer` an `int`.
 
 Errors: a failed read or write propagates; a refusal is an answer (None, False, or `apply`'s own), never an exception,
@@ -71,6 +72,17 @@ class CoachingStorePort(ABC):
     async def values_by_key(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
         """The values in force of the `keyed: open` attribute, by key, of at most `limit` keys, for a page that shows
         them (§5.3.3): no run reads them to build its facts. ValueError for any other attribute."""
+
+    @abstractmethod
+    async def values_of(self, user_id: str, slug: str, attribute: str, keys: Tuple[str, ...]) -> Page[ValueRecord]:
+        """The values in force of these keys of the `keyed: open` attribute, in the order given, in one round; a key with
+        none is left out. ValueError for any other attribute."""
+
+    @abstractmethod
+    async def values_due(self, user_id: str, slug: str, attribute: str, limit: int) -> Page[ValueRecord]:
+        """The values in force of the `keyed: open` attribute that fall due (`Attribute.due_field`), the earliest first,
+        of at most `limit` keys: what is overdue however long ago it was set, then what comes. ValueError for an
+        attribute that declares no such date."""
 
     @abstractmethod
     async def history(self, user_id: str, slug: str, attribute: str, key: Optional[str] = None,

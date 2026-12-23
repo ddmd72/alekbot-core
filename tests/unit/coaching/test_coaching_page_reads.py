@@ -11,6 +11,7 @@ import pytest
 from src.composition.coaching_setup import coaching_kernel
 from src.domain.coaching import summary_texts as texts
 from src.domain.coaching.api import Page, PageExtra, PageRead, PageSource, ProgrammeRef
+from src.domain.coaching.facts import Facts
 from src.domain.coaching.names import RecordKind
 from src.domain.coaching.records import PackCopy, PackPart
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
@@ -202,3 +203,37 @@ async def test_a_types_pages_in_a_folder_are_listed_in_it_and_the_root_names_the
     assert await served.listing(USER, SLUG, "toy-parts/") == ("toy-parts/one.md", "toy-parts/two.md")
     with pytest.raises(WorkspaceRefused):
         await served.listing(USER, SLUG, "toy-others/")
+
+
+async def test_what_falls_due_is_read_the_earliest_first_however_long_ago_it_was_set(world):
+    for n, (key, days) in enumerate((("heel-walk", 40), ("one-leg", 5), ("side-step", 60))):
+        await world.kit.append(value(f"val-90{n}", "toy:skill_label", {"label": "new", "again": DAY + timedelta(days=days)},
+                                     minute=n, key=key))
+    await world.kit.append(value("val-910", "toy:skill_label", {"label": "new"}, minute=8, key="toe-stand"))
+    read = PageRead(PageSource.DUE_VALUES, "toy:skill_label")
+    facts = Facts(day=DAY + timedelta(days=200))                                    # long after the last was written
+    extra = await read_page_extra(world.store, None, COURSE, (read,), facts, DAY, Once())
+    assert [v.key for v in extra.values["toy:skill_label"]] == ["one-leg", "heel-walk", "side-step"] and extra.cut == ()
+
+
+async def test_a_read_of_what_falls_due_stops_at_its_limit_and_says_so(world, monkeypatch):
+    monkeypatch.setattr("src.services.coaching.page_reads.DUE_READ_LIMIT", 2)
+    for n in range(4):
+        await world.kit.append(value(f"val-90{n}", "toy:skill_label", {"label": "new", "again": DAY + timedelta(days=n)},
+                                     minute=n, key=f"step-{n}"))
+    world.kit.meter.take()
+    read = PageRead(PageSource.DUE_VALUES, "toy:skill_label")
+    extra = await read_page_extra(world.store, None, COURSE, (read,), Facts(day=DAY), DAY, Once())
+    assert [v.key for v in extra.values["toy:skill_label"]] == ["step-0", "step-1"]
+    assert extra.cut == ("toy:skill_label",) and world.kit.meter.take() == 3
+
+
+@pytest.mark.parametrize("read, problem", [
+    (PageRead(PageSource.DUE_VALUES, "toy:check_result"), "'toy:check_result' declares no date its values fall due on"),
+    (PageRead(PageSource.DUE_VALUES, "toy:skill_label", days=14), "'toy:skill_label': a window of days is for evidence alone"),
+    *((read, "'toy:skill_label': the keys of a line are for a read of what falls due, and made by the kernel") for read in (
+        PageRead(PageSource.ATTRIBUTE, "toy:skill_label", line_keys=lambda line: ()),
+        PageRead(PageSource.DUE_VALUES, "toy:skill_label", keys=("one-leg",)))),
+])
+def test_startup_refuses_a_read_of_what_never_falls_due(read, problem):
+    assert descriptor_problems(_reading(read), ASSETS) == (f"page sides.md: reads: {problem}",)
