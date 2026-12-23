@@ -908,6 +908,8 @@ class UserNotificationService:
                 logger.warning(
                     f"[Notification] Agent returned {response.status} for user {user_id[:8]}"
                 )
+                if save_history:
+                    await self._keep_silent_note(project, response, run_started_at)
                 return NotifyResult(
                     delivered=False,
                     agent_status=response.status,
@@ -1027,6 +1029,18 @@ class UserNotificationService:
         if own == framed:
             return framed, [MessagePart(text=framed)]
         return own, [MessagePart(text=own), MessagePart(text=framed, turn_local=True)]
+
+    async def _keep_silent_note(self, project: Optional["ProjectTarget"], response: AgentResponse,
+                                run_started_at: datetime) -> None:
+        """What a project run that chose to end with no reply noted for the next one. Nothing is posted and no turn is
+        stored; a failed write is logged, the run's result stays what it was."""
+        note = (response.metadata or {}).get(TURN_NOTE_METADATA_KEY)
+        if self._project_target is None or project is None or not isinstance(note, ReplyNote):
+            return
+        try:
+            await self._project_target.keep_silent_note(project, note, run_started_at)
+        except Exception as exc:
+            logger.warning("[Notification] the note of a silent run in %s was not kept: %s", project.slug, exc)
 
     @staticmethod
     async def _with_owner_mention(target: "ProjectSessionTarget", user_id: str, text: str) -> str:

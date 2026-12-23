@@ -4,6 +4,9 @@ Layout under the collection `{prefix}projects`:
 - the record `{user_id}:{slug}`: `Project` fields with the session state in the map `session`; no large text (a record
   stored before a field was retired keeps it, unread: `Project._drop_retired_fields`); the project's latest turn
   note in the map `turn_note` (written whole by `append_turn`, removed only by `clear_turn_note`, the owner's `$new`);
+- `notes/silent`: the note of the latest run that ended with no reply (`keep_silent_note`), as one `TurnNote`. A document
+  of its own, since `Project` refuses a field it does not know: a revision before it reads every record as it did. It is
+  never removed; whether it still stands is told from the record (`turn_note.standing_silence`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
@@ -42,7 +45,7 @@ from google.cloud.firestore import FieldFilter
 from pydantic import ValidationError
 
 from ..domain.exceptions import ProjectContentTooLarge, ProjectSessionOvertaken
-from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply
+from ..domain.turn_note import TurnNote, ReplyNote, note_after_reply, note_after_silence
 from ..domain.moment_vocabulary import MODES
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project import (
@@ -183,6 +186,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
     @staticmethod
     def _fold_ref(record: Any) -> Any:
         return record.collection("folds").document("pending")
+
+    @staticmethod
+    def _silent_note_ref(record: Any) -> Any:
+        return record.collection("notes").document("silent")
 
     @staticmethod
     def _blocked_ref(record: Any) -> Any:
@@ -537,6 +544,28 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
         cleared: bool = await run_transaction(self._db, _clear, what="project clear turn note")
         return cleared
+
+    async def keep_silent_note(self, user_id: str, slug: str, note: ReplyNote, run_started_at: datetime) -> bool:
+        ref = self._ref(user_id, slug)
+        kept_at = self._silent_note_ref(ref)
+
+        async def _keep(transaction: Any) -> bool:
+            snap = await self._read_record(ref, transaction)
+            held = await kept_at.get(transaction=transaction)
+            if not snap.exists or _before_clear(snap.to_dict(), run_started_at):
+                return False
+            kept = note_after_silence(_stored_note(snap.to_dict().get("turn_note")), _stored_note(held.to_dict()), note,
+                                      run_started_at)
+            if kept is None:
+                return False
+            transaction.set(kept_at, kept.model_dump())
+            return True
+
+        written: bool = await run_transaction(self._db, _keep, what="project keep silent note")
+        return written
+
+    async def silent_note(self, user_id: str, slug: str) -> Optional[TurnNote]:
+        return _stored_note((await self._silent_note_ref(self._ref(user_id, slug)).get()).to_dict())
 
     async def mark_owner_turn_started(self, user_id: str, slug: str, started_at: datetime) -> bool:
         ref = self._ref(user_id, slug)
@@ -1169,13 +1198,27 @@ def _note_changes(record: Dict[str, Any], turn: ProjectTurn, note: Optional[Repl
         # The note is never a reason to fail the turn: a stored value that does not read is left as it is.
         logger.warning("[ProjectStore] turn %d: the stored turn note does not read; left as it is: %s", turn.seq, e)
         return changes
-    cleared_at = (record.get("session") or {}).get("note_cleared_at")
-    overtaken = isinstance(cleared_at, datetime) and _aware(run_started_at) < _aware(cleared_at)
-    if turn.unanswered is None and not overtaken:     # a run that started before `$new` cleared the note writes none
+    # A run that started before `$new` cleared the note writes none.
+    if turn.unanswered is None and not _before_clear(record, run_started_at):
         updated = note_after_reply(stored_note, note, run_started_at)
         if updated is not None:
             changes["turn_note"] = updated.model_dump()
     return changes
+
+
+def _stored_note(value: Optional[Dict[str, Any]]) -> Optional[TurnNote]:
+    """A stored note, or None when there is none or it does not read: a note is a hint, never a reason to fail."""
+    try:
+        return TurnNote(**value) if value else None
+    except (ValidationError, TypeError) as e:
+        logger.warning("[ProjectStore] a stored note does not read; taken as none: %s", e)
+        return None
+
+
+def _before_clear(record: Dict[str, Any], run_started_at: datetime) -> bool:
+    """Whether the run started before the owner's `$new` last cleared the project's notes."""
+    cleared_at = (record.get("session") or {}).get("note_cleared_at")
+    return isinstance(cleared_at, datetime) and _aware(run_started_at) < _aware(cleared_at)
 
 
 def _aware(at: datetime) -> datetime:

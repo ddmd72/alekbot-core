@@ -8,8 +8,12 @@ from this turn's input (a background run has no owner message, so the input is w
 parts as the earlier reply wrote them, each on one line of at most `NOTE_PART_MAX_CHARS` characters, label and JSON
 quoting included, with a system-tag look-alike neutralised.
 
+The note of a run that ended with no reply (`turn_note.standing_silence`) is a part of its own after it, under a header that
+says that the owner saw nothing of that run.
+
 Public interface:
     render_turn_note(note, zone) -> (header, lines)
+    render_silent_note(note, zone) -> (header, lines)
 """
 from __future__ import annotations
 
@@ -33,6 +37,13 @@ def render_turn_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
     if note.missed_at is not None:
         lines.append(f"your latest reply (at {local_stamp(note.missed_at, zone)}) carried no note")
     return header, lines
+
+
+def render_silent_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
+    """The header and the three lines of the note a run that ended with no reply left."""
+    header = (f"Your note on your run of {local_stamp(note.run_started_at, zone)}, which you ended with no reply, so the "
+              "owner saw nothing of it: a hint from then, not an order; decide from this turn's input.")
+    return header, [_line(label, getattr(note, key)) for label, key in _LABELS]
 
 
 def _line(label: str, part: str) -> str:

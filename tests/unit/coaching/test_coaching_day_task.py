@@ -129,6 +129,23 @@ async def test_an_ordinary_pause_with_a_little_practice_gets_the_pause_practice_
     assert world.notify.lines == ("row: pause practice", "Pause_practice: one balance drill")
 
 
+@pytest.mark.parametrize("days_in", [1, 2, 30, 31])
+async def test_a_client_who_asked_not_to_be_written_to_gets_nothing_in_the_pause(world, days_in):
+    """Also while a little practice stands on the pause: the practice is theirs to do, not the coach's to send."""
+    await world.programme()
+    await world.pause(DAY - timedelta(days=days_in), break_kind="ordinary", practice="a_little", contact="do_not_write")
+    answer, _ = await world.run_day()
+    assert world.notify.calls == [] and answer == {"skipped": "row nothing"}
+    assert world.counted() == [] and _sent(world) == ClaimState.SENT.value
+
+
+async def test_a_client_who_may_be_written_to_gets_the_pause_practice(world):
+    await world.programme()
+    await world.pause(DAY - timedelta(days=2), break_kind="ordinary", practice="a_little", contact="may_write")
+    await world.run_day()
+    assert world.notify.lines[0] == "row: pause practice"
+
+
 async def test_an_open_ordinary_pause_gets_its_one_note_on_day_thirty(world):
     await world.programme()
     await world.pause(DAY - timedelta(days=30), break_kind="ordinary")

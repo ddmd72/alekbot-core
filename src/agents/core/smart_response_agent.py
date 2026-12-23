@@ -93,7 +93,7 @@ from ...domain.project_turn_keys import (
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
-from ...domain.turn_note_render import render_turn_note
+from ...domain.turn_note_render import render_silent_note, render_turn_note
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
@@ -982,11 +982,13 @@ class SmartResponseAgent(BaseAgent):
                 header = project_turn_note_header(project.slug, has_skill=project.has_skill,
                                                   type_text_only=pilot is not None, pointers=note_pointers)
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
-            if (project is not None and project.turn_note is not None and clean_history
-                    and clean_history[-1].role == "user"):
-                # The bot's own note on its latest reply: a hint from then, turn-local, never stored.
-                note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
-                end_last_user_message(keyed_header(note_header, note_lines, turn_key))
+            if project is not None and clean_history and clean_history[-1].role == "user":
+                # The bot's own notes, on its latest reply and on a run since then that ended with none: hints from
+                # then, turn-local, never stored.
+                for own_note, render in ((project.turn_note, render_turn_note), (project.silent_note, render_silent_note)):
+                    if own_note is not None:
+                        note_header, note_lines = render(own_note, self._user_timezone)
+                        end_last_user_message(keyed_header(note_header, note_lines, turn_key))
             # The summary's parts: said again once the prefix is known, beside the block it holds (below).
             summary_slot: Optional[Tuple[int, int]] = None
             if run_start.summary and clean_history and clean_history[-1].role == "user":
@@ -1214,9 +1216,12 @@ class SmartResponseAgent(BaseAgent):
                         extra={"event": "empty_answer", "agent_id": self.agent_id,
                                "via_terminal_tool": delegation_result.terminal_tool_args is not None},
                     )
-                return AgentResponse.failure(
+                ended = AgentResponse.failure(
                     task_id=message.task_id, agent_id=self.agent_id, error=EMPTY_ANSWER_ERROR,
                 )
+                if silence_allowed and project is not None and reply_note is not None:
+                    ended.metadata[TURN_NOTE_METADATA_KEY] = reply_note      # why it stayed silent, for the next run
+                return ended
             if project is not None and reply_note is None:
                 served = responses[-1] if responses else None
                 fell_back = bool(served is not None and served.served_by_fallback)
