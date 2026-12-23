@@ -579,7 +579,7 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Les notes vocales", blocks=(
         "Une note ne peut pas être écoutée sur le téléphone : elle est verrouillée pour que seul le bot puisse l'ouvrir.",
         "Tu ne veux pas attendre le matin ? Envoie `$inbox` dans le chat principal, ou appuie sur « Traiter maintenant » "
         "dans Cabinet → Réception.",
-        "Le moment où le bot parcourt les notes se règle dans Cabinet → Paramètres → Réception → Notes vocales.",
+        "Le moment où le bot parcourt les notes se règle dans Cabinet → Paramètres, ligne « Notes vocales » du groupe « Réception ».",
         "Si tu as mis un PIN sur la mémoire, le Cabinet le demande avant d'afficher la Réception.",
     )),
 ))

@@ -416,7 +416,7 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Voice notes", blocks=(
         "A note cannot be played on the phone: it is locked so that only the bot can open it.",
         "Don't want to wait for the morning? Send `$inbox` in the main chat, or press “Process now” in Cabinet → "
         "Inbox.",
-        "When the bot goes through the notes is set in Cabinet → Settings → Inbox → Voice notes.",
+        "When the bot goes through the notes is set in Cabinet → Settings, in the “Voice notes” row of the “Inbox” group.",
         "If you set a Memory PIN, the Cabinet asks for it before showing the Inbox.",
     )),
 ))

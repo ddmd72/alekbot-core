@@ -559,7 +559,7 @@ _IPHONE_NOTES = GuideSubsection(id="notes", title="Notas de voz", blocks=(
         "Una nota no se puede escuchar en el teléfono: está cerrada de modo que solo el bot puede abrirla.",
         "¿No quieres esperar a la mañana? Envía `$inbox` en el chat principal, o pulsa «Procesar ahora» en Cabinet → "
         "Bandeja.",
-        "Cuándo repasa el bot las notas se ajusta en Cabinet → Ajustes → Bandeja → Notas de voz.",
+        "Cuándo repasa el bot las notas se ajusta en Cabinet → Ajustes, en la fila «Notas de voz» del grupo «Bandeja».",
         "Si pusiste un PIN a la memoria, el Cabinet lo pide antes de mostrar la Bandeja.",
     )),
 ))
