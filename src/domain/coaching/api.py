@@ -11,7 +11,7 @@ from .bound_programme import BoundProgramme
 from .breaks import span_end
 from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
-from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
+from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
 from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
@@ -46,7 +46,7 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CardsFound", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayLine", "DayMessage", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",

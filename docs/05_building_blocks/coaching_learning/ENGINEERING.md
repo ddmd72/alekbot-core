@@ -126,6 +126,9 @@ desk per run; its docstring is the table of every action in every state of the e
   Such an error is followed as that mistake and is not counted as a miss of the item the mistake belongs to: the coach
   leaves `item` out on purpose, on a point taught that evening. One that names neither is kept, and the answer to its
   write says that it counts against nothing (`NamedThings.unnamed`).
+- **A label that says known is answered with what speaks against it** (`LabelOf`, the kernel's `known_marks.py`): the wrong
+  verdicts and the errors of that item, and the errors of a typical mistake of it, in the label's skill, since the label
+  before (one that a correction replaces is none). Told, never refused.
 - **Every phrase added while a lesson is open is that lesson's**, on its record, in the summary's list and on its sheet,
   with a block or without: one that mends a mistake carries none. Only a phrase of a block opens a lesson or joins one
   already closed, since nothing says of the other that it was taught. The hint `new-words-begin` ends with a phrase of a

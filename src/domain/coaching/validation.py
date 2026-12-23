@@ -55,7 +55,7 @@ from .extension.dues import CardKind
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.views import PageRead, PageSource
-from .extension.vocabulary import Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
+from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
 from .facts import LOOKBACK_DAYS
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .line_rule import RECORD_FIELDS
@@ -160,6 +160,7 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
                      if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
         problems += _line_rule_problems(box, not strange)
         problems += _open_points_problems(box, v)
+        problems += _known_problems(box, v)
         brought = ({*box.named.line_fields, *(f.name for f in RECORD_FIELDS)}
                    if box.rule is not None and box.rule.by_line is not None else set())
         problems += [f"box {box.id}: record field {name!r} is " + ("the line rule's own" if name in brought else
@@ -178,6 +179,19 @@ def _open_points_problems(box: Box, v: Vocabulary) -> Iterable[str]:
     if declared.checks and not any(a.key == declared.checks and a.key_kind is KeyKind.KEYED_OPEN and a.due_field
                                    for a in v.attributes):
         yield f"box {box.id}: open points: {declared.checks!r} is no attribute of open keys with a day its values fall due on"
+
+
+def _known_problems(box: Box, v: Vocabulary) -> Iterable[str]:
+    """What a box declares of its known things that no write or no evidence could meet."""
+    mark = box.named.known
+    if mark is None:
+        return
+    if not box.makes_sittings or not any(a.right is not None for a in box.named.answers):
+        yield f"box {box.id}: known: it is of a box that makes sittings, with evidence that has a rule of success"
+    if not mark.values or not any(a.key == mark.attribute and a.key_kind is KeyKind.KEYED_OPEN and any(
+            f.name == VALUE_FIELD and set(mark.values) <= set(f.values) for f in a.fields) for a in v.attributes):
+        yield (f"box {box.id}: known: {mark.attribute!r} is no attribute of open keys whose value takes "
+               f"{', '.join(mark.values) or 'nothing'}")
 
 
 def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:

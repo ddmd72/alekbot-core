@@ -16,17 +16,17 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Callable, Mapping, Tuple
 
-from ...coaching.api import Box, DuesSpec, Facts, TypeData, TypeDescriptor, Vocabulary
+from ...coaching.api import Box, DuesSpec, Facts, KnownMark, TypeData, TypeDescriptor, Vocabulary
 from .boxes import BOXES
 from .cards import cards
 from .course_pack import AnyPack, parse_packs
-from .lesson_rule import CourseThings
+from .lesson_rule import KNOWN, CourseThings, LabelOf
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
 from .typical_mistakes import TYPICAL_MISTAKES, addresses
 from .views import views
-from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
+from .vocabulary import FIRST_LANGUAGE, ITEM_LABEL, OTHER, PACKAGE, learning_vocabulary
 
 POLICY_OVERRIDES: Mapping[str, Any] = {}
 __all__ = ["PACK_PARTS", "POLICY_OVERRIDES", "descriptor"]
@@ -44,7 +44,8 @@ def _check_first_languages(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...]) -
 def _completed(box: Box, addresses_: Callable[[Facts], str], things: CourseThings) -> Box:
     named = box.named
     points = replace(named.open_points, rests_on=things) if named.open_points is not None else None
-    return replace(box, named=replace(named, addresses=addresses_, open_points=points))
+    return replace(box, named=replace(named, addresses=addresses_, open_points=points,
+                                      known=KnownMark(ITEM_LABEL, KNOWN, LabelOf(things))))
 
 
 def descriptor(data: TypeData) -> TypeDescriptor:
@@ -53,8 +54,8 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     _check_first_languages(vocabulary, packs)
     covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
                    for layer in pack.layers for language in layer.languages)
-    # Which page explains an id, and what a can-do needs, depend on the packs, so what the lesson's box says of its things
-    # is completed here, and so is the card that asks which item a mistake belongs to.
+    # Which page explains an id, what a can-do needs and which item a mistake belongs to depend on the packs, so what the
+    # lesson's box says of its things is completed here, and so is the card that asks for a new form.
     things = CourseThings(tuple(pack for pack in packs if isinstance(pack, Pack)))
     boxes = tuple(_completed(box, addresses(covers), things) if box.makes_sittings else box for box in BOXES)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
