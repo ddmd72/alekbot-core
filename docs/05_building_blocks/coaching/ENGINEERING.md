@@ -41,7 +41,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring; what the type shows in the project block: `PromptView`, `PromptSection`), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
@@ -202,6 +202,8 @@ P12's (below).
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `texts` (every page a path names, for one search: what the pages share, the root, the facts, the copy, the values and the plans, is read once for the call, `page_reads.Once`), `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
 | `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs none |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
+| `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
+| `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
@@ -209,7 +211,16 @@ The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills 
 `ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
-adds `client/` only when the registry holds a type, so both stay dark.
+adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7, a no-op on
+the same condition.
+
+**In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
+holds `unit_plan`, then a key per section of the type's. The kernel owns the first for every type and reads no meaning in
+the second: a type gives a section's text, the state it is in and the line that says it has moved on, and the words for
+where a plan's ids are explained. The block is frozen for a generation, so the summary ends with what is newer than the
+block that is sent (`RunStart.summary_for`, asked by Smart with the stored prefix's own `block_holds`): a plan version or
+another unit with its page and the next line whole, then each section's own line. A unit that ended gets none, since the
+summary announces the end. A new generation's block is built from what is in force then.
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
 history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an open
@@ -238,8 +249,8 @@ so `now.md` dates as the run's summary does.
 
 **The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
 
-**Bounds.** The summary stays under 6,000 characters, a progress section at most 800. The anchor lines, the header,
-the position and next line, today, the ids, the policies and the skipped count are never cut; every other section
+**Bounds.** The summary stays under 6,000 characters (what it says of an older block comes on top), a progress section
+at most 800. The anchor lines, the header, the position and next line, today, the ids, the policies and the skipped count are never cut; every other section
 (the re-run note, the open sittings, each progress section, the open re-plan triggers, with the client, coming up, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
 the lines that fit, then one line saying so; `now.md` holds it whole. The chat row's next line is quoted whole (the reminder's `what` is capped); other free values

@@ -46,6 +46,9 @@ except for their import paths, but for the first group (P16a):
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones), `practice.py` (what the
   daily message practises, by the day plan's row), `views.py` (the summary's sections) and `pages.py` (`levels.md`,
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
+  `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
+  usual for the learner's first language up to their level, from the course's pack copy, grouped by how to correct them
+  (its docstring says which records and why), and where the ids a plan names are explained.
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
   phrase corrected in a lesson comes back at least every 25 days until it is said right in a call), `word_leech.py`
