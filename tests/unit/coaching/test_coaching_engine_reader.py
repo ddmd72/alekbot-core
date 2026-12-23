@@ -85,7 +85,8 @@ async def test_the_readers_document_count_for_a_small_programme(world):
     # fixed read (§5.2.5: a keyed-open attribute's documents are read only when a due kind declares them), 45 to 44.
     # Reviewed in P16a: the attribute `last_sitting`, with no writer and no reader, left the vocabulary, 44 to 43.
     # The day claims of the look-back came in (`Facts.invited_days`), 43 to 44.
-    assert world.kit.meter.take() == 44
+    # The attribute `project_closed` came in, 44 to 45.
+    assert world.kit.meter.take() == 45
 
 
 

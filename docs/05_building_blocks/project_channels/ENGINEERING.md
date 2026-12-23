@@ -897,7 +897,8 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   `propose_new_project` refuses the name (in a channel: "propose_bind reopens it").
 - **Reopen** is a bind proposal of the closed project (`BindPayload.reopens`, notice `PROJECT_REOPEN_DRAFT`, button
   "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
-  type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
+  type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply. A project of a coaching type keeps
+  both days in its programme's record (`project_closed`, `COACHING_PLATFORM_RFC.md` §5.7 row 5).
 - **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
   primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
   lists the open ones (`list_active_notes`, the project's own, the soonest first) and

@@ -109,6 +109,11 @@ PROGRAMME: Final[str] = "PROGRAMME"
 OPEN_SITTING: Final[str] = "THIS SITTING"
 
 
+def project_closed(closed_on: str, opened_on: str) -> str:
+    """The days alone: what the coach makes of them is no matter of the summary."""
+    return f"the project was closed on {closed_on} and opened again on {opened_on}"
+
+
 def sitting_plan_header(word: str, line: str, at: str) -> str:
     """Over the plan of the open sitting; `word` is the type's for a sitting."""
     return (f"THE PLAN OF THIS {word.upper()}, {line}, as you made it at {at}: what you meant to reach. The order is "
@@ -304,7 +309,8 @@ PAGE_WHAT: Final = {
     "now.md": "the turn summary, uncut.",
     "for-client.md": "in plain words, what the record holds about the client: for when they ask what is known about them.",
     "about.md": "the client's givens and direction.",
-    "programme.md": "phase, binding, plans and unit in force, results, triggers, breaks and return marks.",
+    "programme.md": "phase, binding, plans and unit in force, results, triggers, breaks and return marks, "
+                     "the project's close and its opening again.",
     "notes.md": "the notes, newest last, by month.",
     "open-points.md": (
         "what the unit plans named and no sitting reached, for whoever plans the next one: a hint, not a debt to work off, "

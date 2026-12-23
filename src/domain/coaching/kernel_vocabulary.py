@@ -35,7 +35,7 @@ from .names import (AGREED_DATES, AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRI
                     CONFIRMED, CheckProgress, Contact, DailyMessage, EVENTS, FINDING, FRAME, FindingAnswer,
                     GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome, ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN,
                     LAST_RETURN, LET_GO, LIST_PREFIXES, ORDINARY, PATTERNS, PAUSES, PHASE, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES,
-                    PROGRAMME_PLAN, PlanCheckStatus, Practice, ReplanMode, SETTING, SITUATIONS, SOURCE_KINDS,
+                    PROGRAMME_PLAN, PROJECT_CLOSED, PlanCheckStatus, Practice, ReplanMode, SETTING, SITUATIONS, SOURCE_KINDS,
                     SpanKind, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult, WEEKDAYS)
 
 OPEN_POINTS_PAGE = "open-points.md"
@@ -100,6 +100,8 @@ _KNOWN_FIELDS = {
                       FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
     LET_GO: (FieldSpec(THING_FIELD),),
+    # the close of the host's project and its opening again, written at the opening (`project_closing.py`)
+    PROJECT_CLOSED: (FieldSpec("closed_on", FieldKind.DATE), FieldSpec("outcome"), FieldSpec("opened_on", FieldKind.DATE)),
 }
 # The latest pending check is the start of a check's cycle (`plan_check.py`): a later status write keeps it findable.
 _ANCHOR_VALUES = {PLAN_CHECK_ATTR: (("status", PlanCheckStatus.PENDING.value),)}
