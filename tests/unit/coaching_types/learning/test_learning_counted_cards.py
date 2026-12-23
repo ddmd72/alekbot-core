@@ -191,6 +191,35 @@ async def test_grammar_and_phrases_are_new_until_an_answer_a_label_or_a_word_is_
     assert not {Kind.NEW_FORM, Kind.NEW_WORDS} & set(await course.chat(0))
 
 
+async def test_a_phrase_that_mends_a_mistake_is_none_of_the_lines_new_ones(course):
+    await course.open()
+    turn = await course.turn()
+    await course.wrote(turn.tool(kind="word", op="add", word="Toy mended one", is_correction=True))
+    assert course.lessons()[0]["record"]["words"] == ["W1"] and Kind.NEW_WORDS in await course.chat(0)
+    await course.phrase(turn, "Toy phrase")
+    assert Kind.NEW_WORDS not in await course.chat(0)
+
+
+def _typical(mistake, quote="Línea uno"):
+    """A typical mistake as `coach-lesson` has it recorded on one of the evening's points: by its own id, with no item."""
+    return {"kind": "learning:error", "quote": quote, "fields": {"mistake": mistake, "skill": W}}
+
+
+async def test_a_typical_mistake_of_the_form_made_in_the_open_lesson_ends_its_being_new(course):
+    await course.wrote((await course.turn()).lesson("open"))
+    await course.wrote((await course.turn()).lesson("record", evidence=[_typical("XL006")]))      # of the articles, G02
+    assert Kind.NEW_FORM in await course.chat(0)
+    await course.wrote((await course.turn()).lesson("record", evidence=[_typical("XL001", "Línea dos")]))     # of G01
+    assert Kind.NEW_FORM not in await course.chat(0)
+
+
+async def test_a_typical_mistake_made_before_the_lesson_does_not_say_that_the_form_was_worked_on(course):
+    await course.answers((0, "learning:error", {"mistake": "XL001", "skill": W}))
+    await course.chat(1)
+    await course.open()
+    assert (await course.chat(1))[Kind.NEW_FORM][0].endswith(": G01")
+
+
 async def test_a_form_with_a_label_is_not_new(course):
     await course.values((0, "learning:item_label", {"value": "known_paper"}, "G01:reading"))
     await course.chat(0)

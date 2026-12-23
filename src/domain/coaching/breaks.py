@@ -21,13 +21,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Final, Iterable, Mapping, Optional, Tuple, Union
 
 from .extension.vocabulary import BreakKind, Vocabulary
 from .kernel_vocabulary import KERNEL_BREAK_KIND_SPECS
 from .names import Contact, Practice, SpanKind
 
 SPAN_FORM = "a span needs break_kind, practice (none | a_little) and contact (unsaid | may_write | do_not_write)"
+
+SPAN_NEEDS: Final[Tuple[str, ...]] = ("start", "break_kind", "practice", "contact")
 
 
 @dataclass(frozen=True)

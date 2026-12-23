@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from .code_signal import signal_value
+from .code_signal import cut_at_word, signal_value
 from .local_time import local_stamp
 from .turn_note import NOTE_PART_MAX_CHARS, TurnNote
 from .untrusted_text import neutralize_system_tag
@@ -36,12 +36,13 @@ def render_turn_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
 
 
 def _line(label: str, part: str) -> str:
-    """`<label>: <JSON-quoted part>`, the whole line within `NOTE_PART_MAX_CHARS` (quotes and escapes count)."""
+    """`<label>: <JSON-quoted part>`, the whole line within `NOTE_PART_MAX_CHARS` (quotes and escapes count), cut
+    between words."""
     text = neutralize_system_tag(part)[0]
     prefix = f"{label}: "
     cap = NOTE_PART_MAX_CHARS - len(prefix)
-    line = prefix + signal_value(text, cap=cap)
+    line = prefix + signal_value(cut_at_word(text, cap), cap=cap)
     while len(line) > NOTE_PART_MAX_CHARS and cap > 0:
         cap = max(0, cap - max(1, (len(line) - NOTE_PART_MAX_CHARS) // 2))   # an escape costs two characters
-        line = prefix + signal_value(text, cap=cap)
+        line = prefix + signal_value(cut_at_word(text, cap), cap=cap)
     return line

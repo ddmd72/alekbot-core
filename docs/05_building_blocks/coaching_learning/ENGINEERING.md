@@ -126,6 +126,10 @@ desk per run; its docstring is the table of every action in every state of the e
   Such an error is followed as that mistake and is not counted as a miss of the item the mistake belongs to: the coach
   leaves `item` out on purpose, on a point taught that evening. One that names neither is kept, and the answer to its
   write says that it counts against nothing (`NamedThings.unnamed`).
+- **Every phrase added while a lesson is open is that lesson's**, on its record, in the summary's list and on its sheet,
+  with a block or without: one that mends a mistake carries none. Only a phrase of a block opens a lesson or joins one
+  already closed, since nothing says of the other that it was taught. The hint `new-words-begin` ends with a phrase of a
+  block alone.
 - **No cap on new phrases in a course**: the plan decides. The refusal of a fourth phrase of a block a day and the field
   `asked_for_more` hold in a project without a course (`learner_record_write.py`, `capped`).
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this

@@ -12,7 +12,7 @@ from src.domain.agent import AgentStatus
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
 from src.domain.system_fingerprint import wrap_system
-from src.domain.turn_note import NOTE_KEYS, ReplyNote
+from src.domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
 from src.domain.turn_note_render import render_turn_note
 from typing import Any, List
 
@@ -282,3 +282,10 @@ async def test_a_hook_1_finish_that_raises_is_logged_and_the_run_answers_as_usua
     assert response.status == AgentStatus.SUCCESS and "Roof first." in str(response.result)
     [line] = [r for r in caplog.records if "run finish failed" in r.getMessage()]
     assert line.levelno == logging.ERROR and "toy finish down" in line.getMessage()
+
+
+def test_the_notes_words_stand_in_no_chats_schema_but_a_projects():
+    chat, project = str(SmartResponseAgent._RESPONSE_SCHEMA), str(SmartResponseAgent._PROJECT_RESPONSE_SCHEMA)
+    for description in NOTE_DESCRIPTIONS.values():
+        assert description in project and description not in chat
+    assert "Up to 50 words: the rest is cut off." not in chat

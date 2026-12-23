@@ -703,11 +703,11 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:
     """The sitting of the call's day with a plan, open or closed; nothing on a day without one. The review's read holds no
-    answers, and a line says so."""
+    answers, and a line says so. It is asked how the parts stand of an open one alone (`sitting_state.py`)."""
     held = stated_sitting(facts.sittings, facts.day)
     if held is None:
         return ()
     ended = [f"closed {clock_words(held.closed_at, zone)}", _ended(held)] if held.closed_at is not None else ["open"]
     first = _joined([f"{texts.DAY_SITTING} {held.envelope.id}", f"line {_line_name(held)}", *ended])
     return (*_plan(d, held, uncut, zone), Strand((first, texts.DAY_ANSWERS_UNREAD)), *_stands(d, held, {}, uncut, zone),
-            *_due(held, uncut))
+            *(_due(held, uncut) if held.closed_at is None else ()))

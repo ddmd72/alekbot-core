@@ -13,8 +13,8 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   them; then the direction and the ids in force, only while a planning step (`PLANNING`) is at work, which writes by
   them, or while a plan in force is unchecked or a version waits for its check, today with whether it is an agreed day, the
   policies in force (every switch a text reads, `reader: text`) and the count of records this version cannot show;
-- **call review**: the status and today's sittings, the plan of the day's sitting and how its parts stand (that run says
-  it anew, as a chat's does: `sitting_state.py`), the type's sections, and the client's open wishes, which the review
+- **call review**: the status and today's sittings, the plan of the day's sitting and how its parts stand (while it is
+  open that run says it anew, as a chat's does: `sitting_state.py`), the type's sections, and the client's open wishes, which the review
   of a call is held against;
 - **reminder** (and any other run without the owner): the status, the next line's `what` (no ids) and the client's open
   wishes on how to be coached, since that run speaks to them;
@@ -90,6 +90,7 @@ class SummaryInput:
     unit_in_progress: bool = False
     epoch: Optional[str] = None                         # the current epoch (intake's window)
     evidence: Tuple[EvidenceRecord, ...] = ()           # the progress window's evidence
+    empty: Tuple[str, ...] = ()                         # the attributes of its `entries` items that hold nothing yet
     skill_names: Tuple[str, ...] = ()                   # the skill bodies visible in this generation
     skipped: int = 0
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
@@ -196,7 +197,7 @@ def _check_failed(inp: SummaryInput) -> str:
 
 def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     since = step_exit(inp.facts.anchors, step, inp.descriptor)
-    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since)
+    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since, inp.empty)
     row = _check_row(inp.check) if step == PLAN_CHECK else []
     if not items and not row:
         return []
@@ -212,6 +213,8 @@ def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
             lines.append(texts.progress_done(item.name, words))
         elif item.state is ProgressState.NOT_SHOWN:
             lines.append(texts.progress_not_shown(item.name))
+        elif item.state is ProgressState.NONE_YET:
+            lines.append(texts.progress_none_yet(item.name))
         elif item.state is ProgressState.NOT_COMPUTED:
             lines.append(texts.progress_exit_fact(item.name, texts.NOT_COMPUTED))
         else:

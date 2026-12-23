@@ -8,7 +8,8 @@ the client day's are `Facts.sittings`; the pause spans from `pauses`; the type f
 from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`; a failure or a refused answer marks
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
 of that unit) for the next line; while intake is at work, the epochs, for the current one; and, for the progress
-section, the evidence of the checklists' kinds since the earliest window of a step at work; while a plan check is in
+section, the evidence of the checklists' kinds since the earliest window of a step at work, and one entry of each
+attribute its checklist asks for any of (`ChecklistKind.ENTRIES`); while a plan check is in
 force (P14) and its checked plan not in force since, its findings (`records_on(plan_finding)` from the check's own
 day) and their answer documents, and plan_check's exit computed over them (once the checked plan is in force since
 the check, that value is the exit; no log is read, §5.2.5).
@@ -158,9 +159,11 @@ class ProgrammeReader:
                                 str(bound.fields.get("value")) if bound else None, d)
         epoch = await self._epoch(user_id, slug, floor) if INTAKE in at_work else None
         evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor)
+        empty = [name for name in dict.fromkeys(self._wanted(d, at_work, ChecklistKind.ENTRIES))
+                 if not (await self._store.values_by_key(user_id, slug, name, 1)).records]
         return SummaryInput(descriptor=d, switches=entry.switches, facts=facts, open_sittings=open_sittings,
                             next_line=unit.line, unit_in_progress=unit.in_progress, epoch=epoch, evidence=evidence,
-                            skipped=read.skipped, check=check)
+                            empty=tuple(empty), skipped=read.skipped, check=check)
 
     # ------------------------------------------------------------------------- the parts
 
@@ -265,13 +268,17 @@ class ProgrammeReader:
         latest = max(epochs, key=lambda r: (r.envelope.on, r.envelope.at), default=None)
         return latest.envelope.id if latest is not None else None
 
+    @staticmethod
+    def _wanted(d: TypeDescriptor, steps: Tuple[str, ...], kind: ChecklistKind) -> List[str]:
+        """What the checklists of `steps` ask for of `kind`, by name."""
+        return [i.name for use in map(d.steps.use, steps) for i in (use.checklist if use else ()) if i.kind is kind]
+
     async def _window_evidence(self, user_id: str, slug: str, d: TypeDescriptor, facts: Facts,
                                at_work: Tuple[str, ...], floor: date) -> Tuple[EvidenceRecord, ...]:
         kinds: List[str] = []
         since = None
         for step in at_work:
-            use = d.steps.use(step)
-            wanted = [i.name for i in (use.checklist if use else ()) if i.kind is ChecklistKind.EVIDENCE]
+            wanted = self._wanted(d, (step,), ChecklistKind.EVIDENCE)
             if not wanted:
                 continue
             kinds.extend(k for k in wanted if k not in kinds)

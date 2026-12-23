@@ -17,8 +17,8 @@ row says holds, which is within one day.
 | `unit-opens` | the chat | a unit is open for the first time and no lesson of it was closed | lesson days | its first lesson is closed |
 | `lesson-ends` | the chat | of the open lesson's plan, two parts or more, at most one is not finished | tonight | the lesson is closed, or a part is added |
 | `lesson-begins` | the chat | a lesson is open with no part finished, or agreed for today and none was held; the last one, of today or of the last four weeks, left a part or worked on a line; that one did not break off on this line | tonight | a part is finished, or the lesson is closed |
-| `new-form-begins` | the chat | the open lesson's line names grammar with neither an answer nor a label, which in a course older than the look-back no other unit's plan named | tonight | an answer on it is recorded, or the parts that work on it are finished |
-| `new-words-begin` | the chat | the same of a phrase block | tonight | a word is added, an answer on it is recorded, or the parts that work on it are finished |
+| `new-form-begins` | the chat | the open lesson's line names grammar with neither an answer nor a label, which in a course older than the look-back no other unit's plan named | tonight | an answer on it is recorded, or in this lesson a typical mistake that belongs to it, or the parts that work on it are finished |
+| `new-words-begin` | the chat | the same of a phrase block | tonight | a phrase of a block is added, an answer on it is recorded, or the parts that work on it are finished |
 | `rhythm-not-agreed` | the chat | the course has its plan, and neither a rhythm nor lesson days are recorded | three days, then in the first three lessons | either is recorded |
 | `no-gain-for-weeks` | the chat | the last check showed no gain and sent the course to `plateau` | lesson days | the course is bound elsewhere |
 | `check-came-out-worse` | the chat | a check task gave clearly less than the time before; or three things right the time before were missed today; with no break between | lesson days; today | the task is done again, or the days are over |
@@ -56,9 +56,11 @@ them; this module says in which runs and with what sentence.
 
 Public interface:
     CARDS -> the card kinds, by the order of `SIGNAL_CARDS`
+    cards(things) -> the same, those that need it completed with what the packs know
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import CardKind, CardsFound, DayLine, DayRow, Facts, RankedCard, RunKind, agreed_on
@@ -67,6 +69,7 @@ from . import course_cards as course
 from .card_facts import counted
 from .learning_signal import SIGNAL_CARDS, SignalKind
 from .learning_signal_finders import find_signals, known_words, last_miss
+from .lesson_rule import CourseThings
 from .pages import WORDS_LEDGER
 from .vocabulary import PACKAGE
 from .word_lists import word_records
@@ -182,3 +185,8 @@ _COUNTED: Final[Mapping[SignalKind, Tuple[Callable[[Facts], CardsFound], Tuple[R
 CARDS: Final[Tuple[CardKind, ...]] = tuple(
     CardKind(f"{PACKAGE}:{kind.value}", evaluate, SIGNAL_CARDS[kind], fact, runs)
     for kind in SIGNAL_CARDS for evaluate, runs, fact in (_COUNTED[kind],))
+
+
+def cards(things: CourseThings) -> Tuple[CardKind, ...]:
+    new_form = f"{PACKAGE}:{SignalKind.NEW_FORM.value}"
+    return tuple(replace(kind, evaluate=course.NewForm(things)) if kind.id == new_form else kind for kind in CARDS)

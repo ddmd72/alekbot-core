@@ -6,8 +6,9 @@ stand in the course's own record, and each turn shows them anew. A copy in state
 has long changed. So the fold carries what the record does not hold.
 
 - **The talk that was cut.** In the middle of a lesson, a scene or a round: who plays whom, what has happened in the
-  scene, what was asked last and still waits for an answer, what was just put right. This goes into Handoff, and `keep`
-  holds the last exchanges of the scene, since it goes on from their wording.
+  scene, what was asked last and still waits for an answer, what was just put right. This goes into Handoff, as a
+  scene and not as an open lesson, which the record may have closed by the next talk, and `keep` holds the last
+  exchanges of the scene, since it goes on from their wording.
 - **What the learner gave and nobody wrote.** A fact, a date or a wish that no tool call of the session shows as
   written: put it in Handoff in their words, with its day, and say that it is not in the record yet, so that the tutor
   writes it. An answer in a lesson cannot be written later, since the record takes only words of the turn they came in:

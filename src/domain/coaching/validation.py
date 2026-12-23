@@ -110,6 +110,9 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
     if item.kind is ChecklistKind.ATTRIBUTE:
         attribute = next((a for a in _attributes(v) if a.key == item.name), None)
         return f"undeclared attribute {item.name!r}" if attribute is None else _key_problem(attribute, item.key)
+    if item.kind is ChecklistKind.ENTRIES:
+        open_keys = {a.key for a in _attributes(v) if a.key_kind is KeyKind.KEYED_OPEN}
+        return None if item.name in open_keys and item.key is None else f"{item.name!r} is no attribute of open keys"
     if item.kind is ChecklistKind.EVIDENCE:
         kind = v.evidence_kind(item.name)
         if kind is None:

@@ -485,13 +485,20 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     a file; a source the kind does not take, or not for that value of its field (`sources_by`, §5.5.2); a code kind; a span without its typed fields or
     overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
     code-read attribute by the same step on the same client day** unless it supersedes the first with
-    `why: correction` (I2; the first `outcome` of a list entry, the next thing known of it, is no second value);
+    `why: correction` (I2; the first `outcome` of a list entry, the next thing known of it, is no second value, nor is
+    what a pause's entry left open and the client says later that day). A refusal gives every reason that needs no read;
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
   - *kept, not applied*: a standing from a non-concluder → provisional;
   - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
     file, kind, fields and words, in any run (P16d).
   A cap passed, an unresolved secondary reference and an outline that does not parse are answered as done, never
-  stored as flags; an unresolved reference is counted on the run line.
+  stored as flags; an unresolved reference is counted on the run line. One by the label of an item the same call
+  refused, or by a label no item has, is said in the item's own answer too, so that it can be set again.
+- **A refusal names what the write takes**: the fields of the attribute or the kind, less code's own, when a field is not
+  declared or none is given; for an unknown attribute its stored name when only the package before it is missing, else
+  the closest names; a quote, when the kind is kept with the client's exact words.
+- **What the tool's one form for all writes invites is taken**: `value` is the field of that name where an attribute has
+  several, and a quote for a kind that comes from the whole turn and never from a quote is left out, the answer saying so.
 - **A plan's answer names what of it was not kept** (P16h): the plan is saved with the rest, and the answer says how to
   put it back. It names each outline line as sent, its field and the reason: a line that is no object, a declared field
   of the wrong kind or over its length, an entry of a list of ids that is no id (an object, or words beside an id; the
@@ -604,15 +611,17 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
   `alone`, `with_help`, `not_done` (tried, and it did not come right). `none` where nothing is due;
 - **when it is due**: in a reply to the client while a sitting with a plan is open, the reply that opens or closes it
   included (a message whose run began before the sitting had its plan, and did not give it one, owes nothing), and in
-  the review of a call when a sitting of the call's day has a plan. The day's message, a reminder and every other run code
+  the review of a call while a sitting of the call's day is open with its plan. The day's message, a reminder and every other run code
   starts write `none`, and it is not read;
 - **kept at the run's end**, after the run's tools, on the open sitting, else on the day's last one: parts the reply
-  added are due, parts it left out are not. A closed sitting takes it without its close being judged again. Of two runs
+  added are due, parts it left out are not. A closed sitting takes it without its close being judged again, but from the
+  review of a call it takes none: its marks tell what came of the parts there, and the call was no part of it. Of two runs
   that said a state the one that started later wins; the same run again changes nothing, and a miss overtakes nothing;
 - **a miss** is a due state that is absent, `none` or unreadable. What was said before stays, the next message says so in
   one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
   are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. `alone`
-  and `with_help` read without `finished`, since only a finished part takes them; `not_done` alone does not. Numbers
+  and `with_help` read without `finished`, since only a finished part takes them; `not_done` alone reads so of
+  a part that stood in work or finished before, and of no other: there it may mean still to do. Numbers
   joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any
   other sign between them, or words that end in a colon, leaves the part before it unread. A value too long to be a state
   is a miss. After a miss or a part unread the next message says which
@@ -858,7 +867,9 @@ whether its text is in front of the model; the model never has to remember any o
    intake-complete fact, each yes or no; `not_shown` is accepted from intake and any other step that opens the
    belief's epoch, and may come without a value, P16d) and, **only where the type declares one**, its checklist (Learning: `start`
    and `intake`; a check reads its gate pages, §5.3.3). Each item is one line in words from typed fields, no id lists:
-   `done` (value, standing), `not shown`, or `open` with what was gathered. **One window:** records after this step's
+   `done` (value, standing), `not shown`, or `open` with what was gathered; of an attribute whose entries it asks for
+   (Learning's `intake`: item labels), `none yet` while nothing of it is in force, and then nothing. That one is no
+   placed belief, so the exit does not wait for it. **One window:** records after this step's
    last exit write, and for intake within the current epoch, so a re-intake never starts out "done". Items count only
    the sources the vocabulary allows them (a speaking sample comes from a call), and an item's evidence key is a value of the
    type's `page_by` field where the kind has it, else what its `about` names (P16d). The section is at most 800
@@ -1128,7 +1139,7 @@ by key the checker gets beside the kernel's fixed input); a checker input for ea
 `client_waits` (step, the evidence kind whose arrival ends it); the intake-complete fact. Validated at startup as the
 one step list: no step, milestone or wait names an unknown attribute, kind or text. **Per step** (each kernel step
 it runs and each of its own, d4.3): its `skill` (a system skill scoped to the type, or `common`), a type step's exit
-write, and an optional `checklist` (attributes and keys, evidence kinds and keys with target counts, type facts),
+write, and an optional `checklist` (attributes and keys, evidence kinds and keys with target counts, type facts, an open-keyed attribute asked for any entry),
 §5.3.7.
 
 #### 5.5.4 `dues` (3)
@@ -1334,6 +1345,9 @@ subscribes to known attributes.
     refused after its change of the plan was kept says both.
   - *The way on from a line* one of whose things nobody reached is `next_line` at a close, naming the line that follows
     too, or a new version of the unit's plan. `leave_out` changes the lesson's plan alone.
+  - *A can-do and a check task* of an open lesson's plan are shown under the message with what they ask for, in the
+    pack's words, once each and only while a part that names them is not finished (`strands.Tasks`): the plan carries bare
+    ids, and an answer is judged by what the task asks. The words come from the pack the process holds, no read is added.
   - *A word* (`W12`) is answered in `words.md` and never in the evidence, so it is declared `own_ledger`, and Learning's
     section `lesson` says how it went.
   - *An error that names neither an item nor a typical mistake* is kept and counts against nothing; the answer to its write

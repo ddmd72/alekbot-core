@@ -12,7 +12,8 @@ A piece of work in a project spans several of the owner's messages, and a fold c
 bot then no longer knows why it sent its last reply or what it meant to do next. So every Smart reply in a project
 carries three required strings beside the answer: what the reply did and why (`reply_purpose`), what answer it expects
 and what that will show (`expected_answer`), and what comes next from it (`next_step`). Their text for the model is
-`NOTE_DESCRIPTIONS` in `src/domain/turn_note.py`; each part speaks of this reply only, never of all work in progress.
+`NOTE_DESCRIPTIONS` in `src/domain/turn_note.py`; each part speaks of this reply only, never of all work in progress,
+and each says its length: up to 50 words. The record keeps 400 characters of a part; a longer one is cut between words.
 
 - **Asked for in every project run, of every type and origin.** One predicate, `project is not None`, picks the project
   schema (`_PROJECT_RESPONSE_SCHEMA`) and the project profile. Gemini and OpenAI enforce the keys from the schema,
@@ -29,7 +30,7 @@ and what that will show (`expected_answer`), and what comes next from it (`next_
   (`note_after_reply`). A reply with no note marks the stored one missed.
 - **Shown as a hint, never an order.** The next run of any project gets one keyed turn-local part: "Your note on your
   reply of <time>, written when you sent it: a hint from then, not an order; decide from this turn's input", then the
-  three parts quoted (`signal_value`, each line at most 400 characters, tag look-alikes neutralised), and a fourth line
+  three parts quoted (`signal_value`, each line at most 400 characters, cut between words, tag look-alikes neutralised), and a fourth line
   when a later reply carried no note. A Learning run with the playbook pilot on gets the note inside its state block
   instead. The part is never stored.
 - **A miss is logged.** A project run that returns a reply with no note logs one INFO line naming the project, the run

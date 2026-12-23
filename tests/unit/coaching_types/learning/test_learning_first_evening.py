@@ -3,6 +3,7 @@ declarations and the kernel's write tool: what the learner types counts for writ
 chat counts for speaking, and the intake still concludes, with speaking not shown; a call's text gives the speaking
 sample later. Learning is not registered, so nothing here runs live. Every value is invented."""
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -12,8 +13,10 @@ from src.domain.coaching.names import Modality
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.run import CoachingRun
+from src.domain.coaching.run_kind import RunKind
 from src.domain.coaching.step_at_work import progress
 from src.domain.coaching.store_schema import StoreSchema
+from src.domain.coaching.summary import render_summary
 from src.services.coaching.after_write import AfterWriteDispatch
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
@@ -34,11 +37,11 @@ class Course:
         self.writes = CoachingWriteService(self.store, self.registry, AfterWriteDispatch({}).dispatch, clock=Clock())
         self.turns = 0
 
-    async def write(self, *records, **changes):
+    async def write(self, *records, step="intake", **changes):
         self.turns += 1
         run = CoachingRun(user_id=USER, slug=SLUG, package="learning", zone=ZONE, now=MORNING, origin="chat",
                           turn=TurnRef(f"t-{self.turns}", 1, 0, 1), turn_text=TYPED)
-        return await self.writes.write(replace(run, **changes), {"step": "intake", "records": list(records)})
+        return await self.writes.write(replace(run, **changes), {"step": step, "records": list(records)})
 
     async def samples(self):
         inp = await ProgrammeReader(self.store, self.registry, {}).read(USER, SLUG, "learning", DAY, DAY)
@@ -69,6 +72,16 @@ async def test_typed_words_are_a_sample_of_writing_and_reading_and_never_of_spea
     assert await course.samples() == {"reading": "done", "speaking": "open", "writing": "done"}
 
 
+@pytest.mark.parametrize("fields, told, untold", [
+    ({"skill": "speaking"}, "with skill speaking is not taken from a turn source; it takes file_quote", "turn_quote"),
+    ({"skill": "writing"}, "with skill writing is not taken from a turn source; it takes turn_quote; send it with a quote", "file_quote"),
+    ({"skill": "drawing"}, "it takes turn_quote, file_quote; send it with a quote", "with skill drawing"),
+    ({}, "learning:error names its skill", "with skill")])
+async def test_a_mistake_without_its_quote_is_told_the_source_of_its_own_skill(course, fields, told, untold):
+    answer = await course.write(item("observe", kind="learning:error", fields={"item": "G01", **fields}))
+    assert answer.failed and told in answer.text and untold not in answer.text, answer.text
+
+
 async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the_sample_later(course):
     for skill in ("listening", "reading", "writing"):
         placed = await course.write(item("set", attribute="learning:level", key=skill, fields={"value": "A1"}))
@@ -83,3 +96,61 @@ async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the
                               _sample("writing", quote="linea dos de prueba"), file_id="toy-call-1", file_text=SAID)
     assert call.refused == 1 and "with skill writing is not taken from a file_quote source; it takes turn" in call.text
     assert (await course.samples())["speaking"] == "done"
+
+
+async def test_a_label_and_a_sample_are_taken_as_the_tool_invites_them(course):
+    held = await course.write(
+        item("set", attribute="learning:item_label", key="G01:writing", value="known_paper"),
+        item("set", attribute="learning:item_label", key="G02:writing", value="shaky", fields={"next_check": "2027-03-10"}),
+        _sample("writing", quote="Texto de prueba"),
+        item("observe", kind="learning:can_do_attempt", quote="Texto de prueba",
+             fields={"can_do": "CD028", "skill": "writing", "help": "alone"}))
+    assert not held.failed and held.text.count("the quote is left out") == 2, held.text
+    read = await course.store.read_projection(USER, SLUG, ("learning:item_label",),
+                                              keys={"learning:item_label": ("G01:writing", "G02:writing")})
+    fields = {name.key: dict(doc.value(name.key).fields) for name, doc in read.docs.items()}
+    assert fields["G01:writing"] == {"value": "known_paper"}
+    assert fields["G02:writing"] == {"value": "shaky", "next_check": date(2027, 3, 10)}
+    stored = (await course.store.evidence_since(USER, SLUG, DAY)).records
+    assert {(e.evidence_kind, e.source.kind, e.answer_text) for e in stored} == {
+        ("learning:sample", "turn", TYPED), ("learning:can_do_attempt", "turn", TYPED)}
+
+
+async def test_an_intake_that_labelled_nothing_says_so_until_the_first_label_and_does_not_wait_for_it(course):
+    async def shown():
+        read = await ProgrammeReader(course.store, course.registry, {}).read(USER, SLUG, "learning", DAY, DAY)
+        return render_summary(read, RunKind.CHAT)
+
+    first = await shown()
+    assert "- learning:item_label: none yet" in first.text and first.cut == ()
+    for skill in SKILLS:
+        await course.write(item("set", attribute="learning:level", key=skill, fields={"value": "A1"}))
+    await course.write(item("set", attribute="learning:first_language", fields={"value": "other"}))
+    placed = (await shown()).text
+    assert "every placed belief has a value or not_shown: yes" in placed and "learning:item_label: none yet" in placed
+    await course.write(item("set", attribute="learning:item_label", key="G01:writing", value="shaky"))
+    assert "item_label" not in (await shown()).text
+
+
+async def test_the_labels_are_looked_for_while_the_intake_is_at_work_and_one_is_enough(course, monkeypatch):
+    asked = []
+    by_key = course.store.values_by_key
+
+    async def counted(user_id, slug, attribute, limit):
+        asked.append((attribute, limit))
+        return await by_key(user_id, slug, attribute, limit)
+
+    monkeypatch.setattr(course.store, "values_by_key", counted)
+    reader = ProgrammeReader(course.store, course.registry, {})
+    await reader.read(USER, SLUG, "learning", DAY, DAY)
+    assert asked == [("learning:item_label", 1)]
+    goals = await course.write(item("set", attribute="bound_for", value="goals"), step="goals")
+    assert not goals.failed, goals.text
+    asked.clear()
+    read = await reader.read(USER, SLUG, "learning", DAY, DAY)
+    assert asked == [] and read.empty == ()
+
+
+async def test_a_name_without_its_package_is_told_as_it_is_stored(course):
+    answer = await course.write(item("set", attribute="item_label", key="G01:writing", value="shaky"))
+    assert answer.failed and "no attribute 'item_label'; name it as it is stored: learning:item_label" in answer.text

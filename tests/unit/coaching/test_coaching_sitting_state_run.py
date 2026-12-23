@@ -127,6 +127,15 @@ async def test_a_message_with_the_sitting_open_keeps_its_state_and_the_next_one_
     assert "\nfinished: p1 stand, alone: no answer recorded for left\nin work: p2 hop\n" in summary
 
 
+async def test_a_part_in_work_left_as_not_done_is_shown_so_under_the_next_message(world, misses, outcomes):
+    await world.begin()
+    await world.reply("p1 in work; p2 not reached")
+    await world.reply("p1 not_done; p2 in work", turn="t-2")
+    assert await world.said() == "p1 finished not_done; p2 in work" and misses() == [] and outcomes() == ["kept", "kept"]
+    [summary] = (await world.start(turn="t-3")).summary
+    assert "did not come right: p1 stand" in summary and "in work: p2 hop" in summary
+
+
 async def test_a_reply_that_opens_the_sitting_says_the_parts_it_sent(world, misses):
     run = await world.start()
     await world.begin()
@@ -261,22 +270,55 @@ async def test_a_run_code_starts_is_never_read(world, misses, outcomes, origin, 
     assert await world.held() == before and misses() == [] and outcomes()[-1] == "not_due"
 
 
-@pytest.mark.parametrize("shut", [False, True])
-async def test_the_review_of_a_call_is_given_the_plan_and_writes_the_state(world, misses, shut):
+async def test_the_review_of_a_call_is_given_the_plan_and_writes_the_state(world, misses):
     await world.begin()
     await world.reply(WHOLE)
-    if shut:
-        world.clock.day(1)
-        await world.start(turn="t-2")                           # the new day's first run closed the day's sitting
     run = await world.start(turn="call-1", owner=False, origin="task", **CALL)
     [summary] = run.summary
     assert "THE PLAN OF THIS PRACTICE, u1:l1" in summary and "in work: p2 hop\n`sitting_state` in your answer: p1, p2" in summary
     await run.finish(_end(LATER_ON))
     held = await world.held()
-    assert await world.said() == LATER_ON and misses() == [] and (held.status is SittingStatus.CLOSED) is shut
+    assert await world.said() == LATER_ON and misses() == [] and held.status is SittingStatus.OPEN
     await world.reply(None, turn="call-2", owner=False, origin="task", **CALL)
     [line] = misses()
     assert (line["run_kind"], line["outcome"]) == ("call_review", "missing") and await world.said() == LATER_ON
+
+
+async def test_the_review_of_a_call_leaves_the_marks_of_a_closed_sitting_as_they_are(world, misses, outcomes):
+    await world.begin()
+    await world.reply(WHOLE)
+    world.clock.day(1)
+    await world.start(turn="t-2")                               # the new day's first run closed the day's sitting
+    before = await world.held()
+    assert before.status is SittingStatus.CLOSED
+    for turn, value in enumerate((LATER_ON, "none", None)):
+        run = await world.start(turn=f"call-{turn}", owner=False, origin="task", **CALL)
+        [summary] = run.summary
+        assert "THE PLAN OF THIS PRACTICE, u1:l1" in summary and "in work: p2 hop" in summary
+        assert "`sitting_state` in your answer" not in summary
+        await run.finish(_end(value))
+        assert await world.held() == before and misses() == [] and outcomes()[-1] == "not_due"
+
+
+async def test_a_sitting_closed_while_the_review_of_a_call_ran_keeps_its_marks(world, misses):
+    await world.begin()
+    await world.reply(WHOLE)
+    review = await world.start(turn="call-1", owner=False, origin="task", **CALL)
+    assert "`sitting_state` in your answer" in review.summary[0]
+    world.clock.day(1)
+    await world.start(turn="t-2")
+    before = await world.held()
+    await review.finish(_end(LATER_ON))
+    assert before.status is SittingStatus.CLOSED and await world.held() == before and misses() == []
+
+
+async def test_a_sitting_the_review_of_a_call_closed_itself_takes_its_marks(world, misses):
+    await world.begin()
+    await world.reply(WHOLE)
+    review = await world.start(turn="call-1", owner=False, origin="task", **CALL)
+    await world.shut(turn="call-1")
+    await review.finish(_end(LATER_ON))
+    assert await world.said() == LATER_ON and (await world.held()).status is SittingStatus.CLOSED and misses() == []
 
 
 async def test_the_review_of_a_call_on_a_day_with_no_plan_owes_nothing(world, misses):

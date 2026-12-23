@@ -199,6 +199,46 @@ async def test_i2_still_holds_another_change_of_an_entry_noted_the_same_day(worl
     assert answer.failed and "already wrote events" in answer.text and list(world.values()) == ["val-1"]
 
 
+async def test_a_pause_is_completed_the_day_it_was_written_and_changed_only_as_a_correction(world):
+    def later(why="toy reason", **fields):
+        return item("set", attribute="pauses", key="brk-1", fields=fields, why=why)
+
+    await world.write("sitting", item("add", attribute="pauses", fields={
+        "start": "2027-03-09", "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}))
+    told = await world.write("sitting", later(contact="may_write", resumes_on="2027-03-15", practice="none"),
+                             run=world.run("t-2"))
+    assert not told.failed, told.text
+    held = await world.current("pauses", "brk-1")
+    assert (held.fields["contact"], held.fields["resumes_on"], held.supersedes) == ("may_write", date(2027, 3, 15), None)
+    for turn, change in enumerate(({"contact": "unsaid"}, {"resumes_on": "2027-03-16"}, {"practice": "a_little"},
+                                   {"contact": "may_write"}), start=3):
+        again = await world.write("sitting", later(**change), run=world.run(f"t-{turn}"))
+        assert again.failed and "already wrote pauses on this client day (val-2)" in again.text
+    right = await world.write("sitting", later("correction: toy slip", resumes_on="2027-03-16"), run=world.run("t-8"))
+    assert not right.failed and (await world.current("pauses", "brk-1")).supersedes == "val-2"
+
+
+async def test_a_refusal_tells_every_reason_it_can_see_and_the_words_that_are_taken(world):
+    answer = await world.write(
+        "intake",
+        {"op": "set", "attribute": "toy:check_result", "fields": {"result": "worse", "score": 1}},
+        item("set", attribute="toy:kit", value="x", standing="sure", fields={"nothing": "x"}),
+        item("add", attribute="pauses", fields={"practice": "yes", "break_kind": "nap"}),
+        item("observe", kind="toy:remark", quote="on the moon", fields={"words": "x"}))
+    unreasoned, kit, pause, remark = lines(answer)
+    assert world.values() == {} and world.raw("coaching_evidence") == {}
+    for said in (texts.WHY_MISSING, "field 'result' takes enum of", "field 'score' is not declared",
+                 "toy:check_result takes the field"):
+        assert said in unreasoned
+    for said in ("toy:kit", "field 'nothing' is not declared", "toy:kit takes a standing of none"):
+        assert said in kit
+    for said in ("field 'practice' takes enum of none, a_little, got 'yes'", "field 'break_kind' takes one of ordinary",
+                 "not given: start, contact"):
+        assert said in pause
+    for said in ("field 'words' is not declared; toy:remark takes the field", "is not in the client's words"):
+        assert said in remark
+
+
 async def test_a_non_concluders_standing_is_kept_provisional_and_said_so(world):
     await _bound_for(world, "intake")
     answer = await world.write("intake", item("set", attribute="toy:level", fields={"grade": 2}, standing="tested"))
@@ -1724,3 +1764,56 @@ async def test_an_entry_is_ended_in_the_turn_that_changed_it_too(world):
     assert not both.failed, both.text
     held = await world.current("how_coached", "wish-1")
     assert (held.status, held.fields["text"]) == ("ended", "toy wish two")
+
+
+# ----------------------------------------------------------------------------- what an answer says to send instead
+
+
+@pytest.mark.parametrize("record, told", [
+    (item("add", attribute="situations", fields={"what": "a toy fair"}),
+     "field 'what' is not declared; situations takes the fields text, date, outcome"),
+    (item("add", attribute="requests", fields={"what": "more hops"}),
+     "field 'what' is not declared; requests takes the field text"),
+    (item("set", attribute="pauses", key="brk-1", fields={"until": "2027-03-20"}),
+     "pauses takes the fields start, resumes_on, break_kind, practice, contact, span_kind"),          # code's own left out
+    (item("observe", kind="toy:swing", fields={"arm": "left"}), "toy:swing takes the fields side, reps"),
+    (item("set", attribute="kit", fields={"item": "x"}), "no attribute 'kit'; name it as it is stored: toy:kit"),
+    (item("set", attribute="learning:level", fields={"grade": 1}), "name it as it is stored: toy:level"),
+    (item("set", attribute="situation", fields={"text": "x"}), "the closest the programme declares are situations, "),
+    (item("set", attribute="toy:check_result"), "toy:check_result takes the field result"),
+    (item("observe", kind="toy:remark", fields={"text": "x"}), "it takes turn_quote; send it with a quote of their words"),
+])
+async def test_a_refusal_names_what_the_write_takes(world, record, told):
+    answer = await world.write("intake", record)
+    assert answer.failed and told in answer.text, answer.text
+    assert world.values() == {} and world.raw("coaching_evidence") == {}
+
+
+async def test_a_kind_whose_sources_hang_on_no_field_is_refused_for_its_source_alone(world):
+    answer = await world.write("intake", item("observe", kind="toy:remark", fields={"text": "x"}))
+    assert answer.failed and "it takes turn_quote" in answer.text and "depends on it" not in answer.text, answer.text
+
+
+async def test_a_quote_for_a_kind_kept_whole_is_left_out_and_said_and_the_rest_is_written(world):
+    answer = await world.write("intake", item("observe", kind="toy:drill", fields={"reps": 12}, note="toy remark",
+                                              quote="came quickly"))
+    assert not answer.failed, answer.text
+    assert "toy:drill written as ev-1; the quote is left out: toy:drill is kept with the words of the whole turn" in answer.text
+    kept = world.raw("coaching_evidence")["ev-1"]
+    assert (kept["source"]["kind"], kept["answer_text"], kept["note"]) == ("turn", TURN_TEXT, "toy remark")
+
+
+async def test_a_reference_to_an_item_the_call_refused_is_said_in_the_answer(world):
+    lost = item("observe", kind="toy:drill", as_="seen", fields={"reps": "a dozen"})
+    answer = await world.write(
+        "intake", lost, item("set", attribute="toy:level", fields={"grade": 2}, cites=["$seen"]),
+        item("note", topic="footing", text="toy note", about=["$seen", "$never"]))
+    level, note = lines(answer)[1:]
+    assert answer.refused == 1 and list(world.values()) == ["val-1"]
+    assert "the item labelled $seen was refused; once that record is written, set this again naming it" in level
+    assert "the item labelled $seen was refused and no earlier item of this call has the label $never" in note
+    assert "set this again" not in note                       # a second note would stand beside the first
+    again = await world.write("intake", item("observe", kind="toy:drill", as_="seen", fields={"reps": 12}), item(
+        "set", attribute="toy:level", fields={"grade": 2}, cites=["$seen"], why="correction: it rests on this drill"))
+    assert not again.failed and "points at no record" not in again.text, again.text
+    assert tuple((await world.current("toy:level")).cites) == ("ev-1",)

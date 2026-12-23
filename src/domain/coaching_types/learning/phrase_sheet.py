@@ -7,7 +7,10 @@ is the field's value as words.md holds it, character for character. A dropped wo
 
 The scopes:
 - `lesson`: the phrases of the latest lesson (`topic_map.latest_lesson`: lesson phrases of one block added on one
-  day), or of the latest lesson of a block when one is named; the sheet carries the lesson, which the record tool closes;
+  day), or of the latest lesson of a block when one is named; the sheet carries the lesson, which the record tool closes.
+  With no block named a course hands in the words on the record of today's lessons (`held`), and the sheet has those
+  too: a phrase that mends a mistake carries no block, and is of the lesson all the same. When no block was taught that
+  day they make the sheet alone;
 - `block`: every phrase of a block, whatever added it;
 - `topic`: every phrase of the topic's blocks, grouped by block in id order;
 - `ids`: the words named, in id order.
@@ -20,7 +23,7 @@ The module holds the sheet, its phrase and its scope on purpose (one concept), w
 Public interface:
     SheetScope, SHEET_SCOPES, SheetPhrase, PhraseSheet
     read_sheet_phrases(words, text) -> tuple[SheetPhrase, ...]
-    lesson_sheet(phrases, words_phrases, blocks, block_id="") -> Optional[PhraseSheet]
+    lesson_sheet(phrases, words_phrases, blocks, block_id="", held=()) -> Optional[PhraseSheet]
     block_sheet(block, phrases) -> Optional[PhraseSheet]
     topic_sheet(blocks, phrases) -> Optional[PhraseSheet]
     ids_sheet(ids, phrases, blocks, today) -> Optional[PhraseSheet]
@@ -31,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Dict, Final, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, Final, List, Optional, Sequence, Tuple
 
 from ...agent import DeliveryItem
 from ...project_registry import read_registry
@@ -112,18 +115,24 @@ def _sheet(title: str, filename: str, groups: Sequence[Tuple[str, Sequence[Sheet
 
 
 def lesson_sheet(phrases: Sequence[SheetPhrase], words_phrases: Sequence[Phrase], blocks: Sequence[Block],
-                 block_id: str = "") -> Optional[PhraseSheet]:
+                 block_id: str = "", held: Collection[str] = ()) -> Optional[PhraseSheet]:
     """The sheet of the latest lesson (of `block_id`'s latest lesson when given); None when there is none.
-    `words_phrases`: words.md's phrases with their clocks (`topic_map.read_phrases`), which a lesson is read from."""
+    `words_phrases`: words.md's phrases with their clocks (`topic_map.read_phrases`), which a lesson is read from;
+    `held`: the words on the record of today's lessons (module docstring)."""
     pool = [p for p in words_phrases if p.block == block_id] if block_id else list(words_phrases)
     lesson = latest_lesson(pool)
+    own = [] if block_id else [p for p in words_phrases if p.record_id in held and p.clock.dropped is None]
+    last = max((p.clock.added for p in own), default=None)
+    if last is not None and (lesson is None or lesson.day < last):
+        lesson = Lesson("", last, tuple(own))
     if lesson is None:
         return None
-    ids = {p.record_id for p in lesson.phrases}
+    ids = {p.record_id for p in (*lesson.phrases, *own)}
     block = next((b for b in blocks if b.record_id == lesson.block_id), None)
     day = lesson.day.isoformat()
-    return _sheet(_TITLE_JOIN.join((_block_title(block, lesson.block_id), day)),
-                  f"phrases-{lesson.block_id}-{day}.md", [("", [p for p in phrases if p.record_id in ids])], lesson)
+    title = _block_title(block, lesson.block_id) or UNNAMED_TITLE
+    return _sheet(_TITLE_JOIN.join((title, day)), "-".join(filter(None, ("phrases", lesson.block_id, day))) + ".md",
+                  [("", [p for p in phrases if p.record_id in ids])], lesson)
 
 
 def block_sheet(block: Block, phrases: Sequence[SheetPhrase]) -> Optional[PhraseSheet]:

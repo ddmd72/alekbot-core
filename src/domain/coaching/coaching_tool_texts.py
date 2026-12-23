@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Final, Iterable, Optional, Sequence
 
-from .names import MAX_EVIDENCE_NOTE
+from .names import MAX_EVIDENCE_NOTE, TURN, TURN_QUOTE
 
 COACHING_TOOL: Final[str] = "coaching"
 OPS: Final = ("set", "add", "observe", "note", "plan")
@@ -56,12 +56,13 @@ PARAMS: Final = {
             "attribute."),
     "fields": ("set, add, observe: the typed fields by name, as the attribute or the evidence kind declares them; a "
                "date as yyyy-mm-dd, a time as hh:mm; on set a null clears a field and a field left out keeps its "
-               "value. A list entry stays open, and is counted and shown as such, until it is ended: set on it with "
+               "value. The words of a value or of an entry go in text, a goal's in what. A list entry stays open, and is counted and shown as such, until it is ended: set on it with "
                "status ended closes it, and that is also how an agreed move or an event is called off; a pause ends "
                "by its resumes_on, set on it by its key: today's date when the client is back today, tomorrow's on the "
                "day the pause itself began; a stopped programme is opened again this way too; and a re-plan "
                "trigger is taken up by the last_replan that names it in triggers."),
-    "value": "set: the one field of an attribute that has a single field, given without its name.",
+    "value": ("set: the one field of an attribute that has a single field, or the field value of one that has several, "
+              "given without its name."),
     "standing": ("set: how firm a belief is, one of its declared standings; a step that does not conclude the belief "
                  "keeps it provisional. not_shown says that nothing has shown it yet and needs no fields; intake may "
                  "write it too, though it concludes no belief."),
@@ -77,7 +78,8 @@ PARAMS: Final = {
              "words are copied by code."),
     "quote": ("observe: the client's words this evidence rests on, as they wrote them in this turn; code finds them "
               "and stores them as written. Leave it out to keep the turn's words whole. In a run that reads a file with "
-              "the client's words, a call's text, always give it: the words are found in that file, not in this turn."),
+              "the client's words, a call's text, always give it: the words are found in that file, not in this turn. "
+              "A kind that is kept with the turn's words whole takes none: one sent with it is left out."),
     "topic": "note: one word naming what the note is about.",
     "text": "note: the note. plan: the plan's prose.",
     "for": "plan: what the plan is for: the frame value of a programme plan, the unit id of a unit plan.",
@@ -161,6 +163,22 @@ def evidence_note_cut(evidence: str, sent: int, kept: int) -> str:
             if sent > kept else "")
 
 
+def quote_left_out(kind: str) -> str:
+    return f"; the quote is left out: {kind} is kept with the words of the whole turn"
+
+
+def unlinked_tail(refused: Sequence[str], unknown: Sequence[str], again: bool) -> str:
+    """References of a written item to labels that no written item has: `refused`, those of items this call refused;
+    `unknown`, those no earlier item has. `again`: whether the item is one to set again with the reference."""
+    if not refused and not unknown:
+        return ""
+    why = [f"the item labelled {', '.join(refused)} was refused"] if refused else []
+    why += [f"no earlier item of this call has the label {', '.join(unknown)}"] if unknown else []
+    how = ("; once that record is written, set this again naming it, its why starting with the word correction"
+           if again else "")
+    return f"; one of its references points at no record: {' and '.join(why)}{how}"
+
+
 def of_nothing(fields: Sequence[str]) -> str:
     """An answer or a miss that says in none of `fields` what it is of."""
     return (f"; it names no {' and no '.join(fields)}, so nothing the course teaches is judged by it; only if the course has "
@@ -191,7 +209,7 @@ def item_refused(reason: str) -> str:
 ITEM_NOT_OBJECT: Final[str] = "an item of records is an object"
 OP_UNKNOWN: Final[str] = "op is one of set, add, observe, note, plan"
 WHY_MISSING: Final[str] = "every write carries why, its reason in one sentence"
-FIELDS_MISSING: Final[str] = "set gives fields, or value for an attribute with a single field"
+FIELDS_MISSING: Final[str] = "set and add give fields, or value for the only field or the one of that name"
 TEXT_MISSING: Final[str] = "a note gives its text"
 TOPIC_MISSING: Final[str] = "a note gives its topic, one word"
 FOR_MISSING: Final[str] = "a plan names what it is for: a frame value, or a unit id"
@@ -207,8 +225,11 @@ def label_taken(label: str) -> str:
     return f"the label {label!r} is already used in this call; give each item its own"
 
 
-def attribute_unknown(attribute: str) -> str:
-    return f"no attribute {attribute!r}; name an attribute the programme declares by its stored name"
+def attribute_unknown(attribute: str, meant: Sequence[str], near: Sequence[str]) -> str:
+    """`meant`: the attributes declared under that name with their package before it; `near`: the closest names."""
+    named = (f"name it as it is stored: {' or '.join(meant)}" if meant else
+             f"the closest the programme declares are {_listed(near)}, and client/index.md names every one")
+    return f"no attribute {attribute!r}; {named}"
 
 
 def attribute_by_code(attribute: str) -> str:
@@ -356,6 +377,19 @@ def fields_refused(problems: Sequence[str]) -> str:
     return "; ".join(problems)
 
 
+def fields_taken(name: str, fields: Sequence[str]) -> str:
+    """What `name`, an attribute or an evidence kind, may be sent with."""
+    return f"{name} takes the {'field' if len(fields) == 1 else 'fields'} {_listed(fields)}"
+
+
+def span_lacks(form: str, kinds: Sequence[str], missing: Sequence[str]) -> str:
+    return f"{form}; break_kind is one of {_listed(kinds)}; start is a day; not given: {_listed(missing)}"
+
+
+def one_of(values: Sequence[str]) -> str:
+    return f"one of: {', '.join(values)}"
+
+
 def field_by_code(field_name: str) -> str:
     return f"the field {field_name} is written by code, never by a write"
 
@@ -379,15 +413,21 @@ def evidence_kind_unknown(kind: str, kinds: Sequence[str]) -> str:
     return f"no evidence kind {kind!r}; the programme registers {_listed(kinds)}"
 
 
+def _with_quote(source: str, allowed: Sequence[str]) -> str:
+    """What to send for a kind that wants the client's exact words, when the turn's were sent whole."""
+    return "; send it with a quote of their words" if source == TURN and TURN_QUOTE in allowed else ""
+
+
 def source_refused(kind: str, source: str, allowed: Sequence[str]) -> str:
-    return f"{kind} is not taken from a {source} source; it takes {_listed(allowed)}"
+    return f"{kind} is not taken from a {source} source; it takes {_listed(allowed)}{_with_quote(source, allowed)}"
 
 
 def source_by_refused(kind: str, field_name: str, value: Optional[str], source: str, allowed: Sequence[str]) -> str:
     """A record whose field narrows where it may come from (`evidence_sources.py`)."""
     if value is None:
         return f"{kind} names its {field_name}: where it may come from depends on it"
-    return f"{kind} with {field_name} {value} is not taken from a {source} source; it takes {_listed(allowed)}"
+    return (f"{kind} with {field_name} {value} is not taken from a {source} source; it takes {_listed(allowed)}"
+            f"{_with_quote(source, allowed)}")
 
 
 def _not_from(modality: str) -> str:
@@ -446,7 +486,7 @@ def outline_dropped(plan: str, dropped: Sequence[str], in_force: bool) -> str:
             f"back, save a revision derived from {plan} with the whole outline{correction}")
 
 
-PLAN_NOT_COUNTED: Final[str] = "; what it leaves out was not counted: a read failed"
+PLAN_NOT_COUNTED: Final[str] = "; what this version leaves out was not counted: a read failed"
 
 
 def plan_counted(count: str) -> str:
