@@ -18,6 +18,7 @@ from src.domain.voice_listening_tools import (
 )
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
+from src.domain.voice_relay_call_options import VoiceRelayCallOptions
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.handlers.call_control_handler import CallControlHandler
 from src.ports.realtime_session_port import RealtimeSessionEvent, RealtimeSessionPort
@@ -430,9 +431,13 @@ class _ListeningProvider(_Provider):
         self.replies += 1
 
 
-async def _listening_call(mode: str = "tutor", **kwargs: Any) -> _Call:
+async def _listening_call(mode: str = "tutor", *, tools_on: bool = True, **kwargs: Any) -> _Call:
     call = _Call(mode, **kwargs)
     call.provider = _ListeningProvider()
+    call.service = VoiceSessionService(
+        realtime_session_factory=lambda spec: call.provider, control_plane=call.service._control_plane,
+        alert_sink=_Alerts(), control=VoiceControl(call.hub), ask_tick_s=0.005, live_text_tick_s=0.005,
+        call_options=VoiceRelayCallOptions(listening_tools=tools_on))
     await call.start()
     call.provider.replies = 0   # the pickup's
     return call
@@ -481,6 +486,32 @@ async def test_a_tutor_call_without_live_text_declares_no_listening_tools(monkey
     call = await _listening_call("tutor", extra={"control_token_sha256": None})   # no control channel, so no live text
     await call.end()
     assert not LISTENING_TOOLS & {tool.get("name") for tool in call.provider.tools}
+
+
+@pytest.mark.asyncio
+async def test_with_the_switch_off_a_tutor_call_is_as_it_was_without_the_feature():
+    config_tools = [{"name": "ask_alek", "description": "d", "parameters": {}}]
+    call = await _listening_call(tools_on=False, extra={"tools": config_tools})
+    await _reads(call)
+    await call.play(2400)
+    await _caller_says(call, "A las ocho.")
+    call.item = "item-a9"
+    await _reads(call)                       # the same words again: nothing knows them
+    await call.play(4800)
+    await call.end()
+
+    assert call.provider.tools == config_tools
+    said = {"v": 1, "type": "line", "who": "lelik", "op": "append"}
+    done = {"v": 1, "type": "line", "op": "end"}
+    assert call.page.frames()[1:-1] == [
+        {"v": 1, "seq": 1, "type": "snapshot", "lines": []},
+        {**said, "seq": 2, "line": "l1", "text": _TEXT_START},
+        {**said, "seq": 3, "line": "l1", "text": _TEXT_END + _QUESTION},
+        {**done, "seq": 4, "line": "l1", "status": "done"},
+        {"v": 1, "seq": 5, "type": "line", "line": "l2", "who": "caller", "op": "set", "text": "A las ocho."},
+        {**said, "seq": 6, "line": "l3", "text": _TEXT_START},
+        {**said, "seq": 7, "line": "l3", "text": _TEXT_END + _QUESTION},
+        {**done, "seq": 8, "line": "l3", "status": "done"}]
 
 
 @pytest.mark.asyncio
@@ -533,7 +564,18 @@ async def test_an_opening_before_the_learner_spoke_is_refused_and_a_silent_respo
 
     assert call.provider.answers[-1] == ("call-2", TEXT_NOT_OPENED)
     assert call.provider.replies == asked + 1
+    for index in range(3):                   # and he only calls again: no reply after reply
+        await call.says("response_created")
+        await call.says("tool_call", call_id=f"call-3{index}", name=OPEN_LISTENING_TEXT, arguments="{}")
+        await call.says("response_done")
+    assert call.provider.replies == asked + 1
     assert "junto al mar" not in _said_to(call.page)
+
+    await _caller_says(call, "A las ocho.")  # a new turn of the learner: a silent opening owes its reply again
+    await call.says("response_created")
+    await call.says("tool_call", call_id="call-4", name=OPEN_LISTENING_TEXT, arguments="{}")
+    await call.says("response_done")
+    assert call.provider.answers[-1] == ("call-4", TEXT_OPENED) and call.provider.replies == asked + 2
     await call.end()
 
 
@@ -568,20 +610,74 @@ async def test_a_close_call_nobody_can_read_still_keeps_the_next_reply_back():
 
     assert "El tren" not in _said_to(call.page) and "junto al mar" not in _said_to(call.page)
     await call.end()
-    assert _text_of(call.page, "l2") == _LISTENING_TEXT + _QUESTION
+    assert _text_of(call.page, "l2").strip() == _LISTENING_TEXT
+    assert _text_of(call.page, "l3") == _QUESTION.strip()   # the questions of that reply were shown all along
 
 
 @pytest.mark.asyncio
-async def test_a_close_call_after_the_reading_in_the_same_response_asks_for_no_second_reading():
+@pytest.mark.parametrize("before,after,answer,replies", [
+    ((), (), TEXT_CLOSED, 1),                                        # closed, to be read in the next reply
+    (("Escucha. ",), (), TEXT_CLOSED, 1),
+    ((_TEXT_START, _TEXT_END), (), TEXT_CLOSED_LATE, 1),             # read, and nothing after it: the questions are owed
+    ((_TEXT_START, _TEXT_END), (_QUESTION,), TEXT_CLOSED_LATE, 0),
+    ((), (_TEXT_START, _TEXT_END, _QUESTION), TEXT_CLOSED, 0),       # called first, then read in the same response
+    ((), (_TEXT_START, _TEXT_END), TEXT_CLOSED, 1),
+], ids=["call-only", "introduction", "read-then-call", "read-call-ask", "call-read-ask", "call-read"])
+async def test_a_response_that_closed_a_text_gets_a_reply_unless_it_read_the_text_and_went_on(
+        before, after, answer, replies):
     call = await _listening_call()
     await call.says("response_created")
-    await call.audio(2400)
-    await call.delta(_TEXT_START, 100)
-    await call.delta(_TEXT_END, 200)
+    if before or after:
+        await call.audio(4000)
+    for index, phrase in enumerate(before):
+        await call.delta(phrase, 100 * (index + 1))
+    await _closes(call)
+    for index, phrase in enumerate(after):
+        await call.delta(phrase, 300 + 100 * index)
+    assert call.provider.replies == 0            # decided when the response ends
+    await call.says("response_done")
+    await call.play(4000)
+
+    assert call.provider.answers == [("call-1", answer)] and call.provider.replies == replies
+    assert "El tren" not in _said_to(call.page)
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_a_close_call_in_a_response_the_caller_cut_asks_for_no_reply_beside_the_callers_own():
+    call = await _listening_call()
+    await call.says("response_created")
+    await call.audio(1600)
+    await call.delta("Escucha. ")
+    await _closes(call)
+    await call.says("speech_started", item_id="item-u7")
+    await call.says("speech_stopped", item_id="item-u7")
+    await call.says("response_done")         # the cut response ends after the learner did; the provider replies to them
+    await call.says("response_created")
+    await call.says("response_done")
+
+    assert call.provider.replies == 0
+    await call.end()
+
+
+@pytest.mark.asyncio
+async def test_an_answer_to_a_learner_who_spoke_over_the_introduction_is_shown_and_the_text_still_is_not():
+    call = await _listening_call()
+    await call.says("response_created")
+    await call.audio(1600)
+    await call.delta("Escucha este texto. ", 0)
     await _closes(call)
     await call.says("response_done")
+    await _caller_says(call, "Más despacio, por favor.")
+    await call.says("response_created")
+    await call.audio(800, item_id="item-a9")
+    await call.delta("Claro, hablo más despacio.", 0, item_id="item-a9")
+    await call.says("response_done")
     await call.play(2400)
+    assert "Claro, hablo más despacio." in _said_to(call.page)
 
-    assert call.provider.answers == [("call-1", TEXT_CLOSED_LATE)] and call.provider.replies == 0
-    assert "El tren" not in _said_to(call.page)
+    call.item = "item-b1"
+    await _reads(call)
+    await call.play(4800)
+    assert "El tren" not in _said_to(call.page) and "¿A qué hora sale el tren?" in _said_to(call.page)
     await call.end()
