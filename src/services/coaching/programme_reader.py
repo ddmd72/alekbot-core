@@ -193,7 +193,8 @@ class ProgrammeReader:
         standing = Standing(
             since=since, sittings=window, unit=name, attempt=attempt, plan=unit.plan, versions=unit.versions, line=line,
             missed=missed_days(replace(facts, sittings=facts.recent_sittings), start_on, missed_from))
-        return replace(standing, begun=standing.begun_in(box, facts.day, switches.return_line_only_below))
+        below = switches.return_line_only_below
+        return replace(standing, begun=standing.begun_in(box, facts.day, below), line_only_below=below)
 
     async def _check_days(self, programme: ProgrammeRef, d: TypeDescriptor,
                           things: Tuple[str, ...]) -> Optional[Tuple[ValueRecord, ...]]:

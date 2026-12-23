@@ -26,7 +26,8 @@ starts, and again before anything opens.
 desk hands it on, with the ids Learning vouches for (`known`: the learner's words, and what the packs teach), which are
 read only when a plan was sent. A lesson that code opened, by a phrase or a sheet, has none until the tutor sends one, and
 one reported whole or held in a call has none at all: a plan sent there is said not to be kept, and nothing else of the
-call waits for it. One sent with a close is put on the lesson first; refused, it is said so and the lesson closes.
+call waits for it. One sent with a close is put on the lesson first; refused, it is said so and the lesson closes; kept
+while the close itself is refused or fails, both are said.
 
 **What always holds.**
 - The evidence of a call is written first and whatever becomes of the rest, and the answer says so first: a refusal
@@ -134,6 +135,7 @@ class LessonDesk:
         said = texts.evidence_written(evidence.text, spoken > 0) if evidence is not None else ""
         written = evidence.written if evidence is not None else ()
         kept = bool(written)
+        planned, refused = "", False            # known to a refusal too: a plan is put on the lesson before the rest
         try:
             if standing is None or isinstance(call, str):
                 raise _Refused(str(call))
@@ -155,15 +157,17 @@ class LessonDesk:
                 return LessonAnswer(texts.answer(said, await self._record(call, standing, written) + planned),
                                     failed=refused)
             elif call.action == CLOSE or call.day == standing.today:
-                planned, _ = await self._planned(call, standing)
+                planned, refused = await self._planned(call, standing)
                 text = await self._close(call, standing, written) + planned
             else:
                 text = await self._report(call, standing, written) + (texts.PLAN_NEEDS_OPEN if call.plan else "")
         except _Refused as refusal:
-            return LessonAnswer(texts.answer(said, texts.not_done(str(refusal), kept)), failed=True)
+            return LessonAnswer(texts.answer(said, texts.not_done(str(refusal), kept, planned, bool(planned) and not refused)),
+                                failed=True)
         except Exception as e:
             self._failed("written", e)
-            return LessonAnswer(texts.answer(said, texts.not_done(texts.REASON_STORE, kept)), failed=True)
+            return LessonAnswer(texts.answer(said, texts.not_done(texts.REASON_STORE, kept, planned,
+                                                                  bool(planned) and not refused)), failed=True)
         return LessonAnswer(texts.answer(said, text))
 
     async def _evidence(self, args: Mapping[str, Any], standing: Optional[SittingStanding]) -> Optional[WriteAnswer]:

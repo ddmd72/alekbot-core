@@ -23,7 +23,7 @@ from .lesson_rule import CourseThings
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
-from .typical_mistakes import addresses
+from .typical_mistakes import TYPICAL_MISTAKES, addresses
 from .views import views
 from .vocabulary import FIRST_LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
@@ -58,4 +58,4 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     boxes = tuple(_completed(box, addresses(covers), things) if box.makes_sittings else box for box in BOXES)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
-                          predicates=PREDICATES)
+                          predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes})

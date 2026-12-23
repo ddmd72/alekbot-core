@@ -4,7 +4,7 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
 - **The steps a programme runs** are the kernel's (`KERNEL_STEPS`, never the reserved `restriction`) and the type's
   own; a call names one of them (§5.3.7 item 1). A typed field whose values come from a registered set (`values_from`)
   takes only that set's values: a step id (`bound_for`, `phase`, `last_return.exit`), a frame or setting value, a unit
-  kind, a registered break kind.
+  kind, a registered break kind, or an id of a set the type hands in (`TypeDescriptor.value_sets`).
 - **Typed fields from a tool call.** A model sends JSON, so a date arrives as `yyyy-mm-dd`, a time as `hh:mm[:ss]`, a
   whole number possibly as `2.0`, ids as a list; and any non-text field may arrive as a string (the declaration types a
   field as a string when its owners' kinds disagree, and `value` is always one). `coerce_fields` turns each into its
@@ -54,7 +54,7 @@ from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
                                    Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
-from .id_list import id_list
+from .id_list import IDS_NAMED, closest, id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
                     UNIT_RESULT)
@@ -92,7 +92,7 @@ def registered_sets(descriptor: TypeDescriptor) -> Mapping[str, Tuple[str, ...]]
     vocabulary = descriptor.vocabulary
     return {FROM_STEPS: steps_run(descriptor), FROM_FRAMES: vocabulary.frame_values,
             FROM_SETTINGS: vocabulary.setting_values, FROM_UNIT_KINDS: vocabulary.plan_fields.unit_kinds,
-            FROM_BREAK_KINDS: tuple(registered_break_kinds(vocabulary))}
+            FROM_BREAK_KINDS: tuple(registered_break_kinds(vocabulary)), **descriptor.value_sets}
 
 
 def _number(text: str) -> Union[int, float]:
@@ -173,7 +173,9 @@ def coerce_fields(specs: Tuple[FieldSpec, ...], raw: Mapping[str, Any],
         given = value if isinstance(value, tuple) else (value,)
         outside = [v for v in given if v not in allowed]
         if outside:
-            problems.append(f"field '{name}' takes one of {', '.join(allowed) or 'nothing yet'}, got "
+            some = (f"{', '.join(closest(map(str, outside), allowed))} or another of the {len(allowed)}"
+                    if len(allowed) > IDS_NAMED else ", ".join(allowed))
+            problems.append(f"field '{name}' takes one of {some or 'nothing yet'}, got "
                             f"{', '.join(map(str, outside))}")
     return values, tuple(problems)
 

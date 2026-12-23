@@ -13,6 +13,7 @@ is read further back and by words: a line's id belongs to one version of the pla
 | `plan`, `versions` | its plan in force, and every version of it, oldest first; with no unit in progress, those of the unit concluded last |
 | `line` | the line at hand: the open sitting's, else the next one; None when none is left |
 | `begun` | the sittings that count toward `line` and did not finish it (`sittings.counted`), oldest first |
+| `line_only_below` | the days between two sittings from which on the earlier ones no longer count toward a line (the type's switch) |
 | `points` | what the open points rest on beside the rest (`PointsRead`, `open_points.py`); None: the type declares none |
 | `extra` | what `strands.state_reads` gave; None when nothing was read |
 
@@ -33,6 +34,8 @@ Public interface:
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
         .toward(line, box, day) -> SittingView, what counts toward the line at hand (`sittings.toward`)
         .loose(box, day) -> the day's evidence no sitting holds yet, while none is open (`sittings.loose`)
+        .left_behind(box, day) -> that of earlier days, which a report would still bring to the line at hand
+                                  (`sittings.left_behind`)
 """
 from __future__ import annotations
 
@@ -46,7 +49,8 @@ from .extension.views import PageExtra
 from .line_versions import Fields
 from .names import Outcome, SittingStatus
 from .records import PlanRecord, SittingLine, SittingRecord, ValueRecord
-from .sittings import SittingRead, counted, loose, toward
+from .sittings import SittingRead, counted, left_behind, loose, toward
+from .switches import Switches
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,7 @@ class Standing:
     begun: Tuple[SittingRecord, ...] = ()
     extra: Optional[PageExtra] = None
     points: Optional[PointsRead] = None
+    line_only_below: int = Switches.return_line_only_below
 
     @property
     def open_sitting(self) -> Optional[SittingRecord]:
@@ -128,9 +133,12 @@ class Standing:
     def loose(self, box: Box, day: date) -> Tuple[SittingEvidence, ...]:
         return loose(box, day, self._read())
 
+    def left_behind(self, box: Box, day: date) -> Tuple[Tuple[date, SittingEvidence], ...]:
+        return left_behind(self.line, box, day, self._read()) if self.line is not None else ()
+
     def _read(self) -> SittingRead:
         evidence = tuple(e for found in self.extra.evidence.values() for e in found) if self.extra is not None else ()
-        return SittingRead(evidence, None, self.sittings, versions=self.versions)
+        return SittingRead(evidence, None, self.sittings, self.line_only_below, self.versions)
 
     @property
     def whole(self) -> bool:

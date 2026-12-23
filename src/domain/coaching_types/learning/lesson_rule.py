@@ -14,8 +14,8 @@ only what a language course has to say:
   `words.md` and never in the evidence, so the kernel asks for none, and `strands.lesson` says it.
 - **What a can-do rests on** is the pack's own `uses` (`CourseThings`): the course items the can-do needs. The packs say
   nothing of the kind of an item or of a check task, so those rest on nothing.
-- **What a lesson's plan may work on** beside what the unit's plan names: any item, can-do or check task the packs teach
-  (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
+- **What a lesson's plan may work on** beside what the unit's plan names: any item, spelling rule, can-do or check task the
+  packs teach (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
 - **The day an item is checked on again** stands in its labels, one for each skill (`learning:item_label`). A can-do's
   value and a check task hold no such day.
 - **The phrase sheet** of the lesson (`SHEET`) says by itself that its line was run, and nothing more: the line is judged
@@ -32,7 +32,8 @@ Public interface:
     is_word(id) -> bool              whether an id is one of the learner's words
     YES, CUT_SHORT                   what the tutor says of the line at a close, the kernel's words
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
-                                     `OpenPoints.rests_on`; `.ids`, everything they teach
+                                     `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
+                                     the typical mistakes
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
     counts(view, written) -> bool    whether any of it is work on the lesson's line
 """
@@ -53,6 +54,7 @@ TUTOR: Final[str] = "tutor"
 YES, CUT_SHORT = RAN
 _MANAGED: Final[Tuple[str, ...]] = ("alone", "with_help")
 _WORD = re.compile(r"W\d+")
+_SPELLING: Final[str] = "OR"                # of the packs' lists, the one a lesson teaches from: its entries are named in `uses`
 
 
 def is_word(thing: str) -> bool:
@@ -80,10 +82,15 @@ class CourseThings:
 
     @property
     def ids(self) -> Tuple[str, ...]:
-        """Every item, can-do and check task still taught, of every pack."""
+        """Every item, spelling rule, can-do and check task still taught, of every pack."""
         return tuple(dict.fromkeys(i for pack in self.packs for i in (
             *(r.id for r in pack.items if not r.retired), *(r.id for r in pack.can_dos if not r.retired),
-            *(r.id for r in pack.checks if not r.retired))))
+            *(r.id for r in pack.checks if not r.retired), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
+
+    @property
+    def mistakes(self) -> Tuple[str, ...]:
+        """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
+        return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
 
 
 LESSON_THINGS: Final[NamedThings] = NamedThings(
