@@ -34,6 +34,16 @@ TYPED = "Línea uno de prueba. Línea dos de prueba. Línea tres de prueba."
 LINES = ({"items": ["G01", "G02", "G03"], "can_dos": ["CD001"]}, {"items": ["G04", "G05"]}, {"what": "Toy line three"})
 
 
+# What a lesson is opened with when a test is not about its plan: one part that works on nothing with an id.
+ANY_PLAN = {"why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence."}]}
+
+
+def _planned(args: Mapping[str, Any]) -> Dict[str, Any]:
+    """`args` of one record, with `ANY_PLAN` beside an opening that says nothing of a plan."""
+    opens = args.get("op") == "lesson" and str(args.get("action")).lower() == "open"
+    return {"lesson_plan": ANY_PLAN, **args} if opens else dict(args)
+
+
 class Turn:
     """One run of the learner's turn: the two tools' calls, answered as the model reads them."""
 
@@ -45,7 +55,9 @@ class Turn:
         return "\n".join(self.start.summary)
 
     async def tool(self, **args: Any) -> ToolResult:
-        return await self.start.handlers["learner_record"](ToolCall(name="learner_record", args=args))
+        if isinstance(args.get("records"), list):
+            args["records"] = [_planned(record) for record in args["records"]]
+        return await self.start.handlers["learner_record"](ToolCall(name="learner_record", args=_planned(args)))
 
     async def lesson(self, action: str = "", **args: Any) -> ToolResult:
         return await self.tool(op="lesson", action=action, **args)
