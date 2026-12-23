@@ -17,6 +17,7 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
 | `write` | the kernel's one write, for what code itself records (a sent call's mark) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
+| `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
 queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
@@ -42,6 +43,7 @@ from ..services.coaching.day_tick_task import Dispatch
 from ..services.coaching.engine_reader import EngineReader
 from ..services.coaching.mode_mirror import ModeMirror
 from ..services.coaching.plan_check_queue import PlanCheckQueue
+from ..services.coaching.plan_run_queue import PlanRunQueue
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
@@ -61,6 +63,7 @@ class CoachingEngine:
     gate: ReminderFireHook
     deadline_seconds: int
     write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]      # what code itself records
+    plan_runs: Optional[PlanRunQueue] = None
 
 
 class CoachingReads(NamedTuple):
@@ -90,14 +93,17 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
                           task_queue: Optional[Dispatch] = None) -> CoachingWiring:
     """The run hooks and the engine over the shared `reads` (module docstring)."""
     registry, store = basis.coaching_registry, basis.coaching_store
+    deadline = dispatch_deadline_s(NotificationKind.REMINDER)       # the day message and the plan run are such runs
+    plan_runs = PlanRunQueue(task_queue, store, deadline) if task_queue is not None else None
     kernel = coaching_kernel(registry, store, reads.services, reads.reader,
                              passport_writer=commands.passport_status_writer if commands is not None else None,
-                             on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None)
+                             on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None,
+                             plan_ahead=plan_runs.start if plan_runs is not None else None)
     learning = learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard), projects.tutor_binding,
                                   learning_lessons(registry, kernel.sittings))
     hooks = joined_run_hooks(kernel.hooks, learning)
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,
-                            deadline_seconds=dispatch_deadline_s(NotificationKind.REMINDER), write=kernel.write)
+                            deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs)
     return CoachingWiring(hooks, engine)

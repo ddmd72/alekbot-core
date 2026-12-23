@@ -14,6 +14,9 @@ the user fresh too.
    before the day is counted; each look reads the project and the open sittings fresh (`_waits`). When something does, the
    claim goes to `released` and the next tick of the same client day takes it;
    from the day's latest hour on (`client_day.message_until`) nothing is posted and the day ends `sent`;
+   while a run of the coach's own makes the course's next plan (`plan_first`, §5.4.8, which also starts one that was
+   lost) and there is no line to offer without it, the claim goes to `released` too, as long as another tick comes
+   before the day's latest hour (`NEXT_TICK`);
 4. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
    through the type's box (`day_message.composed`); `nothing`, or a row no box composes and no sitting offer
    rides on (`DayPlan.invites`), ends `sent` with nothing posted, logged;
@@ -27,11 +30,11 @@ the user fresh too.
    reached the client with the sitting offer (`DayClaim.invited`): only such a day can be a missed one.
 
 Public interface:
-    DayTask(users, projects, store, registry, reader, settle, mirror, notify, ensure_agents, clock)
+    DayTask(users, projects, store, registry, reader, settle, mirror, notify, ensure_agents, clock, plan_first)
     __call__(payload, headers) -> (answer, status)
 """
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple, Union
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
@@ -39,6 +42,7 @@ from ...domain.coaching.client_day import client_day, message_until
 from ...domain.coaching.day_hold import holds
 from ...domain.coaching.day_message import composed, day_event
 from ...domain.coaching.day_message_texts import DAY_FRAME
+from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.day_plan import DayPlan, DayRow, SittingDay, plan_day
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import AVAILABILITY, PAUSES, ClaimState
@@ -63,6 +67,8 @@ DAILY_MESSAGE_PART, LIMIT_PART, WINDOW_PART = "daily_message", "limit", "window"
 
 Settle = Callable[[CoachingRun], Awaitable[Any]]
 Notify = Callable[..., Awaitable[NotifyResult]]
+PlanFirst = Callable[[str, str, Facts, TypeDescriptor], Awaitable[bool]]     # whether the message waits for a plan run
+NEXT_TICK = timedelta(minutes=70)       # the hourly tick after this one, and its task's start
 _Answer = Tuple[Dict[str, Any], int, ClaimState]        # the body, the status, where the claim goes
 
 
@@ -101,7 +107,7 @@ class DayTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, reader: EngineReader, settle: Settle, mirror: Optional[StatusMirror],
                  notify: Notify, ensure_agents: Callable[[str], Awaitable[Any]],
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, plan_first: Optional[PlanFirst] = None) -> None:
         self._users = users
         self._projects = projects
         self._store = store
@@ -112,6 +118,7 @@ class DayTask:
         self._notify = notify
         self._ensure_agents = ensure_agents
         self._clock = clock
+        self._plan_first = plan_first
 
     async def __call__(self, payload: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         try:
@@ -172,6 +179,10 @@ class DayTask:
         waits = await self._waits(run, until, entry.switches.day_quiet_minutes)
         if waits is not None:
             return waits
+        planning = self._plan_first is not None and await self._plan_first(run.user_id, run.slug, facts, entry.descriptor)
+        if planning and read.next_what is None and until - self._clock() > NEXT_TICK:
+            logger.info("[CoachingDay] %s: left to a later tick, the next plan is being made", run.who)
+            return {"skipped": "held"}, 200, ClaimState.RELEASED
         sitting = sitting_day(facts, root.start_on, read.next_what, read.floor, read.instead)
         limit = _part(facts, LIMIT_PART)
         plan = plan_day(facts, entry.switches, registered_break_kinds(entry.descriptor.vocabulary), root.start_on,

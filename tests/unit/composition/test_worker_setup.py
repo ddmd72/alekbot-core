@@ -46,7 +46,9 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                # COACHING_PLATFORM_RFC §5.7 (P13): composition registers the engine's two task types in the worker table
                "coaching_day_tick", "coaching_day",
                # COACHING_PLATFORM_RFC §5.3.6 (P15): and the plan check a saved plan version queues
-               "coaching_plan_check"}
+               "coaching_plan_check",
+               # COACHING_PLATFORM_RFC §5.4.8: and the run that makes the next plan after the reply
+               "coaching_plan_run"}
 
 
 class _Factory:
@@ -372,22 +374,25 @@ async def test_without_a_project_store_or_workspace_the_tutor_call_review_answer
     assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)
 
 
-async def test_the_coaching_engines_two_tasks_answer_501_without_the_engine_and_the_reminders_gate_with_it():
-    """P13 (COACHING_PLATFORM_RFC §5.4.1, §5.4.7): no engine, no queue or no project store: both task types refuse;
-    with all three the tick and the day task are built from the engine's parts and the gate decides reminder fires."""
+async def test_the_coaching_engines_three_tasks_answer_501_without_the_engine_and_the_reminders_gate_with_it():
+    """P13 (COACHING_PLATFORM_RFC §5.4.1, §5.4.7, §5.4.8): no engine, no queue or no project store: the three task types
+    refuse; with all three the tick, the day task and the plan run are built from the engine's parts, the last two over
+    one plan run queue, and the gate decides reminder fires."""
     from types import SimpleNamespace
     from src.services.coaching.day_task import DayTask
     from src.services.coaching.day_tick_task import DayTickTask
+    from src.services.coaching.plan_run_task import PlanRunTask
 
     async def gate(note, now):
         return None
 
     without = build_worker_tasks(**_deps(object()))
-    for task_type in ("coaching_day_tick", "coaching_day"):
+    for task_type in ("coaching_day_tick", "coaching_day", "coaching_plan_run"):
         assert await without[task_type]({"task_type": task_type}, {}) == ({"error": "not configured"}, 501)
     engine = SimpleNamespace(registry=object(), store=object(), reader=object(), settle=object(), mirror=None,
-                             gate=gate, deadline_seconds=600)
+                             gate=gate, deadline_seconds=600, plan_runs=SimpleNamespace(before_day=object()))
     no_store = build_worker_tasks(**_deps(object(), coaching=engine))
+    assert type(no_store["coaching_plan_run"]) is DisabledTask
     assert type(no_store["coaching_day"]) is DisabledTask and no_store["execute_reminder"]._reminder_fire is gate
     deps = _deps(object(), coaching=engine, project_store=object(),
                  notification_service=SimpleNamespace(notify=object()))
@@ -397,3 +402,7 @@ async def test_the_coaching_engines_two_tasks_answer_501_without_the_engine_and_
     assert tick._deadline_seconds == 600 and tick._dispatch is deps["task_dispatch"]
     assert tick._projects is day._projects is deps["project_store"] and day._reader is engine.reader
     assert day._notify is deps["notification_service"].notify and day._settle is engine.settle
+    plan = built["coaching_plan_run"]
+    assert type(plan) is PlanRunTask and plan._queue is engine.plan_runs and plan._store is engine.store
+    assert plan._projects is deps["project_store"] and plan._notify is deps["notification_service"].notify
+    assert day._plan_first is engine.plan_runs.before_day

@@ -1,0 +1,123 @@
+"""Who asks for the plan run, a run of the coach's own that makes the next plan while the client is away
+(COACHING_PLATFORM_RFC §5.4.8; what is due: `domain/coaching/plan_due.py`; the mark: `plan_run.py`). One `/worker` task
+per trigger; whether anything is planned is decided by the records the task reads.
+
+| Trigger | When |
+|---|---|
+| a chat or another run of the programme (`KernelRunHooks`) | at its end, when a plan was due at its start and no run was under way, or it wrote `bound_for` |
+| the plan check (`PlanCheckTask`) | it has written its findings |
+| the day task (`before_day`) | the net for what the others lost: it asks before the day's message is made, which then waits for the plan |
+
+`start` queues nothing while the client has a sitting open (the run that ends it asks again), while a run is under way
+and for a need whose runs failed (then the chat plans). It writes the mark `waiting` first, in a transaction, so two
+triggers at once make one task, and takes it back when the queue refuses. It never raises: a plan nobody asked for is
+asked for by the next trigger, and the run that asks goes on.
+
+Public interface:
+    PLAN_RUN_TASK, PLAN_WAIT_S, LOOK_WAIT_S, run_dedup_key(user_id, slug, key, look)
+    held_open(sittings) -> bool
+    PlanRunQueue(dispatch, store, deadline_seconds, clock)
+    start(user_id, slug, key, cause="", delay_seconds=PLAN_WAIT_S) -> bool      whether a task was queued
+    look_again(user_id, slug, key, look)                                        raises when the queue refuses
+    before_day(user_id, slug, facts, descriptor) -> bool                        whether the day's message waits for a run
+"""
+from datetime import datetime, timezone
+from typing import Callable, Iterable
+
+from ...domain.coaching.descriptor import TypeDescriptor
+from ...domain.coaching.facts import Facts
+from ...domain.coaching.plan_due import plan_due
+from ...domain.coaching.plan_run import RunState, left, queued, taken, under_way
+from ...domain.coaching.records import SittingRecord
+from ...ports.coaching_store_port import CoachingStorePort
+from ...utils.logger import logger
+from .day_tick_task import Dispatch
+
+PLAN_RUN_TASK = "coaching_plan_run"
+PLAN_WAIT_S = 60                # the reply goes out and its turn is stored before the run reads them
+LOOK_WAIT_S = 30                # between two looks at a talk that is going on
+_DAY_KEY = "day:"               # how the key of a run the day task asked for begins
+
+
+def run_dedup_key(user_id: str, slug: str, key: str, look: int = 1) -> str:
+    return f"{PLAN_RUN_TASK}:{user_id}:{slug}:{key}" + (f":{look}" if look > 1 else "")
+
+
+def held_open(sittings: Iterable[SittingRecord]) -> bool:
+    """Whether the client sits with the coach: a sitting is open that somebody opened or planned."""
+    return any(not s.by_code_alone for s in sittings)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class PlanRunQueue:
+    def __init__(self, dispatch: Dispatch, store: CoachingStorePort, deadline_seconds: int,
+                 clock: Callable[[], datetime] = _utc_now) -> None:
+        self._dispatch = dispatch
+        self._store = store
+        self._deadline_seconds = deadline_seconds
+        self._clock = clock
+
+    async def start(self, user_id: str, slug: str, key: str, cause: str = "", delay_seconds: int = PLAN_WAIT_S) -> bool:
+        who = f"{user_id[:8]}:{slug}"
+        try:
+            if held_open((await self._store.open_sittings(user_id, slug)).records):
+                logger.info("[CoachingPlanRun] %s: not queued, a sitting is open", who)
+                return False
+            if await self._store.move_plan_run(user_id, slug,
+                                               lambda mark: queued(mark, self._clock(), key, cause)) is None:
+                logger.info("[CoachingPlanRun] %s: not queued, one is under way or this need's runs failed", who)
+                return False
+        except Exception as e:
+            logger.error("[CoachingPlanRun] %s: not queued: %s: %s", who, type(e).__name__, e, exc_info=True)
+            return False
+        try:
+            name = await self._enqueue(user_id, slug, key, 1, delay_seconds)
+        except Exception as e:
+            logger.error("[CoachingPlanRun] %s: the queue refused it: %s: %s", who, type(e).__name__, e, exc_info=True)
+            name = None
+        if name is None:                # refused, or the name is taken: nothing of this trigger's will run
+            await self._take_back(user_id, slug, key)
+        return name is not None
+
+    async def look_again(self, user_id: str, slug: str, key: str, look: int) -> None:
+        """The task's next look, while the client is in the talk; the mark counts from now."""
+        if await self._store.move_plan_run(user_id, slug, lambda mark: taken(
+                mark, self._clock(), key, state=RunState.WAITING)) is None:
+            return                      # another task's run is under way
+        await self._enqueue(user_id, slug, key, look, LOOK_WAIT_S)
+
+    async def before_day(self, user_id: str, slug: str, facts: Facts, descriptor: TypeDescriptor) -> bool:
+        """The day's message waits for a run under way, and once for one asked for here: when that one came to nothing by
+        the next tick, another is asked for and the message goes out beside it."""
+        due = plan_due(facts, descriptor)
+        if due is None:
+            return False
+        try:
+            mark = await self._store.plan_run(user_id, slug)
+            if under_way(mark, self._clock()):
+                return True
+        except Exception as e:          # the day's message goes out as it would without a plan run
+            logger.error("[CoachingPlanRun] %s:%s: the mark is not read: %s: %s", user_id[:8], slug,
+                         type(e).__name__, e)
+            return False
+        waited = mark is not None and mark.task.startswith(_DAY_KEY) and mark.cause == due.cause
+        started = await self.start(user_id, slug, f"{_DAY_KEY}{self._clock().isoformat()}", due.cause, delay_seconds=0)
+        return started and not waited
+
+    async def _enqueue(self, user_id: str, slug: str, key: str, look: int, delay_seconds: int) -> object:
+        name = await self._dispatch.enqueue_worker_task(
+            "coaching_plan_run", {"user_id": user_id, "slug": slug, "key": key, "look": look},
+            delay_seconds=delay_seconds, deadline_seconds=self._deadline_seconds,
+            dedup_key=run_dedup_key(user_id, slug, key, look))
+        logger.info("[CoachingPlanRun] %s:%s: look %d %s", user_id[:8], slug, look, "queued" if name else "already queued")
+        return name
+
+    async def _take_back(self, user_id: str, slug: str, key: str) -> None:
+        try:
+            await self._store.move_plan_run(user_id, slug, lambda mark: left(mark, self._clock(), key, RunState.DONE))
+        except Exception as e:          # the mark lapses by itself
+            logger.error("[CoachingPlanRun] %s:%s: the mark is not taken back: %s: %s", user_id[:8], slug,
+                         type(e).__name__, e)

@@ -75,7 +75,8 @@ class WriteAnswer:
     """The tool's answer to one call: its text, whether the call failed (refused whole, or any item refused), every
     id written, in order, and the counts the run line records (COACHING_PLATFORM_RFC §5.4.7): items refused, records
     written with a flag, same-day corrections (a value that supersedes with `why: correction`) and references by name
-    that resolved to no record (kept as written, §5.3.1)."""
+    that resolved to no record (kept as written, §5.3.1). `bound`: it wrote where the programme goes next (`bound_for`),
+    which may ask for a plan (`plan_due.py`)."""
 
     text: str
     failed: bool
@@ -84,6 +85,7 @@ class WriteAnswer:
     flagged: int = 0
     corrected: int = 0
     unresolved: int = 0
+    bound: bool = False
 
 
 def _op(value: Any) -> Optional[Op]:

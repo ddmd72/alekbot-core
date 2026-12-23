@@ -28,7 +28,8 @@ the model always wrote something, and when it did end empty the task raised an a
 
 - Framing: the reminder passes `REMINDER_FRAMING_SUFFIX` as `framing_suffix`. It says the reply is a chat message, that
   the user set the condition so they hear only when it is met, and how to end with nothing sent.
-- Silence-allowed flag: `notify()` puts `silence_allowed` in the message context for `NotificationKind.REMINDER` only.
+- Silence-allowed flag: `notify()` puts `silence_allowed` in the message context for `NotificationKind.REMINDER`, and for a
+  run of which nothing is posted whatever it answers (`post=False`, a coaching programme's plan run).
   Smart then skips promoting text written beside an empty terminal answer to the reply (narration such as "condition not
   met" would otherwise be sent) and logs the empty end at INFO (`silent_end`) instead of ERROR. The returned
   `EMPTY_ANSWER_ERROR` failure is unchanged: the task reads it.

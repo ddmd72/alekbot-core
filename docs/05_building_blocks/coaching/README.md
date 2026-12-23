@@ -66,7 +66,13 @@ sittings the coach sees what the client asked to work on, so that the next plan 
 its own, until it is met or taken back. And on a day agreed for a sitting the message comes even when there is nothing to
 practise: the invitation is reason enough, also between two units, when no next step is planned yet.
 
-The message is for a client who is not there. While a sitting is open or the two are still talking, it waits and is tried
+The larger plans, the way to a goal and the next unit, take minutes to think through. Nobody waits for them: the reply goes
+out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one. The client
+is not told of it. Who writes in those minutes is met with recall and talk, or with the unit already under way, and learns what
+matters about the plan when the next sitting begins. If the plan does not come about in three tries, the coach makes it in
+the conversation, as before.
+
+The message is for a client who is not there. While a sitting is open or the two are still talking, it waits (as it does for a plan being made) and is tried
 again an hour later, but never late in the evening: then the day passes without it. After a sitting held that day it does not come at all, and what is due waits for the next day. A day
 on which nobody was invited is never held against the client as a missed one.
 

@@ -57,6 +57,7 @@ document _ids
 document _last_note
 document _latest_evidence
 document _mirror
+document _plan_run
 document _pointer
 document root
 step check

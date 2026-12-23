@@ -55,6 +55,7 @@ TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 500
 NOW_BUDGET: Final[int] = 400
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
+_PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ class _In:
     descriptors of one package are equal."""
 
     render: Callable[[Facts], str]
-    runs: Tuple[str, ...] = (_CHAT,)
+    runs: Tuple[str, ...] = (_CHAT, _PLANNING)
 
     def __call__(self, facts: Facts, run_kind: str) -> str:
         if run_kind not in self.runs or (run_kind == _DAY and (
@@ -73,7 +74,7 @@ class _In:
 
 
 def _now(facts: Facts, run_kind: str) -> str:
-    if run_kind not in (_CHAT, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
+    if run_kind not in (_CHAT, _PLANNING, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
         return ""
     lines = []
     stage, pace = facts.value(STAGE), facts.value(RETURN_PACE)
@@ -95,9 +96,9 @@ def _now(facts: Facts, run_kind: str) -> str:
 SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:now", NOW_BUDGET, _now, inside=True),
     SummarySection("learning:words", WORDS_BUDGET, _In(strands.words)),
-    SummarySection("learning:forms", FORMS_BUDGET, _In(strands.forms, (_CHAT, _DAY))),
+    SummarySection("learning:forms", FORMS_BUDGET, _In(strands.forms, (_CHAT, _PLANNING, _DAY))),
     SummarySection("learning:kinds", KINDS_BUDGET, _In(strands.kinds_of_work)),
-    SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_CHAT, _DAY)), inside=True),
+    SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_CHAT, _PLANNING, _DAY)), inside=True),
     SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
 )
 

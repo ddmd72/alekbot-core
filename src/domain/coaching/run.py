@@ -10,7 +10,9 @@ sitting interface are bound to it, so a write never takes its owner, project, ti
 - `turn_text` is the client's own words of the turn (what `observe` copies, and a quote is matched in); `asked_text` the
   coach's words before them, when the host gives them;
 - `file_id` and `file_text` are the file the run quotes the client from (a call's text), when the host gives one: the
-  run's evidence is then quoted from it alone (`write_ops.py`). The text is in no record, no log and no `repr`.
+  run's evidence is then quoted from it alone (`write_ops.py`). The text is in no record, no log and no `repr`;
+- `planning` is the plan run (§5.4.8): it opens no sitting, and while the client has one open it brings no unit plan into
+  force.
 
 Public interface:
     CoachingRun(...) with .day(cutoff_hour)
@@ -42,6 +44,7 @@ class CoachingRun:
     file_text: str = field(default="", repr=False)
     actor: str = Actor.COACH_TURN.value
     record_day: Optional[date] = None
+    planning: bool = False
 
     def day(self, cutoff_hour: int) -> date:
         """The client day this run writes on (module docstring)."""

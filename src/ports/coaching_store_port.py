@@ -30,6 +30,7 @@ from datetime import date, datetime
 from typing import AsyncIterator, Callable, Mapping, Optional, Tuple
 
 from ..domain.coaching.names import ClaimState, PlanKind, RecordKind, SittingStatus
+from ..domain.coaching.plan_run import PlanRunMark
 from ..domain.coaching.records import (DayClaim, EvidenceRecord, NoteRecord, PackPart, PlanRecord, ProgrammeRoot,
                                        SittingRecord, ValueRecord)
 from ..domain.coaching.store_calls import (Appended, CoachingRecord, CommitNames, CommitReads, CommitWrites,
@@ -37,6 +38,7 @@ from ..domain.coaching.store_calls import (Appended, CoachingRecord, CommitNames
 
 Apply = Callable[[CommitReads], CommitWrites]
 Change = Callable[[Optional[SittingRecord], Optional[PointerMark]], Optional[SittingChange]]
+MoveRun = Callable[[Optional[PlanRunMark]], Optional[PlanRunMark]]
 
 
 class CoachingStorePort(ABC):
@@ -151,6 +153,15 @@ class CoachingStorePort(ABC):
     async def count_client_day(self, user_id: str, day: date, slug: str, limit: int) -> bool:
         """In one transaction, adds `slug` to the client day's `sent` when fewer than `limit` are there (ruling 14);
         whether `slug` is counted for the day (already counted: True, nothing added)."""
+
+    @abstractmethod
+    async def plan_run(self, user_id: str, slug: str) -> Optional[PlanRunMark]:
+        """The mark of the plan run (`plan_run.py`), or None: none was ever queued."""
+
+    @abstractmethod
+    async def move_plan_run(self, user_id: str, slug: str, move: MoveRun) -> Optional[PlanRunMark]:
+        """In one transaction, `move` over the stored mark: what it answers is stored and answered; None leaves the mark as it
+        is. `move` may run more than once."""
 
     @abstractmethod
     def programme_records(self, user_id: str, slug: str) -> AsyncIterator[CoachingRecord]:

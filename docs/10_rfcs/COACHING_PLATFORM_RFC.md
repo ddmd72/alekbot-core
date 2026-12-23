@@ -675,6 +675,7 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 |---|---|---|
 | chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; whether the homework set last still waits or what came of it, with a lesson open only that it waits; the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines, in the event; the strands (below) but for what the client asked for and the line after the next one, which serve a plan, and the lists of ids in the last sittings' records, and with a sitting open without its plan and how that stands; a small message (`DayMessage.small`: the welcome, the comeback, a pause's rows, the ladder's smaller day) has the dates ahead, how they want to be coached and today alone, and in a pause no day is called an agreed one; today with the status and whether it is an agreed day | in the event (the practice box's `compose`): on an ordinary day how the words go, the words due with the way each is asked, the phrases of the last two lessons; among the strands the stage, the levels and `return_pace`, and on an ordinary day the forms and what came of the homework set last |
+| plan run (§5.4.8) | the chat's, but for where a sitting's text is; what is due is in the event | as in a chat |
 | call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids); the client's open wishes on how to be coached, since that run speaks to them (as built) | — |
 
@@ -799,7 +800,7 @@ code reads, never a gate's evidence, never the only home of a wish, date, goal o
 2. At a milestone (the kernel's (a), (c), (d), (f) and the type's), code writes `plan_check` pending for that version
    and queues the checker; only the first version saved after the milestone's trigger is queued. The checker ships
    before the switch (ruling 20), so every pending check is queued as it is written. The check of a frame's first plan starts
-   four minutes later (as built): the first unit is planned right after it in the same turn, runs under this check (item 5)
+   four minutes later (as built): the first unit is planned right after it in the same run (§5.4.8), runs under this check (item 5)
    and is read with it, whole, beside the text it was made by; no check of its own ever comes.
 3. Findings arrive as `plan_finding` records; the coach answers each with `set attribute=finding key=find-2
    status=accepted|rejected why=…`; a revision cites the findings it accepted.
@@ -935,7 +936,7 @@ thing can hold; the hook still names no card.
 - **The message does not go into a talk** (`day_hold.py`): it speaks to a client who is not there. While a sitting of the
   client day is open, or the client's last message in the programme's channel is less than `day.quiet_minutes` (30) old,
   the tick claims nothing and the next one of the same client day looks again. A sitting left open in silence holds its
-  own day only: the day's end is what the kernel takes it as broken off by. A sitting code opened because nobody had
+  own day only: the day's end is what the kernel takes it as broken off by. A plan run under way holds it too (§5.4.8). A sitting code opened because nobody had
   (origin `fallback`: a phrase saved at noon), which nobody planned or closed since, holds nothing and is no sitting held that day, for the
   message, the invitation and the missed days alike (`SittingRecord.by_code_alone`). The task looks again after its reads,
   and once more right before it counts the day, each time on a fresh read, since a talk may begin after the tick; it then
@@ -1084,6 +1085,39 @@ Nothing is stored; the agenda is recomputed on every run.
   agenda's kinds and "due since", the day plan's row, each gate decision and the tool's refused, flagged and corrected
   counts. It stays in Cloud Logging (ruling 18: no BigQuery sink until a real question older than 30 days goes
   unanswered); due kinds are pure functions over the immutable log, so a past day's agenda can be recomputed.
+
+#### 5.4.8 The plan run (as built)
+
+The map of the way, a unit's plan and the answers to a check's findings take minutes to think through and write, and used
+to be made while the client waited for a reply. They are made after it, by a run of the coach's own.
+
+- **What is due** (`plan_due.py`) is told from the values in force, never stored: the findings of the check in force, until
+  a plan of the kind it checked comes into force after them; the map, while the programme is bound for `plan` and no
+  programme plan came into force or went to its check since; a unit, while it is bound for `unit_plan` and none was opened
+  since, or for `plan_check` over a frame's first plan with no unit in progress. Nothing is due in a pause or after an end.
+- **Who asks** (`PlanRunQueue`, one `/worker` task `coaching_plan_run` a trigger): a run's end, when a plan was due at its
+  start or it wrote `bound_for` (the task starts a minute later); the plan check, once its findings are written; the day
+  task, for what the two lost. Nothing is asked for while the client has a sitting open: the turn that ends it asks.
+- **One at a time.** A small document of its own beside the records, `coaching_current/_plan_run`, moved in a transaction,
+  says `waiting`, `running`, `done` or `failed`. The first two lapse (5 and 10 minutes), so a run that died holds nothing.
+  It is no field of the project's record, which an older revision would refuse, and no revision reads the collection whole.
+- **The run** has an origin and a kind of its own (`background:coaching_plan`, `RunKind.PLANNING`) and is the project's own
+  run on its own setting: the same tools and instructions, so it reads the chat's cached prefix. It sees the chat's summary
+  whole. It is no contact, moves no sitting's state and may write what a chat writes, but for evidence (no words of the
+  client's are in it). It opens no sitting, and while one is open the write service refuses a unit plan in force from it.
+- **Nothing is posted** (`notify(post=False)`) and no turn is stored. What it noted is kept as a silent run's note is, so the
+  next reply knows what was decided and what the client is to hear.
+- **What came of it** is read from the records. Still due: the queue delivers again (three tries, each finishing what the
+  last left); then the mark says `failed` over the record the need rests on, and the chat plans, as it does whenever no run
+  is under way. A new binding or new findings are another need.
+- **The client writes meanwhile.** The chat's summary drops the planning steps' lines and says that the plan is being made:
+  plan nothing, answer no finding; with no unit in progress, recall and talk; with one, its lines go on. A message being
+  answered holds the run back for up to four looks, 30 seconds apart.
+- **The day's message** waits for the plan as it waits for a talk: with a run under way, no line ahead and another hourly tick
+  before the latest hour, the claim goes to `released`. For a run the day task itself asked for it waits once: when that one
+  came to nothing by the next tick, another is asked for and the message goes out.
+- **Open.** A hint that code places for this run is a card kind that names `RunKind.PLANNING`; none does yet. After a changed
+  goal the lines are to be rewritten the same evening by this run too: not built.
 
 ### 5.5 The extension points as code
 

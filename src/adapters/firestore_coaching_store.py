@@ -13,7 +13,7 @@ Layout (§5.2.2), under the project record `{prefix}projects/{user_id}:{slug}` (
 | `coaching_code_pack_copies/{pc-N}/parts/{part}` | a copy's parts (`part`, `records`: maps as the type gave them), written with the copy, create-only |
 | `coaching_code_day_claims/{yyyy-mm-dd}` | the day claim, its forward-only states |
 | `coaching_current/{attribute}`, `coaching_current/{attribute}/keys/{key}` | the projection: the values in force, the anchors and `due`, the day a value falls due (one document per attribute, per key for `keyed: open`) |
-| `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror` | the small documents |
+| `coaching_current/_latest_evidence`, `_pointer`, `_claims`, `_mirror`, `_plan_run` | the small documents |
 | `coaching_current/_exit_plan`, `_exit_sitting`, `_last_note` | the record kinds' anchors per step: the exits (the plan record, a sitting's close) and the newest note (a coaching call the step at work follows) |
 | `coaching_current/_ids/counters/{counter}` | an id counter (`next`): a record kind's value, or a list attribute's key |
 
@@ -67,6 +67,7 @@ from ..domain.coaching.names import (CODE_KINDS, COUNTERS_COLLECTION, CURRENT_CO
                                      PROJECTION_FIELDS,
                                      PARTS_COLLECTION, RECORD_COLLECTIONS, ROOT_DOCUMENT, Actor, ClaimState, PlanKind, RecordKind,
                                      SittingStatus)
+from ..domain.coaching.plan_run import PlanRunMark
 from ..domain.coaching.projection import (DocName, ProjectionDoc, doc_name, exit_of, fold_value, with_evidence,
                                           with_exit)
 from ..domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord,
@@ -77,12 +78,12 @@ from ..domain.coaching.store_calls import (COMMIT_KINDS, Appended, CoachingRecor
                                            allowed_claim_move, new_sitting_problem, sitting_change_problem)
 from ..domain.coaching.store_schema import StoreSchema
 from ..domain.project import project_record_id
-from ..ports.coaching_store_port import Apply, Change, CoachingStorePort
+from ..ports.coaching_store_port import Apply, Change, CoachingStorePort, MoveRun
 from ..utils.logger import logger
 from ..utils.firestore_transaction import run_transaction
 
 VALUES_COLLECTION = RECORD_COLLECTIONS[RecordKind.VALUE]     # `history`'s collection: the one composite (§5.2.5)
-LATEST_EVIDENCE, POINTER, CLAIMS, MIRROR = "_latest_evidence", "_pointer", "_claims", "_mirror"
+LATEST_EVIDENCE, POINTER, CLAIMS, MIRROR, PLAN_RUN = "_latest_evidence", "_pointer", "_claims", "_mirror", "_plan_run"
 _INT64 = 2 ** 63
 CLASSES: Mapping[RecordKind, type] = {
     RecordKind.VALUE: ValueRecord, RecordKind.EVIDENCE: EvidenceRecord, RecordKind.NOTE: NoteRecord,
@@ -444,6 +445,18 @@ def _mirror(raw: Optional[Mapping[str, Any]]) -> Optional[MirrorMark]:
                           day=_day(raw.get("day")))
     except Unreadable as exc:
         logger.warning("[CoachingStore] the mirror does not read: %s", exc)
+        return None
+
+
+def _plan_run(raw: Optional[Mapping[str, Any]]) -> Optional[PlanRunMark]:
+    """The stored mark of the plan run. One this version cannot read reads as none: it holds nothing."""
+    if raw is None:
+        return None
+    try:
+        mark: PlanRunMark = _dataclass(PlanRunMark, raw)
+        return mark
+    except Unreadable as exc:
+        logger.warning("[CoachingStore] the plan run's mark does not read: %s", exc)
         return None
 
 
@@ -1030,6 +1043,24 @@ class FirestoreCoachingStore(CoachingStorePort):
         logger.info("[CoachingStore] %s client day %s: %s %s", user_id[:8], day.isoformat(), slug,
                     "counted" if counted else f"refused at the limit {limit}")
         return counted
+
+    # -- the plan run's mark
+
+    async def plan_run(self, user_id: str, slug: str) -> Optional[PlanRunMark]:
+        return _plan_run(await self._get(self._current(self._base(user_id, slug)).document(PLAN_RUN)))
+
+    async def move_plan_run(self, user_id: str, slug: str, move: MoveRun) -> Optional[PlanRunMark]:
+        ref = self._current(self._base(user_id, slug)).document(PLAN_RUN)
+
+        async def _move(transaction: Any) -> Optional[PlanRunMark]:
+            mark = move(_plan_run(await self._get(ref, transaction)))
+            if mark is not None:
+                transaction.set(ref, _to_store(mark))
+            return mark
+
+        moved: Optional[PlanRunMark] = await run_transaction(self._db, _move, what="coaching move plan run")
+        logger.info("[CoachingStore] %s:%s plan run: %s", user_id[:8], slug, moved.state if moved is not None else "stays")
+        return moved
 
     # -- the data export
 
