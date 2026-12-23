@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from src.domain.coaching import summary_texts as texts
 from src.domain.coaching.api import PageSource, Planned, SummarySection, plan_schema
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.extension.views import PageExtra, PageRead
@@ -330,6 +331,13 @@ def test_a_sitting_with_no_plan_reads_as_it_does_for_a_type_that_plans_none():
     without = replace(D, boxes=toy.cover_descriptor().boxes)
     assert render_summary(_open(None), RunKind.CHAT) == render_summary(_open(None, d=without), RunKind.CHAT)
     assert "PLAN OF THIS" not in render_summary(_open(None), RunKind.CHAT).text
+
+
+def test_an_open_sitting_with_no_plan_is_said_to_have_none_of_a_type_that_plans_alone():
+    says = texts.sitting_unplanned("practice", "u1:l2")
+    assert says in render_summary(_open(None), RunKind.CHAT).text.split("\n")
+    assert says not in render_summary(_open(), RunKind.CHAT).text
+    assert "HAS NO PLAN" not in render_summary(_open(None, d=toy.cover_descriptor()), RunKind.CHAT).text
 
 
 def test_a_trials_plan_stands_over_no_line():

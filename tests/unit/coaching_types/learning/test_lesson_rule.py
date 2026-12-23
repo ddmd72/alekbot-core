@@ -95,6 +95,13 @@ def test_a_can_do_rests_on_the_items_the_courses_own_pack_says_it_uses(language,
     assert not {i for i in rests if not i.startswith("CD")}         # the packs say it of can-dos alone
 
 
+def test_every_id_a_can_do_uses_is_vouched_for_its_spelling_rules_too():
+    things = LEARNING.sitting_box.named.open_points.rests_on
+    used = {i for pack in things.packs for c in pack.can_dos if not c.retired for i in c.uses}
+    assert used <= set(things.ids) and {i for i in used if i.startswith("OR")}
+    assert not any(i.startswith(("FN", "NE", "NG", "TG", "XL")) for i in things.ids)     # lists nobody teaches from
+
+
 def test_the_ids_vouched_for_are_what_the_packs_teach_and_a_word_is_the_ledgers():
     things = LEARNING.sitting_box.named.open_points.rests_on
     assert {"G01", "CD001", "CHK01"} <= set(things.ids) and not any(is_word(i) for i in things.ids)

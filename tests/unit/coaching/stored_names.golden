@@ -532,6 +532,7 @@ field:learning:check_task score
 field:learning:check_task skill
 field:learning:check_task task
 field:learning:error item
+field:learning:error mistake
 field:learning:error skill
 field:learning:first_language name
 field:learning:first_language value

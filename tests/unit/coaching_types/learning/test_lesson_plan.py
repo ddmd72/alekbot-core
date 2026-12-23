@@ -4,8 +4,10 @@ does in every case is the kernel's tests'; here is that Learning has them, by it
 import pytest
 
 from src.domain.answer_field import AnswerOutcome, FieldAnswer
+from src.domain.coaching import summary_texts
 from src.domain.coaching_hooks import RunEnd
 from src.domain.coaching_types.learning import lesson_texts as texts
+from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.lesson_world import ANY_PLAN, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_desk import ALL as CALL_ANSWERS
@@ -108,6 +110,51 @@ async def test_an_evening_counts_for_its_line_after_the_plan_is_revised(world):
     done = await world.wrote(turn.lesson("close", line_ran="yes"))
     assert "closed: done" in done.result_str and world.next_line() == "u1:l2"
     assert world.lessons()[1]["record"]["items"] == ["G01"] and world.lessons()[1]["record"]["can_dos"] == []
+
+
+async def test_answers_of_two_refused_openings_are_shown_and_count_whenever_the_lesson_is_written(world):
+    """The first evening on the line: both openings are refused for their plan, and nobody opens the lesson."""
+    turn = await world.turn()
+    assert (await turn.lesson("open", lesson_plan=None, evidence=[verdict("G01")])).failed
+    assert (await turn.lesson("open", lesson_plan={}, evidence=[attempt("alone")])).failed
+    assert world.lessons() == [] and len(world.evidence()) == 2
+    note = (await world.turn()).note
+    assert f"{summary_texts.ANSWERED_LOOSE}: G01, CD001" in note and "in no sitting" not in note
+    world.night()
+    turn = await world.turn()
+    assert f"{summary_texts.ANSWERED_ELSEWHERE}: G01, CD001" in turn.note
+    assert "\n  " + summary_texts.answered_left_behind(["G01, CD001 on Mon 2027-03-08"]) in turn.note
+    told = await world.wrote(turn.lesson("report", day="2027-03-08", line="u1:l1", line_ran="yes", why="Toy reason"))
+    assert "of 2027-03-08 is closed: done" in told.result_str and world.next_line() == "u1:l2"
+    assert "in no sitting" not in (await world.turn()).note
+
+
+async def test_a_check_task_answered_on_another_day_outside_a_lesson_is_shown_and_not_lost(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open"))
+    await world.wrote(turn.lesson("close", next_line="u1:l2", **CUT))
+    task = item("observe", kind="learning:check_task", about=["CHK01"], why="Toy reason",
+                fields={"task": "CHK01", "skill": "reading", "score": 1})
+    await world.wrote((await world.turn()).coaching("learning:skill_check", task))
+    world.night()
+    note = (await world.turn()).note
+    assert f"{summary_texts.ANSWERED_ELSEWHERE}: CHK01 · no answer yet: G02" in note
+    assert summary_texts.answered_left_behind(["CHK01 on Mon 2027-03-08"]) in note
+
+
+async def test_a_line_closed_with_an_answer_missing_says_the_way_on_without_it(world):
+    says = LESSON_PARAMS["next_line"]
+    assert "also, with the line that follows, to go on although this line still lacks an answer" in says
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    stays = await world.wrote(turn.lesson("close", line_ran="yes"))
+    assert "until it has its answer or a close names another line in next_line" in stays.result_str
+    assert world.next_line() == "u1:l1"
+    world.night()
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open"))
+    await world.wrote(turn.lesson("close", **CUT, next_line="u1:l2"))
+    assert (outcome(world.lessons()[1]), world.next_line()) == ("partial", "u1:l2")
 
 
 @pytest.mark.parametrize("given, kept, shown", [
@@ -219,6 +266,51 @@ async def test_a_close_takes_a_change_of_the_plan_first_and_closes_whatever_beca
     assert "is closed:" in done.result_str and "The lesson's plan was not changed" in done.result_str
     late = await turn.lesson("record", lesson_plan=ANY_PLAN)
     assert late.failed and texts.PLAN_NEEDS_OPEN.strip() in late.result_str
+
+
+async def test_a_close_refused_after_its_change_of_the_plan_says_both(world, monkeypatch):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", lesson_plan=plan(part("toy form", "G01"), part("toy task", "CD001"))))
+    less = {"why": "Toy change", "leave_out": ["p2"]}
+    refused = await turn.lesson("close", evidence=[verdict("G01")], lesson_plan=less, line_ran="yes", next_line="u1:l9")
+    assert refused.failed and outcome(world.lessons()[0]) is None and world.lessons()[0]["plan"]["changes"]
+    assert "The lesson's plan is changed; its parts: p1. The rest of the call was not done: " in refused.result_str
+    assert "next_line names a line of the unit plan: u1:l1, u1:l2" in refused.result_str and "send the rest without lesson_plan" in refused.result_str
+    assert "was not changed" not in refused.result_str and "do not ask the learner again" in refused.result_str
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("toy store")
+
+    monkeypatch.setattr(world.kernel.sittings, "close", broken)
+    failed = await turn.lesson("close", lesson_plan={"why": "Toy more", "parts": [part("toy game")]}, line_ran="yes")
+    assert "its parts: p1, p3. The rest of the call was not done: " + texts.REASON_STORE in failed.result_str
+    neither = await turn.lesson("close", lesson_plan={"why": "Toy", "leave_out": ["p9"]}, line_ran="yes")
+    assert "The lesson's plan was not changed: " in neither.result_str
+    assert "The lesson's record was not changed: " in neither.result_str
+
+
+async def test_a_plan_may_name_a_spelling_rule_of_the_pack(world):
+    await world.wrote((await world.turn()).lesson("open", lesson_plan=plan(part("toy form", "or17"))))
+    assert parts_of(world.lessons()[0]) == [("p1", "toy form", ("OR17",))]
+
+
+async def test_an_error_may_name_the_typical_mistake_it_is_a_case_of_and_no_other(world):
+    def slip(**fields):
+        return {"kind": "error", "quote": "Línea uno", "fields": {"item": "G01", "skill": "writing", **fields}}
+
+    turn = await world.turn()
+    kept = await turn.lesson("open", evidence=[slip(mistake="XL001"), slip(mistake="XL0011")])
+    assert "takes one of XL001, " in kept.result_str and "got XL0011" in kept.result_str
+    [error] = world.evidence()
+    assert error["fields"] == {"item": "G01", "skill": "writing", "mistake": "XL001"}
+
+
+async def test_a_lesson_code_opened_says_under_every_message_that_it_has_no_plan_until_it_has_one(world):
+    await world.wrote(world.phrase(await world.turn(), "Toy phrase one"))
+    says = summary_texts.sitting_unplanned("lesson", "u1:l1")
+    assert says in (await world.turn()).note and says in (await world.turn()).note
+    await world.wrote((await world.turn()).lesson("record", lesson_plan=ANY_PLAN))
+    assert "HAS NO PLAN" not in (await world.turn()).note
 
 
 async def test_a_lesson_code_opened_has_no_plan_until_the_tutor_gives_it_one(world):

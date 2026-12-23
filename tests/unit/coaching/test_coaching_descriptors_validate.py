@@ -10,7 +10,8 @@ from src.domain.coaching.extension.boxes import Answer
 from src.domain.coaching.extension.dues import DueKind
 from src.domain.coaching.extension.steps import ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepUse
 from src.domain.coaching.extension.views import Views
-from src.domain.coaching.extension.vocabulary import Attribute, BreakKind, EvidenceKind, Layer, Origin
+from src.domain.coaching.extension.vocabulary import (FROM_STEPS, Attribute, BreakKind, EvidenceKind, FieldSpec, Layer,
+                                                      Origin)
 from src.domain.coaching.names import Practice
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.switches import Switches, resolve
@@ -102,6 +103,15 @@ NEGATIVE = [
 def test_each_refusal_names_the_piece(name, descriptor, problem):
     problems = descriptor_problems(descriptor, ASSETS)
     assert any(problem in p for p in problems), problems
+
+
+def test_startup_refuses_a_set_of_values_nobody_hands_in_and_one_named_as_the_kernels():
+    drawn = _plus("evidence_kinds", EvidenceKind("toy:jump", (FieldSpec("slip", values_from="toy_slips"),), ("turn",)))
+    assert descriptor_problems(replace(drawn, value_sets={"toy_slips": ("T1",)}), ASSETS) == ()
+    [problem] = descriptor_problems(drawn, ASSETS)
+    assert problem == "evidence kind toy:jump: field 'slip' takes its values from 'toy_slips', which is no set handed in"
+    [problem] = descriptor_problems(replace(CLEAN, value_sets={FROM_STEPS: ("T1",)}), ASSETS)
+    assert "'steps' has the name of a set of the kernel's" in problem
 
 
 def test_a_type_turns_a_kernel_milestone_off_and_feeds_another_by_its_name():
