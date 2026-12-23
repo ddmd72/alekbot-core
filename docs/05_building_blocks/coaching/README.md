@@ -72,6 +72,14 @@ is not told of it. Who writes in those minutes is met with recall and talk, or w
 matters about the plan when the next sitting begins. If the plan does not come about in three tries, the coach makes it in
 the conversation, as before.
 
+A goal can fall away in the middle of a unit, and then the steps still ahead were made for something that no longer counts. The
+coach asks once what takes its place and by when, and with the answer the steps ahead are redrawn the same way, after the
+reply or after the sitting that is open. The next sitting is already of the new goal. Until the answer comes, no sitting begins
+with a step made only for the old goal, and the daily message does not name one: a step that serves anyway takes its place,
+and if there is none, the steps are redrawn for the goals that still stand. What the client should hear of all
+this, how long the way is and what changes for them, is not lost if they write about something else first: until the next
+sitting opens, the coach is reminded that it has not been told.
+
 The message is for a client who is not there. While a sitting is open or the two are still talking, it waits (as it does for a plan being made) and is tried
 again an hour later, but never late in the evening: then the day passes without it. After a sitting held that day it does not come at all, and what is due waits for the next day. A day
 on which nobody was invited is never held against the client as a missed one.

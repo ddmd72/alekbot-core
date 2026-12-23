@@ -27,7 +27,15 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 - **planning** (the run that makes the next plan, `COACHING_PLAN_RUN_ORIGIN`, §5.4.8): the chat's row whole, since it decides
   as a chat does, but for where a sitting's text is: it opens none.
 While that run is under way (`SummaryInput.plan_ahead`), a chat's planning steps (`MADE_AHEAD`) are not at work in it: one
-line says who makes the plan and what the client can do meanwhile, in place of their anchor lines and progress.
+line says who makes the plan and what the client can do meanwhile, in place of their anchor lines and progress. A unit in
+progress goes on only while a check's findings are answered; what else is planned moves its lines (`PlanDue.lines_move`),
+so no sitting opens on the old ones. While a sitting is open, a review that a re-plan trigger asks for is no step at work:
+the sitting is not cut, and that review is made once it has ended.
+**A reason that is gone:** while a re-plan trigger is open and a line is ahead, a chat with no sitting open and the day's message
+are told that a line made for that reason alone is not opened, or named, as if it still counted. Which trigger says so is
+the coach's to read: the records do not mark it.
+**Still to tell** (`still_to_tell.py`), in a chat with no sitting open and no plan being made: how long the way is and what a
+review changed, until a sitting opened after it.
 The agenda joins the chat row with its due kinds (P19).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
@@ -66,11 +74,13 @@ from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, PLAN
                     PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
 from .plan_check import CheckState
+from .plan_due import PlanDue, PlanNeed, plan_due
 from .records import EvidenceRecord, SittingRecord
 from .run_kind import RunKind
 from .sitting_day import SITTINGS_PART, agreed_on
 from .status import programme_status, status_span
 from .step_at_work import ProgressState, progress, step_exit, steps_at_work
+from .still_to_tell import still_to_tell
 from .value_words import quoted, value_words, whole_words
 from .switches import TEXT
 
@@ -79,10 +89,11 @@ SUMMARY_MAX = 6000                  # the whole summary stays under this
 PROGRESS_MAX = 800                  # one step's progress section
 TRIGGERS_MAX = 600
 RERUN_MAX = 400
+TELL_MAX = 900
 # The steps that write by the direction and the ids in force.
 PLANNING = frozenset({GOALS, PLAN, PLAN_CHECK, UNIT_PLAN, UNIT_END, PLATEAU, REVIEW})
 # The steps a plan run takes off the chat while it is under way.
-MADE_AHEAD = frozenset({PLAN, PLAN_CHECK, UNIT_PLAN})
+MADE_AHEAD = frozenset({PLAN, PLAN_CHECK, UNIT_PLAN, REVIEW})
 CHARACTERS, BYTES = "characters", "bytes"
 
 
@@ -102,7 +113,7 @@ class SummaryInput:
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
     zone: str = "UTC"                                   # the client's, for a time of day
     check: Optional[CheckState] = None                  # the plan check in force, its findings and answers (P14)
-    plan_ahead: bool = False                            # a run of the coach's own is making the next plan (§5.4.8)
+    plan_ahead: Optional[PlanDue] = None                # what a run of the coach's own is making now (§5.4.8)
 
 
 @dataclass(frozen=True)
@@ -182,6 +193,26 @@ def _open_triggers(inp: SummaryInput, uncut: bool) -> List[str]:
         return []
     return [texts.open_triggers([v.key or "" for v in held]),
             *(f"- {v.key}: {whole_words(v.fields.get('text') or '', uncut)}" for v in held)]
+
+
+def _reason_gone(inp: SummaryInput, text: str) -> List[str]:
+    """What an open trigger may mean for the line that is ahead (`text`), said only while there are both."""
+    held = any(v.status == EntryStatus.OPEN.value for v in inp.facts.values.get(REPLAN_TRIGGER, ()))
+    return [text] if held and inp.unit_in_progress and inp.next_line is not None else []
+
+
+def _review_after(inp: SummaryInput) -> bool:
+    """Whether the review is one that a trigger asks for, made by a run of its own once the open sitting has ended."""
+    due = plan_due(inp.facts, inp.descriptor)
+    return due is not None and due.need is PlanNeed.REVIEW
+
+
+def _still_to_tell(inp: SummaryInput, uncut: bool) -> List[str]:
+    told = still_to_tell(inp.facts, inp.descriptor)
+    lines = [texts.way_to_tell(told.way.envelope.on.isoformat())] if told.way is not None else []
+    if told.change is not None:
+        lines.append(texts.change_to_tell(told.change.envelope.on.isoformat(), _quoted(told.change.fields["changed"], uncut)))
+    return [texts.STILL_TO_TELL, *lines] if lines else []
 
 
 def _check_row(check: Optional[CheckState]) -> List[str]:
@@ -398,26 +429,33 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.DAY_MESSAGE:
         today = _Block((_today(inp, _agreed(facts)),))
+        gone = _reason_gone(inp, texts.REASON_GONE_DAY)
+        moved = [_Block(tuple(_open_triggers(inp, uncut)), "open re-plan triggers", TRIGGERS_MAX), _Block(tuple(gone))] if gone else []
         if facts.day_message is not None and facts.day_message.small:
             shown = [*_blocks(strands.life(facts, uncut, ahead_only=True)), *_blocks(strands.wishes(facts, uncut))]
-            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *shown, today], uncut)
+            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *moved, *shown, today], uncut)
             return Summary("\n".join(lines), (), tuple(cut))
         left = [texts.NO_NEXT_LINE] if inp.unit_in_progress and inp.next_line is None else []
-        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, *left)), *_strand_blocks(inp, (), uncut, kind), today], uncut)
+        lines, cut = _fit([_Block((texts.SUMMARY_HEADER, *left)), *moved, *_strand_blocks(inp, (), uncut, kind), today], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     bound = _one(facts, BOUND_FOR)
     span = status_span(facts.spans, facts.day)          # while one covers the day, no step is at work: they wait
     steps = () if span is not None else steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                                       str(bound) if bound else None, inp.descriptor)
-    if inp.plan_ahead:
+    if inp.plan_ahead is not None:
         steps = tuple(s for s in steps if s not in MADE_AHEAD)
+    elif inp.open_sittings and _review_after(inp):
+        steps = tuple(s for s in steps if s != REVIEW)
     anchors = [] if uncut else _anchor_lines(inp, steps)
     first = [texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown) if a.name.startswith("box:")
              else texts.anchor_line(a.name, a.skill, a.shown) for a in anchors]
     if span is not None and not uncut:
         first.append(_steps_wait(inp, span, _status(inp), facts.day))
-    if inp.plan_ahead:
-        first.append(texts.PLAN_AHEAD_IN_UNIT if inp.unit_in_progress and inp.next_line is not None else texts.PLAN_AHEAD)
+    lines_stand = inp.unit_in_progress and inp.next_line is not None        # lines to go on with, or to be redrawn
+    lines_wait = inp.plan_ahead is not None and not (lines_stand and (inp.open_sittings or not inp.plan_ahead.lines_move))
+    if inp.plan_ahead is not None:
+        first.append(texts.PLAN_AHEAD_IN_UNIT if not lines_wait else
+                     texts.PLAN_AHEAD_LINES_MOVE if lines_stand else texts.PLAN_AHEAD)
     blocks: List[_Block] = [_Block(tuple(first)), _Block((texts.SUMMARY_HEADER,))]
     if inp.recorded:
         blocks.append(_Block((texts.rerun_note(inp.recorded),), "re-run note", RERUN_MAX))
@@ -429,8 +467,12 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     for step in steps:
         blocks.append(_Block(tuple(_progress_lines(inp, step)), f"progress of {step}", PROGRESS_MAX))
     blocks.append(_Block(tuple(_open_triggers(inp, uncut)), "open re-plan triggers", TRIGGERS_MAX))
+    if kind is RunKind.CHAT and span is None and inp.plan_ahead is None and not inp.open_sittings:
+        blocks.append(_Block(tuple(_still_to_tell(inp, uncut)), "still to tell", TELL_MAX))
     # Where the text of a sitting is: in a pause none opens, and a page knows nothing of the conversation.
-    opens = span is None and not uncut and kind is RunKind.CHAT and not (inp.plan_ahead and inp.next_line is None)
+    opens = span is None and not uncut and kind is RunKind.CHAT and not lines_wait
+    if opens and not inp.open_sittings:
+        blocks.append(_Block(tuple(_reason_gone(inp, texts.REASON_GONE))))
     blocks.extend(_strand_blocks(inp, tuple(_sitting_text(inp)) if opens else (), uncut, kind))
     planning = bool(PLANNING & set(steps))
     tail = [*(_direction(inp, uncut) if planning else ()), _today(inp, _agreed(facts)),

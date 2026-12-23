@@ -90,6 +90,11 @@ def due(log: CheckLog, record: str) -> Optional[ValueRecord]:
     return pending
 
 
+def awaited(status: Optional[ValueRecord], day: date) -> bool:
+    """Whether a check's result is still to come: asked for on this client day."""
+    return status is not None and status.fields.get("status") in _WAITING and status.envelope.on >= day
+
+
 def overdue(status: Optional[ValueRecord], day: date) -> bool:
     """Whether a check waits for a result since an earlier client day: its task was lost."""
     return status is not None and status.fields.get("status") in _WAITING and status.envelope.on < day

@@ -677,7 +677,7 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
 | chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; whether the homework set last still waits or what came of it, with a lesson open only that it waits; the voice-note note when the turn is spoken |
-| day message | no agenda; the day plan's row and lines, in the event; the strands (below) but for what the client asked for and the line after the next one, which serve a plan, and the lists of ids in the last sittings' records, and with a sitting open without its plan and how that stands; a small message (`DayMessage.small`: the welcome, the comeback, a pause's rows, the ladder's smaller day) has the dates ahead, how they want to be coached and today alone, and in a pause no day is called an agreed one; today with the status and whether it is an agreed day | in the event (the practice box's `compose`): on an ordinary day how the words go, the words due with the way each is asked, the phrases of the last two lessons; among the strands the stage, the levels and `return_pace`, and on an ordinary day the forms and what came of the homework set last |
+| day message | no agenda; the day plan's row and lines, in the event; with a re-plan trigger open and a line ahead, the trigger and that a line whose reason is gone is not named (§5.4.8); the strands (below) but for what the client asked for and the line after the next one, which serve a plan, and the lists of ids in the last sittings' records, and with a sitting open without its plan and how that stands; a small message (`DayMessage.small`: the welcome, the comeback, a pause's rows, the ladder's smaller day) has the dates ahead, how they want to be coached and today alone, and in a pause no day is called an agreed one; today with the status and whether it is an agreed day | in the event (the practice box's `compose`): on an ordinary day how the words go, the words due with the way each is asked, the phrases of the last two lessons; among the strands the stage, the levels and `return_pace`, and on an ordinary day the forms and what came of the homework set last |
 | plan run (§5.4.8) | the chat's, but for where a sitting's text is; what is due is in the event | as in a chat |
 | call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids); the client's open wishes on how to be coached, since that run speaks to them (as built) | — |
@@ -1097,9 +1097,10 @@ to be made while the client waited for a reply. They are made after it, by a run
 - **What is due** (`plan_due.py`) is told from the values in force, never stored: the findings of the check in force, until
   a plan of the kind it checked comes into force after them; the map, while the programme is bound for `plan` and no
   programme plan came into force or went to its check since; a unit, while it is bound for `unit_plan` and none was opened
-  since, or for `plan_check` over a frame's first plan with no unit in progress. Nothing is due in a pause or after an end.
+  since, or for `plan_check` over a frame's first plan with no unit in progress; a review, while it is bound for `review` with a
+  `replan_trigger` open and no check's result awaited. A review with no trigger is the regular one and the chat's. Nothing is due in a pause or after an end.
 - **Who asks** (`PlanRunQueue`, one `/worker` task `coaching_plan_run` a trigger): a run's end, when a plan was due at its
-  start or it wrote `bound_for` (the task starts a minute later); the plan check, once its findings are written; the day
+  start or it wrote `bound_for` or a `replan_trigger` (the task starts a minute later); the plan check, once its findings are written; the day
   task, for what the two lost. Nothing is asked for while the client has a sitting open: the turn that ends it asks.
 - **One at a time.** A small document of its own beside the records, `coaching_current/_plan_run`, moved in a transaction,
   says `waiting`, `running`, `done` or `failed`. The first two lapse (5 and 10 minutes), so a run that died holds nothing.
@@ -1114,13 +1115,28 @@ to be made while the client waited for a reply. They are made after it, by a run
   last left); then the mark says `failed` over the record the need rests on, and the chat plans, as it does whenever no run
   is under way. A new binding or new findings are another need.
 - **The client writes meanwhile.** The chat's summary drops the planning steps' lines and says that the plan is being made:
-  plan nothing, answer no finding; with no unit in progress, recall and talk; with one, its lines go on. A message being
+  plan nothing, answer no finding; with no unit in progress, recall and talk; with one, its lines go on while a check's
+  findings are answered, and wait for a few minutes while anything else is planned, since that moves them. A message being
   answered holds the run back for up to four looks, 30 seconds apart.
-- **The day's message** waits for the plan as it waits for a talk: with a run under way, no line ahead and another hourly tick
+- **The day's message** waits for the plan as it waits for a talk: with a run under way, no line ahead (or one that is being redrawn) and another hourly tick
   before the latest hour, the claim goes to `released`. For a run the day task itself asked for it waits once: when that one
   came to nothing by the next tick, another is asked for and the message goes out.
-- **Open.** A hint that code places for this run is a card kind that names `RunKind.PLANNING`; none does yet. After a changed
-  goal the lines are to be rewritten the same evening by this run too: not built.
+- **A changed goal.** When a reason the plan rests on is gone, the coach asks once what replaces it and by when. With the answer it writes the new goal or situation and
+  binds the course for `review`, beside the trigger: that is the sign that the lines cannot wait, and no other is stored. The
+  run reviews what the trigger names and redraws the lines still to run, and the map where it hangs on the same thing, so the
+  next sitting is of what counts now. Told in a sitting, it waits for its end, and the review is no step at work in it. With
+  no answer yet the trigger stands open, and while a line is ahead every chat's summary and the day's message say that one
+  made for that reason alone is not opened, or named: the question comes first, a line that holds without the reason can
+  be run, and when no such line is left the course is bound for `review` without an answer, so that the lines are redrawn for
+  what still stands. Which trigger says that a reason is gone is the coach's to read; no record marks it.
+- **Two writers of `bound_for`.** What the client's talk bound after the run started stands: the run's own binding is then
+  refused, and a review asked for while a check's findings were answered is made by the next try. While a sitting is open
+  the step `unit_plan` of the run binds nothing either: moved on without the plan that is refused, the lines would never be due again.
+- **What the client is still to hear** (`still_to_tell.py`). The run's note ends with the next stored reply, so a day's message
+  or a short talk would use it up. A chat's summary therefore says from the records that the programme plan came into force,
+  or that a review changed something, and that no sitting was opened since: how long the way is and what changes for them are
+  told at the start of the next one. It ends with that sitting; nothing is stored for it.
+- **Open.** A hint that code places for this run is a card kind that names `RunKind.PLANNING`; none does yet.
 
 ### 5.5 The extension points as code
 

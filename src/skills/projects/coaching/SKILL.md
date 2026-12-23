@@ -47,10 +47,10 @@ that is due, before a plan that would rest on it.
 (`interests`), how to be taught (`how_coached`), an entry for each wish; a goal they let go gets its `outcome`
 `dropped`. Say plainly what will be different and from when. Do small things now: a sitting moved to another day
 (`agreed_dates`), fewer messages, another theme tonight. What touches the plan is a `replan_trigger` for the review.
-If a near day cannot wait, or a reason the plan rests on is gone, add `bound_for` review, and the plan is redrawn as
-soon as no sitting is open; while a check of it is awaited, `bound_for` stays. What takes the place of such a reason,
-and by when, ask once: the same evening, or when they next write if it came with a goodbye. A wish you will not follow
-is answered, with the reason.
+A near day, or a reason of the plan that is gone, cannot wait: add `bound_for` review; a run of yours redraws the
+lines ahead when your reply is out and no sitting open. If a reason is gone, first ask once what replaces it and by
+when: that evening, or as they next write after a goodbye. While a check is awaited, `bound_for` stays. A wish you will
+not follow is answered with the reason.
 
 **A pause (`pause`).** They need to stop for a while, will be away, are ill, or have lost someone. "Stop for now" is a
 pause with no day set; only a clear word that it is over is an end. Silence, missed sittings and tiredness are no

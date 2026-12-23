@@ -271,7 +271,8 @@ delivery makes one model call on the project's own execution setting, more only 
 
 ### Coaching Plan Run
 
-`coaching_plan_run` (no Scheduler job; COACHING_PLATFORM_RFC §5.4.8) makes a programme's next plan after the reply.
+`coaching_plan_run` (no Scheduler job; COACHING_PLATFORM_RFC §5.4.8) makes a programme's next plan after the reply, or redraws the
+lines still to run when a reason of the plan is gone (`{"planned": "review"}`).
 `src/services/coaching/plan_run_queue.py` enqueues it at a run's end (60 s later), after a plan check's findings and from the
 day task, under the dedup key `coaching_plan_run:<user>:<slug>:<key>` (`:<look>` from the second look on; `key` names the
 trigger). That only one runs is the mark's doing (`coaching_current/_plan_run`), never the name's. A failed enqueue is logged,

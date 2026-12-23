@@ -56,6 +56,13 @@ PLAN_AHEAD_IN_UNIT: Final[str] = (
     "a plan of the programme is being made right now by another run of yours, which reads these records, posts nothing and "
     "takes a few minutes. So plan nothing in this reply and answer no finding of the check. The "
     "unit in progress goes on with its next line as always, and nothing of this is told to the client.")
+PLAN_AHEAD_LINES_MOVE: Final[str] = (
+    "the lines still to run of the unit in progress are being redrawn right now by another run of yours, which reads these "
+    "records, posts nothing and takes a few minutes: something they rested on is gone or has moved. So plan nothing in this "
+    "reply. The next line below is still the old one, and a sitting opened on it would be of what no longer counts, and "
+    "would hold the new lines back until it ends: none opens before they are there. The client need not wait for that: "
+    "recall with them what they learned, or talk, and write down what they say as always. Nothing of this is told to them; "
+    "if they want to begin, begin with recall and talk.")
 
 
 # ----------------------------------------------------------------------------- the summary
@@ -113,9 +120,38 @@ def unit_end_next(step: str, skill: str, shown: bool) -> str:
     return f"the unit's end comes next, written by step `{step}`.{text}"
 
 
+def way_to_tell(since: str) -> str:
+    """The programme plan came into force and no sitting opened since."""
+    return (f"  the programme plan is in force since {since}: how long the way is and what they will be able to do by when, "
+            "where that is new to them")
+
+
+def change_to_tell(since: str, changed: str) -> str:
+    """The plan was redrawn after a review and no sitting opened since; `changed`: the coach's own words of it."""
+    return (f"  re-planned on {since}, in your own words of then: {changed}. What of it they will notice; nothing, where "
+            "those words say that nothing changed")
+
+
+STILL_TO_TELL: Final[str] = (
+    "not told in a sitting yet, since none was opened after it. It was decided while the client was away, and they hear it "
+    "once: a sentence or two at the start of the next sitting, in their own terms. What the talk since then has already told "
+    "them is not said again:")
+
+
 def open_triggers(entries: Sequence[str]) -> str:
     return (f"open re-plan triggers: {', '.join(entries)}. Each is a reason to change the plan; the next review weighs "
             "them, and the last_replan it writes names in triggers those it took up:")
+
+
+REASON_GONE: Final[str] = (
+    "If one of these says that a reason of the plan is gone, a line ahead that was made for it alone is of what no longer "
+    "counts, and no sitting opens on it. What takes its place and by when is asked before one opens, if it was not asked "
+    "yet. A line that holds without that reason can be run meanwhile. With the answer, or when the question stayed without "
+    "one and no such line is left, `bound_for` is set to review: the lines ahead are redrawn once your reply is out, "
+    "without an answer for what still stands.")
+REASON_GONE_DAY: Final[str] = (
+    "If one of these says that a reason of the plan is gone, the next line may have been made for it: then the message "
+    "invites without naming that line, and what takes the reason's place is talked over when they come.")
 
 
 PROGRAMME: Final[str] = "PROGRAMME"

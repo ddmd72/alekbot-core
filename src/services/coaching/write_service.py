@@ -46,7 +46,7 @@ from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.day_message_texts import DAY_RUN_REFUSED
-from ...domain.coaching.names import BOUND_FOR, PAUSES, PLAN_CHECK_ATTR
+from ...domain.coaching.names import BOUND_FOR, PAUSES, PLAN_CHECK_ATTR, REPLAN_TRIGGER
 from ...domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
@@ -110,7 +110,7 @@ class CoachingWriteService:
         lines: List[str] = []
         written: List[str] = []
         refused = 0
-        counts = [0, 0, 0, 0]           # flagged, corrected, unresolved (the run line's), bindings written
+        counts = [0, 0, 0, 0]           # flagged, corrected, unresolved (the run line's), bindings and triggers written
         broken = False
         for item in call.items:
             op = item.op.value if item.op is not None else "?"
@@ -186,7 +186,8 @@ class CoachingWriteService:
             return ItemAnswer(item.index, op, applied.text, refused=True), None, False
         await self._keep(run, prepared, applied)
         counts[2] += unresolved
-        counts[3] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.attribute == BOUND_FOR)
+        counts[3] += sum(1 for r in committed.written if isinstance(r, ValueRecord)
+                         and r.attribute in (BOUND_FOR, REPLAN_TRIGGER))
         counts[0] += sum(1 for r in committed.written if r.envelope.flags)
         counts[1] += sum(1 for r in committed.written if isinstance(r, ValueRecord) and r.supersedes
                          and is_correction(r.envelope.why))

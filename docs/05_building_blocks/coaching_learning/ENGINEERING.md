@@ -380,8 +380,9 @@ rules the texts share:
   course for the next step and leave the plan to the plan run, which loads the map's or the unit plan's text itself.
 - **A reason that is gone** (a goal or situation the plan rests on) is a `replan_trigger` with `bound_for` review: the
   kernel's text has the coach ask once what takes its place (the same evening, or at the next message when it was told
-  with a goodbye), `coach-review` redraws the lines still to run when the lesson is over, and a check still awaited keeps `bound_for` until its findings are answered. Nothing starts that
-  review by itself: the next chat turn's summary names it. The goal or situation a unit is for stands in its plan's
+  with a goodbye) and bind with the answer. The plan run (RFC §5.4.8) then makes the review and redraws the lines
+  still to run, that evening and once no lesson is open; a check still awaited keeps `bound_for` until its findings are answered.
+  `coach-review` and `coach-unit-end` say that this review is made after the reply, and `coach-unit-plan` that the success and the `cites` move with the reason. The goal or situation a unit is for stands in its plan's
   `cites`.
 - **A name in code font is a name of the code.** `test_learning_step_texts.py` looks each up in the registry and holds
   each text to a size, because a loaded text stays in the conversation until the next fold. The same file's table

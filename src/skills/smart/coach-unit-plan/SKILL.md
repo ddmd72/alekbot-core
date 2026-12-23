@@ -106,8 +106,8 @@ not taught twice.
 ## Changing the unit under way
 
 - Save a new version of the same unit with **only the lines still to run**: its first line is offered next, so a line
-  already held and listed again would be taught again. The success stays as it was unless the reason is that it was
-  wrong.
+  already held and listed again would be taught again. The success stays unless it was wrong or its reason is gone:
+  then it and `cites` move too.
 - **A line begun twice, or two lessons running that fell short**: the cause before the change. Too much planned: split
   the line into lines that each end. Too hard: other material, a smaller step, a gap underneath filled first. No
   chance to speak: a call. If the evening was short, or the talk worth more, keep it.

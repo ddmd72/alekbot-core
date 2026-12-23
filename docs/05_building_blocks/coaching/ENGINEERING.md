@@ -621,8 +621,9 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/plan_due.py` | `plan_due(facts, descriptor)`: findings, map or unit, and the record the need rests on; `DUE_ATTRIBUTES`, what a caller with no facts reads for it |
+| `src/domain/coaching/plan_due.py` | `plan_due(facts, descriptor)`: findings, map, unit or the review a trigger asks for, and the record the need rests on; `PlanDue.lines_move`, whether the running unit's lines wait for it; `DUE_ATTRIBUTES`, what a caller with no facts reads for it |
 | `src/domain/coaching/plan_run.py` | the mark's states, their lifetimes and the moves `queued`, `taken`, `left` |
+| `src/domain/coaching/still_to_tell.py` | what was decided with the client away and no sitting has told them yet: the way's length, what a review changed |
 | `src/domain/coaching/plan_run_texts.py` | the run's frame and event, the refusal of a sitting and of a unit plan under one |
 | `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings), `look_again`, `before_day` |
 | `src/services/coaching/plan_run_task.py` | `PlanRunTask` (`coaching_plan_run`): whether it runs, the run through `notify(post=False)`, what came of it |
@@ -636,6 +637,15 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 - **Its sitting rule is a transaction's:** the open sittings are read in the commit of a unit plan in force
   (`CoachingRun.planning`), so one that opens while the plan is written still stands on its own lines.
 - **A card for this run** names `RunKind.PLANNING`; none is declared.
+- **A changed goal needs no mark of its own:** `bound_for` review with a trigger open says it. So every such review is this
+  run's (the early check's, a return's, a unit's end with a trigger open), and only the regular one stays in the chat.
+- **Told or not is read, not stored:** a value in force against the sittings opened after it. The run's own note stays a
+  silent run's note, with that note's life.
+- **`bound_for` has two writers while a run plans:** `write_ops._bound_meanwhile` lets the client's talk win, and the step
+  `unit_plan` binds nothing under an open sitting, in the transaction that would refuse its plan too. Without the second the
+  binding would move on alone and the lines never be due again.
+- **An open trigger is not a sign by itself** (a request, a skill that stands still and a goal that is gone are one attribute):
+  the summary's `REASON_GONE` says what holds if it is the last, and the coach reads which it is.
 - **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
 
 ## The toy type and the kernel suite
