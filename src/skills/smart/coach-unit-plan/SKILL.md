@@ -17,7 +17,7 @@ be passed without anything the lessons taught.
 
 Code numbers the lines, moves to the next when one is done, keeps a line that was cut short, and opens the unit when
 its plan comes into force. It neither checks that the lines lead anywhere nor measures a lesson's time, so plan in
-lessons and lines, never in minutes.
+lessons, never in minutes.
 
 ## Read first
 
@@ -29,9 +29,10 @@ one unit whole; leave the next as the map has it.
 ## From the end backwards
 
 1. **The final task.** Something done with another person or a real text, with an outcome that is reached or not: the
-   learner's own situation where there is one. Its shape makes the unit's forms necessary: the person across the table
-   says something that has to be answered at length, wants a reason, refuses the first offer; questions that a "yes"
-   can answer leave nothing to judge. Give each form that will be judged about four places where the task needs it.
+   learner's own situation where there is one. Its shape must make the unit's forms necessary: the person across the
+   table says something that has to be answered at length, wants a reason, refuses the first offer; questions that a
+   "yes" can answer leave nothing to judge. Give each form that will be judged about four places where the task needs
+   it.
 2. **Success, before any lesson**: what must be achieved, how well for this level, and which forms must show. A task
    carried by the partner, or solved around the forms, will not count as met; plan it so that it cannot happen easily.
 3. **The way there**: first meeting of the language in something understood, work on the forms, a friendly rehearsal,
