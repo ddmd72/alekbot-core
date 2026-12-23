@@ -598,17 +598,22 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
 - **the value** is one string: every part that stands, by its number, `not reached`, `in work`, or `finished` with a mark:
   `alone`, `with_help`, `not_done` (tried, and it did not come right). `none` where nothing is due;
 - **when it is due**: in a reply to the client while a sitting with a plan is open, the reply that opens or closes it
-  included, and in the review of a call when a sitting of the call's day has a plan. The day's message, a reminder and
-  every other run code starts write `none`, and it is not read;
+  included (a message whose run began before the sitting had its plan, and did not give it one, owes nothing), and in
+  the review of a call when a sitting of the call's day has a plan. The day's message, a reminder and every other run code
+  starts write `none`, and it is not read;
 - **kept at the run's end**, after the run's tools, on the open sitting, else on the day's last one: parts the reply
   added are due, parts it left out are not. A closed sitting takes it without its close being judged again. Of two runs
-  the one that started later wins; the same run again changes nothing;
+  that said a state the one that started later wins; the same run again changes nothing, and a miss overtakes nothing;
 - **a miss** is a due state that is absent, `none` or unreadable. What was said before stays, the next message says so in
   one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
-  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read;
+  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. Numbers
+  joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any
+  other sign between them, or words that end in a colon, leaves the part before it unread. A value too long to be a state
+  is a miss. After a miss or a part unread the next message says which
+  words read;
 - **code never changes a mark.** A finished part whose ids have no answer in the sitting is shown with `no answer
   recorded`, by the one reckoning of what is answered (`NamedThings`);
-- **it never costs the client the answer**: a store that fails or hangs is logged and left, after five seconds at most.
+- **it never costs the client the answer**: a store that fails or hangs is logged and left, after two seconds at most.
 
 `sittings_run` and a type's hour clock count records, so two lessons in one day count two.
 
@@ -652,7 +657,7 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 |---|---|---|
 | chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines; engagement | words due and the words of the last two lessons, in the event (the practice box's `compose`, P16e), so no section repeats them |
-| call review | status; today's sittings; the plan of the day's sitting, open or closed, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
+| call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids) | — |
 
 Each type section has a byte budget declared in `views`; the kernel cuts a type section that exceeds it, says so in one

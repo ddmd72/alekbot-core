@@ -10,8 +10,8 @@ import pytest
 from src.domain.coaching.names import Outcome, PartMark, PartStands, SittingStatus
 from src.domain.coaching.pages import sittings_page
 from src.domain.coaching.sitting_plan import MAX_PARTS
-from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, next_state, state_field, state_line,
-                                               stated_sitting)
+from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, _stretch, next_state, state_field,
+                                               state_line, stated_sitting)
 from src.domain.coaching.store_calls import sitting_change_problem
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, render_summary
 from tests.fixtures.coaching_types import toy
@@ -70,7 +70,7 @@ def test_a_parts_own_name_is_not_read_as_what_is_said_of_it():
     ("p1 finished alone; p2 in work", ("p3", "p4")),
     ("p1 finished alone, in work: p2, not reached: p3; p4 in work", ("p1", "p2", "p3")),         # no neighbour's words
     ("finished: p1; in work: p2; p3 in work; p4 in work", ("p1", "p2")),
-    ("p1 to p3 not reached; p4 in work", ("p1", "p2", "p3")),             # a stretch is not spelled out
+    ("p1 to p2 not reached, p3 went well; p4 in work", ("p3",)),            # beside a stretch that reads
 ])
 def test_a_value_that_reads_in_part_keeps_that_and_names_the_rest(said, left):
     held = _step("p1 in work; p2 not reached; p3 not reached; p4 not reached", at=AT).state
@@ -79,6 +79,80 @@ def test_a_value_that_reads_in_part_keeps_that_and_names_the_rest(said, left):
     before = {p.id: (p.stands, p.mark) for p in held.parts}
     now = _parts(step)
     assert {n: now[n] for n in left} == {n: before[n] for n in left} and tuple(now) == step.due and step.state.at == LATER
+
+
+def test_a_line_that_does_not_read_costs_only_its_own_part_and_a_word_before_the_numbers_costs_what_it_opens():
+    assert _step("p1 went well\np2 in work\np3 not reached\np4 not reached").unread == ("p1",)
+    assert _step("not yet p1 finished alone, p2 in work; p3 not reached; p4 not reached").unread == ("p1", "p2")
+
+
+@pytest.mark.parametrize("said, stands", [
+    ("p1 to p4 not reached", (NOT_REACHED,) * 4), ("P1–P4: not reached.", (NOT_REACHED,) * 4),
+    ("p1 - p3 in work; p4 not reached", (IN_WORK, IN_WORK, IN_WORK, NOT_REACHED)),
+    ("p1 and p2 in work; p3 and p4 not reached", (IN_WORK, IN_WORK, NOT_REACHED, NOT_REACHED)),
+    ("p1/p2 in work, p3 p4 not reached", (IN_WORK, IN_WORK, NOT_REACHED, NOT_REACHED)),
+    ("p1, p2, and p3 in work; p4 not reached", (IN_WORK, IN_WORK, IN_WORK, NOT_REACHED)),
+    ("p1, p3 to p4 in work; p2 not reached", (IN_WORK, NOT_REACHED, IN_WORK, IN_WORK)),
+    ("p1 warm stand to p3 new drill in work; p4 not reached", (IN_WORK, IN_WORK, IN_WORK, NOT_REACHED)),
+    ("p1 to p3 not reached; p4 in work", (NOT_REACHED, NOT_REACHED, NOT_REACHED, IN_WORK)),
+    ("p1 to p9 in work", (IN_WORK,) * 4),                                           # past the plan's last part
+])
+def test_joined_numbers_share_the_words_and_a_stretch_is_every_part_of_it(said, stands):
+    step = _step(said)
+    assert (step.outcome, step.unread, tuple(p.stands for p in step.state.parts)) == (KEPT, (), stands)
+
+
+@pytest.mark.parametrize("said, read", [
+    ("p1 ✅, p2 in work", {"p2"}), ("p1 ?, p2 in work", {"p2"}), ("p1: p2 in work", {"p2"}), ("p1 + p2 in work", {"p2"}),
+    ("p1, p2 ✅, p3 in work", {"p3"}), ("p1 to p3 ✅, p4 in work", {"p4"}), ("p1 to p2 ✅; p4 in work", {"p4"}),
+    ("p1 or p2 in work; p4 in work", {"p4"}), ("p1 to p3; p4 in work", {"p4"}),
+    ("p1 finished; p2 done; p3 not started; p4 in work", {"p4"}), ("p4 in work; the rest not reached", {"p4"}),
+    ("p1 in work, they liked it; p4 in work", {"p4"}),
+])
+def test_another_sign_or_word_between_numbers_leaves_what_stands_before_it_unread(said, read):
+    step = _step(said)
+    assert (step.outcome, set(_parts(step))) == (PARTLY, read) and set(_parts(step).values()) == {(IN_WORK, None)}
+
+
+@pytest.mark.parametrize("name, said, first", [
+    ("in work", "p1 in work, p2 not reached", (IN_WORK, None)), ("in work", "p1 in work finished alone, p2 not reached", (FINISHED, ALONE)),
+    ("in work", "p1 in work: in work; p2 not reached", (IN_WORK, None)), ("not", "p1 not reached, p2 not reached", (NOT_REACHED, None)),
+    ("finished", "p1 finished with_help, p2 not reached", (FINISHED, WITH_HELP)),
+    ("in work", "p1, p2 not reached", (NOT_REACHED, None)),
+])
+def test_a_part_named_with_the_states_own_words_is_read_by_them(name, said, first):
+    plan = _first({"why": "toy", "parts": [part(name), part("hop")]})
+    assert _parts(_step(said, plan=plan)) == {"p1": first, "p2": (NOT_REACHED, None)}
+
+
+def test_a_very_long_value_is_not_read():
+    step = _step("p1 in work; " + "toy " * 2000 + "; p2 in work")
+    assert (step.outcome, step.unread, _parts(step)) == (UNREADABLE, step.due, {})
+
+
+def test_a_stretch_makes_no_number_the_plan_has_not_and_a_value_too_long_is_a_miss():
+    assert _stretch("p1", "p9999", PLAN.parts_now) == _stretch("p9999", "p1", PLAN.parts_now) == ("p1", "p2", "p3", "p4")
+    assert _stretch("p7", "p9999", PLAN.parts_now) == ()
+    assert _step("p2 to p9999 in work; p1 not reached").outcome is KEPT
+    assert _step("p1 to p9999 to p3 in work; p9999 - p8 finished alone").unread == ()
+    fits = "p1 to p4 in work" + " " * 3984
+    assert (len(fits), _step(fits).outcome) == (4000, KEPT)
+    step = _step(f"{fits} ", STATE, at=LATER.replace(minute=30))
+    assert (step.outcome, step.state) == (UNREADABLE, replace(STATE, missed=LATER.replace(minute=30)))
+
+
+@pytest.mark.parametrize("said, unread", [
+    ("p1, in work: p2, not reached: p3; p4 in work", ("p1", "p2", "p3")), ("p1 in work: p2; p3 in work; p4 in work", ("p1", "p2")),
+    ("p1, in work:\np2, not reached:\np3\np4 in work", ("p1", "p2", "p3")), ("p1: in work; p2: in work; p3, p4: not reached", ()),
+])
+def test_words_that_head_the_next_numbers_are_not_said_of_those_before_them(said, unread):
+    assert _step(said).unread == unread
+
+
+def test_a_miss_after_a_partly_read_reply_no_longer_names_that_replys_parts():
+    partly = _step("p1 finished alone; p2 went well; p3 not reached; p4 not reached").state
+    missed = _step(None, partly, at=LATER.replace(minute=30)).state
+    assert partly.unread == ("p2",) and (missed.unread, missed.parts) == ((), partly.parts)
 
 
 def test_a_part_never_said_is_not_made_up():
@@ -105,9 +179,9 @@ def test_a_miss_leaves_the_state_as_it_was_and_the_next_reply_mends_it(said, out
     later, last = LATER.replace(minute=30), LATER.replace(minute=40)
     step = _step(said, STATE, at=later)
     assert (step.outcome, step.outcome.missed, step.unread) == (outcome, True, step.due)
-    assert step.state == replace(STATE, missed=later, started=later)
+    assert step.state == replace(STATE, missed=later) and step.state.started == LATER      # the run that said it
     assert _step(WHOLE, step.state, at=last).state == replace(STATE, at=last, started=last)
-    assert _step(said).state == SittingState(missed=LATER, started=LATER)           # with nothing said before
+    assert _step(said).state == SittingState(missed=LATER)           # with nothing said before
 
 
 def test_of_two_runs_the_later_started_wins_and_a_repeated_one_changes_nothing():
@@ -116,6 +190,16 @@ def test_of_two_runs_the_later_started_wins_and_a_repeated_one_changes_nothing()
         for started in (AT, second.started):
             step = _step(said, second, at=LATER.replace(minute=50), started=started)
             assert (step.outcome, step.outcome.missed, step.state) == (OVERTAKEN, False, second)
+
+
+@pytest.mark.parametrize("said", [None, "none", "all went well"])
+@pytest.mark.parametrize("before", [None, _step("p1 in work; p2 not reached", at=AT).state])
+def test_a_later_runs_miss_does_not_overtake_the_state_of_an_earlier_run(said, before):
+    first, second = AT + timedelta(minutes=1), AT + timedelta(minutes=2)
+    missed = _step(said, before, at=LATER, started=second).state
+    assert missed.started == (before.started if before is not None else None)
+    kept = _step(WHOLE, missed, at=LATER.replace(minute=30), started=first)
+    assert (kept.outcome, _parts(kept), kept.state.missed, kept.state.started) == (KEPT, READ, None, first)
 
 
 # ----------------------------------------------------------------------------- which sitting
@@ -142,7 +226,26 @@ def test_after_the_clients_message_only_a_sitting_the_run_met_or_made_owes_one()
     assert stated_sitting((replace(shut, closed_turn=""),), DAY, AT + timedelta(minutes=6)) is None
 
 
+def test_a_run_that_began_before_the_sitting_had_its_plan_owes_one_only_when_its_turn_gave_it():
+    late = AT + timedelta(minutes=3)
+    held = replace(_held(1, SittingStatus.OPEN), plan=replace(PLAN, at=late))       # the plan is of the turn t-1
+    for since, turn, owed in ((AT, "t-2", False), (AT, "", False), (AT, "t-1", True), (late, "t-2", True)):
+        assert (stated_sitting((held,), DAY, since, turn) is held) is owed
+    assert stated_sitting((held,), DAY) is held
+    shut = replace(held, status=SittingStatus.CLOSED, closed_at=late, closed_turn="t-2")
+    assert stated_sitting((shut,), DAY, AT, "t-2") is shut and stated_sitting((shut,), DAY, AT, "t-3") is None
+
+
 # ----------------------------------------------------------------------------- the store's invariant
+
+
+def test_a_miss_is_put_beside_a_state_without_a_later_start_and_nothing_else_is():
+    missed = replace(STATE, missed=LATER, unread=())
+    assert sitting_change_problem(replace(SHUT, state=STATE), replace(SHUT, state=missed)) is None
+    earlier = replace(missed, started=AT)
+    assert "began earlier" in sitting_change_problem(replace(SHUT, state=STATE), replace(SHUT, state=earlier))
+    moved = replace(missed, parts=(*STATE.parts[:3], PartState("p4", IN_WORK)))
+    assert "began earlier" in sitting_change_problem(replace(SHUT, state=STATE), replace(SHUT, state=moved))
 
 
 SHUT = replace(closed(sitting(1)), plan=PLAN, state=STATE)
@@ -264,6 +367,14 @@ def test_the_last_line_names_the_parts_due(numbers, said):
     assert f"`sitting_state` in your answer: {said}" in _shown(None, plan).text
 
 
+def test_after_a_miss_or_a_part_unread_the_last_line_says_the_words_that_read():
+    words = "after this reply. The words that read: not reached; in work; finished alone, with_help or not_done\n"
+    for said in ("p1 went well; p2 in work; p3 in work; p4 in work", "all went well", None):
+        assert words in _shown(_step(said, STATE, at=LATER.replace(minute=30)).state).text
+    for state in (None, STATE):
+        assert "after this reply\n" in _shown(state).text and "words that read" not in _shown(state).text
+
+
 def test_a_closed_sitting_says_how_many_parts_were_finished_and_what_the_others_came_to():
     over = {"status": SittingStatus.CLOSED, "closed_at": LATER, "closed_by": "toy:close", "outcome": Outcome.PARTIAL}
     line = ("1 of 4 parts finished: warm stand, alone · did not come right: new drill · begun: left first · "
@@ -297,6 +408,14 @@ def test_the_review_of_a_call_is_given_the_plan_and_the_state_of_the_days_sittin
     assert "parts" not in _shown(None, plan=None, kind=RunKind.CALL_REVIEW).text
 
 
+def test_the_review_of_a_call_says_that_the_days_answers_were_not_read():
+    line = "\nthe day's answers were not read here, so no finished part below was checked against them\n"
+    text = _shown(STATE, kind=RunKind.CALL_REVIEW).text
+    assert text.count(line) == 1 and text.index(line) < text.index("WHERE THIS PRACTICE STANDS")
+    assert "were not read here" not in _shown(STATE).text
+    assert "were not read here" not in _shown(None, plan=None, kind=RunKind.CALL_REVIEW).text
+
+
 @pytest.mark.parametrize("kind", [RunKind.REMINDER, RunKind.DAY_MESSAGE])
 def test_a_run_whose_value_is_never_read_is_shown_nothing_of_it(kind):
     assert "warm stand" not in _shown(STATE, kind=kind).text
@@ -310,6 +429,14 @@ def test_the_fullest_plan_with_its_state_stays_under_the_summarys_bound():
         shown = _shown(one, plan)
         assert len(shown.text) < SUMMARY_MAX and shown.text.count("no answer recorded for toy-0, toy-1, toy-2, toy-3, 4 more") == 8
         assert "`sitting_state` in your answer" in shown.text
+
+
+def test_the_times_of_the_state_are_the_clients_own():
+    missed = _step(None, STATE, at=LATER.replace(minute=30)).state
+    inp = _open(PLAN)
+    text = render_summary(replace(inp, zone="Asia/Tokyo", open_sittings=(held := replace(inp.open_sittings[0], state=missed),),
+                                  facts=replace(inp.facts, sittings=(held,))), RunKind.CHAT).text
+    assert "your last reply, at 19:30, carried no sitting_state that reads; what follows stands as of 19:20\n" in text
 
 
 def test_a_sitting_with_no_plan_is_shown_as_before():

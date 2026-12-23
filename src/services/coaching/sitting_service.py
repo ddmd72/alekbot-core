@@ -292,8 +292,8 @@ class SittingService:
 
     async def keep_state(self, run: CoachingRun, value: Optional[str], own_message: bool) -> StateStep:
         """What the reply of `run` said of the plan's parts (None: its answer had no key), on the sitting it is of;
-        `own_message`: the run answered the client, so a state is due only from a sitting it met or made. The caller
-        logs what it raises."""
+        `own_message`: the run answered the client, so a state is due only from a sitting it met, planned or closed. The
+        caller logs what it raises."""
         day, at = self._today(run), self._clock()
         turn = run.turn.id if run.turn is not None else ""
         nothing = StateStep(StateOutcome.NOT_DUE)
