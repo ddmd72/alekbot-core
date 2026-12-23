@@ -2,21 +2,27 @@
 §5.7 hook 7), as composition builds both, over the store kit and the toy type, whose subject is balance drills: a unit's
 plan in force stands in the block whole for any type, a section of the type's beside it, and the summary ends with what
 is newer than the block holds. Every value is invented."""
+import re
 from dataclasses import replace
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from src.composition.coaching_setup import coaching_prompt_parts, coaching_run_hooks
+from src.domain.coaching import validation
 from src.domain.coaching.extension.views import PromptSection, PromptView
 from src.domain.coaching.names import PlanKind, RecordKind
-from src.domain.coaching.prompt_block import UNIT_PLAN_ABOUT
+from src.domain.coaching.prompt_block import UNIT_ENDED, UNIT_PLAN_ABOUT, UNIT_PLAN_PART
 from src.domain.coaching.records import PlanRecord
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from src.domain.coaching_hooks import ProjectRun, ProjectView, PromptPart, PromptParts, no_prompt_parts
 from src.domain.coaching_hooks import ProjectRunHooks, RunStart, joined_run_hooks
+from src.domain.moment_vocabulary import MODES
 from src.domain.project import ProjectExecutionSetting
+from src.domain.project_prompt import render_project_block
+from src.domain.subproject import Subproject
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.user import PerformanceTier
 from tests.fixtures.coaching_types import toy
@@ -108,15 +114,13 @@ async def test_a_block_that_holds_the_plan_in_force_gets_the_plain_summary(world
     assert await _notice(world, (await _parts(world)).holds) == ""
 
 
-async def test_a_newer_version_is_named_with_its_page_and_its_next_line_whole(world):
+async def test_a_newer_version_is_named_with_its_page_in_one_line(world):
     await _planned(world)
     holds = (await _parts(world)).holds
     await _planned(world, outline=[{"drill": "hop", "what": "Hop on the spot"}, {"drill": "stand"}], turn="t-2", days=1)
-    text = await _notice(world, holds)
-    moved, line = text.split("\n")
+    [moved] = (await _notice(world, holds)).split("\n")
     assert "is no longer the one in force" in moved and "u1, version 2" in moved
     assert "client/plans/unit_plan-u1-v2.md" in moved
-    assert line == 'The next line of the plan in force, whole: u1:l1 "Hop on the spot" · drill: hop'
     # The fold builds the next block from the version in force, and the notice is gone.
     rebuilt = await _parts(world)
     assert "version 2" in rebuilt.parts[0].text and "Hop on the spot" in rebuilt.parts[0].text
@@ -127,19 +131,20 @@ async def test_another_unit_in_force_is_named_too_and_a_plan_the_block_never_hel
     await _planned(world)
     first = (await _parts(world)).holds
     came = await _notice(world, ())
-    assert came.startswith("A unit plan came into force after your instructions were written")
+    assert came.startswith("Your instructions do not hold the unit plan in force: u1, version 1, whole in ")
     await _planned(world, unit="u2", outline=[{"drill": "hop"}], turn="t-2", days=1)
     text = await _notice(world, first)
-    assert "u2, version 1, whole in client/plans/unit_plan-u2-v1.md" in text and "u2:l1 · drill: hop" in text
+    assert "u2, version 1, whole in client/plans/unit_plan-u2-v1.md" in text
 
 
-async def test_a_unit_that_ended_is_in_no_new_block_and_an_old_one_gets_no_notice(world):
+async def test_a_unit_that_ended_is_in_no_new_block_and_a_block_that_holds_its_plan_is_told_so(world):
     await _planned(world)
     holds = (await _parts(world)).holds
     answer = await world.write("unit_end", item("set", attribute="unit_result", fields={"result": "met"}),
                                run=world.run("t-2"))
     assert not answer.failed, answer.text
-    assert await _parts(world) == PromptParts() and await _notice(world, holds) == ""
+    assert await _notice(world, holds) == UNIT_ENDED
+    assert await _parts(world) == PromptParts() and await _notice(world, ()) == ""
 
 
 async def test_a_types_section_shows_the_parts_it_chose_from_the_copy_in_force(world):
@@ -170,7 +175,7 @@ async def test_a_sections_new_state_is_told_by_the_type_after_the_plans(world):
     assert await _notice(world, holds, SECTIONED) == "The drills of grade 4 are on sides.md."
     await _planned(world)
     text = await _notice(world, holds, SECTIONED)
-    assert text.startswith("A unit plan came into force") and text.endswith("\nThe drills of grade 4 are on sides.md.")
+    assert text.startswith("Your instructions do not hold the unit plan in force") and text.endswith("\nThe drills of grade 4 are on sides.md.")
 
 
 @pytest.mark.parametrize("read", ["read_root", "read_projection", "plans", "read_pack_part"])
@@ -197,6 +202,18 @@ async def test_joined_hooks_give_both_summaries_beside_the_block_and_one_that_ne
     first = pair(summary=("one",), summary_for=lambda holds: (f"one beside {holds[0]}",))
     start = await joined_run_hooks(first, pair(summary=("two",))).run_start(VIEW, SimpleNamespace(programme=None))
     assert start.summary == ("one", "two") and start.summary_beside(("x",)) == ("one beside x", "two")
+
+
+def test_the_keys_no_section_may_take_are_those_of_a_block_with_every_input():
+    shed = Subproject(id="S1", title="Garden shed", template="journal", description="The shed by the fence",
+                      created_at=datetime(2026, 11, 2, tzinfo=timezone.utc), generation=0, proposal=None)
+    block = render_project_block("demo-project", "Keep the log.", "Answer in short lines.", "Topic alpha: open", "n0nce1234",
+                                 generation=0, recent_log="## Session 2026-11-01\n\n- line", title="Demo",
+                                 aliases=("the demo",), mode=next(iter(MODES)), subprojects=[shed],
+                                 parts=(PromptPart("toy_part", "what the toy says", "- one"),))
+    keys = set(re.findall(r"^    ([a-z][a-z_]*):(?: |$)", block, re.M))
+    commented = set(re.findall(r"^    // ([a-z][a-z_]*): ", block, re.M))
+    assert (keys | commented) - {"toy_part"} == validation._BLOCK_KEYS - {UNIT_PLAN_PART}
 
 
 @pytest.mark.parametrize("view, problem", [

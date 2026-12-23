@@ -95,7 +95,7 @@ async def test_the_plan_is_in_the_cached_prompt_and_a_newer_one_in_the_summary_u
     second = await world.owner_turn(host.OWN[1])
     assert second.system_instruction == first.system_instruction
     assert BEHIND in _summary(second) and "client/plans/unit_plan-u1-v2.md" in _summary(second)
-    assert "whole: u1:l1 · drill: hop" in _summary(second)
+    assert _summary(second).count('u1:l1 · drill: "hop"') == 1                         # the summary's own next line
     assert len(second.messages[-1].parts) == len(first.messages[-1].parts)            # no part beside the summary's
 
     # Another process reads the newer version while it builds its own block, but sends the stored prefix: the summary

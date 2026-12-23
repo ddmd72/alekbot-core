@@ -8,9 +8,10 @@ wrote. The type's own sections (`extension/views.PromptSection`) follow it.
 
 **What a block holds** is said by one opaque name per part: the plan version's record id, and the state each section
 names. The host keeps the names with the block's bytes. `block_notice` compares them with the records of the run and
-says, as the summary's last lines, what is in force now for whatever moved on since, and which page holds it; of a unit
-plan it gives the next line whole, since the coach cannot find it in the block. A block that holds the records as they
-are gets no notice, and neither does a part the records no longer have (a unit that ended: the summary says so).
+says, as the summary's last lines, what is in force now for whatever moved on since, and which page holds it. The next
+line of a newer plan is not among them: the summary gives it already. A block whose unit has ended with none under way
+since is told that too, since the block goes on calling it the unit now under way. A block that holds the records as
+they are gets no notice.
 
 Public interface:
     UNIT_PLAN_PART, UNIT_PLAN_ABOUT
@@ -36,7 +37,7 @@ UNIT_PLAN_PART: Final[str] = "unit_plan"
 UNIT_PLAN_ABOUT: Final[str] = (
     "the unit now under way, whole, as you planned it: what its sittings add up to, and what each line still ahead "
     "will need. It shows the version in force as this stretch of the conversation began; a version or a unit in force "
-    "since is named under the message, and that one then counts.")
+    "since is named under the message, and that one then counts; so is the end of this unit.")
 PLANS_FOLDER: Final[str] = "client/plans/"
 ADDRESSES: Final[str] = "Where an id is explained: {addresses}."
 ANSWERS: Final[str] = "What the client answered with an id: grep it in client/evidence/."
@@ -45,10 +46,10 @@ PLAN_MOVED: Final[str] = ("The unit plan in your instructions (`unit_plan`) is n
                           "{unit}, version {version}, whole in {page}. The block in your instructions changes only at the "
                           "next fold, so until then go by the page. Each version numbers its lines anew: an older "
                           "line is told by its words, never by its number.")
-PLAN_CAME: Final[str] = ("A unit plan came into force after your instructions were written, and they do not hold it: "
-                         "{unit}, version {version}, whole in {page}. They will from the next fold on.")
-NEXT_LINE_IN_FORCE: Final[str] = "The next line of the plan in force, whole: {line}"
-NO_LINE_LEFT: Final[str] = "The plan in force has no line left to run."
+PLAN_CAME: Final[str] = ("Your instructions do not hold the unit plan in force: {unit}, version {version}, whole in "
+                         "{page}. Until they do, go by the page.")
+UNIT_ENDED: Final[str] = ("The unit whose plan stands in your instructions (`unit_plan`) has ended and no unit is under "
+                          "way: that plan is no longer worked from.")
 
 
 def _words(value: Any) -> str:
@@ -86,15 +87,15 @@ def section_state(section: PromptSection, facts: Facts) -> str:
 
 
 def _plan_notice(inp: SummaryInput, holds: Tuple[str, ...]) -> List[str]:
+    held = any(state.startswith(plan_state("")) for state in holds)
+    if not inp.unit_in_progress:
+        return [UNIT_ENDED] if held else []
     plan, unit = inp.facts.value(UNIT_PLAN_ATTR), inp.facts.value(UNIT)
-    if not inp.unit_in_progress or plan is None or unit is None or plan_state(str(plan.fields.get("plan"))) in holds:
+    if plan is None or unit is None or plan_state(str(plan.fields.get("plan"))) in holds:
         return []
     unit_id, version = str(unit.fields.get("id")), plan.fields.get("version")
-    held = any(state.startswith(plan_state("")) for state in holds)
     page = PLANS_FOLDER + versioned_page_name(PlanKind.UNIT_PLAN.value, unit_id, version)
-    lines = [(PLAN_MOVED if held else PLAN_CAME).format(unit=unit_id, version=version, page=page)]
-    lines.append(NEXT_LINE_IN_FORCE.format(line=_line(*inp.next_line)) if inp.next_line is not None else NO_LINE_LEFT)
-    return lines
+    return [(PLAN_MOVED if held else PLAN_CAME).format(unit=unit_id, version=version, page=page)]
 
 
 def block_notice(inp: SummaryInput, holds: Tuple[str, ...]) -> Tuple[str, ...]:
