@@ -1,5 +1,5 @@
 """Where a programme stands when a voice call begins (`src/services/coaching/call_reader.py`, COACHING_PLATFORM_RFC
-§5.6.2), on the toy type over the store kit: the lines of the running and the coming sitting, the pack part a type asks
+§5.6.2), on the toy type over the store kit: the lines of the day's and the coming sitting, the pack part a type asks
 for, and how many documents each read takes. Every value is invented."""
 from dataclasses import replace
 from datetime import timedelta
@@ -54,7 +54,7 @@ async def test_a_project_that_is_no_programme_answers_none_after_one_read_and_an
 async def test_a_programme_without_a_unit_has_no_line_and_its_values_read(world):
     await world.write("toy:retest_check", item("set", attribute=LEVEL, fields={"grade": 3}, standing="tested"))
     now = await _now(world)
-    assert (now.active, now.running, now.coming, now.open_now) == (True, None, None, False)
+    assert (now.active, now.today, now.coming, now.had_today) == (True, None, None, False)
     held = now.facts.value(LEVEL)
     assert held is not None and held.fields["grade"] == 3 and held.status != EntryStatus.ENDED.value
 
@@ -63,17 +63,17 @@ async def test_the_line_that_comes_next_is_stamped_and_has_its_fields(world):
     await _planned(world)
     now = await _now(world)
     assert now.coming.at == _at("u1:l1") and now.coming.fields["drill"] == "stand"
-    assert (now.running, now.open_now) == (None, False)
+    assert (now.today, now.had_today) == (None, False)
 
 
 async def test_todays_open_sitting_runs_the_coming_line_or_another_of_its_own_plan(world):
     await _planned(world)
     opened = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
     now = await _now(world)
-    assert now.open_now and now.running is now.coming
+    assert now.had_today and now.today is now.coming
     await _planned(world, OUTLINE[1:], days=1)                    # a new version: today's sitting runs the old one's line
     now = await _now(world)
-    assert opened.line == now.running.at == _at("u1:l1") and now.running.fields["drill"] == "stand"
+    assert opened.line == now.today.at == _at("u1:l1") and now.today.fields["drill"] == "stand"
     assert now.coming.at.version == 2 and now.coming.fields["drill"] == "heel walk"
 
 
@@ -83,14 +83,29 @@ async def test_an_open_sitting_whose_line_no_plan_holds_is_open_with_no_running_
     await _planned(world)
     await world.kit.open(replace(sitting(1, on=DAY), line=line))
     now = await _now(world)
-    assert now.open_now and now.running is None and now.coming is not None
+    assert now.had_today and now.today is None and now.coming is not None
+
+
+async def test_todays_closed_sitting_is_still_the_days_and_an_open_one_beside_it_comes_first(world):
+    """A sitting that ended stays what the day was about: a call in the evening is no early start of the next one."""
+    await _planned(world)
+    first = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
+    await world.kit.close(first)
+    now = await _now(world)
+    assert now.had_today and now.today.at == _at("u1:l1") and now.today.fields["drill"] == "stand"
+    second = await world.kit.open(replace(sitting(2, on=DAY), line=_at("u1:l2")))
+    assert (await _now(world)).today.at == _at("u1:l2")
+    await world.kit.close(second)
+    third = await world.kit.open(replace(sitting(3, on=DAY), line=TRIAL_LINE))
+    now = await _now(world)
+    assert third.line == TRIAL_LINE and now.had_today and now.today is None
 
 
 async def test_a_sitting_left_open_on_an_earlier_day_is_not_todays(world):
     await _planned(world)
     await world.kit.open(sitting(1, on=DAY - timedelta(days=1)))
     now = await _now(world)
-    assert not now.open_now and now.running is None
+    assert not now.had_today and now.today is None
 
 
 async def test_a_paused_programme_says_so(world):
