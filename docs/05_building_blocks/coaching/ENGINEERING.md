@@ -53,7 +53,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
-| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). Used by the toy alone: Learning keeps its own rule (`lesson_rule.py`) until it declares |
+| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). The toy and Learning (`lesson_rule.py`) run on it |
 | `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; used by the toy alone, no type of the repository declares it yet |
 | `sitting_state.py` | how each part of that plan stands, as the coach says it with every answer: the answer key `sitting_state` and its description, the stored shapes, which sitting a run's value is of (`stated_sitting`), what is read of it and what is a miss (`next_state`), the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table of runs |
 | `open_points.py` | what the plans named and no sitting reached, for a type that declares `OpenPoints` on its `NamedThings`: `open_points(d, facts, next_line)` (the point, its mark, how often carried, what a line ahead needs, what settles it) and `letting_go_problem`. Its docstring is the whole rule. Built on `NamedThings.toward`, `line_rule.works_on` and `line_versions`; no reckoning of its own |
@@ -205,8 +205,8 @@ own ledgers, which the kernel cannot read.
 **Open points** (`open_points.py`; RFC §5.3.4). Off unless a type's box declares `NamedThings.open_points`: then
 `TypeDescriptor.attributes` holds the kernel's attribute `let_go`, the tool's schema its field `thing`, the index and the
 listing `client/open-points.md`, and a chat's start reads more. For every other type the word, the page and the reads do not
-exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning declares its named
-things and its answers but not this.
+exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning
+declares it, with what a can-do rests on (the pack's `uses`) and the day an item is checked again (`learning:item_label`).
 - *Letting go* is `add attribute=let_go value=<id> why=…`. `write_reads` brings the unit plan in force, the pointer, the
   open sitting's line, every version and the log of `unit` for that item alone (`PreRead.letting`); the commit holds to the plan's document and the pointer it was
   judged by, and a plan that moved meanwhile is read again.
@@ -340,8 +340,12 @@ sitting of this line is opened today. A turn's records are its sitting's: when o
 answer in the next line's sitting, that answer counts toward the first line too. A close makes three
 queries before its transaction, whatever it finds: the unit's plan versions, the sittings back to the first version that
 held the line, and the evidence back to the first of them that counts, all within the look-back. A rule a type wrote
-itself (`SittingRule.by_line` None: Learning's, until it declares) is not under this: it counts within the line's own
-version and by the earlier records, so the strands may show as answered what its close asks for.
+itself (`SittingRule.by_line` None) is not under this: it counts within the line's own
+version and by the earlier records, so the strands may show as answered what its close asks for. No type has one today.
+
+*What a type answers in a ledger of its own* (`NamedThings.own_ledger`, a predicate over an id): a sitting's plan may work
+on such an id when the type vouches for it (`known`), but its answer is never evidence. The strands ask for none, call
+none of them unanswered and do not accuse a finished part that names nothing else; the type's section says how it went.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,

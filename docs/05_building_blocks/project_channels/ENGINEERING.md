@@ -1537,7 +1537,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   a word); a block `add` needs `topic` and `name`, starts `open`, and is refused when its topic and name are already a
   line. **The lesson cap:** an `add` of a fourth non-dropped `lesson`-origin word of one block on the same learner day is
   refused with a `Tool note:` naming the rule, unless the item carries `asked_for_more: true` (a word add only; the
-  parameter is refused on any other op); a call-origin add is never capped.
+  parameter is refused on any other op); a call-origin add is never capped. In a course (a registered coaching type, none
+  yet) there is neither the cap nor the parameter: the lesson's plan decides how much is new.
   `records` takes a turn's records in one call: each item carries the single call's parameters and goes, in order,
   through the same write and the same session lock as a call of its own; a refused item never stops the others, the
   result answers each item in order, and the call is failed when any item is (`due_today`, `topic_map` and
