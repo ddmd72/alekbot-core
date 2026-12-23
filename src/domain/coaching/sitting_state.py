@@ -11,14 +11,15 @@ stands, on every reply. Code keeps it on the sitting's record and shows it under
 
 | The run | The parts due | No state in it |
 |---|---|---|
-| a message of the client's; a sitting with a plan is open, or this reply opens or closes it | its parts, as the plan stands after the reply's tools | a miss |
+| a message of the client's; a sitting with a plan is open as it comes, or this reply opens or closes it | its parts, as the plan stands after the reply's tools | a miss |
 | a message of the client's, no such sitting | none | nothing |
 | the review of a call; a sitting of the call's day has a plan | its parts | a miss |
 | the review of a call, else | none | nothing |
 | the day's message, a reminder, any other run code starts; the fold; the keep-alive | none: never read | nothing |
 
 **Which sitting** (`stated_sitting`): the open one, else the day's last. After the client's own message a state is due only
-from one that was open at some moment of the run; a whole one said when none is due goes to the day's last all the same.
+from one that the run met open with its plan, or gave its plan, or closed: a run that began before the plan was there was
+never shown it. A whole state said when none is due goes to the day's last all the same.
 A closed sitting takes the state too, and its close is not judged again: the state is what the coach says of its plan,
 and no rule of a close reads it.
 
@@ -29,12 +30,15 @@ nothing leaves it as it was, and the next reply that says it puts it right.
 **A value that reads in part keeps what reads.** Each part stands by itself, so a part that was read is as good as in a
 whole value, and one that was not keeps what was said of it before; the next message names those (`unread`). What reads
 is only the words above, in their order, after the part's number and, if it is said, its name: other words, a `finished`
-with no mark and two answers for one part are no answer, never a guess. A semicolon or a new line starts afresh, and what
-follows something unread before the next one is unread too, so that no part takes the words of its neighbour. A number
-the plan has not, or has left out, is passed over.
+with no mark and two answers for one part are no answer, never a guess. Numbers share the words after them when a comma, a
+slash, `and` or a space alone joins them; `to` or a dash between two is all from the one to the other; any other sign
+there leaves those before it unread. A semicolon or a new line starts afresh, and what follows words that do not read
+before the next one is unread too, so that no part takes the words of its neighbour. A number the plan has not, or has
+left out, is passed over.
 
-**Of two runs the later started wins** (`started`): one that began earlier and ended later changes nothing, and neither
-does the same run heard twice.
+**Of two runs that said a state the later started wins** (`started`): one that began earlier and ended later changes
+nothing, and neither does the same run heard twice. A miss overtakes nothing: it said nothing that could be newer, so the
+state of a run that began before it is kept when it comes.
 
 **Code never changes a mark.** A finished part whose ids have no answer in the sitting is shown with `no answer
 recorded`: the record is missing, or the mark is wrong, and the coach knows which.
@@ -78,6 +82,8 @@ _SAID: Final[Mapping[Tuple[str, ...], Tuple[PartStands, Optional[PartMark]]]] = 
 }
 _MARKED: Final[Mapping[Optional[PartMark], str]] = {PartMark.ALONE: ", alone", PartMark.WITH_HELP: ", with help"}
 _NUMBER = re.compile(r"\b(p\d{1,4})\b")
+_TOGETHER = re.compile(r"[\s,/]*(?:\band\b[\s,/]*)?")    # between two numbers that share the words after them
+_THROUGH = re.compile(r"\s*(?:\bto\b|[-–—])\s*")         # between the first and the last of a stretch
 _WORD = re.compile(r"[^\W_]+")
 
 
@@ -90,8 +96,8 @@ class PartState:
 
 @dataclass(frozen=True)
 class SittingState:
-    """`at`: when the parts were said (None: not yet); `missed`: when a later reply said nothing of them; `started`: when
-    the latest run heard began; `unread`: the parts the latest value did not say."""
+    """`at`: when the parts were said (None: not yet); `started`: when the run that said them began; `missed`: when a reply
+    heard after it said nothing of them; `unread`: the parts the latest value did not say."""
 
     parts: Tuple[PartState, ...] = ()
     at: Optional[datetime] = None
@@ -108,7 +114,7 @@ class StateOutcome(str, Enum):
     MISSING = "missing"                             # a reply without the key
     NONE = "none"                                   # it says that nothing is due, and parts are
     UNREADABLE = "unreadable"
-    OVERTAKEN = "overtaken"                         # a run that began later was heard first
+    OVERTAKEN = "overtaken"                         # a run that began later has said its state
     NOT_DUE = "not_due"
     FAILED = "failed"                               # the store did not take it, or not in time
 
@@ -151,10 +157,15 @@ def state_field(words: Iterable[str]) -> AnswerField:
 def stated_sitting(sittings: Iterable[SittingRecord], day: date, since: Optional[datetime] = None,
                    turn: str = "") -> Optional[SittingRecord]:
     """The sitting of `day` with a plan that a state is of: the open one, else the last. `since`, the start of a run of
-    the client's own message in the turn `turn`: only one that was open during it, or that an earlier attempt of the turn
-    closed."""
-    held = [s for s in sittings if s.performed_on == day and s.plan is not None and (
-        since is None or s.closed_at is None or s.closed_at >= since or bool(turn) and s.closed_turn == turn)]
+    the client's own message in the turn `turn`: only one that it met open with its plan or gave its plan, or that the
+    turn closed, in an earlier attempt too."""
+    def owed(sitting: SittingRecord, plan: SittingPlan) -> bool:
+        if since is None or turn and sitting.closed_turn == turn:
+            return True
+        own = bool(turn) and plan.turn is not None and plan.turn.id == turn
+        return (own or plan.at <= since) and (sitting.closed_at is None or sitting.closed_at >= since)
+
+    held = [s for s in sittings if s.performed_on == day and s.plan is not None and owed(s, s.plan)]
     return max(held, key=lambda s: (s.status is SittingStatus.OPEN, s.opened_at, s.seq), default=None)
 
 
@@ -165,24 +176,44 @@ def _words(text: str) -> Tuple[str, ...]:
     return tuple(_WORD.findall(text.casefold()))
 
 
+def _stretch(first: str, last: str) -> Tuple[str, ...]:
+    """The numbers from `first` to `last`, whichever is the lower."""
+    low, high = sorted((int(first[1:]), int(last[1:])))
+    return tuple(f"p{n}" for n in range(low, high + 1))
+
+
+def _unnamed(text: str, part: PlanPart) -> str:
+    """`text` without the part's name after its number: a name may hold a semicolon, or what reads as a number. A name
+    whose words are how the part stands, or begin it, stays when nothing else says it."""
+    name = " ".join(part.name.casefold().split())
+
+    def bare(met: re.Match[str]) -> str:
+        after = _NUMBER.split(text[met.end():].partition(";")[0])[0]
+        said = _words(name) if (*_words(name), *_words(after)) in _SAID else ()
+        return f"{part.id} {' '.join(said)} "
+
+    return re.sub(rf"\b{part.id}\b[\s\W]*{re.escape(name)}(?!\w)", bare, text)
+
+
 def _read(value: str, parts: Sequence[PlanPart]) -> Dict[str, PartState]:
-    """The parts a value says, by their numbers: numbers that stand together share the words after them."""
+    """The parts a value says, by their numbers."""
     text = " ".join(value[:_READ].casefold().replace("\n", ";").split())
-    for part in parts:                              # a name may hold a semicolon, or what reads as a number
-        name = " ".join(part.name.casefold().split())
-        text = re.sub(rf"\b{part.id}\b[\s\W]*{re.escape(name)}(?!\w)", f"{part.id} ", text)
+    for part in parts:
+        text = _unnamed(text, part)
     found: Dict[str, Set[Optional[PartState]]] = {}
     for piece in text.split(";"):
         before, *rest = _NUMBER.split(piece)
         reads = not _words(before)
-        ahead: List[str] = []
+        ahead: List[str] = []                       # the numbers that wait for the words they share
+        through = False
         for number, after in zip(rest[::2], rest[1::2]):
-            ahead.append(number)
-            words = _words(after)
-            if not words:
+            ahead.extend(_stretch(ahead[-1], number) if through else (number,))
+            through = _THROUGH.fullmatch(after) is not None
+            if through or _TOGETHER.fullmatch(after):
                 continue
+            words = _words(after)
             said = _SAID.get(words) if reads else None
-            reads = said is not None
+            reads = reads and (said is not None or not words)
             for one in ahead:
                 found.setdefault(one, set()).add(PartState(one, *said) if said is not None else None)
             ahead = []
@@ -201,7 +232,7 @@ def next_state(plan: SittingPlan, state: Optional[SittingState], value: Optional
     if not said:
         outcome = (StateOutcome.MISSING if value is None or not value.strip() else
                    StateOutcome.NONE if _words(value) == (NOTHING_DUE,) else StateOutcome.UNREADABLE)
-        return StateStep(outcome, replace(state or SittingState(), missed=at, started=started, unread=()), due, due)
+        return StateStep(outcome, replace(state or SittingState(), missed=at, unread=()), due, due)
     held = {**{p.id: p for p in (state.parts if state is not None else ())}, **said}
     unread = tuple(number for number in due if number not in said)
     parts = tuple(held[p.id] for p in plan.parts_ever if p.id in held)
@@ -215,7 +246,8 @@ def state_problem(old: Optional[SittingState], new: Optional[SittingState]) -> O
         return None
     if new is None or {p.id for p in old.parts} - {p.id for p in new.parts}:
         return "what was said of a sitting's parts is never erased"
-    if old.started is not None and (new.started is None or new.started <= old.started):
+    said_anew = (new.parts, new.at, new.started) != (old.parts, old.at, old.started)      # else a miss noted beside it
+    if said_anew and old.started is not None and (new.started is None or new.started <= old.started):
         return "a run that began earlier does not change a sitting's state"
     return None
 

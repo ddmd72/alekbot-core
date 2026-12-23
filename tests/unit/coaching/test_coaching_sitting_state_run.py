@@ -295,6 +295,44 @@ async def test_of_two_runs_the_later_started_wins_whichever_ends_first(world, mi
     assert outcomes() == ["kept", "overtaken", "kept", "overtaken"]
 
 
+@pytest.mark.parametrize("value", ["none", None, "p1 in work"])
+async def test_a_message_that_came_before_the_sitting_was_opened_owes_nothing_and_drops_nothing(world, misses, outcomes, value):
+    first, second = await world.start(turn="t-1"), await world.start(turn="t-2")
+    await world.begin(turn="t-1")
+    await second.finish(_end(value))
+    assert misses() == [] and (await world.held()).state is None
+    await first.finish(_end(WHOLE))
+    assert await world.said() == WHOLE and misses() == [] and outcomes() == ["not_due", "kept"]
+
+
+async def test_a_reply_that_opens_the_sitting_and_says_nothing_is_a_miss(world, misses):
+    run = await world.start(turn="t-1")
+    await world.begin(turn="t-1")
+    await run.finish(_end(None))
+    assert [m["outcome"] for m in misses()] == ["missing"]
+
+
+@pytest.mark.parametrize("value, outcome", [(None, "missing"), ("none", "none"), ("it goes well", "unreadable")])
+async def test_a_later_run_that_ends_first_and_says_nothing_leaves_room_for_the_earlier_ones_state(
+        world, misses, outcomes, value, outcome):
+    await world.begin()
+    first, second = await world.start(turn="t-1"), await world.start(turn="t-2")
+    await second.finish(_end(value))
+    await first.finish(_end(WHOLE))
+    held = await world.held()
+    assert await world.said() == WHOLE and held.state.missed is None
+    assert [m["outcome"] for m in misses()] == [outcome] and outcomes() == [outcome, "kept"]
+
+
+async def test_an_earlier_run_that_ends_first_keeps_its_state_through_a_later_miss(world, misses):
+    await world.begin()
+    first, second = await world.start(turn="t-1"), await world.start(turn="t-2")
+    await first.finish(_end(WHOLE))
+    await second.finish(_end(None))
+    assert await world.said() == WHOLE and (await world.held()).state.missed is not None
+    assert [m["outcome"] for m in misses()] == ["missing"]
+
+
 async def test_two_ends_at_once_leave_the_later_started_ones_state(world):
     await world.begin()
     runs = [await world.start(turn=f"t-{n}") for n in range(4)]
@@ -386,6 +424,10 @@ async def test_a_store_that_fails_costs_the_client_nothing(world, monkeypatch, c
     assert [r for r in caplog.records if r.levelname == "ERROR" and "sitting state not kept" in r.message]
     await world.reply(LATER_ON, turn="t-3")
     assert await world.said() == LATER_ON
+
+
+def test_a_reply_waits_two_seconds_for_its_state_at_most():
+    assert kernel_hooks.STATE_SECONDS == 2.0
 
 
 async def test_a_store_that_hangs_is_not_waited_for(world, monkeypatch, outcomes):

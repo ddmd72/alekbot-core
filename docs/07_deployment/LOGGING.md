@@ -100,8 +100,8 @@ registered.
 jsonPayload.event="coaching.run" AND jsonPayload.anchors.shown=false
 ```
 
-`state` is one of: `kept`; `partly`, `missing`, `none`, `unreadable` (the misses); `overtaken` (a run that began later was
-heard first); `not_due`; `no_reply` and `not_asked` (the host's own outcomes); `failed` (the store did not take it, or not
+`state` is one of: `kept`; `partly`, `missing`, `none`, `unreadable` (the misses); `overtaken` (a run that began later has
+said its state); `not_due`; `no_reply` and `not_asked` (the host's own outcomes); `failed` (the store did not take it, or not
 in time: an ERROR line `sitting state not kept` stands beside it). How often a state that was due is missed is the misses
 over the misses and `kept`; the model is not in the line, so join by time with the LLM call to tell providers apart.
 

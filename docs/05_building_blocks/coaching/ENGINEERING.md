@@ -209,7 +209,7 @@ and a mark (`alone`, `with_help`, `not_done`); `none` where nothing is due. `Ker
 
 | Run | Due | Absent, `none` or unreadable |
 |---|---|---|
-| chat, a planned sitting of the day was open at some moment of the run | its parts | a miss |
+| chat, a planned sitting of the day was open when the run began, or the run's turn opened it, gave it its plan or closed it | its parts | a miss |
 | chat, else | none (a whole state said all the same goes to the day's last planned sitting) | nothing |
 | call review, the call's day has a planned sitting, open or closed | its parts | a miss |
 | call review, else | none | nothing |
@@ -217,16 +217,21 @@ and a mark (`alone`, `with_help`, `not_done`); `none` where nothing is due. `Ker
 
 `SittingRecord.state` holds the parts, when they were said, when the run that said them began (`started`: a run that
 began earlier, or the same one again, changes nothing), the time of a later miss and the parts the last value did not
-say. A miss changes the last two alone, so what was said is never erased; the store holds to it (`state_problem`). A
-closed sitting takes a state too: `sitting_change_problem` lets that one field change, and nothing is judged, no exit
-written, no pointer moved. A value that reads in part keeps what reads, part by part; the rest stands as before and is
-named in the next message.
+say. A miss changes the last two alone, so what was said is never erased; the store holds to it (`state_problem`). It
+leaves `started` too: a later run that said nothing overtakes nobody, and the state of an earlier run that ends after it
+is kept. A run that began before the sitting had its plan, and did not give it one, owes nothing: it was never shown the
+parts. A closed sitting takes a state too: `sitting_change_problem` lets that one field change, and nothing is judged, no
+exit written, no pointer moved. A value that reads in part keeps what reads, part by part; the rest stands as before and is
+named in the next message, whose last line then says the words that read (after any miss too). Numbers share the words
+after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is the whole stretch; any
+other sign there leaves the part before it unread. A part named with the state's own words (`in work`) is read by them
+when nothing else is said of it.
 
 *What it costs.* A run's start: nothing (the sitting is read already). A run's end, for a type with the key: one query (the
 day's sittings) for a chat or a call review that replied, and when a state is due one transaction more (two documents
 read, one written); a second round only when the sitting closed in between. Other runs, types and projects: nothing.
 `finish` is awaited before the reply goes out, so a failure is logged and passed over, and the wait ends after
-`STATE_SECONDS` (5).
+`STATE_SECONDS` (2).
 
 Held for later PRs, by the RFC's plan: I7, `plan_check` pending, `under_check`, `uncited_conclusion` at write time
 and the reference forms `attribute:key` and `sitting:today` (built in P14, below; the plan-line forms `u2`, `u2:l3`
@@ -294,7 +299,7 @@ answered, the key and the parts due, the type's sections with `inside`, how. A f
 answered in the sitting shows `no answer recorded for ...`; code never changes the mark. The answers are
 `NamedThings.toward` and `.here` over the one view, and the client's own goals, situations and events are left out of
 them, since no answer is of one. The last sittings say of each plan how many parts were finished and what the others
-came to (`state_line`). A call review's read holds no evidence, so it shows no answers and accuses no part. `Facts.standing.touched` tells a section what the plan works on, to show only that. All but the type's sections are the kernel's, on declarations alone; a type's section stands
+came to (`state_line`). A call review's read holds no evidence, so it shows no answers, accuses no part and says in one line that they were not read. `Facts.standing.touched` tells a section what the plan works on, to show only that. All but the type's sections are the kernel's, on declarations alone; a type's section stands
 among them and can take the place of none. What it takes for a type to say more: `Box.named` on the box that makes
 sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages; the closing rule goes by the
 same declaration) and its `ending_field` (the

@@ -128,14 +128,18 @@ def sitting_state_header(word: str, at: str, missed: str, unread: Sequence[str])
     return f"{title}, as you said it at {at}{left}"
 
 
-def sitting_state_due(numbers: Sequence[str]) -> str:
-    """The last line under it: the key and the parts due."""
+def sitting_state_due(numbers: Sequence[str], unread: bool) -> str:
+    """The last line under it: the key and the parts due; `unread`, the last value did not read, or not whole: then the
+    words that do."""
     gapless = [f"p{n}" for n in range(int(numbers[0][1:]), int(numbers[0][1:]) + len(numbers))] == list(numbers)
     due = f"{numbers[0]} to {numbers[-1]}" if gapless and len(numbers) > 2 else ", ".join(numbers)
-    return f"`sitting_state` in your answer: {due}, {'each ' if len(numbers) > 1 else ''}as it stands after this reply"
+    return (f"`sitting_state` in your answer: {due}, {'each ' if len(numbers) > 1 else ''}as it stands after this reply"
+            f"{'. The words that read: not reached; in work; finished alone, with_help or not_done' if unread else ''}")
 
 
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
+DAY_ANSWERS_UNREAD: Final[str] = (
+    "the day's answers were not read here, so no finished part below was checked against them")
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")

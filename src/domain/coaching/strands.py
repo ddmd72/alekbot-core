@@ -460,9 +460,12 @@ def _stands(d: TypeDescriptor, held: SittingRecord, lacks: Mapping[str, str], un
 
 
 def _due(held: SittingRecord, uncut: bool) -> Tuple[Strand, ...]:
-    """The key and the parts due; a page (`uncut`) is no answer, so it asks for none."""
-    return (Strand((texts.sitting_state_due([p.id for p in held.plan.parts_now]),)),
-            ) if held.plan is not None and not uncut else ()
+    """The key and the parts due, with the words that read when the last value did not, or not whole; a page (`uncut`) is
+    no answer, so it asks for none."""
+    if held.plan is None or uncut:
+        return ()
+    unread = held.state is not None and (held.state.missed is not None or bool(held.state.unread))
+    return (Strand((texts.sitting_state_due([p.id for p in held.plan.parts_now], unread),)),)
 
 
 def _answerable(facts: Facts, ids: Iterable[str]) -> Tuple[str, ...]:
@@ -500,10 +503,12 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, z
 
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:
-    """The sitting of the call's day with a plan, open or closed; nothing on a day without one."""
+    """The sitting of the call's day with a plan, open or closed; nothing on a day without one. The review's read holds no
+    answers, and a line says so."""
     held = stated_sitting(facts.sittings, facts.day)
     if held is None:
         return ()
     ended = [f"closed {clock_words(held.closed_at, zone)}", _ended(held)] if held.closed_at is not None else ["open"]
     first = _joined([f"{texts.DAY_SITTING} {held.envelope.id}", f"line {_line_name(held)}", *ended])
-    return *_plan(d, held, uncut, zone), Strand((first,)), *_stands(d, held, {}, uncut, zone), *_due(held, uncut)
+    return (*_plan(d, held, uncut, zone), Strand((first, texts.DAY_ANSWERS_UNREAD)), *_stands(d, held, {}, uncut, zone),
+            *_due(held, uncut))

@@ -102,7 +102,7 @@ Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
 # (run, the key's value or None, whether the client's own message was answered) -> what came of it
 KeepState = Callable[[CoachingRun, Optional[str], bool], Awaitable[StateStep]]
 CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
-STATE_SECONDS = 5.0             # the longest a reply waits for its state to be kept
+STATE_SECONDS = 2.0             # the longest a reply waits for its state to be kept
 TURNS_COUNTED = 256
 RUN_LINE = "coaching.run"
 STATE_LINE = "coaching.sitting_state"
