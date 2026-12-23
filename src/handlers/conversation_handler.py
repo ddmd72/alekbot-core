@@ -42,7 +42,7 @@ from ..domain.drive_note import (
 )
 from ..domain.chat_text import unwrapped
 from ..domain.geo_mark import LINK_TTL_S, GeoFix, GeoLinkBinding
-from ..domain.history_context_block import history_context_block
+from ..domain.history_context_block import context_missing_from, history_context_block
 from ..domain.device_session import SessionRevokeReason
 from ..domain.facts_pin_chat import is_code_command, reply_for
 from ..domain.facts_pin_policy import PinSurface
@@ -1930,8 +1930,9 @@ class ConversationHandler(ConversationHandlerPort):
         Shared by the normal and the late-answer path, so both persist the same shape.
         `response_text` is the delivered text; the returned full_text extends it with the
         `*_context` blocks, skill bodies and the rich_content block. `stored_activity` is the tool activity the
-        turn is stored with (a project owner turn; "" for a chat session, which keeps none): a skill body it holds is
-        not added again, since the history sends the activity and the full_text together.
+        turn is stored with (a project owner turn; "" for a chat session, which keeps none): a skill body, a
+        web report or an attachment label it holds is not added again, since the history sends the activity and the
+        full_text together.
         """
         # Resolve history_summary after Slack delivery (task was running concurrently)
         # SESSION_2026-02-18: Async postprocessing — summary generates while Slack delivers
@@ -1959,7 +1960,8 @@ class ConversationHandler(ConversationHandlerPort):
             if ctx_key == SKILL_CONTEXT_KEY:
                 continue  # raw block + stub, below
             # The drive's key renders as one readable line per file, the others as JSON (history_context_block).
-            context_block = history_context_block(ctx_key, ctx_value)
+            # What the turn's stored tool activity already says word for word is left out (context_missing_from).
+            context_block = history_context_block(ctx_key, context_missing_from(stored_activity, ctx_key, ctx_value))
             if context_block:
                 response_text = response_text + "\n\n" + context_block
                 logger.info("💾 [History] %s appended to full_text: %d chars", ctx_key, len(context_block))
