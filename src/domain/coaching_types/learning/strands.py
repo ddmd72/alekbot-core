@@ -28,6 +28,8 @@ would stand for ever and push to what cannot be done; the day's message names no
 
 Public interface:
     READS                                                   what these read beside the facts, each with its window
+    WORKED                                                  the kinds of evidence among them
+    last_call(facts, evidence) -> Optional[EvidenceRecord]  the newest evidence of the call reviewed last
     words, forms, kinds_of_work, homework, lesson(facts) -> str       a section's text, "" for none
 """
 from __future__ import annotations
@@ -37,18 +39,19 @@ from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import signal_value
-from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource, SittingLine, ValueRecord
+from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, SittingLine,
+                             ValueRecord)
 from .lesson_rule import LESSON_THINGS, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
-from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, SAMPLE,
-                         SKILLS, TASK_STEP, VERDICT)
+from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
+                         SAMPLE, SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
 from .word_schedule import DueWord
 
 EVIDENCE_DAYS: Final[int] = RECENT_DAYS     # the kernel's window for the answers: one read serves both
-_WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
+WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
 
 
 def _labels_of(line: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -65,7 +68,7 @@ def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
 READS: Final[Tuple[PageRead, ...]] = (
     PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
                                                              plan_keys=_labels_of_plan),
-    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in _WORKED))
+    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in WORKED))
 
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
 _DUE_NAMED, _FAILING_NAMED, _CHECKS_NAMED = 10, 5, 8
@@ -186,20 +189,27 @@ def forms(facts: Facts) -> str:
     return _block("FORMS", [shown, f"next check: {_check(ahead[0], 'on')}" if ahead else ""], page=ITEMS_FOLDER)
 
 
+def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
+    """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
+    not leave a sample of speech, so its `call_result` alone does not tell."""
+    own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK))
+    return max((e for e in (*own, *evidence) if e is not None and e.source.file), key=lambda e: e.envelope.at, default=None)
+
+
 def kinds_of_work(facts: Facts) -> str:
     standing = facts.standing
     if standing is None or facts.last_sitting_on is None:
         return ""
-    extra, since = _extra(facts, *_WORKED), facts.day - timedelta(days=EVIDENCE_DAYS)
+    extra, since = _extra(facts, *WORKED), facts.day - timedelta(days=EVIDENCE_DAYS)
     if extra is None:
         return _block("KINDS OF WORK", [_NOT_READ])
-    found = sorted((e for kind in _WORKED for e in extra.evidence.get(kind, ()) if e.envelope.on >= since),
+    found = sorted((e for kind in WORKED for e in extra.evidence.get(kind, ()) if e.envelope.on >= since),
                    key=lambda e: e.envelope.on)
     last: Dict[str, date] = {str(e.fields.get("skill")): e.envelope.on for e in found}
     worked = [f"{skill} {_day(last[skill])}" for skill in sorted(set(SKILLS) & set(last), key=lambda s: last[s],
                                                                 reverse=True)]
     absent = [skill for skill in ASKED_SKILLS if skill not in last]
-    call = facts.latest_evidence.get(CALL_RESULT)
+    call = last_call(facts, found)
     return _block("KINDS OF WORK", [
         f"last: {', '.join(worked)}" if worked else "",
         f"nothing in {EVIDENCE_DAYS} days: {', '.join(absent)}" if absent else "",

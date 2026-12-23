@@ -173,6 +173,13 @@ evidence_kinds:
     fields:
       - {name: task}
     sources: [file_quote]
+  # Whether the task of a plan line was held in the call to its end (`done`) or broken off (`partly`), as its review says at
+  # the close. It is the call's own, since the day's lesson may be open in the chat or closed before, and a call changes
+  # little of either. Written by code.
+  - id: "learning:call_task"
+    fields:
+      - {name: outcome, kind: enum, values: [done, partly]}
+    sources: [file_quote]
   # Code's mark that a sent call was not read to its end: its review failed for good (`call_unread.py`).
   - id: "learning:call_unread"
     fields: []

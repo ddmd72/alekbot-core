@@ -44,7 +44,8 @@ except for their import paths, but for the first group (P16a):
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
   the part with the call's task), `call_measure.py` (a call that measures), `call_evidence.py` (what is on record of a
-  call read again) and `call_unread.py` (the coach's line about a call that was not read). The service half is `call_desk.py`, below.
+  call read again), `call_found.py` (what the last reviewed call left for the next lesson) and `call_unread.py` (the
+  coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
@@ -199,6 +200,16 @@ the project has a programme; before that a call, its file and its review are wha
   count it as missed.
 - **`learning:call_result` is written once a call**, by code, beside the first sample of speech; the client wait for a
   sample of speech ends by it, so a call without one leaves the wait standing.
+- **How the task went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review
+  says it (`outcome`: `done` to its end, `partly` when broken off). The lesson of that day may be open in the chat or closed before, and then takes
+  little or nothing of it, so the lesson's record is no place to look for it. The first word stands when a call is read again.
+- **What the call found reaches the next lesson** by one line of the chat's summary, `learning:call_found`
+  (`call_found.py`'s table): whether the task was held, what went wrong with the learner's words, and the phrases missed
+  that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
+  reviewed, or 14 days are over, so of two calls between two lessons it tells of the later alone. The words file does not
+  say that an answer was given in a call, so the line speaks of the day and says that the miss may be from outside the
+  call. The summary's "last call reviewed" goes by the same record (`strands.last_call`), since a call may leave no sample
+  of speech and so no `learning:call_result`. A note the review leaves is on `client/notes.md` and not in the line.
 - **Its day.** The course's records take the client's day of the call's start (a call at half past midnight is of the
   evening before), its word results the calendar day, as the words ledger counts.
 

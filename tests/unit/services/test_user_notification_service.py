@@ -1559,6 +1559,35 @@ class TestProjectReminderFire:
         await self._fire(world, project_slug=self.SLUG)
         assert world.channels.sent == [("slack", "C0PROJ1", "<@U0OWNER1> Topic alpha: the venue changed.")]
 
+    @pytest.mark.parametrize("written, posted", [
+        ("<@U0OWNER1> Topic alpha.", "<@U0OWNER1> Topic alpha."),
+        (" <@U0OWNER1|owner>\n<@U0OWNER1> Topic alpha.", "<@U0OWNER1> Topic alpha."),
+        ("<@U0OWNER1>, topic alpha.", "<@U0OWNER1>, topic alpha."),
+        ("<@U0OWNER1>\n- topic alpha\n- topic beta", "<@U0OWNER1>\n- topic alpha\n- topic beta"),
+        ("<@U0OWNER1>'s topic alpha.", "<@U0OWNER1>'s topic alpha."),
+        ("<@U0OWNER1>Topic alpha.", "<@U0OWNER1> Topic alpha."),
+        ("<@U0OWNER1>", "<@U0OWNER1>"),
+        ("<@U0OWNER1> <@U0OTHER1> topic alpha.", "<@U0OWNER1> <@U0OTHER1> topic alpha."),
+        ("<@U0OTHER1> Topic alpha.", "<@U0OWNER1> <@U0OTHER1> Topic alpha."),
+        ("Topic alpha for <@U0OWNER1>.", "<@U0OWNER1> Topic alpha for <@U0OWNER1>.")])
+    async def test_a_mention_the_model_wrote_itself_is_not_added_a_second_time(self, written, posted):
+        """The history keeps what was posted, so from the second post on the model sees its own messages open so."""
+        world = await self._world()
+        self._owner_identity(world)
+        await self._fire(world, project_slug=self.SLUG)
+        world.turn.answer = written
+        await self._fire(world, project_slug=self.SLUG, fire_key="reminder:n1@2026-11-03T09:00:00+00:00")
+        assert world.channels.sent[1] == ("slack", "C0PROJ1", posted)
+        assert [turn.answer for turn in await self._turns(world)] == ["<@U0OWNER1> Topic alpha: the venue changed.", posted]
+
+    async def test_the_owners_direct_message_opens_with_one_mention_too(self):
+        """A project whose channel is gone posts to the primary, and its history still holds the mentions."""
+        world = await self._world(bound=False)
+        await world.state.save_primary(_USER_ID, "slack", "U0OWNER1")
+        world.turn.answer = "<@U0OWNER1> Topic alpha."
+        await self._fire(world, project_slug=self.SLUG)
+        assert [text for _, _, text in world.channels.sent] == ["<@U0OWNER1> Topic alpha."]
+
     async def test_a_project_reminder_without_a_slack_identity_or_in_the_primary_mentions_no_one(self):
         world = await self._world()
         self._owner_identity(world, slack_id=None)

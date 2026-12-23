@@ -148,6 +148,7 @@ record_kind value
 span_kind end
 span_kind pause
 evidence_kind learning:call_result
+evidence_kind learning:call_task
 evidence_kind learning:call_unread
 evidence_kind learning:can_do_attempt
 evidence_kind learning:check_task
@@ -310,6 +311,8 @@ value:goals.outcome past
 value:goals.outcome reached
 value:last_replan.mode review
 value:last_replan.mode triggered
+value:learning:call_task.outcome done
+value:learning:call_task.outcome partly
 value:learning:can_do.value alone
 value:learning:can_do.value not_done
 value:learning:can_do.value with_help
@@ -557,6 +560,7 @@ field:last_return conclusion
 field:last_return entry
 field:last_return exit
 field:learning:call_result task
+field:learning:call_task outcome
 field:learning:can_do excused
 field:learning:can_do value
 field:learning:can_do_attempt can_do

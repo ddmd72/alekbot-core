@@ -77,7 +77,9 @@ async def test_a_call_that_held_the_lines_task_is_that_days_lesson_and_the_cours
         "learning:sent_call", "tutor", "done", ["G01", "G02", "G03"], DAY.isoformat())
     assert lesson["record"]["can_dos"] == ["CD001"]
     assert world.next_line() == "u1:l2"
-    assert [(e["source"]["kind"], e["answer_text"]) for e in world.evidence()] == [("file_quote", "marker number two")] * 4
+    assert [(e["source"]["kind"], e["answer_text"]) for e in world.evidence()] == [
+        *[("file_quote", "marker number two")] * 4, ("file_quote", "Line marker number two")]
+    assert kinds(world)[4:] == ["call_task"]
 
 
 async def test_a_call_broken_off_leaves_the_line_to_go_on_from_there(world):
@@ -254,7 +256,7 @@ async def test_the_file_dates_the_course_and_a_chat_lesson_that_runs_past_midnig
 async def test_words_that_are_not_the_learners_are_refused_and_the_call_stands_on_the_rest(world):
     turn = await review(world)
     refused = await turn.lesson("close", line_ran="yes", evidence=[said("G01", quote="Partner marker")])
-    assert refused.failed is False and world.evidence() == []       # the lesson is told, with no answer in it
+    assert refused.failed is False and kinds(world) == ["call_task"]    # the lesson is told, with no answer in it
     [lesson] = world.lessons()
     assert outcome(lesson) == "partial" and world.next_line() == "u1:l1"
 
@@ -318,7 +320,7 @@ async def test_the_evidence_stands_when_the_lesson_cannot_be_written(world, monk
     turn = await review(world)
     monkeypatch.setattr(type(world.kernel.sittings), "report", down)
     failed = await turn.lesson("close", line_ran="yes", evidence=[said("G01")])
-    assert failed.failed and texts.REASON_STORE in failed.result_str and kinds(world) == ["verdict"]
+    assert failed.failed and texts.REASON_STORE in failed.result_str and kinds(world) == ["verdict", "call_task"]
     assert world.lessons() == [] and date.fromisoformat(world.evidence()[0]["on"]) == DAY
 
 

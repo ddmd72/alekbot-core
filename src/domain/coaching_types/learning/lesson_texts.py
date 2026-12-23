@@ -351,6 +351,8 @@ LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right no
 
 CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
 CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
+CALL_TASK_WHY: Final[str] = "the review said how the call's task went"
+CALL_TASK_KEPT: Final[str] = " How the call's task went is kept with the call."
 CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, so it was practice, and practice is no "
                                 "lesson; its evidence is what the course keeps of it")
 CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is over, and it changes no lesson's plan."
