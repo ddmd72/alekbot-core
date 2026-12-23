@@ -157,6 +157,9 @@ the project has a programme; before that a call, its file and its review are wha
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
+- **The stage a call is told** (the block's `mode`, `CallCourse.mode`) is the learner's as soon as the course has it, in the
+  intake first of all, when the project has no mode yet. While a unit runs it is the project's mode, which a new stage
+  reaches with the next unit, unless a later intake broke into that unit: what it found holds at once.
 - **`next_phrases` holds only what can be said in the course's language**: the phrases that stand in double quotes in the
   text of the pack's phrase items the line names. The rest of an item's text describes it in English, and nothing marks a
   text without quotes as a phrase, so an item with none gives nothing. When no item gives any, the tool says
@@ -291,7 +294,10 @@ registered no list of skills holds them, since they name a tool no run has yet. 
 later**: the texts were written when the call page printed every word Lelik says, so nothing showed that a learner
 understood by ear. A tutor call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that
 is switched off and no step text uses it yet: the map, the unit plan, the intake and the checks each still say in one
-sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole. Four rules the texts
+sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole. The code says the same
+in one place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left out, and the intake's
+checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is still shown. The day a text
+asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the two together). Four rules the texts
 share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a

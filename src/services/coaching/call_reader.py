@@ -15,11 +15,12 @@ Public interface:
     PlannedLine(at, fields)                              a plan line, stamped, with its fields
     SpentUnit(entry, outline)                            a unit whose lines have all run: its entry in the programme plan
                                                          (empty without one), and the lines of its own plan
-    ProgrammeNow(facts, active, today, coming, had_today, spent)
+    ProgrammeNow(facts, active, today, coming, had_today, spent, running)
         today     the line of the box's sitting of today, the open one or else the last; None when it runs no plan's line
         coming    the line the pointer names, None when none is left or no unit is in progress
         had_today whether the box has a sitting today, open or closed
         spent     the unit in progress when none of its lines is left; None in a pause, in which nobody asks
+        running   whether a unit is in progress
     CallReader(store, registry, clock)
         .read(user_id, slug, package, zone, box, attributes) -> Optional[ProgrammeNow]      None: no programme
         .part(user_id, slug, facts, name) -> the records of the part of the pack copy in force
@@ -73,6 +74,7 @@ class ProgrammeNow:
     coming: Optional[PlannedLine] = None
     had_today: bool = False
     spent: Optional[SpentUnit] = None
+    running: bool = False
 
 
 class CallReader:
@@ -101,7 +103,7 @@ class CallReader:
         coming, running = await self._coming(user_id, slug, facts, read.pointer)
         spent = await self._spent(user_id, slug, facts) if active and running and coming is None else None
         return ProgrammeNow(facts, active, await self._line_of(user_id, slug, held, coming), coming, held is not None,
-                            spent)
+                            spent, running)
 
     async def part(self, user_id: str, slug: str, facts: Facts, name: str) -> Tuple[Mapping[str, Any], ...]:
         frame = facts.value(FRAME)

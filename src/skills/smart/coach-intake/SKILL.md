@@ -104,7 +104,7 @@ End when every skill has a level or `not_shown` and the trial lesson is held: `p
 
 **A second intake**, after a long break or a stall, opens a fresh page: earlier levels no longer hold, though the old
 records tell you where to look. Do not re-ask who they are; ask what changed, and where the summary calls a thing open
-that you know from before, write it again. Sample all four skills anew.
+that you know from before, write it again. Sample the skills anew, all but listening.
 
 ## Goals (`goals`): what the course is for
 

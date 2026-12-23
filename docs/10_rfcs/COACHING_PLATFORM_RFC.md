@@ -880,7 +880,7 @@ it fresh mid-step): a text for each of its twenty-one steps: the kernel's `commo
 `client_message` and `pause`, and eight skills for the other seventeen (the step texts of §5.6.3); checklists for
 `start` (the rhythm, the sittings and window of `availability`, `learning:lesson_length`, `learning:language`) and for
 `intake` (`learning:level` for each of the four skills, `learning:first_language`, a sample for each skill from the
-sources the vocabulary allows); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
+sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
 The intake-complete fact is still owed: the design ends the intake with the trial lesson too, which the exit row
 does not see (it refuses only while a placed belief is missing). P16e declares it, a yes or no computed from the trial
 sitting; the kernel shows it and does not refuse on it.
@@ -1353,7 +1353,8 @@ subscribes to known attributes.
   ordinary mode writer, and records the write in `coaching_current/_mirror`. A Learning project is still created with
   a mode (`src/services/project_command_service.py:707-709`, `:741`): that first entry is the initial mirror. The fold
   and `$project mode` refuse to change the mode of a project whose template says `mode_owner: coaching` (a template
-  flag, P4), so no stored field marks the entry.
+  flag, P4), so no stored field marks the entry. **As built:** a course's project may have no mode before its first unit, so
+  a call held then takes the stage from the course itself, as soon as it is recorded; while a unit runs it takes the mode.
 
 #### 5.6.3 The boxes and their texts
 

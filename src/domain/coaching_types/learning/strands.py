@@ -10,7 +10,7 @@ instruction, and names the page that holds more.
 |---|---|
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
-| `kinds_of_work` | the last day each skill was worked at, and the last call |
+| `kinds_of_work` | the last day each skill was worked at, those of `ASKED_SKILLS` left out for long, and the last call |
 | `homework` | what came of the homework set last, or that nothing is recorded of it yet |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
@@ -20,7 +20,8 @@ lesson's plan (`NamedThings.own_ledger`), and this section does.
 **What is not here, because no record holds it**: the time the learner agreed to give the words a day, so a number of
 words has no norm beside it (`_load` is where minutes go once it is recorded); a call that was sent and waits for its
 review, so the last one is called the last reviewed. A skill's last day before the evidence window is not read: the
-skill is named as absent.
+skill is named as absent. A skill the course leaves for later (`LATER_SKILLS`) never is: nobody asks for it, so the line
+would stand for ever and push to what cannot be done; the day's message names no skill as absent either.
 
 **Each falls alone.** What a section needs and could not be read is said to be not computed, there and nowhere else
 (`PageExtra.unread`). With no word kept there is nothing to say of the words, so the section is not there.
@@ -40,7 +41,8 @@ from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource,
 from .lesson_rule import LESSON_THINGS, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
-from .vocabulary import CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, SAMPLE, SKILLS, TASK_STEP, VERDICT
+from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, SAMPLE,
+                         SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
 from .word_schedule import DueWord
@@ -196,7 +198,7 @@ def kinds_of_work(facts: Facts) -> str:
     last: Dict[str, date] = {str(e.fields.get("skill")): e.envelope.on for e in found}
     worked = [f"{skill} {_day(last[skill])}" for skill in sorted(set(SKILLS) & set(last), key=lambda s: last[s],
                                                                 reverse=True)]
-    absent = [skill for skill in SKILLS if skill not in last]
+    absent = [skill for skill in ASKED_SKILLS if skill not in last]
     call = facts.latest_evidence.get(CALL_RESULT)
     return _block("KINDS OF WORK", [
         f"last: {', '.join(worked)}" if worked else "",
