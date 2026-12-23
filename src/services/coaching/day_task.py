@@ -15,8 +15,8 @@ the user fresh too.
    claim goes to `released` and the next tick of the same client day takes it;
    from the day's latest hour on (`client_day.message_until`) nothing is posted and the day ends `sent`;
    while a run of the coach's own makes the course's next plan (`plan_first`, §5.4.8, which also starts one that was
-   lost) and there is no line to offer without it, the claim goes to `released` too, as long as another tick comes
-   before the day's latest hour (`NEXT_TICK`);
+   lost) and there is no line to offer without it, or it redraws the lines (`PlanDue.lines_move`), the claim goes to
+   `released` too, as long as another tick comes before the day's latest hour (`NEXT_TICK`);
 4. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
    through the type's box (`day_message.composed`); `nothing`, or a row no box composes and no sitting offer
    rides on (`DayPlan.invites`), ends `sent` with nothing posted, logged;
@@ -46,6 +46,7 @@ from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.day_plan import DayPlan, DayRow, SittingDay, plan_day
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import AVAILABILITY, PAUSES, ClaimState
+from ...domain.coaching.plan_due import plan_due
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
@@ -180,7 +181,8 @@ class DayTask:
         if waits is not None:
             return waits
         planning = self._plan_first is not None and await self._plan_first(run.user_id, run.slug, facts, entry.descriptor)
-        if planning and read.next_what is None and until - self._clock() > NEXT_TICK:
+        due = plan_due(facts, entry.descriptor) if planning else None       # what it makes: the old line is not offered then
+        if planning and (read.next_what is None or due is not None and due.lines_move) and until - self._clock() > NEXT_TICK:
             logger.info("[CoachingDay] %s: left to a later tick, the next plan is being made", run.who)
             return {"skipped": "held"}, 200, ClaimState.RELEASED
         sitting = sitting_day(facts, root.start_on, read.next_what, read.floor, read.instead)

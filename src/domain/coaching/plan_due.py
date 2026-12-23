@@ -9,18 +9,23 @@ row that holds:
 | `FINDINGS` | the plan check in force has its findings in, and no plan of the kind it checks came into force since: they wait to be answered, and the checked plan, mended or as it was, to be brought into force |
 | `MAP` | the programme is bound for `plan`, and since that binding no programme plan came into force and none went to its check |
 | `UNIT` | the programme is bound for `unit_plan`, and since that binding no unit plan came into force and none went to its check; or it is bound for `plan_check` over a frame's first programme plan, no unit is in progress and none was opened since: that first unit runs under the check |
+| `REVIEW` | the programme is bound for `review` and a `replan_trigger` is open: a reason the plan rests on is gone or moved, and what rested on it is redrawn. Not while a check's result is awaited: its findings come first |
 
-A plan that waits for its check is not due: only its findings are. Nothing is due in a pause or after an end
+A review with no trigger open is the regular one, and the chat's: it reads the course as a whole and changes nothing that
+cannot wait. A plan that waits for its check is not due: only its findings are. Nothing is due in a pause or after an end
 (`status_span`): a plan is made for the way the client comes back. An open sitting does not end the need, it only holds
 the run (`services/coaching/plan_run_task.py`).
 
-`PlanDue.cause` is the id of the record the need rests on (the binding, or the check's findings): a need whose runs failed
-is not run again until another record asks for it.
+`PlanDue.lines_move`: what is due redraws the lines still to run of a unit in progress, or may, so none of them is begun
+or offered before it is made. The findings of a check leave the running unit its lines.
+
+`PlanDue.cause` is the id of the record the need rests on (the binding, or a trigger opened after it, or the check's
+findings): a need whose runs failed is not run again until another record asks for it.
 
 Public interface:
     DUE_ATTRIBUTES                          the attributes `plan_due` reads
-    PlanNeed                                FINDINGS | MAP | UNIT
-    PlanDue(need, cause)
+    PlanNeed                                FINDINGS | MAP | UNIT | REVIEW
+    PlanDue(need, cause), .lines_move
     unit_in_progress(facts) -> bool         a unit plan is in force and its unit has no result yet
     plan_due(facts, descriptor) -> PlanDue | None
 """
@@ -30,27 +35,34 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional, Tuple
 
+from .check_run import awaited
 from .descriptor import TypeDescriptor
 from .facts import Facts
-from .names import (BOUND_FOR, PAUSES, PLAN, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR,
-                    UNIT_RESULT)
+from .names import (BOUND_FOR, PAUSES, PLAN, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN, REPLAN_TRIGGER, REVIEW,
+                    UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus)
 from .plan_check import FIRST_PLAN, CheckState, milestone_kind
 from .records import ValueRecord
 from .status import status_span
 
-DUE_ATTRIBUTES: Tuple[str, ...] = (BOUND_FOR, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT_PLAN_ATTR, UNIT, UNIT_RESULT, PAUSES)
+DUE_ATTRIBUTES: Tuple[str, ...] = (BOUND_FOR, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT_PLAN_ATTR, UNIT, UNIT_RESULT, PAUSES,
+                                     REPLAN_TRIGGER)
 
 
 class PlanNeed(str, Enum):
     FINDINGS = "findings"
     MAP = "map"
     UNIT = "unit"
+    REVIEW = "review"
 
 
 @dataclass(frozen=True)
 class PlanDue:
     need: PlanNeed
     cause: str
+
+    @property
+    def lines_move(self) -> bool:
+        return self.need is not PlanNeed.FINDINGS
 
 
 def unit_in_progress(facts: Facts) -> bool:
@@ -83,6 +95,11 @@ def plan_due(facts: Facts, descriptor: TypeDescriptor) -> Optional[PlanDue]:
     if step == PLAN:
         done = _since(facts.value(PROGRAMME_PLAN), bound) or (waits and checks == PROGRAMME_PLAN)
         return None if done else PlanDue(PlanNeed.MAP, cause)
+    if step == REVIEW:
+        opened_triggers = [v.envelope for v in facts.values.get(REPLAN_TRIGGER, ()) if v.status == EntryStatus.OPEN.value]
+        if not opened_triggers or awaited(check, facts.day):
+            return None
+        return PlanDue(PlanNeed.REVIEW, max([bound.envelope, *opened_triggers], key=lambda e: (e.on, e.at)).id)
     opened = _since(facts.value(UNIT), bound)
     if step == UNIT_PLAN and not opened and not (waits and checks == UNIT_PLAN_ATTR):
         return PlanDue(PlanNeed.UNIT, cause)

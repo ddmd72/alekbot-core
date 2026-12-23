@@ -584,6 +584,11 @@ def set_kept(attribute: str, plan: str, reason: str) -> str:
     return f"{attribute}: {plan} is kept, not in force: {reason}"
 
 
+BOUND_MEANWHILE: Final[str] = (
+    "the client wrote while this run was planning, and the programme was bound anew in that talk, which stands. Leave it, "
+    "write the rest and end; what it asks for is made after this")
+
+
 def replan_trigger_text(plan: str, checked: str) -> str:
     return (f"the programme plan {plan} came into force in place of {checked}, the version the unit in force was "
             f"planned under, so the unit is planned again against {plan}")

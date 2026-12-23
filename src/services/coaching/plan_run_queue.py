@@ -4,7 +4,7 @@ per trigger; whether anything is planned is decided by the records the task read
 
 | Trigger | When |
 |---|---|
-| a chat or another run of the programme (`KernelRunHooks`) | at its end, when a plan was due at its start and no run was under way, or it wrote `bound_for` |
+| a chat or another run of the programme (`KernelRunHooks`) | at its end, when a plan was due at its start and no run was under way, or it wrote `bound_for` or a `replan_trigger` |
 | the plan check (`PlanCheckTask`) | it has written its findings |
 | the day task (`before_day`) | the net for what the others lost: it asks before the day's message is made, which then waits for the plan |
 

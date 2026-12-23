@@ -21,7 +21,8 @@ Where the direction itself is in doubt, ask one open, plain question in passing 
 - **`triggered`**: something cannot wait, such as a near day or a reason the plan rests on that is gone. Look only at
   what the open triggers touch, and change only that: the lines still to run, a later unit where it hangs on the same
   thing. When a reason is gone, most of the language stays; the people and the errands change. When the regular one is
-  due as well, do that one.
+  due as well, do that one. It is mostly made once your reply is out, in a run of your own: the review, then in the same
+  run what it sends the course to, the unit's remaining lines and, where it moved too, the map.
 Take every open trigger in either case. After a break of four weeks or more this waits until the return is concluded,
 unless a date cannot wait.
 

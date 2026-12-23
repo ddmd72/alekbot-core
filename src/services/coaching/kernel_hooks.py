@@ -28,7 +28,7 @@ the return (P21).
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The next plan** (§5.4.8, `plan_due.py`): a chat in which a plan is due reads the plan run's mark, and while a run is
   under way its summary says so in place of the planning steps' lines. A run that ends with a plan due at its start and
-  none under way, or that wrote `bound_for`, asks for the plan run (`plan_ahead`, the queue's `start`), within
+  none under way, or that wrote `bound_for` or a `replan_trigger`, asks for the plan run (`plan_ahead`, the queue's `start`), within
   `PLAN_SECONDS` and after which whatever fails is logged and passed over; the day's message and the plan run ask for none.
 - **The cards** (`domain/coaching/cards.py`): the card kinds the type declares for this kind of run are evaluated on the
   facts just read, and what they found goes to the host as code signals (`RunStart.cards`), which ranks and places them
@@ -251,7 +251,7 @@ class KernelRunHooks:
         cards, cards_failed = await self._cards(run, package, kind, inp.facts)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         due = plan_due(inp.facts, self._registry.entry(package).descriptor)
-        ahead = kind is RunKind.CHAT and due is not None and await self._under_way(run, project.slug)
+        ahead = due if kind is RunKind.CHAT and due is not None and await self._under_way(run, project.slug) else None
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone,
                                          plan_ahead=ahead), kind)
         tally = _Tally()
@@ -270,7 +270,7 @@ class KernelRunHooks:
         async def finish(end: RunEnd) -> None:
             said = await self._keep_state(coaching, kind, end)
             self._run_line(run, package, kind, summary, inp.skipped, tally, end, said, cards, cards_failed)
-            await self._ask_for_plan(run, coaching, kind, None if ahead else due, tally.bound)
+            await self._ask_for_plan(run, coaching, kind, due if ahead is None else None, tally.bound)
 
         def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
@@ -291,7 +291,7 @@ class KernelRunHooks:
     async def _ask_for_plan(self, run: ProjectRun, coaching: CoachingRun, kind: RunKind, due: Optional[PlanDue],
                             bound: bool) -> None:
         """The plan run asked for at a run's end (module docstring). `due`: what was due at its start with none under way.
-        After a new binding the need is another, so no failed one holds it back."""
+        After a new binding or trigger the need is another, so no failed one holds it back."""
         if self._plan_ahead is None or kind in (RunKind.DAY_MESSAGE, RunKind.PLANNING) or not (bound or due):
             return
         turn = coaching.turn

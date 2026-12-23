@@ -38,7 +38,12 @@ _DUE: Final[Mapping[PlanNeed, str]] = {
     PlanNeed.FINDINGS: ("due: the findings of the plan check are in: answer each, bring the checked plan into force, mended "
                         "or as it was, and then plan the unit that comes next if none is in progress"),
     PlanNeed.MAP: "due: the programme plan, and after it, when no unit is in progress, the plan of the unit it opens with",
-    PlanNeed.UNIT: "due: the plan of the unit that comes next",
+    PlanNeed.UNIT: ("due: the plan of the unit that comes next, or, while a unit is in progress, its lines still to run in "
+                    "a new version of its plan"),
+    PlanNeed.REVIEW: ("due: the review of what the open re-plan triggers name: something the plan rests on is gone or has "
+                      "moved. Weigh what hangs on it, write the review, and then redraw it in this run: first of all the "
+                      "lines still to run, since the next sitting takes the first of them and is to serve what counts now, "
+                      "and the programme plan where it hangs on the same thing"),
 }
 
 

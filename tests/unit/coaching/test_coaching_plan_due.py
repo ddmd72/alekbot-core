@@ -122,3 +122,34 @@ async def test_a_mark_this_version_cannot_read_holds_nothing(kit_db):
     await kit.store.move_plan_run(USER, SLUG, lambda m: queued(m, NOW, "t"))
     kit.raw("coaching_current")["_plan_run"]["at"] = "toy"
     assert await kit.store.plan_run(USER, SLUG) is None
+
+
+# ----------------------------------------------------------------------------- a changed goal
+
+
+def _trigger(minute: int, status: str = "open", key: str = "trig-1"):
+    return value(f"val-{key}", "replan_trigger", {"text": "toy"}, DAY, minute, key=key, status=status)
+
+
+@pytest.mark.parametrize("values, due", [
+    ((_bound("review"),), None),                                              # the regular review is the chat's
+    ((_bound("review"), _trigger(5, "taken")), None),
+    ((_bound("session"), _trigger(5)), None),                                 # it waits for the next review
+    ((_bound("review"), _trigger(5)), PlanDue(PlanNeed.REVIEW, "val-b")),
+    ((_bound("review"), _trigger(15)), PlanDue(PlanNeed.REVIEW, "val-trig-1")),
+    ((_bound("review"), _trigger(5), _check("pending", 8)), None),            # its findings come first
+    ((_bound("review"), _trigger(5), _check("failed", 8)), PlanDue(PlanNeed.REVIEW, "val-b")),
+    ((_bound("review"), _trigger(5), _check("findings_in", 8)), FINDINGS),
+])
+def test_a_review_is_due_while_a_trigger_asks_for_it(values, due):
+    assert plan_due(_facts(*values), D) == due
+
+
+def test_a_check_whose_result_never_came_holds_no_review_back():
+    lost = value("val-c", "plan_check", {"status": "pending", "plan": "plan-1", "version": 1, "milestone": "first_plan"},
+                 DAY - timedelta(days=1), 8)
+    assert plan_due(_facts(_bound("review"), _trigger(5), lost), D) == PlanDue(PlanNeed.REVIEW, "val-b")
+
+
+def test_all_but_a_checks_findings_move_the_lines_still_to_run():
+    assert {need for need in PlanNeed if not PlanDue(need, "val-b").lines_move} == {PlanNeed.FINDINGS}

@@ -58,6 +58,9 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   A unit plan whose check failed comes into force marked `unchecked` (`plan_check.failed_gate`).
   In the plan run (`CoachingRun.planning`, §5.4.8) a unit plan sent with `in_force` is refused whole while the client has
   a sitting open, read in the same transaction: its lines are the ones the sitting runs on.
+- **set bound_for** in the plan run is refused when another turn wrote it after the run started: what the client's talk
+  settled meanwhile stands, and a review it asked for is made by the next try. By the step `unit_plan` it is refused
+  there while the client has a sitting open, as the plan it belongs to is: moved on alone, the plan would be due no more.
 - **set finding** answers one finding of an open plan check, keyed by its id; a key that names none is refused. The
   last answer, with none accepted, ends the `unchecked` mark of the unit plan in force past that check.
 - **set plan_check** has one form, `status=retry` (X11): it writes `retry` for the check `check_run.retry_target`
@@ -385,6 +388,13 @@ def _current_epoch(reads: CommitReads) -> Optional[str]:
 # ----------------------------------------------------------------------------- set and add
 
 
+def _bound_meanwhile(ctx: WriteContext, current: ValueRecord) -> bool:
+    """Whether another turn bound the programme after this plan run started (§5.4.8): the client's talk is the newer word."""
+    own = ctx.run.turn.id if ctx.run.turn is not None else ""
+    turn = current.envelope.turn
+    return ctx.run.planning and turn is not None and turn.id != own and current.envelope.at > ctx.run.now
+
+
 def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     name = str(args.get("attribute") or "").strip()
@@ -470,7 +480,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         docs += (DocName(UNIT_PLAN_ATTR),) + tuple(d for d in _check_docs(ctx)[1:] if d != doc_name)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
-    names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES, pointer=letting)
+    aside = ctx.run.planning and name == BOUND_FOR and ctx.step == UNIT_PLAN      # goes with the plan `_prepare_plan` refuses
+    names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES or aside, pointer=letting)
     exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites, ends)
     loose = (Op.ADD.value, name, normalised(values)) if adding else None     # §5.3.1: turn, attribute, value
 
@@ -481,6 +492,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             return _refused(texts.entry_unknown(name, key or ""))
         if ends and current is not None and current.status != EntryStatus.OPEN.value:
             return _refused(texts.entry_closed(name, key or "", current.status or ""))
+        if name == BOUND_FOR and current is not None and _bound_meanwhile(ctx, current):
+            return _refused(texts.BOUND_MEANWHILE)
+        if aside and any(not s.by_code_alone for s in reads.open_sittings):
+            return _refused(PLAN_SITTING_OPEN)
         triggers = {t: reads.doc(DocName(REPLAN_TRIGGER)).value(t) for t in taken}
         for trigger, held in triggers.items():
             if held is None:
