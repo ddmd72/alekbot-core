@@ -152,6 +152,18 @@ async def test_no_spelling_of_a_page_leads_out_of_the_pages(path):
         assert result.failed and "toy secret" not in result.text
 
 
+async def test_a_path_that_names_no_pages_costs_no_read_of_the_programme(monkeypatch):
+    service, pages = _service()
+    checked = []
+    monkeypatch.setattr(pages, "_check", lambda user_id, slug: checked.append(slug))
+    assert not (await _run(service, "create", path="projects/toy-room/a.md", content="toy note")).failed
+    await _run(service, "view", path="projects/toy-room/")
+    await _run(service, "grep", path="projects/toy-room/", pattern="toy")
+    assert checked == []
+    await _run(service, "view", path="projects/toy-room/client/now.md")
+    assert set(checked) == {ROOM}
+
+
 async def test_the_ordinary_chat_reads_a_projects_own_folder_as_it_is():
     service, pages = _service()
     service._store.seed(USER, "projects/toy-room/client/offer.md", "toy offer")
