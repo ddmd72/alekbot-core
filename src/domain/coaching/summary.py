@@ -7,8 +7,8 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
   wait, and one line naming the state, its span and the write that ends it stands for theirs), the header, the re-run
   note on a turn's later attempt, the position (phase, bound for, unit, attempt), the failed line while the plan check
   in force failed or its run was lost (P15, from the projection alone; the agenda takes it over in P19), the next line
-  whole while a unit is in progress, or, with none left, that the unit's end comes next and by which text, the open
-  sittings, the progress section of each step at work, the open re-plan triggers (id and text; P19's agenda takes them
+  whole while a unit is in progress, with where the text of a sitting is until one opens, or, with none left, that the
+  unit's end comes next and by which text, the open sittings, the progress section of each step at work, the open re-plan triggers (id and text; P19's agenda takes them
   over), the with-client lines (open wishes, direction, engagement), what is coming up (dated entries from today on),
   today, the ids in force, the policies in force (every switch a text reads, `reader: text`) and the count of records
   this version cannot show;
@@ -167,6 +167,12 @@ def _unit_end(inp: SummaryInput, uncut: bool) -> str:
     step's text, as it carries no anchor line."""
     skill = "" if uncut else _own_text(inp, UNIT_END)
     return texts.unit_end_next(UNIT_END, skill, skill in inp.skill_names)
+
+
+def _sitting_text(inp: SummaryInput) -> List[str]:
+    """Where the text of a sitting is, from the box that makes them: an open sitting's own line says it otherwise."""
+    skill = next((box.texts[0] for box in inp.descriptor.boxes if box.makes_sittings and box.texts), "")
+    return [texts.sitting_text_line(skill, skill in inp.skill_names)] if skill and not inp.open_sittings else []
 
 
 def _open_triggers(inp: SummaryInput, uncut: bool) -> List[str]:
@@ -417,6 +423,8 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
             # The next line is shown whole (the coach runs all of it), quoted on one line, never capped.
             words = " · ".join(f"{k}: {_whole(v, uncut)}" for k, v in line_fields.items() if v is not None)
             head.append(f"{texts.NEXT_LINE} {line_id} · {words}" if words else f"{texts.NEXT_LINE} {line_id}")
+            if span is None and not uncut:      # in a pause none opens; a page knows nothing of the conversation
+                head += _sitting_text(inp)
     blocks.append(_Block(tuple(head)))
     blocks.append(_Block(tuple(
         f"{texts.OPEN_SITTING} {sitting.envelope.id} · box {sitting.box} · line {_line_words(sitting.line)} · "

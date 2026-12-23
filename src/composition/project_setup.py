@@ -154,9 +154,10 @@ def build_project_awaiting_answers(projects: Projects, notes: Any) -> Optional[P
 
 
 def project_skill_source(packages: ProjectPackages) -> SkillSource:
-    """The project block's procedure for a project: its type's skill text, the common text and its modules' agent texts
-    (the text is its own version, so an attach rebuilds the block). None when there is no text, or when the record names a type or
-    module no package holds (logged at ERROR: the block then carries no procedure)."""
+    """The project block's procedure for a project: its type's skill text (a registered coaching type's with what its
+    steps share), the common text and its modules' agent texts (the text is its own version, so an attach rebuilds the
+    block). None when there is no text, or when the record names a type or module no package holds (logged at ERROR: the
+    block then carries no procedure)."""
     def source(project: Project) -> Optional[Tuple[str, str]]:
         try:
             text = packages.skill_text(project.template, [m.name for m in project.modules])

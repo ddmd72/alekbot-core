@@ -68,7 +68,8 @@ except for their import paths, but for the first group (P16a):
   - `packs/es/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
-    content a plan is checked against, built from the course's own copy: `part_reads` names the copy's parts it needs.
+    content a plan is checked against, built from the course's own copy, the order inside each half-level in question
+    last, with its reasons: `part_reads` names the copy's parts it needs.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - Code signals: `learning_signal.py`, `learning_signal_finders.py`, `learning_signal_texts.py`. The silence ladder
@@ -83,6 +84,8 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
+- **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
+  tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
 - **A line is taught when** the tutor says it was run to its end and each of its items has an answer, right or wrong, in
   this lesson or an earlier partial one of the same line. Sending the lesson's phrase sheet is that word too, and
   nothing more: with an item unanswered the line stays the next one, and the answer names the item. A line that names no
@@ -129,7 +132,9 @@ the project has a programme; before that a call, its file and its review are wha
 - **Whose words they are.** The review's run gets `RUN_FILE_KEY` with the learner's lines alone (`learner_lines`), so the
   kernel's quote check cannot find what the voice partner said, and `span` counts within those lines. A partner's reply
   that begins with `>` is written with a backslash before it in every call file, so it never reads as the learner's.
-  The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request.
+  The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request,
+  and that the form asked for, repeated after the partner said it, is no recall: no right verdict, no sample, an attempt
+  with help.
 - **What the review writes** is `call_desk.py`'s table: evidence always; a lesson (origin `learning:sent_call`) only for a
   call that was given a line's task, and only when the review says how the line ran. It never closes a lesson that is
   open in the chat, and never lowers one that is closed. A call that was never sent starts no review, so nothing can
@@ -187,18 +192,50 @@ build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
-skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`. The eight step texts `coach-*` that
-`steps.py` names are P17's; until they exist the descriptor cannot register, and `test_learning_descriptor.py` lists
-exactly what is owed.
+skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`.
+The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learning`: `coach-intake` (`start`, `intake`,
+`goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
+load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
+(`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good
+result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
+`coach-lesson`, is the lesson box's text (`boxes.py`). It fixes the end of an evening (an answer of the learner's own on
+each thing the line names) and leaves the way there to the coach, who reads each answer and picks the next move; the
+road for new things is the usual one, less what the answers make needless. It asks for what only the learner can tell,
+since a sentence handed over to be put into the language shows the form alone; so a line of the unit's plan says who
+needs what from whom, and never the sentences. What the coach does with the learner stands before what is written down.
+The unit's plan gives each line a shape and says which items are thought known; both are proposals and stand in fields
+of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an open
+lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the intake,
+for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are never told,
+where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the nine: it is the
+kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered coaching type's procedure carries (RFC
+§5.5.6). **The nine are marked `programme: true`**: until Learning is registered no list of skills holds them, since
+they name a tool no run has yet. **Can-dos of listening are left for later**: the call page prints every word Lelik
+says, so nothing yet shows that a learner understood by ear. The map, the unit plan, the intake and the checks each say
+it in one sentence, to be changed when a call can hide its text; until then listening stays `not_shown`, its can-dos
+stay open, and no level is certified whole. Four rules the texts share:
+
+- **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
+  plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
+  the answers it would leave that step at work.
+- **`bound_for` stays `plan_check` while a level's first map is checked**, so that the summary shows the findings when
+  they arrive; the first unit is planned and run meanwhile.
+- **A name in code font is a name of the code.** `test_learning_step_texts.py` looks each up in the registry and holds
+  each text to a size, because a loaded text stays in the conversation until the next fold. The same file's table
+  `NUMBERS` ties a number that stands in a text and in code; a PR that gives code such a number adds its row.
+- **`help` has three meanings**, explained once in `coach-block-check`: `alone`, `with_help`, and `not_done` for tried
+  and not managed.
 
 **Tests:** the moved modules' own tests are in `tests/unit/coaching_types/learning/` (the services' four files and
 `test_learner_tool.py` among them); the host tests that import a Learning module stay next to the host code they test
 (the Smart-level spoken-turn test is `tests/unit/agents/core/test_smart_learning_spoken_turn.py`). The words ledger's
 cases are `tests/unit/coaching_types/learning/test_words_ledger_service.py`; Smart's hook call sites are tested with a
 toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger rules' test is
-`tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations and the
-owed texts), `test_learning_steps.py` (the milestones, the exit writes and the checker's input over records) and
-`test_learning_records.py` (a course's first records through the write service and the store). The pages are opened
+`tests/unit/domain/test_ledger_rules.py`. The descriptor's are `test_learning_descriptor.py` (the declarations, and that
+a missing step text refuses the start), `test_learning_steps.py` (the milestones, the exit writes and the checker's
+input over records), `test_learning_records.py` (a course's first records through the write service and the store) and
+`test_learning_step_texts.py` (the step texts and the lesson's: scope, size, names, and the numbers that also stand in
+code). The kernel's common text is held by `tests/unit/coaching/test_coaching_common_text.py`. The pages are opened
 through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the
 store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 

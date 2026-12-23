@@ -1,6 +1,6 @@
 """Learning's vocabulary through the kernel's write service and store (COACHING_PLATFORM_RFC §5.3.1, §5.6.1): a course's
 first records, written as the tutor's tool calls are, read back as stored. The descriptor is the shipped one with the
-owed step texts taken as written; `COACHING_TYPES` stays empty, so none of this runs live. Every value is invented."""
+texts its steps name taken as served; `COACHING_TYPES` stays empty, so none of this runs live. Every value is invented."""
 from dataclasses import replace
 from datetime import timedelta
 

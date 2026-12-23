@@ -12,6 +12,7 @@ Public interface:
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
     CALL_*, call_*                                          what the lesson of a sent call is answered with
 """
+import json
 from typing import Dict, Final, Mapping, Optional, Sequence
 
 LESSON_DESCRIPTION: Final[str] = (
@@ -42,8 +43,9 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "lesson, with any action: what the learner did in this turn, one item per answer, written as the coaching "
         "tool's observe writes it, so an answer sent here is not sent there again. It goes in the call that opens or "
         "closes the lesson as well, so an evening needs no call of its own for it. Each item is written on its own, "
-        "whatever becomes of the rest of the call. Record a wrong answer as you record a right one: the line's end "
-        "rests on what was tried."
+        "whatever becomes of the rest of the call. The line's end rests on what was tried, so record a wrong answer as "
+        "you record a right one; only a miss on something never taught is not recorded, since it says nothing yet of "
+        "what was learnt."
     ),
     "evidence.kind": "The evidence kind, by its stored name.",
     "evidence.fields": (
@@ -246,13 +248,18 @@ def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missi
     return f"{head}{why} {pointer}"
 
 
-def pointer_moved(line: Optional[str]) -> str:
-    return (f"The next line is {line}." if line else
+def _about(what: str) -> str:
+    """The next line's `what`, whole: the close tells the learner what the next lesson is about."""
+    return f" Its `what`: {json.dumps(' '.join(what.split()), ensure_ascii=False)}." if what.strip() else ""
+
+
+def pointer_moved(line: Optional[str], what: str = "") -> str:
+    return (f"The next line is {line}.{_about(what)}" if line else
             "It was the last line of the unit's plan: the unit's end comes next, written by step `unit_end`.")
 
 
-def pointer_stays(line: Optional[str]) -> str:
-    return f"The next line is still {line}." if line else "The next line did not change."
+def pointer_stays(line: Optional[str], what: str = "") -> str:
+    return f"The next line is still {line}.{_about(what)}" if line else "The next line did not change."
 
 
 def line_by_hand(line: str) -> str:

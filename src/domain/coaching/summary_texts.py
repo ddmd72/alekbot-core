@@ -86,6 +86,14 @@ NEXT_LINE: Final[str] = "next line of the unit plan in force:"
 NO_NEXT_LINE: Final[str] = "next line: none left in the unit plan in force."
 
 
+def sitting_text_line(skill: str, shown: bool) -> str:
+    """The line after `NEXT_LINE` while no sitting is open: where the text of a sitting is, before one opens."""
+    if shown:
+        return f"The text to run it by, `{skill}`, is shown above."
+    return (f"The text to run it by, `{skill}`, is NOT in this conversation: call `use_skill {skill}` before you open "
+            "the sitting.")
+
+
 def unit_end_next(step: str, skill: str, shown: bool) -> str:
     """The line after `NO_NEXT_LINE`: the unit's end, and where that step's text is (`skill` empty: none of its own)."""
     if not skill:

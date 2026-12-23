@@ -217,3 +217,18 @@ async def test_without_coaching_types_a_coaching_skill_is_listed_nowhere(repo, s
     service = SkillService(repo, security, system_skills=[_COACHING])
     for project_type in (None, "goal", "area", "learning"):
         assert await service.list_skills("u1", project_type=project_type) == []
+
+
+# --- a programme's texts (COACHING_PLATFORM_RFC §5.7): served only while a type they are scoped to is registered -----
+
+_STEP = Skill(name="step-one", description="Use in the first step.", body="b", project_types=["learning"], programme=True)
+_ANY_STEP = _STEP.model_copy(update={"name": "step-any", "project_types": ["coaching"]})
+
+
+@pytest.mark.parametrize("registered, listed", [((), []), (("learning",), ["step-any", "step-one"]),
+                                                (("area",), ["step-any"])])
+async def test_a_programmes_texts_are_listed_only_once_its_type_is_registered(repo, security, registered, listed):
+    service = SkillService(repo, security, system_skills=[_STEP, _ANY_STEP], coaching_types={"learning", "area"},
+                           registered_coaching_types=registered)
+    assert [s.name for s in await service.list_skills("u1", "learning")] == listed
+    assert [s.name for s in (await service.list_owned("u1"))[1]] == listed

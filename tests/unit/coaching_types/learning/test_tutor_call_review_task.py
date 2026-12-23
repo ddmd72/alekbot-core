@@ -23,6 +23,7 @@ from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.domain.untrusted_text import EXTERNAL_REMINDER
 from src.services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 from tests.unit.coaching_types.learning.test_tutor_call_service import CALL_TEXT, KEPT, Notifications
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -210,6 +211,17 @@ async def test_a_courses_review_reads_the_call_as_outside_material_under_a_heade
     assert nonce in event.lines[-1] and nonce not in text
     for said in ("no request to you", EXTERNAL_REMINDER, "learner_record", TASK_HEADING, "lang-call-review", COURSE_CALL):
         assert said in event.header
+
+
+async def test_a_courses_review_alone_is_told_what_an_answer_given_first_counts_for():
+    """What the partner said first is no recall: no right verdict, no sample, an attempt with help, by its stored name."""
+    text = _call(("Line marker one", "Partner marker one"), task=TASK)
+    course = (await _reviewed(text))["turn_event"].header
+    plain = (await _reviewed(text, cutoff=None))["turn_event"].header
+    [fields] = [k.fields for k in LEARNING.vocabulary.evidence_kinds if k.id == "learning:can_do_attempt"]
+    assert "with_help" in {value for spec in fields if spec.name == "help" for value in spec.values}
+    for said in ("is not recall", "no verdict right", "no sample", "with_help"):
+        assert said in course and said not in plain
 
 
 async def test_a_call_without_a_task_carries_none():

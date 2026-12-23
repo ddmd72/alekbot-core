@@ -61,7 +61,7 @@ def load_system_skill_bundle(root: Path) -> Tuple[List[Skill], Dict[str, Dict[st
         files, contents = _load_files(folder)
         try:
             skill = Skill(name=skill.name, description=skill.description, body=skill.body, files=files,
-                          project_types=skill.project_types)
+                          project_types=skill.project_types, programme=skill.programme)
         except ValueError as e:
             raise SkillValidationError(f"{skill_file}: {e}") from e
         bundle_contents[skill.name] = contents

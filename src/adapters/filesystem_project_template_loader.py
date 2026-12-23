@@ -7,6 +7,7 @@ Layout::
                        packs/ and coaching/ (data the type's own code reads: carried as plain text, never parsed here)
     modules/<module>/  module.yaml (required), AGENT.md, FOLD.md, skeleton/
     common/            SKILL.md: the procedure every type carries after its own SKILL.md
+    coaching/          SKILL.md: what every step of a coaching type shares, carried between the two by a registered one
 
 A package that cannot be used fails startup, naming the file and the reason (`TemplateError`): a YAML file that does
 not parse (a key written twice included) or does not describe a pack or module, a folder whose name differs from the
@@ -64,7 +65,7 @@ FOLD_FILE = "FOLD.md"
 AGENT_FILE = "AGENT.md"
 SKELETON_FOLDER = "skeleton"
 PACKS_FOLDER = "packs"
-COACHING_FOLDER = "coaching"
+COACHING_FOLDER = "coaching"           # a type's own data, and at the root the coaching types' common text
 _KIND_PARAM = "kind"
 
 
@@ -116,10 +117,12 @@ def load_project_packages(root: Path) -> ProjectPackages:
         modules[spec.name] = ModulePackage(spec=spec, agent_text=_text(folder / AGENT_FILE),
                                            fold_text=_text(folder / FOLD_FILE), skeleton=_skeleton(folder / SKELETON_FOLDER))
         module_files[spec.name] = module_file
-    common = root / COMMON_FOLDER
-    if common.is_dir():
-        _only_known(common, (SKILL_FILE,))
-    packages = ProjectPackages(types=types, modules=modules, common_text=_text(common / SKILL_FILE))
+    common, coaching = root / COMMON_FOLDER, root / COACHING_FOLDER
+    for shared in (common, coaching):
+        if shared.is_dir():
+            _only_known(shared, (SKILL_FILE,))
+    packages = ProjectPackages(types=types, modules=modules, common_text=_text(common / SKILL_FILE),
+                               coaching_text=_text(coaching / SKILL_FILE))
     try:
         packages.type_tool_roles()
     except TemplateError as e:

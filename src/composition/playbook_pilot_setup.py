@@ -184,8 +184,9 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
 def playbook_skill_source(bundle: Optional[PlaybookPilotBundle], packages: ProjectPackages) -> SkillSource:
     """The project block's procedure under the pilot: none for a project-manager type (the playbook and the standing
     rules replace its template texts), but a type in `OWN_CARDS_ONLY` (Learning) is no such type, its own cards do not
-    replace its main instruction, so it keeps its type text alone (not the common text, not the modules' texts). Pilot
-    off: the packages' text as before. A TemplateError is logged at ERROR and gives None, as `project_skill_source`."""
+    replace its main instruction, so it keeps its type text alone (not the common text, not the modules' texts; once the
+    type is a registered coaching type, with what its steps share). Pilot off: the packages' text as before. A
+    TemplateError is logged at ERROR and gives None, as `project_skill_source`."""
     if bundle is None:
         return project_skill_source(packages)
 

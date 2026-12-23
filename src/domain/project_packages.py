@@ -9,8 +9,10 @@ its `FOLD.md` (what this kind of work must keep through a fold) and its `skeleto
 `FOLD.md` (rule lines for the fold) and its `skeleton/`. A text file the package does not ship is carried as empty
 text; nothing here supplies a text of its own. The common part is `src/skills/projects/common/SKILL.md`: how to work in
 any project room whatever its type (the gates code keeps, the project's files, modules, looking things up, other people,
-the owner's rules), written once instead of in every type's `SKILL.md`. A module's registry file in its skeleton starts with one `#` heading
-line naming the record's fields in order (the registry code reads a `#` line as no record), so the agent learns them
+the owner's rules), written once instead of in every type's `SKILL.md`. Between the two stands the coaching part,
+`src/skills/projects/coaching/SKILL.md` (`coaching_text`): what every step of every coaching type shares. Only a
+registered coaching type carries it; every other type's text is what it is without the file. A module's registry file in
+its skeleton starts with one `#` heading line naming the record's fields in order (the registry code reads a `#` line as no record), so the agent learns them
 from the file. A skeleton path or text may hold a module's placeholders (`{kind}.md`; `{prefix}` and `{fields}` in
 the catalogue's heading line), filled from the attach parameters by whoever copies it (`{fields}` joined with ` · `,
 dropped with its separator when no own field is given). A type package may also ship data its own code reads, carried
@@ -26,8 +28,8 @@ tool writes, a type's tool named like a general one, or one role two tools claim
 
 The loader (`src/adapters/filesystem_project_template_loader.py`) builds a `ProjectPackages`; `compose` is how a
 project's template is built from it (by the project's type and its attached modules with their parameters), and
-`skill_text` the procedure the project block carries (the type's `SKILL.md`, then the common `SKILL.md`, then each
-module's `AGENT.md`, §5.7 "Composition").
+`skill_text` the procedure the project block carries (the type's `SKILL.md`, then a registered coaching type's coaching
+part, then the common `SKILL.md`, then each module's `AGENT.md`, §5.7 "Composition").
 
 A coaching type (its pack's `coaching: true`, COACHING_PLATFORM_RFC §5.7) runs only once its programme is registered:
 `registered_coaching_types` is the set composition puts here (empty until the first type registers), and
@@ -100,6 +102,10 @@ def parse_tool_roles(raw: Any) -> Mapping[str, FrozenSet[RegistryRole]]:
     return out
 
 
+def _joined(texts: Sequence[str]) -> str:
+    return "\n\n".join(text for text in texts if text.strip())
+
+
 @dataclass(frozen=True)
 class ModulePackage:
     """One module as shipped: its spec, its agent and fold rule texts, and its skeleton (relative path -> text)."""
@@ -119,6 +125,7 @@ class ProjectPackages:
     modules: Mapping[str, ModulePackage]
     common_text: str = ""
     registered_coaching_types: FrozenSet[ProjectType] = frozenset()   # module docstring; composition sets it
+    coaching_text: str = ""                                           # module docstring; a registered coaching type's
 
     def type_tool_roles(self) -> Mapping[RegistryRole, str]:
         """Each registry role a type's own record tool writes, with that tool, over every loaded type (module
@@ -235,21 +242,30 @@ class ProjectPackages:
         """The type's own skill text alone, without the common text or any module's agent text, and without the leading
         YAML frontmatter block of its SKILL.md (a model reads a text that opens with one as a catalogue skill, not as
         its instruction); the blank lines after the block are trimmed. A text with no frontmatter is returned
-        unchanged. TemplateError when the type is unknown."""
-        text = self.type_package(project_type).skill_text
-        match = _FRONTMATTER_RE.match(text.lstrip("\ufeff"))
-        return match.group(2).lstrip("\r\n") if match else text
+        unchanged. A registered coaching type's text is followed by the coaching part: its steps are written on top of
+        it. TemplateError when the type is unknown."""
+        package = self.type_package(project_type)
+        match = _FRONTMATTER_RE.match(package.skill_text.lstrip("\ufeff"))
+        text = match.group(2).lstrip("\r\n") if match else package.skill_text
+        coaching = self._coaching_part(package)
+        return _joined([text, coaching]) if coaching else text
+
+    def _coaching_part(self, package: TypePackage) -> str:
+        """What every coaching step shares, for a registered coaching type; "" for every other type."""
+        pack = package.pack
+        return self.coaching_text if pack.coaching and pack.project_type in self.registered_coaching_types else ""
 
     def skill_text(self, project_type: Union[ProjectType, str], module_names: Sequence[str] = ()) -> str:
-        """The project block's procedure: the type's skill text (it opens the room, so it comes first), then the
-        common text, then the agent text of each distinct module in the order it was first attached (a catalogue
-        attached twice has one text: it covers one catalogue or several); empty texts are skipped, the rest joined by a
-        blank line. A function of the loaded texts alone, so the block is the same on every rebuild. TemplateError when
+        """The project block's procedure: the type's skill text (it opens the room, so it comes first), then a
+        registered coaching type's coaching part, then the common text, then the agent text of each distinct module in
+        the order it was first attached (a catalogue attached twice has one text: it covers one catalogue or several);
+        empty texts are skipped, the rest joined by a blank line. A function of the loaded texts alone, so the block is the same on every rebuild. TemplateError when
         the type or a module is unknown."""
-        texts = [self.type_package(project_type).skill_text, self.common_text]
+        package = self.type_package(project_type)
+        texts = [package.skill_text, self._coaching_part(package), self.common_text]
         seen: List[str] = []
         for name in module_names:
             if name not in seen:
                 seen.append(name)
                 texts.append(self.module_package(name).agent_text)
-        return "\n\n".join(text for text in texts if text.strip())
+        return _joined(texts)

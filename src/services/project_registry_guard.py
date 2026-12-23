@@ -36,6 +36,11 @@ class ProjectRegistryGuard:
         filter's coaching class (composition, `SkillService`)."""
         return self._packages.coaching_types()
 
+    @property
+    def registered_coaching_types(self) -> FrozenSet[str]:
+        """Those of them whose programme is registered in this build, whose steps' skills are served."""
+        return frozenset(t.value for t in self._packages.registered_coaching_types)
+
     async def mode_of(self, user_id: str, slug: str) -> Optional[str]:
         """The project's current mode (the last entry of its mode history), None when it has none or no such project."""
         project = await self._store.get_project(user_id, slug)

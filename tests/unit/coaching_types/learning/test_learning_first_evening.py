@@ -14,24 +14,22 @@ from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching.step_at_work import progress
 from src.domain.coaching.store_schema import StoreSchema
-from src.domain.coaching.validation import TypeAssets
 from src.services.coaching.after_write import AfterWriteDispatch
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
 from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
-from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING, OWED, SERVED
+from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING, SERVED
 
 TYPED = "Texto de prueba, escrito."
 SAID = "Línea uno de prueba.\nLínea dos de prueba."
-EVERYTHING = SERVED.skills | set(OWED)
 SKILLS = ("listening", "reading", "speaking", "writing")
 
 
 class Course:
     def __init__(self, db) -> None:
         self.db = db
-        self.registry = CoachingRegistry.build([TypeRegistration(LEARNING, assets=TypeAssets(EVERYTHING, EVERYTHING))])
+        self.registry = CoachingRegistry.build([TypeRegistration(LEARNING, assets=SERVED)])
         self.store = FirestoreCoachingStore(db, PROJECTS, CLIENT_DAYS, StoreSchema.of([LEARNING]))
         self.writes = CoachingWriteService(self.store, self.registry, AfterWriteDispatch({}).dispatch, clock=Clock())
         self.turns = 0

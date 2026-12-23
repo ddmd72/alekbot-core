@@ -22,6 +22,7 @@ from src.domain.coaching_types.learning.vocabulary import SKILLS
 from tests.support.coaching_store_kit import env
 from tests.support.invented_pack import FILES, pack_files, under
 
+PACK_PARTS_HELD = ("order-a1", "order-a1plus", "order-a2", "order-b1", "sounds")
 PACK, = parse_packs(under(FILES), load_yaml_text)
 SPEC = pack_spec([PACK])
 OLD = {"es/pack.yaml": "language: Testish\nnames: [testish]\nstages:\n  - topic: Toy stage\n    blocks: [toy block]\n",
@@ -217,6 +218,23 @@ def test_a_plans_check_reads_the_parts_of_its_half_levels_and_the_content_is_the
     text = SPEC.part_for("A2", levels, copy)
     assert "- G01 · A1 · toy item as it was copied · corrected from A1" in text.splitlines()
     assert text == content(SPEC, "A2", levels).replace("toy item one", "toy item as it was copied")
+
+
+def test_the_checker_reads_the_order_of_the_half_levels_in_question_each_step_with_its_reason():
+    order = "## 9. Order inside the half-level\n1. Toy step, {} → CD001. Reason: a toy reason\n2. Toy step two, {}\n"
+    files = pack_files({f"levels/{half}.md": FILES[f"levels/{half}.md"] + order.format(item, item)
+                        for half, item in (("a1", "G01"), ("a1plus", "G02"), ("b1", "F01"))})
+    spec = pack_spec(parse_packs(under(files), load_yaml_text))
+    levels = facts(**{skill: "A1" for skill in SKILLS})
+    assert {p for p in spec.part_reads("A1", levels, PACK_PARTS_HELD) if p.startswith("order")} == {
+        "order-a1", "order-a1plus"}
+    lines = content(spec, "A1", levels).splitlines()
+    at = lines.index("the order the course teaches in; a plan may depart from it with a reason:")
+    assert lines[at + 1:] == ["- ST101 · A1 · Toy step, G01 → CD001. · why: a toy reason",
+                              "- ST102 · A1 · Toy step two, G01",
+                              "- ST201 · A1+ · Toy step, G02 → CD001. · why: a toy reason",
+                              "- ST202 · A1+ · Toy step two, G02"]
+    assert "ST301" not in "".join(lines) and "ST501" not in "".join(lines)
 
 
 def test_a_course_with_no_pack_brings_no_content():
