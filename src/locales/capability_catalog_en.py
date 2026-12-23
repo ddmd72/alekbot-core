@@ -234,7 +234,7 @@ _CALLS = Feature(
         "note about the call lands in chat and joins memory.",
     ),
     where=("Home", "Settings → Voice → Call modes", "Settings → Connections → \"Telegram, Slack, phone\""),
-    guide=("chats/calls",),
+    guide=("chats/calls", "iphone/calls"),
 )
 
 _GEO = Feature(
@@ -256,7 +256,7 @@ _GEO = Feature(
     ),
     where=("Settings → Voice",),
     commands=("$geo",),
-    guide=("chats/geo",),
+    guide=("chats/geo", "iphone/calls"),
 )
 
 _CHATS = Feature(
@@ -392,6 +392,7 @@ _VOICE_NOTES = Feature(
     ),
     where=("Inbox",),
     commands=("$inbox", "$inbox status"),
+    guide=("iphone/notes", "iphone/siri", "iphone/action-button"),
 )
 
 _CABINET = Feature(

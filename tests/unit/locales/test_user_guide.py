@@ -55,8 +55,8 @@ def _shape(guide: UserGuide) -> list[Any]:
 
 
 def test_section_ids_are_the_fixed_anchors_in_order():
-    assert SECTION_IDS == ("why", "connect", "memory", "chats", "projects", "skills", "workspace", "cases", "workers",
-                           "search", "improve", "commands")
+    assert SECTION_IDS == ("why", "connect", "memory", "chats", "iphone", "projects", "skills", "workspace", "cases",
+                           "workers", "search", "improve", "commands")
 
 
 @pytest.mark.parametrize("lang", _LANGUAGES)
@@ -139,6 +139,7 @@ def test_english_splits_projects_into_four_fixed_parts_and_the_main_rule_as_its_
     split = {
         "memory": ("questions", "from-assistants", "your-data"),
         "chats": ("voice", "language", "geo", "calls"),
+        "iphone": ("install", "calls", "notes", "action-button", "siri", "problems"),
         "workspace": ("reminders", "make"),
         "search": ("mail", "attachments", "drive", "file-notes"),
     }

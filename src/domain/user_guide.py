@@ -20,7 +20,8 @@ PROJECTS_SECTION_ID = "projects"
 
 # The fixed ASCII anchors of the guide's sections, identical in every language and in this order.
 SECTION_IDS: tuple[str, ...] = (
-    "why", "connect", "memory", "chats", PROJECTS_SECTION_ID, "skills", "workspace", "cases", "workers", "search", "improve", "commands",
+    "why", "connect", "memory", "chats", "iphone", PROJECTS_SECTION_ID, "skills", "workspace", "cases", "workers", "search",
+    "improve", "commands",
 )
 
 
