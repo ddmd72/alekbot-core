@@ -837,3 +837,24 @@ class TestRunStartReachesThePilot:
     async def test_the_no_op_hook_hands_no_card_and_no_gap(self):
         kwargs, trace = await self._begin_kwargs()
         assert tuple(kwargs["signals"]) == () and kwargs["return_gap_days"] is None and trace.signals == []
+
+    async def test_where_a_course_stands_is_the_rankers_too_and_no_other_projects_summary_is(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+        def hooks(programme):
+            async def run_start(project, run):
+                return RunStart(summary=("Unit 2, lesson 3.", "Said by voice."), programme=programme)
+            return lambda signal: ProjectRunHooks(run_start=run_start)
+        kwargs, trace = await self._begin_kwargs(hooks(object()))
+        assert kwargs["learning_state"] == trace.learning_state == ("Unit 2, lesson 3.", "Said by voice.")
+        kwargs, trace = await self._begin_kwargs(hooks(None))
+        assert tuple(kwargs["learning_state"]) == trace.learning_state == ()
+
+    async def test_the_ranker_is_not_told_what_the_requests_own_block_is_behind_on(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+        async def run_start(project, run):
+            return RunStart(summary=("Unit 2, lesson 3.",), programme=object(),
+                            summary_for=lambda holds: ("Unit 2, lesson 3.\nThe plan above is an older version.",))
+        kwargs, trace = await self._begin_kwargs(lambda signal: ProjectRunHooks(run_start=run_start))
+        assert kwargs["learning_state"] == trace.learning_state == ("Unit 2, lesson 3.",)

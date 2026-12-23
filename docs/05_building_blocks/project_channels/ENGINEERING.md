@@ -1203,7 +1203,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
   events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:` (what the bot reads), optionally followed by `Rank:` (a moment card only: the longer
   condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
-  sees it); `index.md` is
+  sees it) and by `List:` (Learning's own cards, § 16: `learner`, `answer` or `tutor`, `Moment.card_list`; dropped the
+  same way, and any other word refuses the tree); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
   Content: 64 moments for goal and area projects (the owner's research-backed set, rewritten and approved 2026-12); a `When:` line is the
   condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
@@ -1226,6 +1227,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
     only when the 2nd was kept and it is at most 0.05 below it (it really props up the 2nd), never more than 3
     (`chain_selection.py`: `Cutoff.top_min`, `Cutoff.gaps`, `Cutoff.max_moments`, applied by `cut_moments`; a moment on
     several contours is one file and all its passing chains are kept). An in-run call is cut the same way on its own.
+    Cards that name a list are cut otherwise, list by list (`ListCutoff`, § 16, "Learning's hints"); a ranking without
+    such a card never meets that rule.
     The candidates of a piece are cut by the project's contour and the piece's input (`src/domain/moment_cut.py`).
   - **A tool result inside the run** (`PlaybookPilot.result_guidance`, the delegation engine's hook). A result with new
     text is a decision input when its intent's `result_nature` maps to an input (`ResultNature` in
@@ -1259,7 +1262,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   owner's message that opened this turn, the inbox items this turn shows, the reminder that started this run, the
   button the owner pressed, the owner's command, the emails brought for review, joined with "and"), or with no piece
   the worker's result or the event that started this run (`run_start_what`); a block of event cards only has no order
-  line. No card, no block. `PLACED_ENTRIES_HEADER`, the pointer lines and the note and push lines stay for the
+  line. A block with one of Learning's listed cards has `TUTOR_HINTS_ORDER` in the order line's place (§ 16). No card, no
+  block. `PLACED_ENTRIES_HEADER`, the pointer lines and the note and push lines stay for the
   selector mode only. What they carried that still matters lives elsewhere: "this run only, not kept, placed again
   when it recurs" is in the standing rules' `playbook` text; which entry a text belongs to is the card's `###` path;
   "read it against the turn" is the standing rules' "a hint is read
@@ -1609,8 +1613,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   are deleted (the level the `course` read printed, `WorkspaceService` `stage_level` and
   `ProjectRegistryGuard.stage_level`, went in P5b2). The field joined `Project._drop_retired_fields`, so a record that holds the map still validates; the map
   stays on the stored record, read by nothing, and no field update or append rewrites it. The pilot's
-  `begin(learning_state=)`, `PlaybookTrace.learning_state` and the rankers' `LEARNING STATE` section are kept with no
-  producer, for the kernel's hook. The type's `SKILL.md` ("The turn's learning state", "Sessions") and `lang-lesson`
+  `begin(learning_state=)`, `PlaybookTrace.learning_state` and the rankers' `LEARNING STATE` section carry hook 1's
+  summary now ("Learning's hints", below). The type's `SKILL.md` ("The turn's learning state", "Sessions") and `lang-lesson`
   (op `close` of kind `session`) still describe what was deleted; they ship by code deploy and no Learning run reads
   them in the gap.
 - **The tutor binding.** The voice tutor (Lelik, `VoiceMode.TUTOR`) is bound to one Learning project at a time: the
@@ -1730,17 +1734,40 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   the field); the Learning method skills use it (`lang-word-review`, `lang-word-leech`, `lang-call-review`,
   `lang-lesson`, `lang-comeback`, `lang-local-contacts`, `lang-writing-feedback`; the start assessment
   `lang-placement` was deleted with the journal it wrote to, COACHING_PLATFORM_RFC §6.3 P5b2). The type's `SKILL.md`
-  and `FOLD.md`, these skills and the Learning cards still name the journal, the profile, the targets and the course
+  and `FOLD.md`, these skills and the leech card still name the journal, the profile, the targets and the course
   map; they ship by code deploy, no Learning run reads them in the gap, and they are rewritten with the kernel
   (§5.6.3). Every `lang-*` name a Learning card
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
-- **Cards raised by the learner's words.** Ranked owner-message cards of the type (`_by_owner-message_for_learning`):
-  `lesson-overload`, `language-switched`, `contact-avoided`, `method-change-asked`, `topic-asked` (the learner asks
-  for an area of life: its blocks go to `topics.md`, the map is shown, the first block's lesson starts). A change of
-  how the learner is corrected was recorded in the profile's `how_to_talk` and a journal row, both deleted (P5b2), so
-  the card's text names files the project no longer keeps until the kernel's rewrite; the type keeps no separate
-  history of method changes.
+- **Learning's hints.** What experienced tutors know about a moment of a course, as ranked cards on the learner's
+  message (`_by_owner-message_for_learning`, 162 of them). Dark until a Learning project can be created (§ 17). They use
+  the channel of § 13 as it is: one ranking call, full text, for that run only. What is their own:
+  - **Three lists.** A card's `List:` line says what it is about: `learner` (their life, mood, wishes), `answer` (what
+    they have just written in the language) or `tutor` (what the tutor itself did or is about to do). The lists are a rule of
+    selection, never of the request: the ranker sees one table and no list.
+  - **One card of each at most.** `_LIST_CUTOFF` (`playbook_pilot_setup.py`) keeps the best card of each list at a mass
+    of 0.70 or more, on that card's own judgement: the three answer different questions, so the gaps of the ordinary rank
+    cut mean nothing between them. `_FALLBACK_LIST_CUTOFF` keeps the best of each list at point 2.0 or more. A card
+    without a list ranked beside them (a code signal's) is cut by the ordinary rule and then competes for the same three
+    places (`ListCutoff.max_moments`). `ChainRankingService` refuses at startup a tree with listed cards when it was given
+    no list cutoff.
+  - **Their introduction.** The standing rules present a behaviour hint as this project's guidance for the moment. A
+    tutors' hint is something to weigh against the talk, so the run-start block that holds one says that in one
+    sentence (`moment_pointer.TUTOR_HINTS_ORDER`) where other blocks have the order line; `PlaybookTrace.card_lists` tells
+    the two apart. The cards are ranked on the learner's message alone, so the in-run block has no such line.
+  - **The ranker knows where the course stands.** Smart hands `begin(learning_state=)` hook 1's summary when the run has
+    a programme (`RunStart.programme`): `RunStart.summary` itself, without the last lines on a project block that is
+    behind the records (`summary_beside`, § 17), since the ranker never sees that block. So every ranker call of the run
+    carries it as `LEARNING STATE` with one ROLE sentence. A run without a programme has no such section, a project of a
+    coaching type whose record could not be read included.
+  - **One road.** A card comes by this ranking and this placement alone. No hook, summary section or type writes a card,
+    or a text that does a card's work; what is Learning's own is the cut (COACHING_PLATFORM_RFC §5.3.7).
+  - **The form of a card.** `When:`, `Rank:`, `List:`, a blank line, one paragraph. Neither the text nor the When line
+    names a file, a tool or a skill, or leans on one language; what a sentence holds is a possibility, never an order.
+  Other projects are not touched: no goal, area, work or case project can meet a listed card
+  (`test_no_other_type_of_project_can_meet_a_listed_card`), and what a goal's run sends, keeps and places is pinned byte
+  for byte (`tests/unit/composition/test_goal_hints_golden.py`). Why this shape:
+  `decisions/learning_hints_one_per_list.md`.
 - **The lesson card and Learning's own event texts are deleted** (COACHING_PLATFORM_RFC §6.3 P5b1, with the session
   they read): `PlaybookEvent.LESSON_OPEN`, its card `events/lesson-open_for_learning.md`, and the type's variants
   `events/project-opened_for_learning.md`, `events/after-fold_for_learning.md` and
@@ -1849,8 +1876,9 @@ sets any of them. Each flag is read on the path below.
   (origin `STATUS_ORIGIN`, `background:project_status`): it reads the project (none, or a failed read: logged, nothing
   written), writes the line in the live `state.md` and the snapshot only when it differs, and leaves a Passport with no
   status line yet (never folded) alone; a failure is logged, never raised. The kernel's status mirror is its caller.
-- **Not built here.** The coaching class in the moment filters waits for the PR that ships the first card written for
-  a coaching type (COACHING_PLATFORM_RFC §13.1, P4 row).
+- **Not built here.** The coaching class in the moment filters. Learning's cards are about teaching a language and carry
+  their type in the file name (`_for_learning`), so they need no class; it waits for a card meant for every coaching
+  type (COACHING_PLATFORM_RFC §5.5.6).
 
 ## Invariants and traps
 

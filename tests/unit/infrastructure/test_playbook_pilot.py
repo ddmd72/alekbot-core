@@ -862,7 +862,7 @@ class TestTypedEvents:
     async def test_with_selector_carries_the_overrides(self):
         # The shipped table is empty since P5b1 (COACHING_PLATFORM_RFC §6.3), so the copy is checked with a table of its
         # own, naming a card the shipped tree holds.
-        variant = "playbook/moments/topic-asked_by_owner-message_for_learning.md"
+        variant = "playbook/moments/word-from-life_by_owner-message_for_learning.md"
         overrides = {PlaybookEvent.PROJECT_OPENED: {ContourType.LEARNING: (variant,)}}
         pilot = _ranked(generation_reader=TestRunStartEvents._stored(False),
                         event_overrides=overrides).with_selector(None)
@@ -1602,7 +1602,7 @@ class TestHintsNameTheirParts:
 
 from src.domain.coaching_types.learning.learning_signal_texts import leech_fact  # noqa: E402
 from src.domain.coaching_types.learning.learning_signal import CodeSignal, SignalKind  # noqa: E402
-from src.domain.moment_pointer import FACTS_PREAMBLE  # noqa: E402
+from src.domain.moment_pointer import FACTS_PREAMBLE, RUN_START_ORDER, TUTOR_HINTS_ORDER  # noqa: E402
 from src.domain.coaching_types.learning.word_leech import LeechReason  # noqa: E402
 
 _LEECH = "playbook/moments/word-leech_by_code-signal_for_learning.md"
@@ -1695,3 +1695,28 @@ class TestLearningStateRead:
         await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2
+
+
+class TestListedCardsIntroduced:
+    """A card that names a list is what tutors know about a moment, and its block says so (`TUTOR_HINTS_ORDER`)."""
+
+    @staticmethod
+    async def _placed(*chains) -> str:
+        pilot = _result_pilot(Ranker(ChainSelection(chains=chains)))
+        trace = await _begin_learning(pilot, [_leech_signal()])
+        await pilot.select(trace, "Shall we go on?", account_id="a")
+        return (await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)).text
+
+    async def test_a_listed_card_has_its_own_introduction_in_place_of_the_order_line(self):
+        listed = next(c for c in _learning_chains("owner-message") if c.moment.card_list is not None)
+        text = await self._placed(listed)
+        assert text.count(TUTOR_HINTS_ORDER) == 1 and RUN_START_ORDER not in text
+        assert text.index(TUTOR_HINTS_ORDER) < text.index(f"### 1 of 1 · {listed.moment.path}")
+        assert "\nList:" not in text and "\nRank:" not in text
+
+    async def test_one_listed_card_is_enough_and_without_one_the_order_line_stays(self):
+        listed = next(c for c in _learning_chains("owner-message") if c.moment.card_list is not None)
+        both = await self._placed(_signal_chain(_LEECH), listed)
+        assert TUTOR_HINTS_ORDER in both and RUN_START_ORDER not in both
+        alone = await self._placed(_signal_chain(_LEECH))
+        assert RUN_START_ORDER in alone and TUTOR_HINTS_ORDER not in alone

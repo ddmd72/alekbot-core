@@ -37,8 +37,8 @@ ROLE_TITLE = "ROLE"
 PROJECT_TREE_TITLE = "PROJECT TREE"
 PROJECT_STATE_TITLE = "PROJECT STATE"
 CODE_SIGNALS_TITLE = "CODE SIGNALS"
-# The section every ranker call of a Learning run carries: the Learning state at the run's start, the same lines the
-# turn's state part renders (alek-ops `designs/learning_state_layer.md` §2.3), one ROLE sentence beside it.
+# The section every ranker call of a course's run carries: where the learning stands at the run's start, hook 1's
+# summary (`RunStart.summary`), one ROLE sentence beside it.
 LEARNING_STATE_TITLE = "LEARNING STATE"
 
 _CHAINS_EXPLAINED = (
@@ -108,13 +108,13 @@ _STATE_SENTENCE_KEPT = (
 # table, one scale, one cutoff: owner, 2026-12-17).
 _SIGNAL_INPUT_PHRASE = INPUTS["code-signal"].phrase
 _LEARNING_STATE_SENTENCE = (
-    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
-    "note on its last reply, when one is stored; background, like the history."
+    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code; background, like the "
+    "history."
 )
 # The same sentence for a request that carries `PROJECT STATE` too: it also says which of the two is newer.
 _LEARNING_STATE_SENTENCE_WITH_STATE = (
-    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code, with the tutor's own "
-    f"note on its last reply, when one is stored; newer than `{PROJECT_STATE_TITLE}`; background, like the history."
+    f" `{LEARNING_STATE_TITLE}` is where the learning stands at this run's start, read by code; newer than "
+    f"`{PROJECT_STATE_TITLE}`; background, like the history."
 )
 _SIGNALS_SENTENCE = (
     f" `{CODE_SIGNALS_TITLE}` lists facts code counted in the project's records when this run started, background for "

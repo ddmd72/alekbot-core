@@ -389,7 +389,7 @@ NotesAgent constructor gains `notification_service: Optional[...]`. Factory wire
 `create_self_reminder` during system-initiated execution — chaining is a valid use case
 (e.g. "check X, if not done, remind me again tomorrow" creates a follow-up reminder).
 
-The hard cap (30 notes) and transparency notifications are the backstop against abuse.
+The hard cap (60 notes) and transparency notifications are the backstop against abuse.
 A possible future refinement: depth counter (`reminder_depth: int`) to block chains
 deeper than 2, but this is intentionally deferred — not needed for MVP.
 
@@ -461,9 +461,9 @@ manage_self_reminders_agent {
 | Concern | Mitigation |
 |---------|-----------|
 | **Unauthorized self-activation** | Every create/update/delete sends `notify_raw()` to user in real time. Primary protection. |
-| Infinite recursion | Hard cap (30 notes) prevents accumulation. Transparency notifications expose any rogue chain. `reminder_depth` counter deferred to v2. |
+| Infinite recursion | Hard cap (60 notes) prevents accumulation. Transparency notifications expose any rogue chain. `reminder_depth` counter deferred to v2. |
 | One-level chaining | **Explicitly allowed** — valid use case. `system_initiated=True` does not block creation. |
-| Reminder spam | Soft cap 20 (alert in result), hard cap 30 (exception in adapter) |
+| Reminder spam | Soft cap 50 (alert in result), hard cap 60 (exception in adapter) |
 | No active channel | `notify()` / `notify_raw()` silently skip — note still rescheduled/deleted |
 | Cron double-fire | `last_fired` check: skip if `last_fired >= now - 14 min` |
 | Very old overdue note | Fire once, then reschedule or delete. No backfill of missed occurrences. |
