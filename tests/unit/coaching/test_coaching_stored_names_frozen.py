@@ -9,19 +9,20 @@ here). The toy type is not shipped and never appears.
 removes one) and keeps the file's notes.
 """
 import os
-from dataclasses import fields as dc_fields
+from dataclasses import fields as dc_fields, is_dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Iterable, List, Set, Tuple
+from typing import Iterable, List, Set, Tuple, get_args, get_type_hints
 
 from src.domain.coaching import names as n
-from src.domain.coaching.envelope import ENVELOPE_FIELDS, TURN_FIELDS
+from src.domain.coaching.envelope import ENVELOPE_FIELDS, TURN_FIELDS, Envelope, TurnRef
 from src.domain.coaching.extension.vocabulary import FieldKind, Vocabulary
 from src.domain.coaching.ids import RECORD_PREFIXES
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
                                          NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot,
                                          ReturnMark, SittingLine, SittingRecord, ValueRecord, stored_fields)
+from src.domain.coaching.sitting_plan import PlanChange, PlanPart, SittingPlan
 from tests.support.shipped_coaching_types import shipped_descriptors, stored_name_lines
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
@@ -36,6 +37,9 @@ RECORDS = {
     n.RecordKind.PACK_COPY: PackCopy, n.RecordKind.EPOCH: EpochRecord, n.RecordKind.DAY_CLAIM: DayClaim,
     n.RecordKind.RETURN_MARK: ReturnMark, n.RecordKind.CONTACT_IN: ContactIn,
 }
+# What a record holds nested, by where its fields stand; the envelope and its turn are walked by their own lists.
+NESTED = {"evidence.source": EvidenceSource, "sitting.line": SittingLine, "sitting.amendment": Amendment,
+          "sitting.plan": SittingPlan, "sitting.plan.part": PlanPart, "sitting.plan.change": PlanChange}
 
 
 def _values(enum: type) -> List[str]:
@@ -79,9 +83,8 @@ def generated() -> Set[str]:
     add("field:envelope.turn", TURN_FIELDS)
     for kind, cls in RECORDS.items():
         add(f"field:{kind.value}", stored_fields(cls))
-    add("field:evidence.source", [f.name for f in dc_fields(EvidenceSource)])
-    add("field:sitting.line", [f.name for f in dc_fields(SittingLine)])
-    add("field:sitting.amendment", [f.name for f in dc_fields(Amendment)])
+    for owner, nested in NESTED.items():
+        add(f"field:{owner}", [f.name for f in dc_fields(nested)])
     add("field:root", stored_fields(ProgrammeRoot))
     add("field:client_day", n.CLIENT_DAY_FIELDS)
     add("field:_claims", n.CLAIMS_FIELDS)
@@ -155,6 +158,23 @@ def test_the_generator_reaches_every_record_kind_and_every_enumeration():
              if isinstance(v, type) and issubclass(v, Enum) and v.__module__ == n.__name__]
     unreached = {e.__name__: sorted(set(_values(e)) - tokens) for e in enums if set(_values(e)) - tokens}
     assert enums and not unreached
+
+
+def _held(hint: object) -> Set[type]:
+    """The dataclasses a type hint names, however deep in it."""
+    found = {hint} if isinstance(hint, type) and is_dataclass(hint) else set()
+    return found.union(*(_held(a) for a in get_args(hint)))
+
+
+def test_the_generator_reaches_every_shape_a_record_holds_nested():
+    seen: Set[type] = set()
+    ahead = {*RECORDS.values(), ProgrammeRoot, PackPart}
+    records = set(ahead)
+    while ahead:
+        cls = ahead.pop()
+        seen.add(cls)
+        ahead |= set().union(*(_held(hint) for hint in get_type_hints(cls).values())) - seen
+    assert seen - records == {*NESTED.values(), Envelope, TurnRef}
 
 
 def test_the_file_is_sorted_by_namespace_with_no_repeats():

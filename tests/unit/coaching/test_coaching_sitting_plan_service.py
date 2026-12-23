@@ -108,6 +108,33 @@ async def test_an_id_is_known_from_any_version_of_the_unit_the_clients_entries_a
     assert opened.record.plan.touches == ids
 
 
+async def test_an_id_only_an_earlier_version_names_is_known_and_so_are_goals_and_situations(world):
+    # The toy knows its two sides without any plan (what a line that names nothing works on), so the id is a third one.
+    await world.unit({"what": "toy lean", "sides": ["both"]})
+    await world.unit({"what": "toy hop", "sides": ["right"]})
+    for attribute, fields in (("goals", {"what": "stand a minute"}), ("situations", {"text": "a toy ledge"})):
+        answer = await world.write("goals", item("add", attribute=attribute, fields=fields))
+        assert not answer.failed, answer.text
+    ids, now = ("both", "goal-1", "situ-1"), world.line(plan="plan-3", version=3)
+    opened = await world.begin({"why": "toy reason", "parts": [part("stand", *ids)]}, line=now)
+    assert not isinstance(opened, str), opened
+    changed = await world.change(why="more", parts=[part("lean", *ids)])
+    assert opened.record.plan.touches == changed.record.plan.parts_now[-1].ids == ids
+
+
+async def test_only_an_opening_that_plans_reads_the_clients_entries(world, monkeypatch):
+    read, commit = [], world.store.commit
+
+    async def noted(user_id, slug, names, apply):
+        read.append({doc.attribute for doc in names.docs})
+        return await commit(user_id, slug, names, apply)
+
+    monkeypatch.setattr(world.store, "commit", noted)
+    await world.begin(None, origin="toy:phone")
+    await world.begin()
+    assert read == [{"pauses"}, {"pauses", "goals", "situations", "events"}]
+
+
 async def test_a_trial_plans_what_every_line_that_names_nothing_works_on(world):
     opened = await world.begin(line=TRIAL_LINE)
     assert opened.record.plan.touches == toy.SIDES

@@ -2,7 +2,7 @@
 opening must send, the numbers, a change under the plan as first written, what the summary, the sitting's page and a
 type's section get of it, and what startup refuses. On the toy, a practice of balance drills, which has a plan by its
 declarations alone. Every value is invented."""
-from dataclasses import fields, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -11,13 +11,14 @@ from src.domain.coaching.api import PageSource, Planned, SummarySection, plan_sc
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.extension.views import PageExtra, PageRead
 from src.domain.coaching.pages import WRAP, sittings_page
-from src.domain.coaching.sitting_plan import (MAX_PARTS, NAME_MAX, TEXT_MAX, WHY_MAX, PlanChange, PlanPart, SittingPlan,
+from src.domain.coaching.sitting_plan import (MAX_PARTS, NAME_MAX, TEXT_MAX, WHY_MAX, PlanChange, PlanPart,
                                               changed_plan, first_plan, plan_problem)
+from src.domain.coaching.store_calls import sitting_change_problem
 from src.domain.coaching.strands import state_reads
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import DAY, value
+from tests.support.coaching_store_kit import DAY, closed, sitting, value
 from tests.unit.coaching.test_coaching_strands import _inside
 
 AT = datetime(2027, 3, 8, 10, 5, tzinfo=timezone.utc)
@@ -191,6 +192,16 @@ def test_the_store_keeps_a_plan_as_written_and_lets_it_grow_only_while_the_sitti
     assert problem is None if said is None else said in problem
 
 
+def test_the_stores_check_of_a_sitting_holds_its_plan_too():
+    bare = sitting(1)
+    held, grown = replace(bare, plan=PLAN), replace(bare, plan=MORE)
+    assert sitting_change_problem(bare, held) is None and sitting_change_problem(held, grown) is None
+    assert sitting_change_problem(held, closed(held)) is None
+    assert "as first written" in sitting_change_problem(held, replace(bare, plan=replace(PLAN, why="another")))
+    for old in (held, closed(held)):                            # neither at the close nor after it
+        assert "only while it is open" in sitting_change_problem(old, replace(closed(held), plan=MORE))
+
+
 # ----------------------------------------------------------------------------- what is shown
 
 
@@ -325,10 +336,3 @@ def test_only_a_read_of_what_falls_due_goes_by_the_plans_ids():
     said = descriptor_problems(replace(D, views=replace(D.views, state=replace(D.views.state, reads=(read,)))), ASSETS)
     assert said == ("state: reads: 'toy:skill_label': the keys of a plan are for a read of what falls due, and made by the "
                     "kernel",)
-
-
-def test_the_names_a_plan_is_stored_under():
-    """The nested fields of `field:sitting plan` (`stored_names.golden` lists a sitting's own)."""
-    assert [f.name for f in fields(SittingPlan)] == ["at", "why", "parts", "leave_out_first", "changes", "turn"]
-    assert [f.name for f in fields(PlanPart)] == ["id", "name", "text", "ids"]
-    assert [f.name for f in fields(PlanChange)] == ["at", "why", "added", "left_out", "turn"]
