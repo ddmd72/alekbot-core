@@ -125,9 +125,9 @@ def test_a_part_named_with_the_states_own_words_is_read_by_them(name, said, firs
     assert _parts(_step(said, plan=plan)) == {"p1": first, "p2": (NOT_REACHED, None)}
 
 
-def test_a_very_long_value_is_read_from_its_start_alone():
+def test_a_very_long_value_is_not_read():
     step = _step("p1 in work; " + "toy " * 2000 + "; p2 in work")
-    assert (step.outcome, set(_parts(step))) == (PARTLY, {"p1"})
+    assert (step.outcome, step.unread, _parts(step)) == (UNREADABLE, step.due, {})
 
 
 def test_a_stretch_makes_no_number_the_plan_has_not_and_a_value_too_long_is_a_miss():
