@@ -274,6 +274,17 @@ class TestOwnerTurn:
         assert turn.answer == (f"{ANSWER}\n\n{body}" if added else ANSWER)
         assert SHED_BLOCK in turn.prompt_text
 
+    async def test_a_skill_body_cut_in_the_kept_tool_activity_goes_into_the_answer_whole(self, world):
+        """The marker line alone is no proof: the same name and version with half the text keeps nothing."""
+        await world.bind()
+        cut = SHED_BLOCK[:-5]
+        world.response.metadata.update({
+            TOOL_ACTIVITY_METADATA_KEY: f"Tool call: use_skill({{}})\n\nTool result: {cut}",
+            SKILL_CONTEXT_KEY: [SHED_CONTEXT]})
+        await world.handler.handle_message(turn_context("check the shed"), Channel())
+        [turn] = await world.turns()
+        assert turn.answer == f"{ANSWER}\n\n{SHED_BLOCK}"
+
     async def test_a_redelivered_turn_id_is_stored_once(self, world):
         await world.bind()
         for _ in range(2):
