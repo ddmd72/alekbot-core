@@ -80,7 +80,7 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
 | `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes; `pack_parts` are the parts of the commit's one pack copy), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
-| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page |
+| `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page; `values_due` its earliest due values to a limit, for a chat |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
@@ -196,13 +196,13 @@ P12's (below).
 | `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
 | `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines (or the one line of a pause or a stop), then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
 | `src/domain/coaching/strands.py` | how the programme goes, for a chat: the kernel's strands (programme, the last sittings, life, how; the open sitting), and `state_reads`, what a chat reads of the type's own for them |
-| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, done by words over the plan's versions, passed over, the line after |
+| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after |
 | `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line (a list as its entries) and capped (the summary, the progress section), whole on a page; `whole_words` for the line at hand |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
 | `src/services/coaching/programme_reader.py` | one per graph (`CoachingReads.reader`), shared by hook 1 and `client/`; `ProgrammeReader.read`: one `read_projection` of every attribute (a keyed-open attribute's keys from the checklists), the open sittings, the sittings of the last two weeks, the pause spans, the type's facts (a failure or a refused answer: "not computed"), the next line while a unit is in progress, the current epoch while intake is at work, the progress window's evidence; with `state=True` (a chat's start and `now.md`) also `Facts.standing`, below |
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `texts` (every page a path names, for one search: what the pages share, the root, the facts, the copy, the values and the plans, is read once for the call, `page_reads.Once`), `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
-| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), an open attribute's values written in a window (its keys once, billed by the writes), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs no page's reads; a chat's performs `strands.state_reads` by the same rules |
+| `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), an open attribute's earliest due values to `DUE_READ_LIMIT` (30), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs no page's reads; a chat's performs `strands.state_reads` by the same rules, all at once and each failing alone (`read_state`) |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
 
@@ -227,20 +227,27 @@ client's open wishes. A failed read is the one "record not read" line, and
 every write of the run is refused.
 
 **The strands** (`strands.py`; the table of what each says is its docstring and RFC §5.3.4). With no sitting open:
-programme (the next line whole, and until a sitting opens a line after it says where the text of the box that makes
-sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its line, the type's
+programme (the next line whole with its answers, and until a sitting opens a line under them says where the text of the
+box that makes sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its line, the type's
 sections with `inside`, how. All but the type's sections are the kernel's, on declarations alone; a type's section stands
 among them and can take the place of none. What it takes for a type to say more: `Box.named` on the box that makes
-sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages), `SummarySection`, and
+sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages) and its `ending_field` (the
+record field that repeats how a sitting ended), `SummarySection`, and
 `Views.state` (what its sections read beside the facts). Startup refuses a name in any of them that the type does not
 declare (`validation.py`).
 
 *Its read* (`ProgrammeReader.read(state=True)`, in documents a turn): the sittings of the running unit beyond two weeks,
 back to its first plan and at most `LOOKBACK_DAYS` (140); the evidence of 14 days, once, when an answer or a section
-needs it; what `Views.state` declares, each in its window. The unit's plan versions cost nothing more: the next line's
+needs it, or back to the day the line at hand was begun; what `Views.state` declares, each within its bound. They run
+beside the type's facts and the check in force, and a ledger the facts were made of comes with them
+(`TypeFacts.ledgers`), so a chat's start takes as many rounds as any other run's. The unit's plan versions cost nothing more: the next line's
 read brings them. On the store kit's three-year toy (two sittings and eight evidence a day, far above a real course) a
 unit of 40 days adds 44 sittings and 120 evidence to a read of 70; the cost follows the unit and never the programme's
-age. A failed type read is logged, shows "not computed" and leaves the rest.
+age. A failed type read is logged and named in `PageExtra.unread`: its strand says "not computed", the others stand.
+
+*The closing rule counts otherwise.* A strand finds a line's earlier sittings by its words over the plan's versions;
+`sittings.counted`, which the close and the tool's own note use, by its id in one version. So after a revision the
+summary may show a thing right that the close still asks for.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,

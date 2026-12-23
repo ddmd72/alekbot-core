@@ -346,6 +346,7 @@ project's `(user_id, slug)`, except the client-day methods, which take the user.
 | `commit(apply)` | one transaction: `apply(reads) -> writes` reads the projection documents it names and appends log records; the only write path of the five ops; anchors are updated in the same transaction |
 | `read_projection(attributes, keys=None)` | the current documents with their anchors; a `keyed: open` attribute's key documents only when asked; unknown keys kept |
 | `values_by_key(attribute, limit)` | the values in force of a `keyed: open` attribute, by key, to a limit: a page's read (§5.3.3), never a run's (P16d) |
+| `values_due(attribute, limit)` | the values in force of a `keyed: open` attribute that fall due (`due_field` in the vocabulary, but for those its `due_unless` flag rests), the earliest first, to a limit: a chat's read (§5.3.4), so what is overdue shows however long ago it was set |
 | `history(attribute, key=None, since=None)` | the log of one attribute, newest first (pages, `rebuild_projection`) |
 | `evidence_since(day, kinds=None, page_by=None)`, `notes_since(day)`, `plans(kind, for_)` | page reads |
 | `open_sittings()` / `sittings_since(day)` / `sitting_conditional(key, expected, change)` | sittings: equality on `status`, range on `performed_on`, a transition only from the stored state |
@@ -365,6 +366,8 @@ an in-memory fake and on the adapter against the test database (`make test-cloud
   anchor value (`anchor_values` in the vocabulary, e.g. `check_progress: no_gain`) the latest record with that value.
   They are written in the write's transaction, and a record that `supersedes` another takes its place, so a
   superseded record is never an anchor and same-day order is `at`. No run re-reads the growing log.
+- **A projection document carries `due`**, the day its value falls due (null for none), written in the same transaction:
+  `values_due` is a range and an order on that one field, which needs no composite index.
 - **One composite index:** `coaching_values` on (`attribute` asc, `on` desc, `at` desc), for `history` and
   `rebuild_projection` only, never on a run's path.
 - **Field overrides** exempt the large text fields from single-field indexing: `answer_text`, `asked_text`, `note`,
@@ -615,8 +618,8 @@ holds more. The kernel's stand in this order, and a type gets all of them by its
 
 | Strand | What it says | Whose |
 |---|---|---|
-| programme | the unit with its plan's page and the sittings held in it; the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
-| the last sittings | the last two: the day, the line, how it ended, what its record holds; with none in two weeks, the day of the last one and its page | kernel |
+| programme | the unit with its plan's page and the sittings held in it (none running: the one concluded last, and its result); the agreed days of two weeks with no sitting; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it | kernel |
+| the last sittings | the last two: the day, the line, how it ended (said once: outcome, or what cut it off), what its record holds; with none in two weeks, the day of the last one and its page | kernel |
 | the type's sections | what only its subject has (Learning: the words due, some days ago too, new, answered today, those that keep failing; the checks of forms; the last day of each kind of work) | type |
 | life | the near dates with the days and the agreed sitting days left; the past ones whose outcome nobody recorded; a moved sitting; a pause to come | kernel |
 | how | how the client wants to be coached; their engagement | kernel |
@@ -628,13 +631,22 @@ placed among the kernel's strands and can take the place of none.
 
 **What a line names** is the type's declaration on the box that makes sittings (`named`: `NamedThings`): the fields of
 a plan line that hold ids, the evidence that answers one and what counts as a success, the pages where an id is looked
-up. A type that declares none gets every strand, with no word on what was answered.
+up. A type that declares none gets every strand, with no word on what was answered. **The latest answer decides** how a
+thing stands, right or missed; an evidence kind with no rule of success says "answered" and no more; what a sitting's
+record names and no evidence shows is said to be answered with its result not read, never to be right.
+
+**A line is known by its words over the versions of its plan**, and by its id within one, since a line put in before it
+moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. In a unit
+longer than the look-back, what was done before it was not read, so no line is called passed over there. (The rule that
+closes a sitting, §5.5.5, still counts the earlier sittings of the same id and version alone.)
 
 **What a chat reads for them, beside the facts** (`Facts.standing`; no other run's start reads it): the sittings of the
 running unit back to its first plan, at most the 140 days of the look-back (§5.4.2), in the one sittings query; the
 unit's plan versions, which the next line's read brings anyway; the evidence of two weeks once, when the type declares
-kinds that answer; what the type's sections declare (`views.state`). So the cost grows with the unit, never with the
-course. A failed read of the type's leaves "not computed" in its place and the rest of the summary whole.
+kinds that answer, or back to the day the line at hand was begun when that is longer ago; what the type's sections
+declare (`views.state`). So the cost grows with the unit, never with the course. These reads run at the same time as the
+type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
+fails alone: "not computed" stands in its place and the rest of the summary is whole.
 
 #### 5.3.5 Notes
 
@@ -1029,7 +1041,8 @@ built by `services(deps)` in composition with the host ports it needs):
   P16d: the services are one object for every programme): the fact provider. **Contract:** called once per run by the fixed reader,
   after the kernel's facts and before any due kind or the day plan; inputs only the kernel's facts and the type's own
   ledgers through its own port; outputs `content_due` (flag), `smaller` (item ids for the ladder), `typed` (only the
-  names declared in the vocabulary, each of its declared type); pure for the same inputs and day; a failure renders
+  names declared in the vocabulary, each of its declared type), `ledgers` (the ledgers it read whole for them, so a chat
+  reads none twice); pure for the same inputs and day; a failure renders
   "dues not computed"; startup and a runtime check refuse an undeclared name. The kernel reads only `content_due` and
   `smaller`;
 - `ledger_names`, `ledger(programme, name, limit)`: the type's own ledgers a page may read (P16d);

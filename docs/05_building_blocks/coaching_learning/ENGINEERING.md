@@ -261,10 +261,12 @@ store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`
   `src/infrastructure/`. They reach the general domain modules they build on (`project_registry`, `project_template`,
   `project_catalogue_write` and the like) with three-dot relative imports, and each other with one dot.
 - **What a run's start may read.** The facts come from the records every run reads and one
-  read of `words.md`. A chat's start also performs `strands.READS`: `words.md` once more, the items' labels written in
-  six weeks and the evidence of two weeks; no other run does. A check date set longer ago than that and never moved is
-  not in the summary, but on its page. All the labels and the can-dos (220) are read by a page alone, when it is opened. A search of
+  read of `words.md`. A chat's start also performs `strands.READS`: the words, which come with the facts; the 30 labels
+  whose check is due first (`due_field: next_check`), however long ago it was set; and the evidence of two weeks; no
+  other run does. All the labels and the can-dos (220) are read by a page alone, when it is opened. A search of
   `client/` opens the pages of the root, not those of `programme-items/`; a search of that folder opens every one, and reads what they share once.
+- **One day in the summary.** It speaks of the course's day, which ends at 04:00, while a word's result is dated by the
+  learner's calendar: a result given past midnight is counted with the evening it closes (`word_lists.words_going`).
 - **Only the lesson box makes sittings.** The kernel's line on a last lesson older than two weeks takes its day from
   `Facts.last_sitting_on`, the newest closed sitting of any box; a second box with sittings needs a day of its own there.
 - **A text's version is the copy's.** The pages and the plan's check read the programme's own pack copy; only making a
