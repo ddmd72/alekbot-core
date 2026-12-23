@@ -23,6 +23,13 @@ declaration the kernel says of a line what was answered and what still lacks an 
 of it (`line_rule.py`), and tells the coach where an id is looked up, under a message (`pages`) and beside the unit's
 plan in the project block (`where`). Nothing is asked of a type that declares none.
 
+**What was planned and not reached** (`NamedThings.open_points`, declared by `OpenPoints`): the things its unit plans name
+that no line still ahead takes up and no answer settled are its open points, which `open_points.py` counts and the coach is
+shown. None: the kernel looks for none, and nothing is read, stored or shown for them. `rests_on` says, for a programme's
+facts, which things a thing uses, every one of them: what a line ahead needs comes first and is not let go. Without it no
+thing rests on another. `checks` names the attribute of open keys whose values carry the day a thing is checked on again
+(its `due_field`), `check_keys` the keys a thing's own values have there; without it no day settles a point.
+
 **The kernel's rule of a line** (`LineRule`, built into a box by `line_rule.with_line_rule`). When a sitting may end as
 done is the same question for every type whose lines name things, so a type declares and the kernel decides: the
 openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
@@ -166,18 +173,33 @@ def listed(value: Any) -> Tuple[str, ...]:
     return (value,) if isinstance(value, str) and value else tuple(dict.fromkeys(map(str, value or ())))
 
 
+def _its_own(thing: str) -> Tuple[str, ...]:
+    return (thing,)
+
+
+@dataclass(frozen=True)
+class OpenPoints:
+    """What a type declares of what was planned and not reached (module docstring)."""
+
+    rests_on: Optional[Callable[[Facts], Mapping[str, Tuple[str, ...]]]] = None
+    checks: str = ""
+    check_keys: Callable[[str], Tuple[str, ...]] = _its_own
+
+
 @dataclass(frozen=True)
 class NamedThings:
     """The things a line names (module docstring): the fields of a plan line, and of a sitting's record, that hold their
     ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
     is looked up in. `addresses`, for a type whose ids are of several sorts, says in words which page holds which, by
-    what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all."""
+    what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all.
+    `open_points`: what was planned and not reached is kept in sight, as it declares."""
 
     line_fields: Tuple[str, ...] = ()
     evidence_fields: Tuple[str, ...] = ()
     answers: Tuple[Answer, ...] = ()
     pages: Tuple[str, ...] = ()
     addresses: Optional[Callable[[Facts], str]] = None
+    open_points: Optional[OpenPoints] = None
 
     def ids(self, fields: Mapping[str, Any]) -> Tuple[str, ...]:
         """The things a line, or a sitting's record, names, each once."""

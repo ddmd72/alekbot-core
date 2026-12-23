@@ -7,7 +7,8 @@ read. Pure: stdlib and domain.
   and direction), `programme.md` (phase, bound for, plans and unit in force, attempts, results, open triggers, breaks
   with their return marks), `sittings/<yyyy-mm>.md` (with a sitting's plan and how its parts stood),
   `evidence/<yyyy-mm>.md`, `notes.md` (newest last, a heading per
-  month), and `plans/<kind>-<for>-v<n>.md`, one page per plan version (a version counts per kind and `for`, so the
+  month), `open-points.md` (of a type that declares open points: what was planned and not reached, `open_points.py`), and
+  `plans/<kind>-<for>-v<n>.md`, one page per plan version (a version counts per kind and `for`, so the
   name carries both; P14): the version's record, whether it is in force (and under check), its prose, its outline line
   by line, and the findings of its plan check with the coach's answer to each.
 - **Gate pages, paged:** the evidence of one unit's attempt (from the unit's value for that attempt to the next one),
@@ -28,6 +29,7 @@ Public interface:
     page_lines(id, kind, body) -> List[str], type_page(path, what, lines) -> str
     record_lines(record, descriptor, gate=False) -> List[str]
     index_page, about_page, for_client_page, programme_page, notes_page, sittings_page, evidence_page
+    open_points_page(points, descriptor) -> str
     UnitAttempt(unit, attempt, since, until, conclusion), unit_attempts(units, results) -> tuple
     gate_windows(attempt, evidence, page_by) -> Dict[str, str]   path under `evidence/` -> page text
     gate_window_ids(attempt, evidence, page_by, descriptor) -> Dict[str, tuple]   path -> the window's ids
@@ -45,9 +47,10 @@ from ..workspace import VIEW_MAX_BYTES
 from . import summary_texts as texts
 from .descriptor import TypeDescriptor
 from .extension.vocabulary import Attribute, Layer
-from .kernel_vocabulary import KERNEL_VOCABULARY
+from .kernel_vocabulary import KERNEL_VOCABULARY, OPEN_POINTS_PAGE
 from .names import ENGAGEMENT, PATTERNS
 from .names import UNCHECKED, UNDER_CHECK
+from .open_points import Points, point_words, unit_words
 from .records import EvidenceRecord, NoteRecord, PlanFinding, PlanRecord, ReturnMark, SittingRecord, ValueRecord
 from .references import cited_ids
 from .sitting_plan import plan_words
@@ -135,7 +138,7 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False,
 
 
 def _attributes(descriptor: TypeDescriptor) -> Tuple[Attribute, ...]:
-    return KERNEL_VOCABULARY.attributes + descriptor.vocabulary.attributes
+    return descriptor.attributes
 
 
 def _page(path: str, body: Iterable[str]) -> str:
@@ -154,7 +157,8 @@ def _values(values: Mapping[str, Tuple[ValueRecord, ...]], names: Iterable[str],
 
 def index_page(descriptor: TypeDescriptor, type_pages: Sequence[str]) -> str:
     body = [texts.INDEX_INTRO, "", *(f"- {name}: {what}" for name, what in texts.PAGE_WHAT.items()
-                                    if name.endswith(".md")),
+                                    if name.endswith(".md") and (name != OPEN_POINTS_PAGE
+                                                                 or descriptor.open_points is not None)),
             "- sittings/<yyyy-mm>.md, evidence/<yyyy-mm>.md: one month each; evidence/unit-<unit>-a<attempt>/: "
             "the gate pages of a unit's attempt",
             "- plans/<kind>-<for>-v<version>.md: one plan version each, with its state and its plan check's findings",
@@ -207,6 +211,34 @@ def notes_page(notes: Sequence[NoteRecord], descriptor: TypeDescriptor) -> str:
             body += ["", f"## {month}"]
         body.extend(record_lines(note, descriptor))
     return _page("notes.md", body)
+
+
+def open_points_page(points: Optional[Points], descriptor: TypeDescriptor) -> str:
+    """Every open point, whole, by unit, the one in progress first; then those let go, with the reason; then the units not
+    read whole, each with the page of its plan."""
+    if points is None:
+        return _page(OPEN_POINTS_PAGE, [texts.OPEN_POINTS_NOT_READ])
+    body: List[str] = []
+    unit = None
+    for point in (*points.here, *sorted(points.earlier, key=lambda p: (p.unit, p.attempt) != points.running)):
+        if (point.unit, point.attempt) != unit:
+            unit = point.unit, point.attempt
+            body.append(texts.open_points_unit(unit_words(*unit, points.running), unit == points.running,
+                                               points.since.isoformat()))
+        months_ = dict.fromkeys(f"client/evidence/{e.envelope.on:%Y-%m}.md" for e in point.answers)
+        body.extend(page_lines(point.thing, "open point", " · ".join((
+            *point_words(point, points.since), *([f"the line: {point.words}"] if point.words else []),
+            *([f"answers {', '.join(e.envelope.id for e in point.answers)} → {', '.join(months_)}"] if months_ else [])))))
+    if points.let_go:
+        body.append(texts.OPEN_POINTS_LET_GO)
+        for value in points.let_go:
+            body.extend(record_lines(value, descriptor))
+    if points.left_out:
+        body.append(texts.open_points_not_whole(points.since.isoformat()))
+        for left in points.left_out:
+            body.append(f"{unit_words(left.unit, left.attempt, points.running)} unit begun on {left.begun.isoformat()} → "
+                        f"client/plans/{plan_page_name(left.plan)}")
+    return _page(OPEN_POINTS_PAGE, body if points.here or points.earlier else [texts.NO_OPEN_POINTS, *body])
 
 
 def _month_page(path: str, what: str, records: Sequence[Record], descriptor: TypeDescriptor,

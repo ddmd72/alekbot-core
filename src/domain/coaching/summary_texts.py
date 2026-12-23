@@ -137,6 +137,40 @@ def sitting_state_due(numbers: Sequence[str], unread: bool) -> str:
             f"{'. The words that read: not reached; in work; finished alone, with_help or not_done' if unread else ''}")
 
 
+OPEN_POINTS_NOTE: Final[str] = "planned and not reached: a hint for the next plan, not a debt, and not for the client"
+
+
+def open_points_header(counts: str) -> str:
+    return f"OPEN POINTS → client/open-points.md · {OPEN_POINTS_NOTE}{f' · {counts}' if counts else ''}"
+
+
+def open_points_inside(word: str) -> str:
+    """Over the open points a part of the open sitting's plan works on."""
+    return f"OPEN POINTS this {word} takes up, left by earlier plans → client/open-points.md"
+
+
+OPEN_POINTS_UNREAD: Final[str] = "OPEN POINTS: not computed"
+
+
+def open_points_left_out(count: int, day: str) -> str:
+    return f"not read whole, begun before {day}: {count} unit{'s' if count > 1 else ''}, told only of what a line ahead needs"
+
+
+def open_points_this_unit(day: str, page: str, some: bool) -> str:
+    """The unit in progress was not read whole; `some`: a line ahead needs things of it, which are listed."""
+    listed = "of what it left open only what a line ahead needs is listed" if some else "what it left open is not listed"
+    return f"this unit began before {day}: {listed}, look in its plan → {page}"
+
+
+def open_points_long(planned: str, passed_by: str, needed: str) -> str:
+    """What stands open on the third day or later: `planned` by a sitting's plan, or in the line alone (`passed_by`); and
+    the `needed` ones among them, which are not let go."""
+    found = [*([f"three days or more without success: {planned}"] if planned else []),
+             *([f"three days or more in the line but in no sitting's plan: {passed_by}"] if passed_by else [])]
+    kept = f" (not {needed}: a line ahead needs it)" if needed else ""
+    return f"{'; '.join(found)}. For the next plan: another way, the unit's closing line, or `let_go` with the reason{kept}"
+
+
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
 DAY_ANSWERS_UNREAD: Final[str] = (
     "the day's answers were not read here, so no finished part below was checked against them")
@@ -242,6 +276,16 @@ PAGE_WHAT: Final = {
     "about.md": "the client's givens and direction.",
     "programme.md": "phase, binding, plans and unit in force, results, triggers, breaks and return marks.",
     "notes.md": "the notes, newest last, by month.",
+    "open-points.md": (
+        "what the unit plans named and no sitting reached, for whoever plans the next one: a hint, not a debt to work off, "
+        "and nothing to show the client. The mark says what it still needs: never taught, it is to be taught; never "
+        "tried, it wants an occasion; tried without success, or missed since its last success, another way; answered "
+        "outside a sitting only, a sitting that asks it. Carried is the number of days a sitting took it on and ended "
+        "without its success; one that was in the line and never in a sitting's plan had no try yet. From the third day on "
+        "it is worth a decision: a part of its own in the next plan, a place in the unit's closing line, or letting go. A "
+        "point leaves the page by a success, by a place in a line ahead, by a coming day set for its check once it was "
+        "taught, or let go (add let_go with its id, and why); what a line ahead needs stays here through both, and what a "
+        "line ahead names or needs is not let go."),
     "sittings": "the sittings of one month.",
     "evidence": "the evidence of one month.",
     "gate": "the evidence a unit's gate judges, from the fields the gate reads; a window of the unit's attempt.",
@@ -260,6 +304,21 @@ INDEX_FORMS: Final[str] = (
 
 def index_attribute(name: str, page: str, form: str) -> str:
     return f"- {name} · on {page} · {form}"
+
+
+NO_OPEN_POINTS: Final[str] = "none: every thing the plans of the units read whole named was settled, is planned ahead, or was let go."
+OPEN_POINTS_NOT_READ: Final[str] = "not computed: what they rest on could not be read; try the page again later."
+
+
+def open_points_unit(unit: str, running: bool, day: str) -> str:
+    return f"## unit {unit}, {'the one in progress' if running else 'an earlier one'} (read back to {day})"
+
+
+OPEN_POINTS_LET_GO: Final[str] = "## let go"
+
+
+def open_points_not_whole(day: str) -> str:
+    return f"## begun before {day}, so not read whole and told only of what a line ahead needs; each with its plan"
 
 
 def not_a_page(path: str) -> str:

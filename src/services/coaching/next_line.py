@@ -6,21 +6,25 @@ line the pointer names in that plan's version (the plan's versions of the unit, 
 version or a pointer outside it: in progress, with no next line.
 
 `unit_lines` gives the versions too, which that read brought anyway: a chat that shows the lines done needs them, and
-asks for them also when the pointer names no line, and of the unit concluded last, whose sittings it names (`always`).
+asks for them also when the pointer names no line, and of the unit concluded last, whose sittings it names (`always`). For
+a type with open points (`open_points.py`) the one read is of every unit's saved versions, and the log of `unit`, which tells the ones that came into force, comes
+with it (`every`).
 
 Public interface:
-    UnitLines(line, in_progress, plan, versions)
-    unit_lines(store, user_id, slug, facts, pointer, always=False) -> UnitLines
+    UnitLines(line, in_progress, plan, versions, plans, units)
+    unit_lines(store, user_id, slug, facts, pointer, always=False, every=False) -> UnitLines
     next_line(store, user_id, slug, facts, pointer) -> (line id and fields, or None; in progress)
 """
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Tuple
 
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind
-from ...domain.coaching.records import PlanRecord
+from ...domain.coaching.records import PlanRecord, ValueRecord
 from ...domain.coaching.write_rules import line_ids
 from ...ports.coaching_store_port import CoachingStorePort
+from .check_log_read import oldest_first
 
 Line = Optional[Tuple[str, Mapping[str, Any]]]
 
@@ -28,16 +32,19 @@ Line = Optional[Tuple[str, Mapping[str, Any]]]
 @dataclass(frozen=True)
 class UnitLines:
     """The next line (id and fields; None: none), whether a unit is in progress, the plan in force and every version
-    read of its unit, oldest first."""
+    read of its unit, oldest first; `plans`: those of every unit, and `units`: the log of `unit`,
+    oldest first, when they were asked for."""
 
     line: Line = None
     in_progress: bool = False
     plan: Optional[PlanRecord] = None
     versions: Tuple[PlanRecord, ...] = ()
+    plans: Tuple[PlanRecord, ...] = ()
+    units: Tuple[ValueRecord, ...] = ()
 
 
 async def unit_lines(store: CoachingStorePort, user_id: str, slug: str, facts: Facts, pointer: Optional[str],
-                     always: bool = False) -> UnitLines:
+                     always: bool = False, every: bool = False) -> UnitLines:
     plan, unit = facts.value(UNIT_PLAN_ATTR), facts.value(UNIT)
     if plan is None or unit is None:
         return UnitLines()
@@ -47,12 +54,20 @@ async def unit_lines(store: CoachingStorePort, user_id: str, slug: str, facts: F
                    and result.fields.get("attempt") == attempt)
     if not always and not (running and pointer):
         return UnitLines(in_progress=running)
-    versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit_id)).records
+    plans: Tuple[PlanRecord, ...] = ()
+    units: Tuple[ValueRecord, ...] = ()
+    if every:
+        saved, log = await asyncio.gather(store.plan_versions(user_id, slug, PlanKind.UNIT_PLAN),
+                                          store.history(user_id, slug, UNIT))
+        plans, units = saved.records, oldest_first(log.records)
+        versions = tuple(p for p in plans if p.for_ == unit_id)
+    else:
+        versions = (await store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit_id)).records
     record = next((p for p in versions if p.envelope.id == plan.fields.get("plan")), None)
     ids = line_ids(record.for_, record.outline) if record is not None else ()
     line = (pointer, dict(record.outline[ids.index(pointer)])
             ) if running and record is not None and pointer in ids else None
-    return UnitLines(line, running, record, versions)
+    return UnitLines(line, running, record, versions, plans, units)
 
 
 async def next_line(store: CoachingStorePort, user_id: str, slug: str, facts: Facts,

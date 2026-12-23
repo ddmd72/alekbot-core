@@ -14,12 +14,15 @@ fields (goals, the unit, check progress, the last re-plan, the last return). Eve
 attribute with one field `text` (§5.2.3); a one-value attribute's field is `value` (the tool's `set … value`). A reason
 is never a field: every coach write carries `why` in its envelope (I10).
 
+`let_go` holds the open points the coach let go, one entry each with the thing's id (`open_points.py`). It is of the types
+that declare open points alone: `TypeDescriptor.attributes` leaves it out for every other.
+
 The two kernel break kinds carry d9's values (concept §4.6): `ordinary` keeps a little practice (none when the client
 says so) and PP-9's note; `illness_or_loss` keeps no practice and no note. Their reply text ids land with the texts
 (P17).
 
 Public interface:
-    KERNEL_PAGES, KERNEL_VOCABULARY, KERNEL_BREAK_KIND_SPECS
+    KERNEL_PAGES, OPEN_POINTS_PAGE, THING_FIELD, KERNEL_VOCABULARY, KERNEL_BREAK_KIND_SPECS
 """
 from __future__ import annotations
 
@@ -31,13 +34,15 @@ from .extension.vocabulary import (Attribute, BreakKind, FieldKind, FieldSpec, K
 from .names import (AGREED_DATES, AVAILABILITY, AVAILABILITY_PARTS, BELIEF_ATTRIBUTES, BOUND_FOR, CHECK_PROGRESS,
                     CONFIRMED, CheckProgress, Contact, DailyMessage, EVENTS, FINDING, FRAME, FindingAnswer,
                     GIVEN_ATTRIBUTES, GOALS_ATTR, GoalOutcome, ILLNESS_OR_LOSS, KERNEL_ORIGINS, LAST_REPLAN,
-                    LAST_RETURN, LIST_PREFIXES, ORDINARY, PATTERNS, PAUSES, PHASE, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES,
+                    LAST_RETURN, LET_GO, LIST_PREFIXES, ORDINARY, PATTERNS, PAUSES, PHASE, PLAN_CHECK_ATTR, PROCESS_ATTRIBUTES,
                     PROGRAMME_PLAN, PlanCheckStatus, Practice, ReplanMode, SETTING, SITUATIONS, SOURCE_KINDS,
                     SpanKind, UNCHECKED, UNDER_CHECK, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, UnitResult, WEEKDAYS)
 
+OPEN_POINTS_PAGE = "open-points.md"
 # The kernel's pages under `client/` (§5.3.3); a folder ends with `/`.
 KERNEL_PAGES: Tuple[str, ...] = ("index.md", "now.md", "for-client.md", "about.md", "programme.md", "sittings/",
-                                 "plans/", "evidence/", "notes.md")
+                                 "plans/", "evidence/", "notes.md", OPEN_POINTS_PAGE)
+THING_FIELD = "thing"           # of `let_go`: the id of the thing
 
 
 def _values(enum: type) -> Tuple[str, ...]:
@@ -94,6 +99,7 @@ _KNOWN_FIELDS = {
                       FieldSpec("version", FieldKind.INTEGER), FieldSpec("milestone"), FieldSpec("held", FieldKind.IDS),
                       FieldSpec("failures", FieldKind.INTEGER)),
     FINDING: (FieldSpec("status", FieldKind.ENUM, _values(FindingAnswer)),),
+    LET_GO: (FieldSpec(THING_FIELD),),
 }
 # The latest pending check is the start of a check's cycle (`plan_check.py`): a later status write keeps it findable.
 _ANCHOR_VALUES = {PLAN_CHECK_ATTR: (("status", PlanCheckStatus.PENDING.value),)}
@@ -135,7 +141,8 @@ KERNEL_BREAK_KIND_SPECS: Tuple[BreakKind, ...] = (
 KERNEL_VOCABULARY = Vocabulary(
     attributes=(tuple(_attribute(k, Layer.BELIEF, "now.md") for k in BELIEF_ATTRIBUTES)
                 + tuple(_attribute(k, Layer.GIVEN, "about.md") for k in GIVEN_ATTRIBUTES)
-                + tuple(_attribute(k, Layer.PROCESS, "programme.md") for k in PROCESS_ATTRIBUTES)),
+                + tuple(_attribute(k, Layer.PROCESS, OPEN_POINTS_PAGE if k == LET_GO else "programme.md")
+                        for k in PROCESS_ATTRIBUTES)),
     sources=SOURCE_KINDS,
     origins=tuple(Origin(o) for o in KERNEL_ORIGINS),
     break_kinds=KERNEL_BREAK_KIND_SPECS,

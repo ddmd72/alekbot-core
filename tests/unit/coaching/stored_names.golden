@@ -106,6 +106,7 @@ attribute learning:level
 attribute learning:level_certified
 attribute learning:return_pace
 attribute learning:stage
+attribute let_go
 attribute material
 attribute patterns
 attribute pauses
@@ -214,6 +215,7 @@ id_prefix:events evt
 id_prefix:evidence ev
 id_prefix:goals goal
 id_prefix:how_coached wish
+id_prefix:let_go letgo
 id_prefix:note note
 id_prefix:pack_copy pc
 id_prefix:pauses brk
@@ -566,6 +568,7 @@ field:learning:verdict item
 field:learning:verdict pack_version
 field:learning:verdict skill
 field:learning:verdict verdict
+field:let_go thing
 field:line call
 field:line can_dos
 field:line check_tasks

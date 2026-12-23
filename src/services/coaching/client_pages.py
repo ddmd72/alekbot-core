@@ -10,7 +10,7 @@ profile zone Smart sets for its tool loop; UTC when no run set one), cut at the 
 run's summary does (§5.4.1).
 
 - `read(user_id, slug, path)`: a page's text (`index.md`, `now.md`, `for-client.md`, `about.md`, `programme.md`,
-  `notes.md`, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
+  `notes.md`, `open-points.md` of a type that declares open points, `sittings/<yyyy-mm>.md`, `evidence/<yyyy-mm>.md`, a gate window `evidence/unit-<u>-a<n>/<value>-<k>.md`,
   a plan version `plans/<kind>-<for>-v<n>.md` (its kind's value in force, and the findings naming it with the answer
   in force to each), a type page, with what it declares it reads beside the facts (`page_reads.py`), read only here);
 - `texts(user_id, slug, path)`: every page a path names, for one search: the page, or the pages of a folder (`""`: the
@@ -35,10 +35,12 @@ from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.extension.views import PAGE_READ_LIMIT, Page
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
+from ...domain.coaching.kernel_vocabulary import OPEN_POINTS_PAGE
 from ...domain.coaching.names import FINDING, RecordKind, UNIT, UNIT_RESULT
+from ...domain.coaching.open_points import open_points
 from ...domain.coaching.pages import (UnitAttempt, about_page, evidence_page, for_client_page, gate_windows,
-                                      index_page, months, notes_page, plan_page, plan_page_name, programme_page,
+                                      index_page, months, notes_page, open_points_page, plan_page, plan_page_name,
+                                      programme_page,
                                       record_lines, sittings_page, unit_attempts)
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark
@@ -79,12 +81,15 @@ class ClientPagesService:
         root, day = await self._root(user_id, slug, once)
         d = self._reader.descriptor(root.package)
         type_pages = {p.name: p for p in d.views.pages}
-        if path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
-            state = path == "now.md"                     # a chat's, with its longer read
+        points = path == OPEN_POINTS_PAGE and d.open_points is not None
+        if points or path in ("now.md", "for-client.md", "about.md", "programme.md") or path in type_pages:
+            state = points or path == "now.md"           # a chat's, with its longer read
             inp = await once(("programme", "state") if state else ("programme",), partial(
                 self._reader.read, user_id, slug, root.package, day, root.start_on, state=state))
             if path == "now.md":
                 return render_summary(replace(inp, zone=self._zone()), RunKind.CHAT, uncut=True).text + "\n"
+            if points:
+                return open_points_page(open_points(d, inp.facts, inp.next_line[0] if inp.next_line else None), d)
             if path == "for-client.md":
                 return for_client_page(inp.facts.values, d)
             if path == "about.md":
@@ -123,7 +128,7 @@ class ClientPagesService:
         d = self._reader.descriptor(root.package)
         if folder == "":
             named = dict.fromkeys(p.name[:p.name.find("/") + 1] or p.name for p in d.views.pages)
-            return (*_TOP, *named, "plans/", "sittings/", "evidence/")
+            return (*_TOP, *((OPEN_POINTS_PAGE,) if d.open_points is not None else ()), *named, "plans/", "sittings/", "evidence/")
         if folder == "plans/":
             return tuple(f"plans/{plan_page_name(p)}" for p in await self._plans(user_id, slug, once))
         if folder == "sittings/":
@@ -144,7 +149,7 @@ class ClientPagesService:
     async def history(self, user_id: str, slug: str, path: str, pattern: str) -> str:
         root, _ = await self._root(user_id, slug, Once())
         d = self._reader.descriptor(root.package)
-        names = [a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes if a.page == path]
+        names = [a.key for a in d.attributes if a.page == path]
         if not names:
             raise WorkspaceRefused(texts.not_a_page(f"client/{path}"), reason="not_found")
         folded = pattern.casefold()

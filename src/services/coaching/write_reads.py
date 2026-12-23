@@ -26,6 +26,9 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   unit's lineage (`unit_end.py`);
 - **the pack copies** (an `observe` of a kind that names a pack version): the `pack_copy` records, never their parts; one
   at the start and one per frame;
+- **an open point let go** (a write of `let_go`, of a type that declares open points): the projection of the non-keyed
+  attributes, every saved unit plan version with the log of `unit`, and the open sitting, for the lines ahead and what they
+  need (`open_points.py`);
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
   which is the day of what the file holds, so the same file read again finds what it already gave.
 
@@ -41,9 +44,9 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-from ...domain.coaching.names import (FINDING, FRAME, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
+from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
                                       UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind, RecordKind)
+from ...domain.coaching.open_points import LetGoRead, lines_ahead, open_line, planned_things
 from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
@@ -59,6 +62,7 @@ from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .check_log_read import oldest_first, read_check_log
+from .next_line import unit_lines
 from .sitting_read import read_sittings
 
 
@@ -126,6 +130,8 @@ class WriteReads:
                 found["copies"] = tuple(r for r in page.records if isinstance(r, PackCopy))
         if attribute == PAUSES and item.op in (Op.SET, Op.ADD):
             found["sittings"] = await self._sittings(run, args, day)
+        if attribute == LET_GO and item.op in (Op.SET, Op.ADD) and descriptor.open_points is not None:
+            found["letting"] = await self._letting_go(run, descriptor, day)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
 
@@ -157,14 +163,7 @@ class WriteReads:
         declared = tuple(m for m in d.steps.milestones if m.checks == kind)
         if not declared:
             return ()
-        attributes = tuple(a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes
-                           if a.key_kind is not KeyKind.KEYED_OPEN)
-        read = await self._store.read_projection(run.user_id, run.slug, attributes)
-        values: Dict[str, List[ValueRecord]] = {}
-        for name, doc in read.docs.items():
-            values.setdefault(name.attribute, []).extend(doc.values)
-        facts = Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
-                      latest_evidence=read.latest_evidence)
+        facts, _ = await self._facts(run, d, day)
         holding = []
         for milestone in declared:
             try:
@@ -175,6 +174,26 @@ class WriteReads:
                              run.user_id[:8], run.slug, milestone.id, type(e).__name__, e)
                 holding.append(milestone.id)
         return tuple(holding)
+
+    async def _facts(self, run: CoachingRun, d: TypeDescriptor, day: date) -> Tuple[Facts, Optional[str]]:
+        """The non-keyed attributes as facts, with no type facts, and the line the pointer names."""
+        attributes = tuple(a.key for a in d.attributes if a.key_kind is not KeyKind.KEYED_OPEN)
+        read = await self._store.read_projection(run.user_id, run.slug, attributes)
+        values: Dict[str, List[ValueRecord]] = {}
+        for name, doc in read.docs.items():
+            values.setdefault(name.attribute, []).extend(doc.values)
+        return Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
+                     latest_evidence=read.latest_evidence), read.pointer
+
+    async def _letting_go(self, run: CoachingRun, d: TypeDescriptor, day: date) -> LetGoRead:
+        facts, pointer = await self._facts(run, d, day)
+        unit = await unit_lines(self._store, run.user_id, run.slug, facts, pointer, always=True, every=True)
+        held = (await self._store.open_sittings(run.user_id, run.slug)).records
+        plan = facts.value(UNIT_PLAN_ATTR)
+        return LetGoRead(lines_ahead(d, facts, unit.plan, unit.line[0] if unit.line is not None else None,
+                                     open_line(held[-1] if held else None, unit.plans)),
+                         planned_things(d, unit.plans, unit.units), str(plan.fields.get("plan") or "") if plan is not None else "",
+                         pointer)
 
     async def _sittings(self, run: CoachingRun, args: Mapping[str, Any],
                         day: date) -> Mapping[str, SittingRead]:
@@ -207,13 +226,13 @@ class WriteReads:
     async def _refs(self, run: CoachingRun, item: WriteItem, d: TypeDescriptor,
                     day: date) -> Tuple[Dict[str, str], int]:
         names = _names(item.args.get("cites")) + _names(item.args.get("about"))
-        known = tuple(a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes)
+        known = tuple(a.key for a in d.attributes)
         parsed = [r for r in (parse_reference(n, known) for n in names) if r is not None]
         if not parsed:
             return {}, 0
         refs: Dict[str, str] = {}
         attributes = tuple(sorted({r.attribute for r in parsed if r.attribute}))
-        keyed = {a.key for a in KERNEL_VOCABULARY.attributes + d.vocabulary.attributes
+        keyed = {a.key for a in d.attributes
                  if a.key_kind is KeyKind.KEYED_OPEN}
         if attributes:
             keys = {a: tuple(sorted({r.key for r in parsed if r.attribute == a and r.key})) for a in attributes

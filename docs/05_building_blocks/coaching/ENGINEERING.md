@@ -56,6 +56,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). Used by the toy alone: Learning keeps its own rule (`lesson_rule.py`) until it declares |
 | `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; used by the toy alone, no type of the repository declares it yet |
 | `sitting_state.py` | how each part of that plan stands, as the coach says it with every answer: the answer key `sitting_state` and its description, the stored shapes, which sitting a run's value is of (`stated_sitting`), what is read of it and what is a miss (`next_state`), the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table of runs |
+| `open_points.py` | what the plans named and no sitting reached, for a type that declares `OpenPoints` on its `NamedThings`: `open_points(d, facts, next_line)` (the point, its mark, how often carried, what a line ahead needs, what settles it) and `letting_go_problem`. Its docstring is the whole rule. Built on `NamedThings.toward`, `line_rule.works_on` and `line_versions`; no reckoning of its own |
 | `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
 | `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f; `change_plan`) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
@@ -201,6 +202,19 @@ afterwards and one stored before there were plans have none; an open one takes i
 JSON (`id_list.py`), and one that differs only by case is stored as the known one. `known` is for the ids of a type's
 own ledgers, which the kernel cannot read.
 
+**Open points** (`open_points.py`; RFC §5.3.4). Off unless a type's box declares `NamedThings.open_points`: then
+`TypeDescriptor.attributes` holds the kernel's attribute `let_go`, the tool's schema its field `thing`, the index and the
+listing `client/open-points.md`, and a chat's start reads more. For every other type the word, the page and the reads do not
+exist; readers of attributes go by `descriptor.attributes`, not by the vocabulary of the kernel. Learning declares its named
+things and its answers but not this.
+- *Letting go* is `add attribute=let_go value=<id> why=…`. `write_reads` brings the unit plan in force, the pointer, the
+  open sitting's line, every version and the log of `unit` for that item alone (`PreRead.letting`); the commit holds to the plan's document and the pointer it was
+  judged by, and a plan that moved meanwhile is read again.
+- *What it costs* a chat's start, in documents on the store kit, one sitting a day: the toy with one saved plan and no
+  sitting reads 48 instead of 46; after three units of eight sittings with twelve answers and two plan versions each 118
+  instead of 80; after six 186 instead of 80. It stops growing with sittings and answers at the look-back of 140 days. No
+  round trip is added (a test counts the rounds). A read that fails says "not computed".
+
 **How the plan stands** (`sitting_state.py`; RFC §5.3.2). The kernel declares the answer key `sitting_state`
 (`ProjectRunHooks.answer_fields`) for each registered type with a `Planned` box, in the type's own words for a sitting,
 and for no other project. Its value is one string, every part that stands with `not reached`, `in work` or `finished`
@@ -249,7 +263,7 @@ P12's (below).
 | `src/domain/coaching/step_at_work.py` | the steps at work (the bound-for step, and the latest coach call's step until its exit is written after that call; at most two; `start` before any write), a step's exit (`StepUse.exit_write`, else `EXIT_WRITES`), and the progress items of a step's checklist after its last exit (for intake within the current epoch; its exit row: the placed beliefs and the type's intake fact) |
 | `src/domain/coaching/summary.py` | `render_summary(input, kind, uncut)`: the anchor lines (or the one line of a pause or a stop), then the sections of the run's kind within the bounds (below); `Summary.cut` names each section cut |
 | `src/domain/coaching/strands.py` | how the programme goes, for a chat: the kernel's strands (programme, the last sittings, life, how; the open sitting with its plan and how that stands; for a call review the same of the day's sitting, `reviewed`), and `state_reads`, what a chat reads of the type's own for them |
-| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after; `touched`, the ids the open sitting's plan works on (None: it has no plan) |
+| `src/domain/coaching/standing.py` | `Standing` (`Facts.standing`): the longer read behind the strands, and what it says of a unit: held, begun and done by words over the plan's versions, passed over, the line after; `touched`, the ids the open sitting's plan works on (None: it has no plan); `points` (`PointsRead`), what the open points are counted by |
 | `src/domain/coaching/value_words.py` | a value's fields in words: free text quoted on one line (a list as its entries) and capped (the summary, the progress section), whole on a page; `whole_words` for the line at hand |
 | `src/domain/coaching/summary_texts.py` | every text of the summary, the anchor lines and the pages (code texts: they ship by deploy) |
 | `src/domain/coaching/pages.py` | the `client/` pages and the gate windows, rendered from records (layout below) |
@@ -294,9 +308,9 @@ every write of the run is refused.
 
 **The strands** (`strands.py`; the table of what each says is its docstring and RFC §5.3.4). With no sitting open:
 programme (the next line whole with its answers, and until a sitting opens a line under them says where the text of the
-box that makes sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its plan whole when it has one, its line, how the plan stands (a line for
+box that makes sittings is), the open points of a type that declares them, the last sittings, the type's sections with `outside`, life, how. With one open: its plan whole when it has one, its line, how the plan stands (a line for
 each way to stand, a miss of the last reply said in the first), how each thing the line names or the plan works on was
-answered, the key and the parts due, the type's sections with `inside`, how. A finished part none of whose ids was
+answered, the open points the plan works on, the key and the parts due, the type's sections with `inside`, how. A finished part none of whose ids was
 answered in the sitting shows `no answer recorded for ...`; code never changes the mark. The answers are
 `NamedThings.toward` and `.here` over the one view, and the client's own goals, situations and events are left out of
 them, since no answer is of one. The last sittings say of each plan how many parts were finished and what the others
@@ -333,7 +347,7 @@ version and by the earlier records, so the strands may show as answered what its
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,
 grep forms), `now.md` (the summary uncut, no anchor lines), `for-client.md` (givens, goals, situations and the type's
 beliefs, no standing, no engagement, no notes), `about.md` and `programme.md` (the attributes whose `page` names
-them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `sittings/<yyyy-mm>.md` (each with its plan, what changed in it and how its parts stood),
+them; `programme.md` adds the return marks), `notes.md` (by month, newest last), `open-points.md` (of a type that declares them), `sittings/<yyyy-mm>.md` (each with its plan, what changed in it and how its parts stood),
 `evidence/<yyyy-mm>.md`, the type's pages (those in a folder are listed in it, and a search of `client/` does not open them), and the gate pages `evidence/unit-<u>-a<n>/<page_by value or other>-<k>.md`:
 the evidence from the attempt's unit value to the next attempt's, from what a gate reads (never `asked_text`), each
 window at most `VIEW_MAX_BYTES` (100 KB) with "window k of m" and whether the attempt's `unit_result` cites one of

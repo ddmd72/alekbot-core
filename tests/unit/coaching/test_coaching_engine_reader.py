@@ -104,7 +104,7 @@ async def test_the_engine_read_over_three_years_is_its_parts_and_stays_under_its
     contacts and marks of the look-back, each counted from the stored documents."""
     from src.domain.coaching.envelope import Envelope
     from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
-    from src.domain.coaching.names import ENGINE, RECORD_COLLECTIONS, Actor, RecordKind
+    from src.domain.coaching.names import ENGINE, LET_GO, RECORD_COLLECTIONS, Actor, RecordKind
     from src.domain.coaching.records import ProgrammeRoot, ReturnMark
     from src.domain.coaching.extension.vocabulary import KeyKind
     from src.services.coaching.contact_service import ContactService
@@ -130,7 +130,7 @@ async def test_the_engine_read_over_three_years_is_its_parts_and_stays_under_its
     read = await reader.read(USER, SLUG, toy.PACKAGE, today, fixture.first)
     reads = kit.meter.take()
     attributes = [a for a in KERNEL_VOCABULARY.attributes + toy.VOCABULARY.attributes
-                  if a.key_kind is not KeyKind.KEYED_OPEN]
+                  if a.key_kind is not KeyKind.KEYED_OPEN and a.key != LET_GO]       # the toy declares no open points
     pointer = (await kit.store.read_projection(USER, SLUG, ())).pointer
     kit.meter.take()
     await next_line(kit.store, USER, SLUG, read.facts, pointer)

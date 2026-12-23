@@ -285,6 +285,20 @@ def entry_unknown(attribute: str, key: str) -> str:
     return f"{attribute} has no open entry {key!r}; add a new entry, or name one by its id"
 
 
+def let_go_not_planned(thing: str) -> str:
+    return f"no unit plan names {thing!r}, so there is nothing to let go; name an open point by its id"
+
+
+def let_go_ahead(thing: str, line: str) -> str:
+    return (f"{thing} is still planned: line {line} of the unit plan in force names it, so letting it go would leave the plan "
+            "saying the opposite; take it out of the plan first, or leave it")
+
+
+def let_go_needed(thing: str, line: str) -> str:
+    return (f"{thing} is still needed: what line {line} of the unit plan in force works on uses it, so that line would run "
+            "without it; change that line first, or give it a place before it")
+
+
 def entry_closed(attribute: str, key: str, status: str) -> str:
     return f"the entry {key} of {attribute} is {status} already; add a new entry, or name an open one"
 
@@ -299,6 +313,7 @@ PAUSE_ENDS_BY_DAY: Final[str] = ("a pause has no status to set: it ends on its f
                                  "by its key to that day, today's when the client is back today (tomorrow's on the day "
                                  "the pause itself began); a stopped programme is opened again this way too")
 ENTRY_ENDED: Final[str] = "; the entry is ended"
+PLAN_CHANGED: Final[str] = "the unit plan in force changed while this was written; send it again"
 SITTING_CHANGED: Final[str] = ("a sitting opened while this pause was written; send the pause again, and it closes "
                                "that sitting with what it holds")
 

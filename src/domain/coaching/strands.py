@@ -11,6 +11,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 | Strand | Whose | What it says |
 |---|---|---|
 | programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
+| the open points | the kernel | of a type that declares them (`open_points.py`): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried; those of the units before as a count |
 | the last sittings | the kernel | the last two: the day, the line, how it ended, how many parts of its plan were finished and which came to what (`sitting_state.py`), what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
 | life | the kernel | the near dates with the days and the agreed sitting days left, the past ones whose outcome nobody recorded, a moved sitting, a pause to come |
@@ -20,7 +21,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 (`sitting_plan.py`); the line whole; where the sitting stands, part by part as the coach last said it, with "no answer
 recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
 names, or a part of the plan works on, was answered today or before, but for the client's own goals, situations and
-events, which no answer is of; the key and the parts due in the coach's answer; the
+events, which no answer is of; the open points its plan works on, each there and not among the answers until it is answered in this sitting; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
 page away and would pull at the sitting.
 
@@ -50,7 +51,7 @@ all of it. Whatever the client or the coach wrote is quoted as data (whole and u
 
 Public interface:
     Strand(lines, id, budget)                        id "": never cut
-    programme(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
+    programme(...), points(...), last_sittings(...), life(...), how(...)     a strand each, none for nothing to say
     sitting(...)                                                the open sitting, its plan first
     reviewed(...)                                               the sitting of a call's day, its plan and how that stands,
                                                                 for the review of the call, whose read holds no answers
@@ -74,6 +75,7 @@ from .facts import RECENT_DAYS, Facts
 from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, SITUATIONS, UNIT,
                     UNIT_RESULT,
                     EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
+from .open_points import DECIDE_AT, OpenPoint, open_points, point_words, unit_words
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_days
@@ -85,12 +87,14 @@ from .value_words import clock_words, quoted, whole_words
 Fields = Mapping[str, Any]
 
 LAST_SITTINGS: Final[int] = 2
+POINTS_MAX: Final[int] = 1100                # characters
 PROGRAMME_MAX, LINE_MAX, LAST_SITTINGS_MAX, LIFE_MAX, HOW_MAX = 1400, 1200, 1400, 1200, 800     # characters
 _NAME_CAP: Final[int] = 120                 # a line named, not worked on: enough to know it by
 _OVER_NAMED: Final[int] = 3
 _NOT_READ: Final[str] = "not computed"
 _PART_CAP: Final[int] = 60                  # a part of a plan named again, its number beside it or its plan a page away
 _LACKS_NAMED: Final[int] = 4
+_POINTS_NAMED: Final[int] = 6
 _TEXT_CAP: Final[int] = 240                 # a text of a sitting's record: a task set, the phrases as they were seen
 _CUT_OFF: Final[Mapping[str, str]] = {KernelCloser.DAY_END.value: "cut off by the day's end",
                                       KernelCloser.PAUSE.value: "cut off by a pause"}
@@ -306,6 +310,59 @@ def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: T
     return Strand((first,)), *_strand("the next line", LINE_MAX, more), *((Strand(text),) if text else ())
 
 
+# ----------------------------------------------------------------------------- the open points
+
+
+def _rows(shown: Sequence[OpenPoint], since: date, uncut: bool) -> List[str]:
+    cap = len(shown) if uncut else _POINTS_NAMED
+    return [*(f"  {p.thing}: {', '.join(point_words(p, since))}" for p in shown[:cap]),
+            f"  {len(shown) - cap} more" if len(shown) > cap else ""]
+
+
+def points(d: TypeDescriptor, facts: Facts, next_line: Optional[str], uncut: bool) -> Tuple[Strand, ...]:
+    """What was planned and not reached (`open_points.py`), with no sitting open."""
+    if d.open_points is None or facts.standing is None:
+        return ()
+    found = open_points(d, facts, next_line)
+    if found is None:
+        return _strand("open points", POINTS_MAX, [texts.OPEN_POINTS_UNREAD])
+    if not found.here and not found.earlier and not found.left_out:
+        return ()
+    earlier: Dict[str, int] = {}
+    for p in found.earlier:
+        unit = unit_words(p.unit, p.attempt, found.running)
+        earlier[unit] = earlier.get(unit, 0) + 1
+    day, own = found.since.isoformat(), next((o for o in found.left_out if (o.unit, o.attempt) == found.running), None)
+    before = len(found.left_out) - (own is not None)
+    counts = [*([texts.open_points_this_unit(day, f"client/plans/{plan_page_name(own.plan)}", bool(found.here))]
+                if own is not None else [f"this unit {len(found.here) or texts.NONE}"] if found.running is not None else []),
+              *(f"unit {unit}: {count}" for unit, count in earlier.items()),
+              *([texts.open_points_left_out(before, day)] if before else [])]
+    long = [p for p in (*found.here, *found.earlier) if p.carried >= DECIDE_AT]
+    planned, passed_by, needed = (_some([p.thing for p in chosen], _POINTS_NAMED, uncut) for chosen in (
+        [p for p in long if p.in_plan], [p for p in long if not p.in_plan], [p for p in long if p.needed_by]))
+    return _strand("open points", POINTS_MAX, [
+        texts.open_points_header(" · ".join(counts)),
+        *_rows([*(p for p in found.earlier if p.needed_by), *found.here], found.since, uncut),
+        f"  {texts.open_points_long(planned, passed_by, needed)}" if long else ""])
+
+
+def _taken_up(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Optional[str],
+              uncut: bool) -> Tuple[Tuple[str, ...], Tuple[Strand, ...]]:
+    """The open points the open sitting's plan works on, by id, and their strand. One answered in this sitting stands
+    with its answers and not here, so nothing is said twice."""
+    standing = facts.standing
+    if d.open_points is None or standing is None:
+        return (), ()
+    found, view = open_points(d, facts, next_line), _toward(d, facts, standing, held.line)
+    if found is None:
+        return (), _strand("open points", POINTS_MAX, [texts.OPEN_POINTS_UNREAD])
+    told = d.named.here(view) if view is not None else frozenset()
+    shown = [p for p in (*found.here, *found.earlier) if p.thing in (standing.touched or ()) and p.thing not in told]
+    return tuple(p.thing for p in shown), _strand("open points", POINTS_MAX, [
+        texts.open_points_inside(_word(d, held)), *_rows(shown, found.since, uncut)]) if shown else ()
+
+
 # ----------------------------------------------------------------------------- the last sittings
 
 
@@ -486,20 +543,23 @@ def _lacks(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool) ->
             for part, ids in asked.items() if ids and not here & set(ids)}
 
 
-def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
+def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Optional[str], uncut: bool,
+            zone: str) -> Tuple[Strand, ...]:
     named, standing = d.named, facts.standing
     fields: Fields = {}
     if isinstance(held.line, SittingLine):
         fields = (standing.fields_of(held.line) if standing is not None else None) or {}
     ids = tuple(dict.fromkeys((*named.ids(fields),
                                *(_answerable(facts, held.plan.touches) if held.plan is not None else ()))))
+    open_ids, taken_up = _taken_up(d, facts, held, next_line, uncut)
+    ids = tuple(i for i in ids if i not in open_ids)
     asked = standing is not None and bool(ids and named.answers)
     first = _joined([f"{texts.OPEN_SITTING} {held.envelope.id}", f"line {_line_name(held)}",
                      f"opened {clock_words(held.opened_at, zone)}", *_words(fields, uncut, named.line_fields if asked else ())])
     answers = (f"  {_joined(_by_answer(d, facts, standing, ids, True, held.line))}"
                f"{_look_up(named, f'client/evidence/{facts.day:%Y-%m}.md')}" if standing is not None and asked else "")
     return (*_plan(d, held, uncut, zone), Strand((first,)), *_stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),
-            *_strand("this sitting", LINE_MAX, [answers]), *_due(held, uncut))
+            *_strand("this sitting", LINE_MAX, [answers]), *taken_up, *_due(held, uncut))
 
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:

@@ -82,6 +82,17 @@ A part called finished with no answer on record is shown as just that: code poin
 the sitting closes, one line remains: how many parts were finished, and what the others came to. If the state cannot be
 stored for a moment, the client gets the answer all the same.
 
+Sittings end before everything is done, and plans change. What was planned and not reached used to live in the coach's
+memory only. Now code works it out from the records, for a type that asks for it: which things the plans named and no
+sitting settled, why each is open (never taught, never tried, tried without success, missed since it last went well,
+or answered only outside a sitting), and on how many days a sitting passed it on. What once went well stays settled
+after a break; whether it held is asked another way. The coach sees the short form under the first message of a talk
+and the whole list on a page. It is a hint for the next plan and not a debt, so the client is never shown it and
+nothing is refused because of it. For a thing that comes back a third time the coach is told what the next plan can
+do: take it another way, put it into the unit's closing line, or let it go with a reason. Units begun too long ago to
+be read whole are counted and not judged, and when it is the unit in progress, the coach is pointed to its plan. Code
+only refuses to let go of what the plan still needs. No type asks for it yet.
+
 ## Why the boundary is where it is
 
 The Learning proof of concept showed what a tutor needs, but its code is woven into general files: the general project

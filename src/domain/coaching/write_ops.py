@@ -58,6 +58,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   last answer, with none accepted, ends the `unchecked` mark of the unit plan in force past that check.
 - **set plan_check** has one form, `status=retry` (X11): it writes `retry` for the check `check_run.retry_target`
   names, a failed one or one whose run was lost, and the write service queues it again.
+- **add let_go** (or a `set` of one's thing), of a type that declares open points: refused for a thing no unit plan names,
+  and for one a line ahead works on or needs (`open_points.letting_go_problem`, over `PreRead.letting`).
 - **set unit_result** that cites none of a gate window's evidence is kept and flagged `uncited_conclusion` (§5.3.1,
   §5.3.3), the windows read by the write service (`PreRead.windows`).
 
@@ -96,13 +98,14 @@ from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
 from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
 from .ids import entry_id, record_id
-from .kernel_vocabulary import KERNEL_VOCABULARY
+from .kernel_vocabulary import KERNEL_VOCABULARY, THING_FIELD
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
 from .names import (BOUND_FOR, ENGINE, FILE_QUOTE, FINDING, FRAME, INTAKE, LAST_REPLAN, LIST_PREFIXES,
-                    MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
+                    LET_GO, MAX_EVIDENCE_NOTE, MAX_NOTE_TEXT, MAX_QUOTED_TEXT, NOT_SHOWN, PACK_VERSION, PAUSES, PLAN_CHECK_ATTR,
                     PROGRAMME_PLAN, PROVISIONAL, REPLAN_TRIGGER, TURN, TURN_QUOTE, UNCHECKED, UNDER_CHECK, UNIT,
                     UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag, KernelCloser, PlanCheckStatus,
                     PlanKind, RecordKind)
+from .open_points import LetGoRead, letting_go_problem
 from .pack_copies import copy_point, names_version, version_in_force, with_copy
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
                          milestones_at_save, programme_of, second_unit_problem)
@@ -149,7 +152,7 @@ class PreRead:
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
-    (`sittings`)."""
+    (`sittings`); and what letting a point go is judged by (`letting`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -165,6 +168,7 @@ class PreRead:
     copies: Tuple[PackCopy, ...] = ()
     filed: Tuple[EvidenceRecord, ...] = ()
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
+    letting: LetGoRead = LetGoRead()
 
 
 @dataclass(frozen=True)
@@ -214,7 +218,7 @@ def _refused(reason: str) -> CommitWrites:
 
 
 def attribute_of(descriptor: TypeDescriptor, name: str) -> Optional[Attribute]:
-    return KERNEL_VOCABULARY.attribute(name) or descriptor.vocabulary.attribute(name)
+    return next((a for a in descriptor.attributes if a.key == name), None)
 
 
 def _env(ctx: WriteContext, id: str, kind: str, why: str, by: str = "", actor: str = "") -> Envelope:
@@ -368,6 +372,14 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     values = _typed(ctx, name, specs, raw)
     if isinstance(values, str):
         return values
+    letting = name == LET_GO and (adding or THING_FIELD in values)
+    if letting:
+        values[THING_FIELD] = str(values.get(THING_FIELD) or "").strip()
+        if not values[THING_FIELD]:
+            return texts.FIELDS_MISSING
+        problem = letting_go_problem(ctx.pre.letting, values[THING_FIELD])
+        if problem:
+            return problem
     taken: Tuple[str, ...] = ()
     if name == LAST_REPLAN and values.get("triggers"):
         taken = tuple(dict.fromkeys(_ref(ctx, t, entry=True) or str(t) for t in values["triggers"]))
@@ -395,11 +407,13 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         docs += (DocName(UNIT),)
     if taken:
         docs += (DocName(REPLAN_TRIGGER),)
+    if letting:
+        docs += (DocName(UNIT_PLAN_ATTR),)
     if answered is not None:
         docs += (DocName(UNIT_PLAN_ATTR),) + tuple(d for d in _check_docs(ctx)[1:] if d != doc_name)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
-    names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES)
+    names = CommitNames(docs=docs, counters=counters, open_sittings=name == PAUSES, pointer=letting)
     exact = (item.op.value if item.op else "", name, key, normalised(values), standing, cites, ends)
     loose = (Op.ADD.value, name, normalised(values)) if adding else None     # §5.3.1: turn, attribute, value
 
@@ -445,6 +459,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         pausing = reads.open_sittings if span and span.start == ctx.day else ()
         if _unread(ctx, pausing):
             return CommitWrites(answer=Applied(texts.item_refused(texts.SITTING_CHANGED), refused=True, stale=True))
+        if letting and _plan_moved(ctx.pre.letting, reads):
+            return CommitWrites(answer=Applied(texts.item_refused(texts.PLAN_CHANGED), refused=True, stale=True))
         if adding:
             reads.allocate(name)
         epoch = _current_epoch(reads) if attribute.merge is MergeRule.STANDING else None
@@ -491,6 +507,13 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                             answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
 
     return Prepared(names, apply, exact, loose)
+
+
+def _plan_moved(read: LetGoRead, reads: CommitReads) -> bool:
+    """Whether the unit plan in force, or the next line of it, is another one than `read` was made with."""
+    plan = reads.doc(DocName(UNIT_PLAN_ATTR)).value()
+    return ((str(plan.fields.get("plan") or "") if plan is not None else "") != read.plan
+            or (reads.pointer.line if reads.pointer is not None else None) != read.pointer)
 
 
 def _unread(ctx: WriteContext, sittings: Tuple[SittingRecord, ...]) -> bool:
