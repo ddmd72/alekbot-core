@@ -206,6 +206,7 @@ def _typical(mistake, quote="Línea uno"):
 
 
 async def test_a_typical_mistake_of_the_form_made_in_the_open_lesson_ends_its_being_new(course):
+    await course.wrote((await course.turn()).coaching("start", item("set", attribute="learning:language", value="es")))
     await course.wrote((await course.turn()).lesson("open"))
     await course.wrote((await course.turn()).lesson("record", evidence=[_typical("XL006")]))      # of the articles, G02
     assert Kind.NEW_FORM in await course.chat(0)

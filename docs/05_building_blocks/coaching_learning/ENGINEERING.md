@@ -128,7 +128,12 @@ desk per run; its docstring is the table of every action in every state of the e
   write says that it counts against nothing (`NamedThings.unnamed`).
 - **A label that says known is answered with what speaks against it** (`LabelOf`, the kernel's `known_marks.py`): the wrong
   verdicts and the errors of that item, and the errors of a typical mistake of it, in the label's skill, since the label
-  before (one that a correction replaces is none). Told, never refused.
+  before (one that a correction replaces is none). Told, never refused. Which item a mistake belongs to is asked of the
+  pack of the course's own language (`CourseThings.mistaken_items`), for this and for the hint `new-form-begins`: two
+  packs may give one id to two mistakes.
+- **A phrase sheet is headed by its block's topic and name.** An `update` of the block renames both. A
+  course's `learner_record` says when, and which phrases are only to `recognise` (`lesson_texts.OP_WITH_LESSON`); the
+  tool of a project without a course is unchanged.
 - **Every phrase added while a lesson is open is that lesson's**, on its record, in the summary's list and on its sheet,
   with a block or without: one that mends a mistake carries none. Only a phrase of a block opens a lesson or joins one
   already closed, since nothing says of the other that it was taught. The hint `new-words-begin` ends with a phrase of a

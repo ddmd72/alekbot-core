@@ -180,6 +180,15 @@ def unlinked_tail(refused: Sequence[str], unknown: Sequence[str], again: bool) -
     return f"; one of its references points at no record: {' and '.join(why)}{how}"
 
 
+def day_come(field: str, day: str, settled: bool) -> str:
+    """The day a value was due on, judged anew by a write that names no new day: `settled` by one that calls the thing
+    known; else it stands as due, so that what still needs a look is not lost."""
+    how = f"set {field}, with a why that starts with the word correction"
+    if settled:
+        return f"; this answers the day set for it, {day}, and no new one is set: if it is to be looked at again, {how}"
+    return f"; it was due on {day} and stays due, since this does not call it known: for another day, {how}"
+
+
 WRONG_NOT_READ: Final[str] = "; whether it went wrong since it was last judged is not known: a read failed"
 
 

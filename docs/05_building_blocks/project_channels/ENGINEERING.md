@@ -1785,8 +1785,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     dated pause ends (`the-agreed-day-back`), the report of a call the learner spoke in (`call-report-in`). An ordinary
     day's message names no event: `message-lands-in-unfinished-talk_by_day-message_for_learning.md` is ranked there with
     the day's counted cards. A reminder gets no hint and costs no ranking. The general texts of a new project, an owner's
-    return and a worker's result are silenced in a course (they speak to the manager of a project); after a fold, on a
-    specialist's answer and on many items the general ones come as everywhere.
+    return, a worker's result and the first turn after a fold are silenced in a course (they speak to the manager of a
+    project); on a specialist's answer and on many items the general ones come as everywhere.
   - **The form of a card.** `When:`, `Rank:`, `List:`, a blank line, one paragraph. Neither the text nor the When line
     names a file, a tool or a skill, or leans on one language; what a sentence holds is a possibility, never an order.
   Other projects are not touched: no goal, area, work or case project can meet a listed card

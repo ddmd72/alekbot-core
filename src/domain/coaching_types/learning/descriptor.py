@@ -26,7 +26,7 @@ from .pack_use import pack_spec
 from .steps import PREDICATES, STEPS
 from .typical_mistakes import TYPICAL_MISTAKES, addresses
 from .views import views
-from .vocabulary import FIRST_LANGUAGE, ITEM_LABEL, OTHER, PACKAGE, learning_vocabulary
+from .vocabulary import FIRST_LANGUAGE, ITEM_LABEL, LANGUAGE, OTHER, PACKAGE, learning_vocabulary
 
 POLICY_OVERRIDES: Mapping[str, Any] = {}
 __all__ = ["PACK_PARTS", "POLICY_OVERRIDES", "descriptor"]
@@ -45,7 +45,7 @@ def _completed(box: Box, addresses_: Callable[[Facts], str], things: CourseThing
     named = box.named
     points = replace(named.open_points, rests_on=things) if named.open_points is not None else None
     return replace(box, named=replace(named, addresses=addresses_, open_points=points,
-                                      known=KnownMark(ITEM_LABEL, KNOWN, LabelOf(things))))
+                                      known=KnownMark(ITEM_LABEL, KNOWN, LabelOf(things), reads=(LANGUAGE,))))
 
 
 def descriptor(data: TypeData) -> TypeDescriptor:

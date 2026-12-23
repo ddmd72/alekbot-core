@@ -7,7 +7,7 @@ import pytest
 
 from src.domain.coaching.api import Flag, Outcome, SittingLine, SittingView, missing_things
 from src.domain.coaching_types.learning.boxes import LESSON_BOX
-from src.domain.coaching_types.learning.lesson_rule import LESSON_THINGS, CourseThings, beside, counts, is_word
+from src.domain.coaching_types.learning.lesson_rule import LESSON_THINGS, CourseThings, LabelOf, beside, counts, is_word
 from tests.unit.coaching_types.learning.test_learning_records import LEARNING
 
 DAY = date(2027, 3, 8)
@@ -113,3 +113,19 @@ def test_the_ids_vouched_for_are_what_the_packs_teach_and_a_word_is_the_ledgers(
     retired = {r.id for pack in things.packs for r in (*pack.items, *pack.can_dos, *pack.checks) if r.retired}
     assert not retired & set(things.ids)
     assert [is_word(i) for i in ("W1", "W12", "w1", "W", "G01", "W1x")] == [True, True, False, False, False, False]
+
+
+def _spoken(language):
+    value = SimpleNamespace(fields={"value": language})
+    return SimpleNamespace(value=lambda name: value if name == "learning:language" else None)
+
+
+def test_two_packs_may_give_one_id_to_two_mistakes_and_only_the_courses_own_is_asked():
+    things = CourseThings(tuple(SimpleNamespace(code=code, errors=(SimpleNamespace(id="XL001", item=item, retired=""),))
+                                for code, item in (("es", "G01"), ("other", "G07"))))
+    assert [things.mistaken_items(_spoken(code)) for code in ("es", "other", "third")] == [
+        {"XL001": "G01"}, {"XL001": "G07"}, {}]
+    of, made = LabelOf(things), {"mistake": "XL001", "skill": "writing"}
+    assert of("G01:writing", made, _spoken("es")) and not of("G07:writing", made, _spoken("es"))
+    assert of("G07:writing", made, _spoken("other")) and not of("G01:writing", made, _spoken("other"))
+    assert of("G01:writing", {"item": "G01", "skill": "writing"}, _spoken("third"))         # an item needs no pack

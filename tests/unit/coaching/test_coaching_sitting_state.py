@@ -466,7 +466,8 @@ def test_a_closed_sitting_says_how_many_parts_were_finished_and_what_the_others_
 
 def test_a_part_left_out_is_not_counted():
     state = SittingState((PartState("p1", FINISHED, ALONE), PartState("p2", FINISHED, ALONE)), AT, AT)
-    assert state_line(MORE, state) == "1 of 4 parts finished: warm stand, alone · nothing said of: new drill; the whole round; a hop"
+    assert state_line(MORE, state) == ("1 of 4 parts finished: warm stand, alone · nothing said of: new drill; the whole round; a hop"
+                                        " · left out: left first")
 
 
 def test_the_page_of_now_shows_the_state_and_asks_for_none():
@@ -519,3 +520,12 @@ def test_the_times_of_the_state_are_the_clients_own():
 def test_a_sitting_with_no_plan_is_shown_as_before():
     assert _shown(None, plan=None).text == render_summary(_open(plan=None), RunKind.CHAT).text
     assert "sitting_state" not in _shown(None, plan=None, d=toy.cover_descriptor()).text
+
+
+def test_a_part_left_out_on_the_way_is_named_after_the_close_so_a_short_sitting_does_not_read_as_a_whole_one():
+    whole = tuple(PartState(p, FINISHED, ALONE) for p in ("p1", "p3", "p4", "p5"))
+    line = state_line(MORE, SittingState(whole, AT, AT))
+    assert line.startswith("4 of 4 parts finished: ") and line.endswith(" · left out: left first")
+    assert state_line(MORE, SittingState(whole, AT, AT), cap=6).endswith(" · left out: left…")
+    assert state_line(MORE, None) == "how its 4 parts stood was not said · left out: left first"
+    assert "left out" not in state_line(PLAN, STATE)

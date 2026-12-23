@@ -214,10 +214,9 @@ def test_the_manager_types_get_exactly_the_general_event_entries(project_type):
 def test_learning_has_its_own_entry_for_its_own_runs_none_for_a_managers_events_and_the_general_ones_for_the_rest():
     own = dict(zip(PROGRAMME_EVENTS, ("week-of-silence", "long-pause-note", "the-agreed-day-back", "call-report-in")))
     assert {event: event_paths(event, "learning") for event in PlaybookEvent} == {
-        **{event: GENERAL_EVENT_PATHS[event] for event in (PlaybookEvent.DELEGATED_RESULT, PlaybookEvent.FOLD,
-                                                           PlaybookEvent.MANY_ITEMS)},
+        **{event: GENERAL_EVENT_PATHS[event] for event in (PlaybookEvent.DELEGATED_RESULT, PlaybookEvent.MANY_ITEMS)},
         **{event: () for event in (PlaybookEvent.WORKER_RESULT, PlaybookEvent.PROJECT_OPENED,
-                                   PlaybookEvent.OWNER_RETURNS)},
+                                   PlaybookEvent.OWNER_RETURNS, PlaybookEvent.FOLD)},
         **{event: (f"playbook/events/{name}_for_learning.md",) for event, name in own.items()}}
 
 
