@@ -1,0 +1,193 @@
+"""What a Learning course shows in the project block beside its unit's plan (COACHING_PLATFORM_RFC §5.6.1, §5.7 hook 7):
+the mistakes people of the learner's first language usually make up to their level, and where the ids a plan names are
+explained. Pure.
+
+The tutor corrects what it recognises. That a slip is a habit of the first language, and how loudly such a slip is met at
+this level, stands in the pack; a tutor that does not see it there does not go and look. So the list is in the
+instructions of every turn, in the form the pack writes it (wrong form, right form), grouped by how to correct.
+
+**Which.** The records of the learner's first-language layer in the programme's own copy of the pack (all its
+half-levels: a mistake that *appears* at A1 may hang on an item taught at A2) that appear at the learner's level or
+below, less, by the records' own fields:
+
+- the retired ones, and those of the layer's other languages;
+- **sound**: the course item is a sound (`S`, `H`). Writing does not show it, and a call is reviewed on its text;
+- **accent**: `correct from` says it is never corrected and not said back either;
+- **those that sum up others**: `correct from` hands over to the items they name, and more than half of the course items
+  they name have a mistake of their own in the list's layer. One whose items mostly have none says something no other
+  record says, and stays.
+
+**The level** is the higher of writing and speaking, the two skills a mistake shows in; with neither judged yet, the
+level the course aims at. A mistake appears at a whole level, so `A1` and `A1+` show one list.
+
+**How to correct**, relative to that level (`_how`): the words of `correct from` say whether the learner is made to
+mend it, only shown it, or never corrected; a mistake corrected from a later level is only said back until then.
+
+The state the section names is the pack, the first language and the level: when one of them changes within a
+generation, `newer` says so under the message, with the pages of the pack that hold the new level's mistakes.
+
+Public interface:
+    Cover = (pack code, first language, layer)
+    prompt_view(covers) -> PromptView
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
+
+from ...coaching.api import Facts, PackRecords, PromptSection, PromptView
+from .pack import HALVES, half_slug
+from .pages import CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_PAGE
+from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL
+
+Cover = Tuple[str, str, str]
+TYPICAL_MISTAKES: Final[str] = "typical_mistakes"
+ABOUT: Final[str] = (
+    "what people of the learner's first language usually get wrong up to the learner's level, so that a slip is known for "
+    "a habit and is met as loudly as it deserves. It says what to expect, never what this learner did: that is in the "
+    "records. Sound and accent are left out, since writing does not show them. Each line: the mistake's id, the course "
+    "item it belongs to, the wrong form (*) and the right one. A mistake's whole record: grep its id in "
+    f"client/{ITEMS_FOLDER}.")
+NEWER: Final[str] = ("Your instructions do not hold the typical mistakes for the learner's level as it is now, {level}: "
+                     "`{section}` follows at the next fold. Until then the mistakes usual at {level} are in {pages}.")
+ADDRESSES: Final[str] = ("grep it in {grammar} (G; an item of another half-level is in that half-level's file), "
+                         "{items}phrases.md (F), {items}sounds.md (S, H), {items}checks.md (CHK), {can_dos} (CD), {words} (W)")
+
+MEND: Final[str] = "Shown at once, and the learner mends it; until it is taught, only the right form said back"
+LIGHT: Final[str] = "Lightly: the right form in your answer, no more"
+WORD: Final[str] = "A word or a phrase: corrected once it is taught, until then only the right form said back"
+ROUTINE: Final[str] = "Never corrected as a mistake: the usual way is taught as a whole phrase"
+SAID_BACK: Final[str] = "Never asked to mend: only the right form said back"
+_GROUPS: Final[Tuple[str, ...]] = (MEND, LIGHT, WORD, ROUTINE, SAID_BACK)
+
+_LEVELS: Final[Tuple[str, ...]] = ("A1", "A2", "B1", "B2")
+_SOUNDS: Final[Tuple[str, ...]] = ("S", "H")
+_NAMED: Final = re.compile(r"\b[GSHF]\d{2,3}[a-z]?\b")                    # a course item's id
+_SUMS_UP: Final[str] = "as the items it names"                          # the pack's words, in `correct from`
+_NEVER, _NOT_SAID_BACK = "never corrected", "no recast"
+_PRODUCTIVE: Final[Tuple[str, ...]] = ("writing", "speaking")
+_BEFORE, _BEYOND = "pre_A1", "beyond"
+
+
+def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
+    value = facts.value(attribute, key)
+    return str(value.fields.get("value") or "") if value is not None else ""
+
+
+def _half(facts: Facts) -> str:
+    """The half-level the learner produces at (module docstring); empty while nothing says it."""
+    order = (_BEFORE, *HALVES, _BEYOND)
+    judged = [level for level in (_said(facts, LEVEL, skill) for skill in _PRODUCTIVE) if level in order]
+    half = max(judged, key=order.index) if judged else _said(facts, "frame")
+    return {_BEFORE: HALVES[0], _BEYOND: HALVES[-1]}.get(half, half if half in HALVES else "")
+
+
+def _from(record: Mapping[str, Any]) -> str:
+    return str((record.get("fields") or {}).get("correct from") or "")
+
+
+def _appears_by(record: Mapping[str, Any], level: str) -> bool:
+    at = str((record.get("fields") or {}).get("appears") or "")[:2]
+    return at in _LEVELS and _LEVELS.index(at) <= _LEVELS.index(level)
+
+
+def _sums_up(record: Mapping[str, Any], with_own: Set[str]) -> bool:
+    named = _NAMED.findall(str((record.get("fields") or {}).get("items") or ""))
+    return _SUMS_UP in _from(record) and 2 * sum(1 for item in named if item in with_own) > len(named)
+
+
+def _how(record: Mapping[str, Any], level: str) -> str:
+    said, since = _from(record), str(record.get("correct_from") or "")
+    if said.startswith(_NEVER):
+        return ROUTINE
+    if said.startswith("never prompted"):
+        return SAID_BACK
+    if not since:
+        return WORD
+    if since[:2] not in _LEVELS or _LEVELS.index(since[:2]) > _LEVELS.index(level):
+        return SAID_BACK
+    return LIGHT if "light" in said and "prompt" not in said and "focused" not in said else MEND
+
+
+def _shown(records: Iterable[Mapping[str, Any]], language: str, level: str) -> List[Mapping[str, Any]]:
+    """The records the list shows (module docstring, "Which")."""
+    live = [r for r in records if not r.get("retired") and language in (r.get("languages") or ())]
+    with_own = {str(r["item"]) for r in live if r.get("item")}
+    return [r for r in live if _appears_by(r, level) and not str(r.get("item") or "").startswith(_SOUNDS)
+            and not (_from(r).startswith(_NEVER) and _NOT_SAID_BACK in _from(r)) and not _sums_up(r, with_own)]
+
+
+@dataclass(frozen=True)
+class _Covers:
+    """What the packs cover. The section's callables extend it, a class each, so that two descriptors built from one
+    package are equal (bound methods of equal objects are not)."""
+
+    covers: Tuple[Cover, ...]
+
+    def at(self, facts: Facts) -> Optional[Tuple[Cover, str]]:
+        """The cover of the course's language and the learner's first one, and the level; None when there is none."""
+        pair, half = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _half(facts)
+        cover = next((c for c in self.covers if c[:2] == pair), None)
+        return (cover, half[:2]) if cover is not None and half else None
+
+
+class _Holds(_Covers):
+    def __call__(self, facts: Facts) -> str:
+        at = self.at(facts)
+        return ".".join((*at[0][:2], at[1])) if at is not None else ""
+
+
+class _Parts(_Covers):
+    def __call__(self, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, ...]:
+        at = self.at(facts)
+        return tuple(name for name in held if at is not None and name.startswith(f"errors-{at[0][2]}-"))
+
+
+class _Render(_Covers):
+    def __call__(self, facts: Facts, parts: PackRecords) -> str:
+        at = self.at(facts)
+        if at is None:
+            return ""
+        (_, language, _), level = at
+        groups: Dict[str, List[str]] = {}
+        order = [f"errors-{at[0][2]}-{half_slug(half)}" for half in HALVES]
+        for record in _shown((r for name in order for r in parts.get(name, ())), language, level):
+            head = " ".join(str(record[k]) for k in ("id", "item") if record.get(k))
+            groups.setdefault(_how(record, level), []).append(f"- {head} · {record['text']}")
+        return "\n".join(line for how in _GROUPS if how in groups for line in (f"{how}:", *groups[how]))
+
+
+class _Newer(_Covers):
+    def __call__(self, facts: Facts) -> str:
+        at = self.at(facts)
+        if at is None:
+            return ""
+        (_, _, layer), level = at
+        pages = " and ".join(f"client/{ITEMS_FOLDER}errors-{layer}-{half_slug(h)}.md" for h in HALVES if h[:2] == level)
+        return NEWER.format(section=TYPICAL_MISTAKES, level=level, pages=pages)
+
+
+@dataclass(frozen=True)
+class _Addresses:
+    """Where the ids a plan names are explained; nothing for a language no pack covers."""
+
+    codes: Tuple[str, ...]
+
+    def __call__(self, facts: Facts) -> str:
+        half = _half(facts)
+        if _said(facts, LANGUAGE) not in self.codes or not half:
+            return ""
+        at = HALVES.index(half)
+        items = f"client/{ITEMS_FOLDER}"
+        grammar = " or ".join(f"{items}grammar-{half_slug(h)}.md" for h in HALVES[at:at + 2])
+        return ADDRESSES.format(grammar=grammar, items=items, can_dos=f"client/{CAN_DOS_PAGE}", words=f"client/{WORDS_PAGE}")
+
+
+def prompt_view(covers: Iterable[Cover]) -> PromptView:
+    """`covers`: for each pack of the record layout, each first language it covers and the layer that does."""
+    kept = tuple(covers)
+    return PromptView(
+        attributes=(LANGUAGE, FIRST_LANGUAGE, LEVEL, "frame"),
+        addresses=_Addresses(tuple(dict.fromkeys(code for code, _, _ in kept))),
+        sections=(PromptSection(TYPICAL_MISTAKES, ABOUT, _Holds(kept), _Parts(kept), _Render(kept), _Newer(kept)),))

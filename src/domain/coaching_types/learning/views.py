@@ -14,8 +14,12 @@ second list beside a small round would say how much waits. A section reads the f
 The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says so. Text that a
 learner or the tutor wrote is quoted as data.
 
+What the course shows in the project block, with the unit's plan, is `typical_mistakes.py`'s.
+
 Public interface:
-    SECTIONS, views(layers) -> Views                 layers: the names of the packs' first-language layers
+    SECTIONS
+    views(layers, covers) -> Views                   layers: the names of the packs' first-language layers;
+                                                     covers: `typical_mistakes.Cover` of each language they serve
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ from ...code_signal import signal_value
 from ...coaching.api import RECENT_DAYS, TRIAL_LINE, EntryStatus, Facts, SittingRecord, SummarySection, Views
 from .pages import pages
 from .practice import last_lessons
+from .typical_mistakes import Cover, prompt_view
 from .vocabulary import RETURN_PACE, STAGE
 
 NOW_BUDGET: Final[int] = 300
@@ -91,5 +96,5 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 )
 
 
-def views(layers: Iterable[str]) -> Views:
-    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill")
+def views(layers: Iterable[str], covers: Iterable[Cover] = ()) -> Views:
+    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill", prompt=prompt_view(covers))
