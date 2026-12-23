@@ -2,6 +2,8 @@
 their anchors; the caller's lines keep the order the turns happened; `seq` runs across every frame.
 
 The cut, the snapshot, the memory bound and the counts: `test_voice_live_text_pacer_cut.py`."""
+import pytest
+
 from src.domain.voice_live_text_pacer import LiveTextPacer
 
 BPM = 8  # μ-law 8 kHz: bytes per ms
@@ -398,19 +400,24 @@ def test_a_closed_text_reaches_the_page_as_a_mark_in_step_with_the_voice_and_its
     assert pacer.reply_shown("item-a8") == _TEXT + _ASK   # the call's record is whole
 
 
-def test_a_reply_that_starts_before_the_text_shows_that_start_above_the_mark():
+def test_a_text_read_on_in_the_reply_that_closed_it_is_its_reading():
     pacer = LiveTextPacer(BPM)
     _reply(pacer, start=0)
     pacer.reply_delta("item-a8", "Ahora escucha. ", 0, sent_bytes=0)
+    first = pacer.tick(0)
     assert pacer.close_text(_TEXT) is False
-    pacer.reply_delta("item-a8", _TEXT, 100, sent_bytes=0)   # read on in the same reply, after the call
+    pacer.reply_delta("item-a8", _TEXT, 100, sent_bytes=0)
+    assert pacer.reading_owes_reply() is True       # its last word so far is the text's
+    pacer.reply_delta("item-a8", _ASK, 200, sent_bytes=0)
+    assert pacer.reading_owes_reply() is False      # it went on to the questions
     pacer.reply_done()
 
-    assert _marks(pacer.tick(100 * BPM)) == [
-        ("l1", "append", "Ahora escucha. "), ("l1", "end", "done"), ("l2", "closed_text", "read")]
-    # The text has been read: the next reply is not taken for its reading.
-    _say(pacer, "item-a9", "¿Qué has entendido?", start=8000)
-    assert _marks(pacer.tick(8000)) == [("l3", "append", "¿Qué has entendido?"), ("l3", "end", "done")]
+    assert _marks(first + pacer.tick(200 * BPM)) == [
+        ("l1", "append", "Ahora escucha. "), ("l1", "end", "done"), ("l2", "closed_text", "read"),
+        ("l3", "append", _ASK), ("l3", "end", "done")]
+    # The text has been read: a sentence of it said alone in the next reply is shown.
+    _say(pacer, "item-a9", "Muy bien. " + _T1, start=8000)
+    assert _marks(pacer.tick(8000))[0] == ("l4", "append", "Muy bien. " + _T1)
 
 
 def test_a_text_closed_only_after_it_was_generated_keeps_back_all_that_has_not_been_played():
@@ -479,15 +486,72 @@ def test_a_barge_in_leaks_nothing_and_the_reading_that_goes_on_is_kept_back_too(
 
 
 def test_a_reading_cut_before_it_was_heard_is_still_awaited():
-    pacer = _closed_pacer(text="un texto corto")   # a title: only the reading itself is kept back
-    _say(pacer, "item-a8", _T1, _T2, _T3, start=800)
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", "Escucha. ", _T1, _T2, _T3, start=800)
+    pacer.cut(800)                                  # only the introduction was heard
+    # Read again with words changed: only the rule for the reading itself keeps those back.
+    _say(pacer, "item-a9", "El autobús sale por la tarde. ", _T2, _T3, start=8000)
+    frames = pacer.tick(10**6)
+
+    assert "autobús" not in str(frames) and "autobús" not in str(pacer.snapshot())
+
+
+def test_an_answer_given_while_the_reading_is_awaited_is_shown_and_the_reading_stays_awaited():
+    pacer = _closed_pacer()
+    pacer.caller_turn("item-u7")
+    _say(pacer, "item-a8", "Claro, hablo más despacio. ", "¿Seguimos?", done=False)
+    assert pacer.tick(0) == []                      # not known yet; the voice does not wait for it
+    pacer.reply_done()
+    assert _marks(pacer.tick(100 * BPM)) == [
+        ("l3", "append", "Claro, hablo más despacio. ¿Seguimos?"), ("l3", "end", "done")]
+
+    _say(pacer, "item-a9", "Vale, escucha. ", "El autobús sale por la tarde. ", _T2, _T3, _ASK, start=8000)
+    assert _marks(pacer.tick(10**6)) == [
+        ("l4", "closed_text", "read"), ("l5", "append", _ASK), ("l5", "end", "done")]
+
+
+@pytest.mark.parametrize("text,last", [(_TEXT, _T3), ("Me llamo Ana. Tengo un libro. ", "Tengo un libro. ")])
+def test_a_resumed_reading_is_kept_back_however_short_until_the_last_sentence_was_heard(text, last):
+    pacer = _closed_pacer(text=text)
+    _say(pacer, "item-a8", text[:-len(last)], last)
+    pacer.tick(0)
     pacer.cut(0)
-    _say(pacer, "item-a9", _T1, _T2, _T3, start=8000)
+    pacer.caller_turn("item-u7")
+    _say(pacer, "item-a9", "Sigo. ", last, _ASK, start=8000)
+    assert last.strip() not in str(pacer.tick(10**6))
 
-    _assert_no_word_of_the_text(pacer.tick(10**6), pacer.snapshot())
+    # Heard to its end now: the same sentence as a comment on an answer is shown.
+    pacer.caller_turn("item-u8")
+    _say(pacer, "item-b1", "Muy bien. ", last, "¿Y qué más?", start=16000)
+    assert last.strip() in str(pacer.tick(10**6))
 
 
-def test_a_second_reading_needs_no_call_and_leaves_a_mark_of_its_own():
+def test_a_cut_keeps_back_a_phrase_nobody_could_judge_yet():
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", _T1, _T2, _T3)
+    pacer.tick(10**6)
+    _say(pacer, "item-a9", "Otra vez. ", "El tren sale de ", start=8000, done=False)
+    assert "El tren" not in str(pacer.tick(10**6))
+    pacer.cut(10**6)
+
+    assert _marks(pacer.tick(10**6))[-1] == ("l4", "closed_text", "read")
+
+
+def test_a_phrase_waits_behind_one_that_is_undecided():
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", _T1, _T2, _T3)
+    pacer.tick(10**6)
+    # The first item has no audio yet; what was said after it must not come out before it.
+    pacer.reply_started()
+    pacer.reply_delta("item-a9", "Primero. ", 0, sent_bytes=8000)
+    pacer.reply_delta("item-b1", "Después. ", None, sent_bytes=8000)
+    assert pacer.tick(10**6) == []
+    pacer.reply_audio("item-a9", 8000)
+    pacer.reply_done()
+    assert _marks(pacer.tick(10**6))[0][1:] == ("append", "Primero. Después. ")
+
+
+def test_a_second_reading_nobody_closed_is_kept_back_and_leaves_a_mark_of_its_own():
     pacer = _closed_pacer()
     _say(pacer, "item-a8", _T1, _T2, _T3, _ASK)
     pacer.tick(300 * BPM)
@@ -520,7 +584,31 @@ def test_a_sentence_still_being_generated_waits_for_its_end():
 
     assert pacer.tick(8000) == []        # the start of a second reading, or of an ordinary sentence
     pacer.reply_delta("item-a9", "sale de la estación a las ocho de la mañana. ", 100, sent_bytes=0)
+    assert pacer.tick(8000) == []        # one sentence of the text: a comment, or a second reading
+    pacer.reply_delta("item-a9", _T2, 200, sent_bytes=0)
     assert _marks(pacer.tick(8000)) == [("l3", "closed_text", "reading")]
+
+
+def test_a_transcript_whose_turn_was_never_announced_is_a_turn_of_the_caller_too():
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", _T1, _T2, _T3 + _ASK)
+    pacer.tick(10**6)
+    assert pacer.open_text() is False
+    pacer.caller_text("item-u7", "A las ocho.")
+    assert pacer.open_text() is True
+
+
+def test_a_cut_in_an_older_text_leaves_the_reading_of_the_next_one_awaited():
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", _T1, _T2, _T3)
+    # Generated while the first text still plays: a second one, of which the call gives only a title.
+    _say(pacer, "item-a9", "Ahora otro. ", start=8000, done=False)
+    pacer.close_text("Un texto sobre la playa")
+    pacer.reply_done()
+    pacer.cut(0)
+    _say(pacer, "item-b1", "La playa es larga y tranquila. ", start=16000)
+
+    assert "playa" not in str(pacer.tick(10**6))
 
 
 def test_the_text_opens_only_after_the_caller_had_a_turn_since_it_was_heard():
@@ -557,6 +645,8 @@ def test_a_closed_text_outlives_the_line_limit_and_the_snapshot_cap():
 
     assert pacer.snapshot()["closed_texts"] == [{"line": "l2", "state": "read"}]
     pacer.open_text()
+    for index in range(6):                 # opened, and pushed over the limit before the next beat
+        pacer.caller_turn(f"item-v{index}")
     assert _marks(pacer.tick(10**6))[0] == ("l2", "append", _TEXT)
 
 
