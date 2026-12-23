@@ -32,9 +32,10 @@ whole value, and one that was not keeps what was said of it before; the next mes
 is only the words above, in their order, after the part's number and, if it is said, its name: other words, a `finished`
 with no mark and two answers for one part are no answer, never a guess. Numbers share the words after them when a comma, a
 slash, `and` or a space alone joins them; `to` or a dash between two is all from the one to the other; any other sign
-there leaves those before it unread. A semicolon or a new line starts afresh, and what follows words that do not read
-before the next one is unread too, so that no part takes the words of its neighbour. A number the plan has not, or has
-left out, is passed over.
+there leaves those before it unread, and so do words that end in a colon, which head what comes next. A semicolon or a
+new line starts afresh, and what follows words that do not read before the next one is unread too, so that no part takes
+the words of its neighbour. A number the plan has not, or has left out, is passed over. A value longer than any state
+(`_READ`) is not read at all: a miss.
 
 **Of two runs that said a state the later started wins** (`started`): one that began earlier and ended later changes
 nothing, and neither does the same run heard twice. A miss overtakes nothing: it said nothing that could be newer, so the
@@ -73,7 +74,7 @@ if TYPE_CHECKING:
 
 SITTING_STATE: Final[str] = "sitting_state"
 NOTHING_DUE: Final[str] = "none"
-_READ: Final[int] = 4000                            # characters of a value looked at: eight parts, their names said too
+_READ: Final[int] = 4000                            # the longest value read, in characters: eight parts, their names too
 
 _SAID: Final[Mapping[Tuple[str, ...], Tuple[PartStands, Optional[PartMark]]]] = {
     ("not", "reached"): (PartStands.NOT_REACHED, None),
@@ -84,6 +85,7 @@ _MARKED: Final[Mapping[Optional[PartMark], str]] = {PartMark.ALONE: ", alone", P
 _NUMBER = re.compile(r"\b(p\d{1,4})\b")
 _TOGETHER = re.compile(r"[\s,/]*(?:\band\b[\s,/]*)?")    # between two numbers that share the words after them
 _THROUGH = re.compile(r"\s*(?:\bto\b|[-–—])\s*")         # between the first and the last of a stretch
+_HEADS = re.compile(r":\W*$")                         # words that head what comes next, not what stands before them
 _WORD = re.compile(r"[^\W_]+")
 
 
@@ -176,10 +178,10 @@ def _words(text: str) -> Tuple[str, ...]:
     return tuple(_WORD.findall(text.casefold()))
 
 
-def _stretch(first: str, last: str) -> Tuple[str, ...]:
-    """The numbers from `first` to `last`, whichever is the lower."""
+def _stretch(first: str, last: str, parts: Sequence[PlanPart]) -> Tuple[str, ...]:
+    """The plan's own numbers from `first` to `last`, whichever is the lower."""
     low, high = sorted((int(first[1:]), int(last[1:])))
-    return tuple(f"p{n}" for n in range(low, high + 1))
+    return tuple(p.id for p in parts if low <= int(p.id[1:]) <= high)
 
 
 def _unnamed(text: str, part: PlanPart) -> str:
@@ -188,7 +190,7 @@ def _unnamed(text: str, part: PlanPart) -> str:
     name = " ".join(part.name.casefold().split())
 
     def bare(met: re.Match[str]) -> str:
-        after = _NUMBER.split(text[met.end():].partition(";")[0])[0]
+        after = _NUMBER.split(text[met.end():].partition(";")[0], maxsplit=1)[0]
         said = _words(name) if (*_words(name), *_words(after)) in _SAID else ()
         return f"{part.id} {' '.join(said)} "
 
@@ -196,8 +198,10 @@ def _unnamed(text: str, part: PlanPart) -> str:
 
 
 def _read(value: str, parts: Sequence[PlanPart]) -> Dict[str, PartState]:
-    """The parts a value says, by their numbers."""
-    text = " ".join(value[:_READ].casefold().replace("\n", ";").split())
+    """The parts a value says, by their numbers; none of one too long to be a state."""
+    if len(value) > _READ:
+        return {}
+    text = " ".join(value.casefold().replace("\n", ";").split())
     for part in parts:
         text = _unnamed(text, part)
     found: Dict[str, Set[Optional[PartState]]] = {}
@@ -205,14 +209,14 @@ def _read(value: str, parts: Sequence[PlanPart]) -> Dict[str, PartState]:
         before, *rest = _NUMBER.split(piece)
         reads = not _words(before)
         ahead: List[str] = []                       # the numbers that wait for the words they share
-        through = False
+        through, last = False, ""
         for number, after in zip(rest[::2], rest[1::2]):
-            ahead.extend(_stretch(ahead[-1], number) if through else (number,))
-            through = _THROUGH.fullmatch(after) is not None
+            ahead.extend(_stretch(last, number, parts) if through else (number,))
+            through, last = _THROUGH.fullmatch(after) is not None, number
             if through or _TOGETHER.fullmatch(after):
                 continue
             words = _words(after)
-            said = _SAID.get(words) if reads else None
+            said = _SAID.get(words) if reads and not _HEADS.search(after) else None
             reads = reads and (said is not None or not words)
             for one in ahead:
                 found.setdefault(one, set()).add(PartState(one, *said) if said is not None else None)

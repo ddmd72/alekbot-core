@@ -224,7 +224,8 @@ parts. A closed sitting takes a state too: `sitting_change_problem` lets that on
 exit written, no pointer moved. A value that reads in part keeps what reads, part by part; the rest stands as before and is
 named in the next message, whose last line then says the words that read (after any miss too). Numbers share the words
 after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is the whole stretch; any
-other sign there leaves the part before it unread. A part named with the state's own words (`in work`) is read by them
+other sign there, or words that end in a colon, leaves the part before it unread. A value over 4,000 characters is not
+read at all: a miss. A part named with the state's own words (`in work`) is read by them
 when nothing else is said of it.
 
 *What it costs.* A run's start: nothing (the sitting is read already). A run's end, for a type with the key: one query (the

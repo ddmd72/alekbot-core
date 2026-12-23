@@ -10,8 +10,8 @@ import pytest
 from src.domain.coaching.names import Outcome, PartMark, PartStands, SittingStatus
 from src.domain.coaching.pages import sittings_page
 from src.domain.coaching.sitting_plan import MAX_PARTS
-from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, next_state, state_field, state_line,
-                                               stated_sitting)
+from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, _stretch, next_state, state_field,
+                                               state_line, stated_sitting)
 from src.domain.coaching.store_calls import sitting_change_problem
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, render_summary
 from tests.fixtures.coaching_types import toy
@@ -128,6 +128,25 @@ def test_a_part_named_with_the_states_own_words_is_read_by_them(name, said, firs
 def test_a_very_long_value_is_read_from_its_start_alone():
     step = _step("p1 in work; " + "toy " * 2000 + "; p2 in work")
     assert (step.outcome, set(_parts(step))) == (PARTLY, {"p1"})
+
+
+def test_a_stretch_makes_no_number_the_plan_has_not_and_a_value_too_long_is_a_miss():
+    assert _stretch("p1", "p9999", PLAN.parts_now) == _stretch("p9999", "p1", PLAN.parts_now) == ("p1", "p2", "p3", "p4")
+    assert _stretch("p7", "p9999", PLAN.parts_now) == ()
+    assert _step("p2 to p9999 in work; p1 not reached").outcome is KEPT
+    assert _step("p1 to p9999 to p3 in work; p9999 - p8 finished alone").unread == ()
+    fits = "p1 to p4 in work" + " " * 3984
+    assert (len(fits), _step(fits).outcome) == (4000, KEPT)
+    step = _step(f"{fits} ", STATE, at=LATER.replace(minute=30))
+    assert (step.outcome, step.state) == (UNREADABLE, replace(STATE, missed=LATER.replace(minute=30)))
+
+
+@pytest.mark.parametrize("said, unread", [
+    ("p1, in work: p2, not reached: p3; p4 in work", ("p1", "p2", "p3")), ("p1 in work: p2; p3 in work; p4 in work", ("p1", "p2")),
+    ("p1, in work:\np2, not reached:\np3\np4 in work", ("p1", "p2", "p3")), ("p1: in work; p2: in work; p3, p4: not reached", ()),
+])
+def test_words_that_head_the_next_numbers_are_not_said_of_those_before_them(said, unread):
+    assert _step(said).unread == unread
 
 
 def test_a_miss_after_a_partly_read_reply_no_longer_names_that_replys_parts():

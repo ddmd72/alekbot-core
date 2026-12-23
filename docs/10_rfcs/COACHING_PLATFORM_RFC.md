@@ -607,7 +607,8 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
   one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
   are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. Numbers
   joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any
-  other sign between them leaves the part before it unread. After a miss or a part unread the next message says which
+  other sign between them, or words that end in a colon, leaves the part before it unread. A value too long to be a state
+  is a miss. After a miss or a part unread the next message says which
   words read;
 - **code never changes a mark.** A finished part whose ids have no answer in the sitting is shown with `no answer
   recorded`, by the one reckoning of what is answered (`NamedThings`);
