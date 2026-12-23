@@ -84,7 +84,8 @@ async def test_the_readers_document_count_for_a_small_programme(world):
     # keyed by the finding it answers (`set attribute=finding key=find-2`, §5.3.6 item 3), so its one document left the
     # fixed read (§5.2.5: a keyed-open attribute's documents are read only when a due kind declares them), 45 to 44.
     # Reviewed in P16a: the attribute `last_sitting`, with no writer and no reader, left the vocabulary, 44 to 43.
-    assert world.kit.meter.take() == 43
+    # The day claims of the look-back came in (`Facts.invited_days`), 43 to 44.
+    assert world.kit.meter.take() == 44
 
 
 
@@ -99,8 +100,8 @@ SMALL_DOCUMENTS = 6     # `_latest_evidence`, `_pointer`, `_mirror`, `_exit_plan
 @pytest.mark.slow
 async def test_the_engine_read_over_three_years_is_its_parts_and_stays_under_its_ceiling(kit_db):
     """`EngineReader.read` on the store kit's three-year fixture (§5.2.5: about 12,000 values, 9,000 evidence, 2,000
-    sittings), the day after its last, with a chat and a call contact on every look-back day and one return mark in
-    it: the reads are the projection's documents, the small documents, the next line's reads and the sittings,
+    sittings), the day after its last, with a chat and a call contact and a claim on every look-back day and one return
+    mark in it; of the claims those from the last sitting on are read: the reads are the projection's documents, the small documents, the next line's reads and the sittings,
     contacts and marks of the look-back, each counted from the stored documents."""
     from src.domain.coaching.envelope import Envelope
     from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
@@ -121,6 +122,9 @@ async def test_the_engine_read_over_three_years_is_its_parts_and_stays_under_its
     for back in range(LOOKBACK_DAYS):
         for origin in ("chat", "call"):
             await contacts.record(USER, SLUG, today - timedelta(days=back), origin)
+    for back in reversed(range(LOOKBACK_DAYS)):
+        on = today - timedelta(days=back)
+        assert await kit.store.claim_day(USER, SLUG, on, at(on), task="toy")
     marked = today - timedelta(days=10)
     await kit.store.append_code_record(USER, SLUG, ReturnMark(
         envelope=Envelope(id="rm-1", kind=RecordKind.RETURN_MARK.value, form_version=1, on=marked, at=at(marked),
@@ -142,6 +146,8 @@ async def test_the_engine_read_over_three_years_is_its_parts_and_stays_under_its
     sittings = in_lookback("coaching_sittings", "performed_on")
     in_contacts = in_lookback(RECORD_COLLECTIONS[RecordKind.CONTACT_IN], "day")
     marks = in_lookback(RECORD_COLLECTIONS[RecordKind.RETURN_MARK], "on")
+    last_sat = max(s.performed_on for s in read.facts.sittings if s.performed_on < today)
+    claims = (today - last_sat).days + 1
     assert (sittings, in_contacts, marks) == (len(read.facts.sittings), 2 * LOOKBACK_DAYS, 1)
-    assert reads == len(attributes) + SMALL_DOCUMENTS + next_reads + sittings + in_contacts + marks
+    assert reads == len(attributes) + SMALL_DOCUMENTS + next_reads + sittings + in_contacts + marks + claims
     assert reads <= ENGINE_READ_BUDGET, reads

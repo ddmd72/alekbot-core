@@ -11,12 +11,13 @@ from src.domain.coaching.extension.boxes import Answer
 from src.domain.coaching.extension.views import PageExtra, PageRead, PageSource, StateView, SummarySection
 from src.domain.coaching.extension.vocabulary import FieldSpec
 from src.domain.coaching.facts import RECENT_DAYS, Facts
-from src.domain.coaching.names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, UNIT,
+from src.domain.coaching.names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS, REQUESTS, SITUATIONS,
+                                       UNIT,
                                        UNIT_RESULT,
                                        WEEKDAYS, EntryStatus, Outcome)
 from src.domain.coaching.records import SittingLine
 from src.domain.coaching.standing import Standing
-from src.domain.coaching.strands import state_reads
+from src.domain.coaching.strands import ASKED_MAX, state_reads
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, SummaryInput, render_summary
 from src.domain.coaching.switches import Switches
 from tests.fixtures.coaching_types import toy
@@ -232,8 +233,16 @@ def test_how_holds_the_open_wishes_and_the_engagement():
     felt = value("val-9", ENGAGEMENT, {"text": "toy mood"})
     line = 'HOW → client/about.md · wants to be coached: wish-1 "toy wish"'
     assert f'{line} · engagement "toy mood"' in _chat(_input(wish, felt))
-    review = render_summary(_input(wish, felt), RunKind.CALL_REVIEW).text      # held against the wishes alone
-    assert review.endswith(line) and "HOW" not in render_summary(_input(wish), RunKind.REMINDER).text
+    for kind in (RunKind.CALL_REVIEW, RunKind.REMINDER):                       # these two read the wishes alone
+        assert render_summary(_input(wish, felt), kind).text.endswith(line)
+
+
+@pytest.mark.parametrize("today", [(), (replace(sitting(2, DAY), line=AT),)])      # no sitting, and one left open
+def test_how_they_want_to_be_coached_stands_in_the_days_message_too_and_an_ended_wish_does_not(today):
+    wishes = [value(key, HOW_COACHED, {"text": f"toy {key}"}, key=key, status=status.value)
+              for key, status in (("wish-1", EntryStatus.OPEN), ("wish-2", EntryStatus.ENDED))]
+    text = render_summary(_input(*wishes, today=today), RunKind.DAY_MESSAGE).text
+    assert 'wants to be coached: wish-1 "toy wish-1"' in text and "wish-2" not in text
 
 
 # ----------------------------------------------------------------------------- a sitting open, and the type's sections
@@ -323,3 +332,73 @@ def test_the_direction_and_the_ids_stand_only_for_a_step_that_writes_by_them_or_
     assert '\ndirection: "toy aim"' in planning and f"{texts.IDS} unit_plan plan-1 v1 · unit u1" in planning
     waits = value("val-7", "unit_plan", {"plan": "plan-1", "version": 1, "under_check": 2})
     assert "plan-1 v1 under_check v2" in _chat(_whole(aim, waits)) and "direction" not in _chat(_whole(aim, waits))
+
+
+# ----------------------------------------------------------------------------- what the client asked to work on
+
+
+def _wish(id_, attribute, days_ago=0, key=None, **over):
+    fields = {"text": f"toy {id_}", **over.pop("fields", {})}
+    return value(id_, attribute, fields, DAY - timedelta(days=days_ago), key=key, **over)
+
+
+def test_with_no_sitting_open_a_chat_names_what_was_asked_for_the_newest_first_and_nothing_when_nothing_was():
+    asked = (_wish("req-1", REQUESTS, key="req-1", status="open"), _wish("situ-1", SITUATIONS, 3, "situ-1", status="open"),
+             _wish("situ-2", SITUATIONS, 1, "situ-2", status="open"),
+             _wish("like-1", INTERESTS, key="like-1", status="open"))
+    line = ('ASKED FOR → client/about.md · requests: req-1 "toy req-1"; situations with no day: situ-2 "toy situ-2" · '
+            'situ-1 "toy situ-1"; interests: like-1 "toy like-1"')
+    assert _chat(_input(*asked)).split("\n")[-2] == line
+    assert "ASKED FOR" not in _chat(_input()) and "ASKED FOR" not in _chat(_inside(*asked))
+    assert all("ASKED FOR" not in render_summary(_input(*asked), kind).text for kind in RunKind if kind is not RunKind.CHAT)
+
+
+def test_what_ended_was_answered_or_has_its_day_is_not_asked_for():
+    ended = _wish("situ-1", SITUATIONS, 1, "situ-1", status=EntryStatus.ENDED.value)
+    answered = _wish("situ-2", SITUATIONS, 1, "situ-2", status="open", fields={"outcome": "toy end"})
+    dated = _entry("situ-3", SITUATIONS, 4)
+    text = _chat(_input(ended, answered, dated))
+    assert "ASKED FOR" not in text and "situ-3" in text
+
+
+def test_what_was_asked_for_stays_within_its_budget_and_says_how_much_is_left_out():
+    many = [_wish(f"situ-{n}", SITUATIONS, n, f"situ-{n}", status="open", fields={"text": "toy " * 200}) for n in range(1, 9)]
+    [line] = [x for x in _chat(_input(*many)).split("\n") if x.startswith("ASKED FOR")]
+    assert len(line) <= ASKED_MAX and "situ-1 " in line and "situ-8" not in line and "more" in line
+
+
+# ----------------------------------------------------------------------------- the day's message
+
+
+def _day(inp):
+    return render_summary(inp, RunKind.DAY_MESSAGE).text
+
+
+def test_the_days_message_reads_how_the_programme_goes_and_no_line_of_a_reply():
+    felt = value("val-9", ENGAGEMENT, {"text": "toy mood"})
+    inp = _whole(_entry("ev-near", EVENTS, 3), felt, _wish("val-7", REQUESTS))
+    lines, chat = _day(inp).split("\n"), _chat(inp)
+    assert lines[0] == texts.SUMMARY_HEADER and lines[-1].startswith("today: 2027-03-08 (monday, an agreed day)")
+    for start in ("PROGRAMME", "next line of the unit plan in force: u1:l2", "the last sittings", "LIFE", "HOW"):
+        [line] = [x for x in lines if x.startswith(start)]
+        assert line in chat
+    assert "step at work" not in "\n".join(lines) and "use_skill" not in "\n".join(lines)
+
+
+def test_the_days_message_of_a_unit_with_no_line_left_says_so():
+    assert texts.NO_NEXT_LINE in _day(replace(_whole(), next_line=None))
+
+
+def test_with_a_sitting_still_open_the_days_message_names_it_and_none_of_its_working_memory():
+    text = _day(_inside())
+    assert "THIS SITTING" in text and "PROGRAMME" not in text and "ASKED FOR" not in text
+
+
+@pytest.mark.parametrize("origin, left", [("fallback", 1), ("chat", 0)])
+def test_a_sitting_code_alone_opened_leaves_today_among_the_agreed_days_before_a_date(origin, left):
+    today = WEEKDAYS[DAY.weekday()]
+    held = replace(sitting(1, DAY), origin=origin)
+    note = _chat(replace(_input(value("val-1", AVAILABILITY, {"value": (today,)}, key="sittings"),
+                                value("evt-1", EVENTS, {"text": "toy day", "date": DAY + timedelta(days=3)}, key="evt-1", status="open"),
+                                today=(held,)), open_sittings=()))
+    assert f"in 3 days, {left} agreed sitting days before it" in note

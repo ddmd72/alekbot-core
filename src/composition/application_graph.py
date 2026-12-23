@@ -61,7 +61,7 @@ from src.composition.notification_setup import Notifications, build_notification
 from src.composition.operations_setup import Operations, build_billing_agent, build_operations
 from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
-from src.composition.playbook_pilot_setup import install_playbook_pilot, playbook_skill_source
+from src.composition.playbook_pilot_setup import coaching_signal_cards, install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
     Projects,
     batch_size_source,
@@ -276,7 +276,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                               whitelist=identity.whitelist_repo, task_queue=ops.task_queue, basis=project_basis)
     coaching_reads = build_coaching_reads(project_basis, container.workspace_store)   # the types' services, once, and the programme reader over them (none until a type registers)
     container.history_reader, container.project_awaiting_answers, container.workspace_service = projects.history_reader, build_project_awaiting_answers(projects, container.notes_adapter), with_client_root(container.workspace_service, project_basis.coaching_registry, project_basis.coaching_store, coaching_reads.services, coaching_reads.reader)   # hook 3's `client/` (none until a type registers); hooks 1-2 after the project commands
-    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None)   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
+    pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None, signal_cards=coaching_signal_cards(project_basis.coaching_registry))   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
             playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages), prompt_parts=project_basis.prompt_parts)

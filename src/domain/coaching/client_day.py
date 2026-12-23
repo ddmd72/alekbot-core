@@ -10,13 +10,20 @@ window's time, or the next local date for a window before the cutoff (a 02:00 wi
 02:00 local), so the window always falls inside its own client day. A wall time a clock change skips or repeats is read
 as the zone's rules read it (`fold=0`).
 
+`message_until(day, window, zone, latest_hour, cutoff)` is the instant from which that day's message no longer goes out:
+the day's `latest_hour` (`day.latest_hour`), a message in the night being worse than none. The first hour from the window
+start is always allowed, so a client who chose a later hour, or one shortly before it, is still written to: the tick is
+hourly, and exactly one falls in that hour.
+
 Public interface:
     client_day(instant, zone, cutoff_hour) -> date
     window_start(day, window, zone, cutoff_hour) -> datetime (UTC)
+    message_until(day, window, zone, latest_hour, cutoff_hour) -> datetime (UTC)
 """
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Optional
 
 from ..local_time import known_zone
 
@@ -36,3 +43,11 @@ def window_start(day: date, window: time, zone: str, cutoff_hour: int) -> dateti
     local_date = day + timedelta(days=1) if window.hour < cutoff_hour else day
     local = datetime.combine(local_date, window.replace(tzinfo=None), tzinfo=known_zone(zone))
     return local.astimezone(timezone.utc)
+
+
+def message_until(day: date, window: Optional[time], zone: str, latest_hour: int, cutoff_hour: int) -> datetime:
+    """The first instant too late for `day`'s message (module docstring); `window` None: the latest hour alone."""
+    latest = window_start(day, time(latest_hour), zone, cutoff_hour)
+    if window is None:
+        return latest
+    return max(latest, window_start(day, window, zone, cutoff_hour) + timedelta(hours=1))

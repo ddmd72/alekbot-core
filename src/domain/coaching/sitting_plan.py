@@ -5,8 +5,8 @@ decides at the opening, and without a record that decision lives in one reply. S
 it on the sitting's record, and the summary shows it whole on every message while the sitting is open.
 
 **A plan** is `why` and one to eight parts, each a short name, a sentence and the ids it works on. Code numbers the parts
-p1, p2 and on, in the order sent. The coach may name the part to leave out first when time runs short, so that what the
-others build up to keeps its time: it is shown beside that part, and code never acts on it.
+p1, p2 and on, in the order sent. The coach may name the part to leave out first when not all of it fits, so that what the
+others build up to keeps its place: it is shown beside that part, and code never acts on it.
 
 **The kernel's tool opens nothing.** `plan_schema` is the piece a type's opener puts into its own tool, as one parameter,
 and hands on as it came: beside an opening it is the plan (`SittingInterface.open`), beside a later call while the
@@ -28,7 +28,7 @@ after it. A closed sitting keeps its plan and takes no change. The whole is boun
 not hold at once, so that one more call sends it right.
 
 **An id** is one the records know: what a line of the unit plan names in any of its versions, what every line that names
-nothing works on, an entry of the client's goals, situations or events, a thing the plan has already; and what the type
+nothing works on, an entry of the client's goals, situations, events or requests, a thing the plan has already; and what the type
 vouches for, since a type's own ledgers are not the kernel's to read (`known`). One that differs only by case is
 stored as the known one, and a refusal names the known ones closest to what was sent first. A part may work on nothing
 that has an id.
@@ -135,7 +135,7 @@ def plan_schema(word: str) -> Dict[str, Any]:
         TEXT: text("What the client does in it, and by what you will see that it came off: one sentence."),
         IDS: {"type": "array", "items": {"type": "string"}, "description": (
             "What the part works on, by the ids the records know: the things the unit plan's lines name, an entry of "
-            "goals, situations or events. By them the summary brings what else the records hold about these things. "
+            "goals, situations, events or requests. By them the summary brings what else the records hold about these things. "
             "Leave it out when the part works on nothing that has an id.")},
     }
     return {
@@ -154,8 +154,8 @@ def plan_schema(word: str) -> Dict[str, Any]:
                 "order sent. The order binds nobody: what the client brings can open any part."),
                     "items": {"type": "object", "properties": part, "required": [NAME, TEXT]}},
             LEAVE_OUT_FIRST: text(
-                "With the opening only: the number of the part to leave out first when time runs short, so that what "
-                "the parts build up to keeps its time. It is shown beside that part; whether to leave it out is yours "
+                "With the opening only: the number of the part to leave out first when not all of it fits, so that what "
+                "the parts build up to keeps its place. It is shown beside that part; whether to leave it out is yours "
                 "to decide."),
             LEAVE_OUT: {"type": "array", "items": {"type": "string"},
                         "description": "With a change only: the numbers of the parts now left out."},
@@ -357,7 +357,7 @@ def plan_problem(old: Optional[SittingPlan], new: Optional[SittingPlan], open_no
 
 def _part_words(part: PlanPart, say: Callable[[str], str], first_out: str = "") -> str:
     return " · ".join(w for w in (f"{part.id} {part.name}: {say(part.text)}", ", ".join(part.ids),
-                                  "the first to leave out when time is short" if part.id == first_out else "") if w)
+                                  "the first to leave out when not all fits" if part.id == first_out else "") if w)
 
 
 def plan_words(plan: SittingPlan, say: Callable[[str], str], clock: Callable[[datetime], str]) -> Tuple[str, ...]:

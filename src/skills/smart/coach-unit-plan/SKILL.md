@@ -21,7 +21,7 @@ Code neither checks that the lines lead anywhere nor measures a lesson's time, s
 The unit's entry in the map (`client/programme.md`, the plan's page in `client/plans/`), the goals and dates in
 `client/about.md`, `client/can-dos.md` and the labels in `client/programme-items/`, the results and errors of the last
 unit, `client/words.md` for how much is waiting to be repeated, `client/open-points.md` for what earlier plans did not
-reach, and the summary's open wishes and `engagement`. Plan one unit whole; leave the next as the map has it.
+reach, and the summary's open `requests`, wishes and `engagement`. Plan one unit whole; leave the next as the map has it.
 
 ## From the end backwards
 
@@ -34,21 +34,22 @@ reach, and the summary's open wishes and `engagement`. Plan one unit whole; leav
    carried by the partner, or solved around the forms, will not count as met.
 3. **The way there**: first meeting of the language in something understood, work on the forms, a friendly rehearsal,
    the run with a partner who does not help and one surprise nobody announced, and between two days and a week later
-   the same task once more with new facts. The repeat is where it settles; a unit without it has only been seen.
+   the same task once more with new facts. The repeat is where it settles.
 4. **What it needs**: four to six can-dos, and the items without which the task cannot be done, taken from the map's
    roles and from the order inside the half-level, `client/programme-items/order-<half>` (`client/index.md` has the
    exact names): many forms are named by no can-do, so the can-dos alone leave holes. Phrases for the moment come as
-   wholes, before their grammar.
+   wholes, before their grammar; a line names by meaning those no list has.
 
 ## The lines
 
 - A line has one main thing, met in use before it is explained, and is never all new. It is done only when everything
   it names has been tried, can-dos and check tasks too, so let it name what an evening can hold.
+- **A situation is a row of moments**, each with what they must say and understand, shared out over the lines.
 - **Each line has a shape**: *shown first*, for what is new and simple or for a beginner, then guided turns and a
   scene; *tried first*, the new thing used before it is shown, where they may know it; *their own matter*, said,
   mended, said again whole; *a text*, read and then used; *a rehearsal* before the final task, from keywords and no
   script: a friendly run, one or two points mended, the run again with one thing changed. It also says whether you
-  think each item new, half known or known. Both are proposals; the evening decides.
+  think each item new, half known or known.
 - **A new form lives longer than its lesson**: two more short goes in later lines, three or four days apart at the
   learner's rhythm, then the check of whether it holds without help two to four weeks after the first meeting. That
   check may fall in the next unit, and then goes into its plan; it is never pulled forward: right on the same evening
@@ -83,11 +84,11 @@ the others.
 
 ## Writing it
 
-A `plan` of kind `unit_plan`. The prose holds the final task, the success, who the partner plays, and which checks of
-forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a message about the
-next lesson, `items`, `can_dos` and `check_tasks` as bare ids, `call` where there is one, and in your own words the
-shape, which items are known, who needs what from whom and why, never the sentences or the facts of their life, and
-the homework. Do not date a line: a missed day only moves it.
+A `plan` of kind `unit_plan`. The prose holds the final task, why this theme (the id it answers), the success, who
+the partner plays, and which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the
+learner may see in a message about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, `call` where
+there is one, and in your own words the shape, which items are known, who needs what from whom and why, never the
+sentences or the facts of their life, and the homework. Do not date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.

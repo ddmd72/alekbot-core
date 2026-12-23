@@ -181,6 +181,10 @@ due_kind sitting_outcome_unknown
 due_kind type_step_pending
 due_kind unit_end_pending
 due_kind unit_plan_pending
+card learning:daily-words-in-a-new-dress
+card learning:lesson-offer
+card learning:nothing-due-today
+card learning:word-keeps-failing
 milestone after_reintake
 milestone first_plan
 milestone learning:next_level
@@ -215,13 +219,16 @@ id_prefix:events evt
 id_prefix:evidence ev
 id_prefix:goals goal
 id_prefix:how_coached wish
+id_prefix:interests like
 id_prefix:let_go letgo
+id_prefix:material mat
 id_prefix:note note
 id_prefix:pack_copy pc
 id_prefix:pauses brk
 id_prefix:plan plan
 id_prefix:plan_finding find
 id_prefix:replan_trigger trig
+id_prefix:requests req
 id_prefix:situations situ
 id_prefix:value val
 key_shape:client_day <user_id>:<yyyy-mm-dd>
@@ -467,6 +474,7 @@ field:contact_in turn_id
 field:counter next
 field:day_claim attempt
 field:day_claim day
+field:day_claim invited
 field:day_claim state
 field:day_claim task
 field:direction text

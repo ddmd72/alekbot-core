@@ -7,12 +7,16 @@ the kernel sets among its strands:
 
 | Section | Runs | What it says |
 |---|---|---|
-| `learning:now` | the chat, a call's review | the stage; in the chat the levels held and the slower pace after a break, the pace alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
-| `learning:words`, `learning:forms`, `learning:kinds` | the chat, no lesson open | the words, the checks of forms, the kinds of work (`strands.py`) |
+| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held and the slower pace after a break, the pace alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
+| `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
+| `learning:forms` | the same, and an ordinary day's message | the checks of forms |
+| `learning:homework` | an ordinary day's message | what came of the homework set last |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
 
-The daily message has none: its event already carries the day's words and the phrases of the last two lessons, and a
-second list beside a small round would say how much waits. What the chat reads for them beside the facts, on every turn
+The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
+them there; and on the way back or in a pause none but the first stands, since what waits is no part of that one small
+thing. In the chat the homework's text stands with the lesson that set it, and the coach's own text asks for it when a
+lesson opens. What the chat and the day's message read for them beside the facts, on every run
 (`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items, and the evidence
 of two weeks; a call's review
 reads nothing more. The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says
@@ -30,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Final, Iterable, Tuple
 
-from ...coaching.api import Facts, StateView, SummarySection, Views
+from ...coaching.api import DayRow, Facts, RunKind, StateView, SummarySection, Views
 from . import strands
 from .pages import pages
 from .typical_mistakes import Cover, prompt_view
@@ -40,22 +44,28 @@ WORDS_BUDGET: Final[int] = 1300
 FORMS_BUDGET: Final[int] = 600
 KINDS_BUDGET: Final[int] = 400
 LESSON_BUDGET: Final[int] = 700
+HOMEWORK_BUDGET: Final[int] = 200
 NOW_BUDGET: Final[int] = 400
-_CHAT, _CALL_REVIEW = "chat", "call_review"         # the kernel's run kinds, as `render` receives them
+_CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 
 
 @dataclass(frozen=True)
-class _Chat:
-    """A section of the chat alone. Compared by what it renders, so that two descriptors of one package are equal."""
+class _In:
+    """A section of the runs named, of the day's message on an ordinary day alone. Compared by what it renders, so that two
+    descriptors of one package are equal."""
 
     render: Callable[[Facts], str]
+    runs: Tuple[str, ...] = (_CHAT,)
 
     def __call__(self, facts: Facts, run_kind: str) -> str:
-        return self.render(facts) if run_kind == _CHAT else ""
+        if run_kind not in self.runs or (run_kind == _DAY and (
+                facts.day_message is None or facts.day_message.row is not DayRow.PRACTICE)):
+            return ""
+        return self.render(facts)
 
 
 def _now(facts: Facts, run_kind: str) -> str:
-    if run_kind not in (_CHAT, _CALL_REVIEW):
+    if run_kind not in (_CHAT, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
         return ""
     lines = []
     stage, pace = facts.value(STAGE), facts.value(RETURN_PACE)
@@ -76,10 +86,11 @@ def _now(facts: Facts, run_kind: str) -> str:
 
 SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:now", NOW_BUDGET, _now, inside=True),
-    SummarySection("learning:words", WORDS_BUDGET, _Chat(strands.words)),
-    SummarySection("learning:forms", FORMS_BUDGET, _Chat(strands.forms)),
-    SummarySection("learning:kinds", KINDS_BUDGET, _Chat(strands.kinds_of_work)),
-    SummarySection("learning:lesson", LESSON_BUDGET, _Chat(strands.lesson), outside=False, inside=True),
+    SummarySection("learning:words", WORDS_BUDGET, _In(strands.words)),
+    SummarySection("learning:forms", FORMS_BUDGET, _In(strands.forms, (_CHAT, _DAY))),
+    SummarySection("learning:kinds", KINDS_BUDGET, _In(strands.kinds_of_work)),
+    SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_DAY,))),
+    SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
 )
 
 

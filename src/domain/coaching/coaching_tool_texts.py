@@ -280,6 +280,10 @@ def key_needed(attribute: str) -> str:
     return f"{attribute} takes a key: name which value of it is written"
 
 
+def entry_needed(attribute: str) -> str:
+    return f"{attribute} is a list: add a new entry with op add, or name by its id, as key, the entry this changes"
+
+
 def part_unknown(attribute: str, parts: Sequence[str]) -> str:
     return f"{attribute} has the parts {_listed(parts)}"
 

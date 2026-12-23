@@ -8,6 +8,7 @@ import pytest
 
 from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching.extension.views import PageExtra
+from src.domain.coaching.names import ClaimState
 from src.domain.coaching.sitting_plan import PlanPart, SittingPlan
 from src.domain.coaching.standing import Standing
 from src.domain.coaching_types.learning import strands
@@ -195,6 +196,10 @@ async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_ins
     await world.wrote(world.phrase(turn, "Toy phrase one"))
     await world.wrote(turn.lesson("close", line_ran="cut_short"))
     world.night(2)
+    invited = KIT_DAY + timedelta(days=2)                                         # its message offered the lesson
+    assert await world.store.claim_day(USER, SLUG, invited, world.clock(), task="toy")
+    assert await world.store.mark_day(USER, SLUG, invited, ClaimState.CLAIMED, ClaimState.STARTED)
+    assert await world.store.mark_day(USER, SLUG, invited, ClaimState.STARTED, ClaimState.SENT, invited=True)
     turn = await world.turn()
     note = turn.note
     assert '  done: "Toy line one"' in note and "agreed days with no sitting in 14 days: Wed 2027-03-10" in note

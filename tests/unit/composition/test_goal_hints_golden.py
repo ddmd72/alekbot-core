@@ -114,3 +114,18 @@ async def test_a_goal_run_asks_keeps_and_places_what_it_did_before_the_listed_ca
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert [len(run["chosen"]) for run in got["primary"][:2]] == [3, 3]      # the golden holds a cut that chose
     assert len(got["fallback"][0]["chosen"]) == 4                            # the fallback keeps its own rule
+
+
+async def test_a_registered_coaching_types_counted_cards_change_nothing_for_another_project(monkeypatch, tmp_path):
+    """The same runs with every counted card of a coaching type declared and in the tree."""
+    from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS
+    from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
+    cards = {path.removeprefix("playbook/"): "When: a word fails\nRank: its line stands\n\nChange one thing.\n"
+             for path in SIGNAL_CARDS.values()}
+    for name, text in {**TREE, **cards}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    primary, fallback = _ByTag(), _ByTag(whole=True)
+    pilot = _install(monkeypatch, primary, fallback, moment_root=tmp_path,
+                     signal_cards=playbook_pilot_setup.coaching_signal_cards(REGISTRY))
+    assert await _runs(pilot, [primary, fallback]) == json.loads(GOLDEN.read_text(encoding="utf-8"))["primary"]

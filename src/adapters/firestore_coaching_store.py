@@ -995,7 +995,8 @@ class FirestoreCoachingStore(CoachingStorePort):
                     f"attempt {result.attempt}" if result is not None else "refused")
         return result
 
-    async def mark_day(self, user_id: str, slug: str, day: date, expected: ClaimState, state: ClaimState) -> bool:
+    async def mark_day(self, user_id: str, slug: str, day: date, expected: ClaimState, state: ClaimState,
+                       invited: bool = False) -> bool:
         if not allowed_claim_move(expected, state):
             raise ValueError(f"a day claim never moves from {expected.value} to {state.value}")
         ref = self._log(self._base(user_id, slug), RecordKind.DAY_CLAIM).document(day_key(day))
@@ -1004,7 +1005,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             raw = await self._get(ref, transaction)
             if raw is None or raw.get("state") != expected.value:
                 return False
-            transaction.set(ref, {**raw, "state": state.value})
+            transaction.set(ref, {**raw, "state": state.value, **({"invited": True} if invited else {})})
             return True
 
         moved: bool = await run_transaction(self._db, _mark, what="coaching mark day")

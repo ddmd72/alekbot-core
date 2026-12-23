@@ -14,6 +14,7 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
   of the kernel's;
 - every stored kind carries the package id (attributes, evidence kinds, steps, due kinds, cards, milestones, boxes,
   origins, sources, break kinds);
+- every card names its file, the runs it is counted in and a sentence of one line;
 - every client wait and milestone names known steps, kinds and attributes, and every kernel milestone a type turns off
   or gives a checker input to is one the kernel has;
 - the intake-complete fact is a declared type fact;
@@ -50,6 +51,7 @@ from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
 from .extension.boxes import Box, listed
+from .extension.dues import CardKind
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.views import PageRead, PageSource
@@ -272,6 +274,16 @@ def _value_set_problems(d: TypeDescriptor) -> Iterable[str]:
                 yield f"{owner}: field {spec.name!r} takes its values from {spec.values_from!r}, which is no set handed in"
 
 
+def _card_problems(card: CardKind) -> Iterable[str]:
+    """What the kernel could not tell of a card at a run's start: with no run it is counted in none."""
+    if not card.card_file:
+        yield "names no card file"
+    if not card.runs:
+        yield "names no run"
+    if not card.fact.strip() or "\n" in card.fact:
+        yield "its fact is one line, and not empty"
+
+
 def _stored_type_names(d: TypeDescriptor) -> Iterable[Tuple[str, str]]:
     v, s = d.vocabulary, d.steps
     yield from (("attribute", a.key) for a in v.attributes)
@@ -370,6 +382,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             problem = _checklist_problem(item, d)
             if problem:
                 say(f"step {use.step}: checklist: {problem}")
+    for card in d.dues.cards:
+        for problem in _card_problems(card):
+            say(f"card {card.id}: {problem}")
     for name, value in _stored_type_names(d):
         if not value.startswith(prefix):
             say(f"{name} {value!r} does not carry the package id {prefix!r}")

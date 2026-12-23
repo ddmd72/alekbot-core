@@ -9,27 +9,34 @@ the user fresh too.
    and reads the facts (`EngineReader`); **a failed read answers 500 before any turn starts** and moves the claim back
    to `claimed`, so the queue retries: the facts, and every other read or call before `notify` (the user, the project,
    the root, the client's programmes for the limit, `ensure_agents`); then mirrors the status (`StatusMirror`);
-3. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
-   through the type's box (`day_message.composed`); `nothing`, or a row no box composes, ends `sent` with nothing
-   posted, logged;
-4. counts the day (`count_client_day`) under the lowest `availability:limit` among the client's open coaching
+3. looks again whether something holds the message (`day_hold.py`), since the talk or a sitting may have begun after the
+   tick, or while the queue retried, and once more after all that takes time, the agents included (`ensure_agents`), right
+   before the day is counted; each look reads the project and the open sittings fresh (`_waits`). When something does, the
+   claim goes to `released` and the next tick of the same client day takes it;
+   from the day's latest hour on (`client_day.message_until`) nothing is posted and the day ends `sent`;
+4. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
+   through the type's box (`day_message.composed`); `nothing`, or a row no box composes and no sitting offer
+   rides on (`DayPlan.invites`), ends `sent` with nothing posted, logged;
+5. counts the day (`count_client_day`) under the lowest `availability:limit` among the client's open coaching
    programmes (not closed, not stopped); with no limit set anywhere the count only records the day (the limit is the
    number of open programmes); a refused count turns the row into `nothing`, a failed one sends nothing (§9: the next
    day is unaffected); both end `sent`, logged;
-5. starts the run through `notify` (origin `COACHING_DAY_RUN_ORIGIN`, the project's own run, the day's event) and moves
+6. starts the run through `notify` (origin `COACHING_DAY_RUN_ORIGIN`, the project's own run, the day's event) and moves
    the claim to `sent`. A turn that never started (`is_retryable_failure`) moves the claim back to `claimed` and
-   answers 500; a started turn's outcome is final (one lost beats one doubled).
+   answers 500; a started turn's outcome is final (one lost beats one doubled). The claim keeps whether the message
+   reached the client with the sitting offer (`DayClaim.invited`): only such a day can be a missed one.
 
 Public interface:
     DayTask(users, projects, store, registry, reader, settle, mirror, notify, ensure_agents, clock)
     __call__(payload, headers) -> (answer, status)
 """
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple, Union
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
-from ...domain.coaching.client_day import client_day
+from ...domain.coaching.client_day import client_day, message_until
+from ...domain.coaching.day_hold import holds
 from ...domain.coaching.day_message import composed, day_event
 from ...domain.coaching.day_message_texts import DAY_FRAME
 from ...domain.coaching.day_plan import DayPlan, DayRow, SittingDay, plan_day
@@ -52,10 +59,11 @@ from .engine_reader import EngineReader
 from .status_mirror import StatusMirror
 
 ORIGIN_DETAIL = COACHING_DAY_RUN_ORIGIN.removeprefix("background:")
-DAILY_MESSAGE_PART, LIMIT_PART = "daily_message", "limit"
+DAILY_MESSAGE_PART, LIMIT_PART, WINDOW_PART = "daily_message", "limit", "window"
 
 Settle = Callable[[CoachingRun], Awaitable[Any]]
 Notify = Callable[..., Awaitable[NotifyResult]]
+_Answer = Tuple[Dict[str, Any], int, ClaimState]        # the body, the status, where the claim goes
 
 
 def _utc_now() -> datetime:
@@ -122,14 +130,14 @@ class DayTask:
         except Exception as e:      # §5.4.1 step 2: no turn started, so the queue retries the day
             logger.error("[CoachingDay] %s not prepared: %s: %s; the queue retries", run.who, type(e).__name__, e,
                          exc_info=True)
-            prepared = ({"error": "not_prepared"}, 500, True)
-        answer, status, back = prepared if isinstance(prepared, tuple) else await self._post(run, prepared)
-        state = ClaimState.CLAIMED if back else ClaimState.SENT
-        await self._store.mark_day(run.user_id, run.slug, run.day, ClaimState.STARTED, state)
+            prepared = ({"error": "not_prepared"}, 500, ClaimState.CLAIMED)
+        answer, status, state = prepared if isinstance(prepared, tuple) else await self._post(run, prepared)
+        invited = isinstance(prepared, _Ready) and prepared.plan.invites and bool(answer.get("delivered"))
+        await self._store.mark_day(run.user_id, run.slug, run.day, ClaimState.STARTED, state, invited=invited)
         return answer, status
 
-    async def _prepare(self, run: _Day) -> Union[Tuple[Dict[str, Any], int, bool], _Ready]:
-        """Everything before the turn: the final answer when the day posts nothing, else what the post needs. Any
+    async def _prepare(self, run: _Day) -> Union[_Answer, _Ready]:
+        """Everything before the turn: the answer when nothing is posted now, else what the post needs. Any
         read here that raises is answered 500 with the claim back to `claimed` (the caller)."""
         user = await self._users.get_user(run.user_id)
         project = await self._projects.get_project(run.user_id, run.slug)
@@ -154,30 +162,54 @@ class DayTask:
         except Exception as e:
             logger.error("[CoachingDay] %s facts not read: %s: %s; the queue retries", run.who, type(e).__name__, e,
                          exc_info=True)
-            return {"error": "facts_not_read"}, 500, True
+            return {"error": "facts_not_read"}, 500, ClaimState.CLAIMED
         facts = read.facts
         if self._mirror is not None:
             await self._mirror.mirror(run.user_id, run.slug, facts.spans, run.day)
-        sitting = sitting_day(facts, root.start_on, read.next_what, read.floor)
+        window = _part(facts, WINDOW_PART)
+        until = message_until(run.day, window if isinstance(window, time) else None, user.config.timezone,
+                              entry.switches.day_latest_hour, entry.switches.day_cutoff_hour)
+        waits = await self._waits(run, until, entry.switches.day_quiet_minutes)
+        if waits is not None:
+            return waits
+        sitting = sitting_day(facts, root.start_on, read.next_what, read.floor, read.instead)
         limit = _part(facts, LIMIT_PART)
         plan = plan_day(facts, entry.switches, registered_break_kinds(entry.descriptor.vocabulary), root.start_on,
                         _part(facts, DAILY_MESSAGE_PART), sitting, limit if isinstance(limit, int) else None)
         lines = composed(entry.descriptor, facts, plan) if plan.row is not DayRow.NOTHING else ()
-        if not lines:
+        if not lines and not plan.invites:
             return self._nothing(run, f"row {plan.row.value}" + ("" if plan.row is DayRow.NOTHING else ", no box"))
         lowest = await self._lowest_limit(run, user.config.timezone)
+        await self._ensure_agents(run.user_id)
+        waits = await self._waits(run, until, entry.switches.day_quiet_minutes)      # those may have taken a while
+        if waits is not None:
+            return waits
         try:
             counted = await self._store.count_client_day(run.user_id, run.day, run.slug, lowest)
         except Exception as e:      # §9: the daily message is not sent; the next day is unaffected
             logger.error("[CoachingDay] %s the day was not counted: %s: %s; nothing sent", run.who, type(e).__name__,
                          e, exc_info=True)
-            return {"skipped": "count_failed"}, 200, False
+            return {"skipped": "count_failed"}, 200, ClaimState.SENT
         if not counted:
             return self._nothing(run, f"row {plan.row.value} over the contact limit")
-        await self._ensure_agents(run.user_id)
         return _Ready(plan, lines, sitting, run.account_id or user.account_id or "")
 
-    async def _post(self, run: _Day, ready: _Ready) -> Tuple[Dict[str, Any], int, bool]:
+    async def _waits(self, run: _Day, until: datetime, quiet_minutes: int) -> Optional[_Answer]:
+        """Why the message does not go now, looked up afresh: the project closed, the day's latest hour, or a talk."""
+        project = await self._projects.get_project(run.user_id, run.slug)
+        if project is None or project.archived is not None or not project.bound_channel:
+            return self._nothing(run, "not_a_running_programme")
+        sittings = (await self._store.open_sittings(run.user_id, run.slug)).records
+        now = self._clock()
+        if now >= until:
+            return self._nothing(run, "too_late")
+        held = holds(run.day, now, project.session.last_owner_turn_started_at, sittings, quiet_minutes)
+        if held is None:
+            return None
+        logger.info("[CoachingDay] %s: left to a later tick, %s", run.who, held.value)
+        return {"skipped": "held"}, 200, ClaimState.RELEASED
+
+    async def _post(self, run: _Day, ready: _Ready) -> _Answer:
         """The day's run through `notify`; from here a failure is final (one lost beats one doubled)."""
         header, event_lines = day_event(ready.plan, ready.lines, ready.sitting)
         result = await self._notify(
@@ -190,13 +222,13 @@ class DayTask:
                     ",".join(line.value for line in plan.lines) or "-", plan.smaller, result.delivered)
         if is_retryable_failure(result):
             logger.error("[CoachingDay] %s the turn never started (%s); the queue retries", run.who, result.error)
-            return {"error": "not_delivered"}, 500, True
-        return {"row": plan.row.value, "delivered": result.delivered}, 200, False
+            return {"error": "not_delivered"}, 500, ClaimState.CLAIMED
+        return {"row": plan.row.value, "delivered": result.delivered}, 200, ClaimState.SENT
 
     @staticmethod
-    def _nothing(run: _Day, why: str) -> Tuple[Dict[str, Any], int, bool]:
+    def _nothing(run: _Day, why: str) -> _Answer:
         logger.info("[CoachingDay] %s: nothing sent (%s)", run.who, why)
-        return {"skipped": why}, 200, False
+        return {"skipped": why}, 200, ClaimState.SENT
 
     async def _lowest_limit(self, run: _Day, zone: str) -> int:
         """The lowest `limit` among the client's open coaching programmes (not closed, not stopped today); a programme

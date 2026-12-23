@@ -1,6 +1,6 @@
 # Decision: Learning code signals are ranker context; only a ranked card carries its facts
 
-**Status:** Adopted; amended 2026-12-21: the run-start reader that worked the signals out (`LearningSignalReader`) was deleted with the Learning state block (COACHING_PLATFORM_RFC §6.3 P5b1), so no run carries a signal until the coaching kernel's run-start hook; the ranker section and the card rule stand.
+**Status:** Adopted; amended 2026-12-21: the run-start reader that worked the signals out (`LearningSignalReader`) was deleted with the Learning state block (COACHING_PLATFORM_RFC §6.3 P5b1), so no run carried a signal until the coaching kernel's run-start hook; the ranker section and the card rule stand. Amended 2026-12-23: that hook hands the signals in. A type declares its card kinds (`DuesSpec.cards`), the kernel evaluates them on the facts of the run (`src/domain/coaching/cards.py`), and the pilot's registry holds those of the registered types; the leech's kind is `word-keeps-failing`, and closes also when none of the word's last ten answers is a miss.
 **Date:** 2026-12-17
 Human docs: docs/05_building_blocks/project_channels/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "The clock", "The code signals")

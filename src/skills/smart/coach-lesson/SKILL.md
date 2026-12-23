@@ -17,19 +17,20 @@ The unit's plan does not know who came tonight, so each lesson begins with its o
   the line, answer it for its own sake, then begin;
 - **the line**, with the full entries of what it names;
 - **how the last lessons ended**: what was missed or not reached comes early, then their other phrases and the
-  homework, all inside something new that needs them. When two running fell short, why they stopped says whether to
-  plan less, go another way or change nothing;
+  homework, all inside what comes next in the unit's scene and needs them. Another theme moves it only if asked for
+  tonight; `interests` colour it, and give the scene where the unit has none. When two running fell short, why they
+  stopped says whether to plan less, go another way or change nothing;
 - **what waits**: a day of theirs that is near, words due, a kind of work long absent, what earlier plans left open.
   Take what tonight can use. What serves a goal of theirs is not let go without asking.
 
 A good plan is a few parts, each something the learner does, leading to what they could not do before. Plan less, and
 little that is new, when much from before is due or keeps failing, when they come tired, or while
 `learning:return_pace` is on; more when answers come easily. Name the part to leave out first, never the one the
-others lead to.
+others lead to. A part names an item only if its task cannot be done without it.
 
-It is a guess: a wish or an answer of theirs may change it.
+It is a guess: their wish or answer may change it.
 
-Open the lesson in the turn of its first task, a small one: a few words are enough, more is welcome.
+Open the lesson in the turn of its first task, a small one: a few words are enough, more welcome.
 
 ## The evening
 
@@ -113,6 +114,9 @@ the language, and work on what sounds natural to whom.
   `next_line` at its close keeps the course from returning to the call.
 
 ## The end
+
+The agreed length says how much an evening may hold, and shapes the plan. The time between messages says nothing: the
+lesson ends when its plan is through, or by how they answer.
 
 **An evening of voice messages.** Before the end the scene gives a reason to write one message that needs what has
 only been said aloud. If they cannot type, offer a call, or close.

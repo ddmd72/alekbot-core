@@ -6,6 +6,8 @@ from datetime import timedelta
 import pytest
 
 from src.domain.coaching.anchors import Anchor, Anchors
+from src.domain.coaching.day_message import DayMessage
+from src.domain.coaching.day_plan import DayRow
 from src.domain.coaching.names import Outcome
 from src.domain.coaching.summary import RunKind, SummaryInput, render_summary
 from src.domain.coaching.switches import Switches
@@ -75,11 +77,17 @@ def test_a_calls_review_gets_the_stage_the_words_due_and_the_open_wishes():
     assert "wants to be coached" not in _summary(facts(OVER), RunKind.CALL_REVIEW).text
 
 
-@pytest.mark.parametrize("kind", [RunKind.DAY_MESSAGE, RunKind.REMINDER])
-def test_the_daily_message_and_a_reminder_carry_no_section_of_the_course(kind):
-    text = _summary(facts(STAGE, PACE, WISH, sittings=(YESTERDAY,), words_due=7), kind).text
-    assert "words due" not in text and "lessons" not in text and "wish-1" not in text
+def test_a_reminder_carries_the_wishes_and_no_section_of_the_course():
+    text = _summary(facts(STAGE, PACE, WISH, sittings=(YESTERDAY,), words_due=7), RunKind.REMINDER).text
+    assert "words due" not in text and "lessons" not in text and text.endswith('wants to be coached: wish-1 "toy wish one"')
     assert "WORDS" not in text and "due today" not in text and "last sittings" not in text
+
+
+def test_the_daily_message_leaves_the_words_to_its_event_and_shows_the_last_lesson_and_the_wishes():
+    held = replace(facts(STAGE, PACE, WISH, sittings=(YESTERDAY,), words_due=7), day_message=DayMessage(DayRow.PRACTICE))
+    text = _summary(held, RunKind.DAY_MESSAGE).text
+    assert "WORDS" not in text and "due today" not in text
+    assert "the last sittings" in text and "wish-1" in text and "- stage: learning-sentences" in text
 
 
 def test_two_full_lessons_fit_their_section_and_a_longer_text_is_cut_in_its_own_line():

@@ -69,7 +69,9 @@ the first, because there two cards close together answer the same question.
 - Cards are held to what the tutoring research describes and name no one language. A case no research describes is left
   out, unless the owner takes it in as an experiment (below).
 - Hints that depend on something code must count (a word that keeps failing, a list that has piled up) are not in this
-  set; they need the fact and come with their own cards.
+  set; they need the fact and come with their own cards. The first four are declared to the coaching kernel
+  (`src/domain/coaching_types/learning/cards.py`: when each is counted, and when it is over). They name no list, so the
+  ordinary rank cut chooses among them, and beside the listed cards they compete for the same three places.
 
 ## Experimental hints
 
@@ -85,8 +87,8 @@ do not say so, since the tutor reads them; this list is the record.
 | `some-day-soon` | a promise to go on that names no day | yes |
 | `asks-for-an-area` | the learner asks for a whole area of life | yes |
 | `message-lands-in-unfinished-talk` | the bot writes first and the last talk ended open | with the runs the bot starts |
-| `lesson-offer` | the invitation on an agreed lesson day | with the runs the bot starts |
-| `nothing-due-today` | the daily message on a day with no words due | with the runs the bot starts |
+| `lesson-offer` | the invitation on an agreed lesson day | yes |
+| `nothing-due-today` | the daily message on a day with no words due | yes |
 | `never-asks` | the learner has long asked nothing in the language | with the fact code counts |
 
 They are the first to be judged when real lessons are read after the switch: whether each came at the right moment and

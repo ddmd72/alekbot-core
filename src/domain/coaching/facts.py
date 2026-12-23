@@ -3,8 +3,9 @@
 One frozen `Facts` per run, built by the fixed reader (`EngineReader.facts`, P13): the projection's current values
 with their anchors, the latest evidence per kind, the sitting records within the look-back (`sittings`; the summary's
 and the pages' reader puts today's alone there) and those of the last two weeks (`recent_sittings`, from both readers:
-what was done lately, for a run that opens with it), the longer read of a chat (`standing`, `standing.py`: only the
-summary's reader fills it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider. The kernel
+what was done lately, for a run that opens with it), the longer read of a chat and of the day's message (`standing`,
+`standing.py`: only the summary's reader fills it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider, and, in the
+run of the day's message, what its event says of the day (`day_message`: the kernel's hook sets it). The kernel
 side is closed: a new kind of kernel read is a kernel change; a type's computed fact is declared in its vocabulary.
 A read that fails yields `Facts.unread(day, source)`, which renders "dues not computed".
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import TYPE_CHECKING, Any, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Tuple
 
 from .anchors import Anchors, exit_anchor
 from .breaks import PauseSpan
@@ -27,6 +28,7 @@ from .names import SITTING
 from .records import EvidenceRecord, ReturnMark, SittingRecord, ValueRecord
 
 if TYPE_CHECKING:
+    from .day_message import DayMessage
     from .standing import Standing
 
 # The fixed reader's look-back (§5.2.5 `facts.sittings_lookback`): the longest clock, 12 weeks, plus one review period
@@ -58,10 +60,14 @@ class Facts:
     spans: Tuple[PauseSpan, ...] = ()
     return_marks: Tuple[ReturnMark, ...] = ()
     contact_days: Tuple[date, ...] = ()
+    # The days whose message offered the sitting; None: not read, or no message can invite
+    # (`sitting_day.can_invite`), and a rule that asks takes every agreed day for one.
+    invited_days: Optional[FrozenSet[date]] = None
     type_facts: TypeFacts = TypeFacts()
     unread_sources: Tuple[str, ...] = ()
     recent_sittings: Tuple[SittingRecord, ...] = ()        # of the last RECENT_DAYS days and today, oldest first
-    standing: Optional["Standing"] = None                  # a chat's alone
+    standing: Optional["Standing"] = None                  # in a chat and the day's message
+    day_message: Optional["DayMessage"] = None             # in the run of the day's message alone
 
     @classmethod
     def unread(cls, day: date, source: str) -> "Facts":

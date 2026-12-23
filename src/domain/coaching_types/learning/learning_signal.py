@@ -1,12 +1,11 @@
 """The facts code counts in a Learning project's records, and the card each kind of fact has
 (`decisions/learning_run_start_signals.md`). Pure: stdlib and domain.
 
-A signal is worked out at the start of a run, never carried: a reader runs the finders
-(`learning_signal_finders.find_signals`) over the learner's files and hands the pending signals to the playbook pilot as
-a typed argument (`PlaybookPilot.begin(signals=...)`). The Learning PoC's reader was deleted (COACHING_PLATFORM_RFC
-§6.3 P5b1); the kernel's run-start hook hands them in (§5.7 hook 1). Nothing stores a pending list and no event
-carries a signal line. What the signals do in the run:
-- every ranker call of the run reads them as one `CODE SIGNALS` context section, one line per fact (`CodeSignal.line`:
+A signal is worked out at the start of a run, never carried: `cards.py` declares each kind to the coaching kernel with
+when it is counted, and the kernel's run-start hook evaluates it on the facts of the run and hands what was found to the
+playbook pilot (`PlaybookPilot.begin(signals=...)`; COACHING_PLATFORM_RFC §5.7 hook 1). Nothing stores a pending list
+and no event carries a signal line. What the signals do in the run:
+- the ranker calls of the run read them as one `CODE SIGNALS` context section, one line per fact (`CodeSignal.line`:
   `<kind>: <fact>`), background like the conversation history (`chain_ranking_texts.code_signals_text`);
 - each pending kind's card (`SIGNAL_CARDS`) is one more chain of the ordinary moments table, ranked under the ordinary
   judgement and cutoff; a kind with no pending signal has no chain;
@@ -18,10 +17,11 @@ A fact holds counted values (ids, counts, days) and quotes every value it takes 
 the learner, so a value is data in quotes, never text a reader could take for an instruction.
 
 The signal itself, the quoting and the card registry are general (`domain/code_signal.py`, COACHING_PLATFORM_RFC §6.2);
-this module keeps Learning's kinds and re-exports the general names its readers use. `SIGNAL_CARDS` is the one place a
-Learning kind is registered, kind -> its card; its order is the order of the lines in the block. Composition hands it
-to the ranking service as the open registry (`code_signal.SignalCards`). A new kind is one `SignalKind` value, one
-`SIGNAL_CARDS` entry and one finder.
+this module keeps Learning's kinds and re-exports the general names its readers use. `SIGNAL_CARDS` is the one table of
+the kinds and their cards; its order is the order of the lines in the block. The name a signal goes by is the declared
+card kind's, with the package before it (`learning:<kind>`); composition registers those of the registered types as the
+open registry (`code_signal.SignalCards`). A new kind is one `SignalKind` value, one `SIGNAL_CARDS` entry and one row of
+`cards.py`.
 
 The module holds a kind, a signal and their table on purpose (one concept), waiving the one-public-class rule.
 
@@ -55,14 +55,16 @@ MAX_FACTS_PER_KIND: Final[int] = 3
 class SignalKind(str, Enum):
     """A fact code counts. Its value is the card's moment word (`<kind>_by_code-signal_for_learning.md`)."""
 
-    WORD_LEECH = "word-leech"
+    WORD_LEECH = "word-keeps-failing"
+    DAILY_WORDS = "daily-words-in-a-new-dress"
+    NOTHING_DUE = "nothing-due-today"
+    LESSON_OFFER = "lesson-offer"
 
 
 # Signal kind -> its card, an ordinary chain of the moments table while the kind is pending. The order is the order of
 # the lines in the `CODE SIGNALS` block.
 SIGNAL_CARDS: Mapping[SignalKind, str] = MappingProxyType({
-    SignalKind.WORD_LEECH: PLAYBOOK_ROOT + "moments/word-leech_by_code-signal_for_learning.md",
-})
+    kind: f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning.md" for kind in SignalKind})
 
 
 def card_kind(path: str, cards: Mapping[SignalKind, str] = SIGNAL_CARDS) -> Optional[SignalKind]:

@@ -463,3 +463,39 @@ class TestGenerationReaderWiring:
         monkeypatch.delenv(RANKING_KNOB, raising=False)
         selector = install_playbook_pilot(self._container(), STUB, sessions, gemini_api_key="test-key")
         assert selector.pilot._generation_reader is None
+
+
+# -- the cards whose moment code counts --------------------------------------------------------------------------------
+
+def test_the_signal_cards_are_those_the_registered_types_declare():
+    from src.composition.playbook_pilot_setup import coaching_signal_cards
+    from src.domain.coaching.registry import CoachingRegistry
+    from tests.unit.coaching.write_world import REGISTRY
+    cards = coaching_signal_cards(REGISTRY)
+    assert list(cards.cards()) == ["cards/streak.md"] and cards.kind_of("cards/streak.md") == "toy:streak"
+    assert list(coaching_signal_cards(CoachingRegistry.build([])).cards()) == []
+
+
+def test_a_declared_card_the_tree_lacks_is_reported_and_the_pilot_installs(monkeypatch, caplog):
+    from src.domain.code_signal import SignalCards
+    monkeypatch.setenv(KNOB, "1")
+    monkeypatch.setenv(RANKING_KNOB, "1")
+    container = SimpleNamespace(workspace_service=None, playbook_pilot=None, prompt_content_store=None)
+    bundle = install_playbook_pilot(container, STUB, gemini_api_key="k",
+                                    signal_cards=SignalCards([("toy:gone", "playbook/moments/gone.md")]))
+    assert bundle.pilot.ranked and "playbook/moments/gone.md" in caplog.text
+
+
+@pytest.mark.slow
+async def test_the_application_hands_the_pilot_the_cards_of_its_own_registered_types(monkeypatch):
+    from src.composition import application_graph, project_setup
+    from tests.support import prod_graph
+    from tests.unit.coaching.write_world import REGISTRY
+    given = []
+    monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages: REGISTRY)
+    monkeypatch.setattr(application_graph, "install_playbook_pilot", lambda *a, **k: given.append(k.get("signal_cards")))
+    graph = await prod_graph.build(monkeypatch)
+    try:
+        assert [list(cards.cards()) for cards in given] == [["cards/streak.md"]]
+    finally:
+        await graph.app.shutdown()

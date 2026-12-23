@@ -158,7 +158,7 @@ PREDICATES: Mapping[str, Callable[[Facts], bool]] = {
 }
 
 CHECKER_INPUT: Tuple[str, ...] = (
-    "goals", "events", "situations", "span", "rhythm", "availability", "agreed_dates", "time_outside",
+    "goals", "events", "situations", "requests", "span", "rhythm", "availability", "agreed_dates", "time_outside",
     LEVEL, LEVEL_CERTIFIED, ITEM_LABEL, CAN_DO)
 
 STEPS = StepsSpec(

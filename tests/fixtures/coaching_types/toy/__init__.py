@@ -151,7 +151,8 @@ def _shifted(facts: Facts) -> bool:
 def descriptor() -> TypeDescriptor:
     return TypeDescriptor(package=PACKAGE, vocabulary=VOCABULARY, steps=STEPS,
                           dues=DuesSpec(due_kinds=(DueKind("toy:retest", _retest, "toy:check_result"),),
-                                        cards=(CardKind("toy:streak", _streak, "cards/streak.md"),),
+                                        cards=(CardKind("toy:streak", _streak, "cards/streak.md",
+                                                        "{count} things are due"),),
                                         return_sign=_return_sign),
                           boxes=BOXES, views=VIEWS, policies=POLICY_OVERRIDES,
                           pack=PackSpec(parts=("drills-<side>",)), predicates={"toy.shifted": _shifted})

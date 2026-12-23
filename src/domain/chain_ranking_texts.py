@@ -218,9 +218,9 @@ def _paragraph(shape: InputShape, open_turn: bool, alongside: bool) -> str:
         return _draft_paragraph(shape, _rated_elsewhere(open_turn, alongside))
     if shape is InputShape.DAY_TASK:
         return (
-            f"`{INPUT_HEADING}` holds the tasks the project's learning clock started this run for, written by code: "
-            "the learner is not present, and what the leading model writes reaches them as a message they answer when "
-            "they have time. Judge each chain strictly by what carrying out these tasks calls for on that specific "
+            f"`{INPUT_HEADING}` holds what code started this run for: the day's one message of the project's programme, "
+            "with what it is to carry. The person it goes to is not present, wrote nothing now, and answers when they "
+            "have time. Judge each chain strictly by what writing this message calls for on that specific "
             f"target scope{_rated_elsewhere(open_turn, alongside)}."
         )
     if shape is InputShape.EMAIL_BATCH:

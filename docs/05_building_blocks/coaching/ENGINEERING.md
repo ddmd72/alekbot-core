@@ -176,8 +176,8 @@ Rules the write path keeps:
 Reads of a sitting's step: a close, an amendment and a late report read the evidence since the sitting's day, the
 unit's plans and the look-back's sittings (a trial's: its day's alone), plus the open sittings (a close) or the reported day's sittings
 (a report). An opener reads the open sittings and the unit's plans, and in its commit the pauses, the pointer, the
-open and the day's sittings; for a box that declares a plan, also the goals, the situations and the events, whose entries
-a part may name (`change_plan`: these three, the open sittings and the unit's plans). A pause that may start today adds
+open and the day's sittings; for a box that declares a plan, also the goals, the situations, the events and the requests, whose
+entries a part may name (`change_plan`: these four, the open sittings and the unit's plans). A pause that may start today adds
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.
 
@@ -304,21 +304,27 @@ history and the thread note: never stored, uncached input on every turn. A chat 
 sitting of a held box first, then each step at work whose skill is not the common text: "step at work: `s`. Its text,
 `k`, is shown above: act by it." or "... is NOT in this conversation: call `use_skill k` before you answer."), the
 header (one sentence on how to read what follows), the re-run note, a failed plan check, the end of a unit with no line
-left, a progress section per step at work, the open re-plan triggers, the strands, then the direction and the ids in
+left, a progress section per step at work, the open re-plan triggers, the strands, with no sitting open what the client asked to work on, then the direction and the ids in
 force (only while a step that writes by them is at work, `summary.PLANNING`; the ids also while a plan is `unchecked` or
 its newer version `under_check`), today with whether it is an agreed day, the policies in force (the `reader: text`
-switches; none exists yet, so the section is empty in production) and the records this version cannot show. A reminder's
-run gets the header, the status and the next line's `what`; a call review the header, today, the plan of the day's sitting with how it
+switches; none exists yet, so the section is empty in production) and the records this version cannot show. The day's
+message gets the header, the strands but for what serves a reply or a plan (no asked for, no line after the next one, no
+lists of ids in the last sittings' records; with a sitting open neither its plan nor how that stands), and today; a small
+one (`DayMessage.small`, read back from the event, whose line says when the ladder made it smaller) the dates ahead, their
+wishes and today alone; no anchor line, progress, ids or policies, since that run records nothing. A reminder's
+run gets the header, the status, the next line's `what` and the client's open wishes on how to be coached, since it speaks to them; a call review the header, today, the plan of the day's sitting with how it
 stands and the parts due, the type's sections and the client's open wishes. A failed read is the one "record not read" line, and
 every write of the run is refused.
 
 **The strands** (`strands.py`; the table of what each says is its docstring and RFC §5.3.4). With no sitting open:
 programme (the next line whole with its answers, and until a sitting opens a line under them says where the text of the
-box that makes sittings is), the open points of a type that declares them, the last sittings, the type's sections with `outside`, life, how. With one open: its plan whole when it has one, its line, how the plan stands (a line for
+box that makes sittings is), the open points of a type that declares them, the last sittings, the type's sections with `outside`, life, how (each wish whole: a cut leaves out whole pieces of that line, `Strand.pieces`), asked for (the open
+requests, whole or by the id alone when the others leave no room, the situations with no date and, short, the interests, each by its id, the newest first, within 900 characters; no line when
+there is nothing). With one open: its plan whole when it has one, its line, how the plan stands (a line for
 each way to stand, a miss of the last reply said in the first), how each thing the line names or the plan works on was
 answered, the open points the plan works on, the key and the parts due, the type's sections with `inside`, how. A finished part none of whose ids was
 answered in the sitting shows `no answer recorded for ...`; code never changes the mark. The answers are
-`NamedThings.toward` and `.here` over the one view, and the client's own goals, situations and events are left out of
+`NamedThings.toward` and `.here` over the one view, and the client's own goals, situations, events and requests are left out of
 them, since no answer is of one. The last sittings say of each plan how many parts were finished and what the others
 came to (`state_line`). A call review's read holds no evidence, so it shows no answers, accuses no part and says in one line that they were not read. `Facts.standing.touched` tells a section what the plan works on, to show only that. All but the type's sections are the kernel's, on declarations alone; a type's section stands
 among them and can take the place of none. What it takes for a type to say more: `Box.named` on the box that makes
@@ -377,7 +383,7 @@ at most 800. The anchor lines, the header, the line at hand (the next one, or th
 policies and the skipped count are never cut; every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
-the lines that fit, then one line saying so; `now.md` holds it whole. The chat's line at hand is quoted whole (the reminder's `what` is capped); other free values
+the lines that fit, then one line saying so; `now.md` holds it whole. The chat's line at hand is quoted whole (the reminder's `what` is capped), and so are a wish on how to be coached and an open request; other free values
 are capped; a done progress item's value is quoted (`value_words`), so no value adds a line to the part.
 
 **While a pause or an end covers the day the steps wait:** no step is at work, so none has an anchor line, no progress
@@ -394,9 +400,17 @@ step at work.
 playbook pilot, whose ranker reads it as where the course stands when it chooses the run's hints
 (`project_channels/ENGINEERING.md` § 16, "Learning's hints"); a run that hook 1 gave no `programme` has none.
 
-Held, each to its PR: the agenda (P19), the day message's row (built in P13, below), the cards raised by a fact code
-counts, which go to the pilot's ranking through `RunStart.cards` and never into the summary, and the return gap (a
-ranked card carries no fact text; P19, P21), the sentence that a grep of the project folder never searches `client/`
+**The cards whose moment code counts** (`cards.py`, `extension/dues.CardKind`). A type declares a kind with its card
+file, the runs it is counted in, a sentence for its fact and one pure `evaluate(facts)`, which gives nothing, one
+finding or several, each with its subject. After the read, hook 1 evaluates the kinds of the run's kind and hands what
+was found over as code signals, `RunStart.cards`: never into the summary, and with no word on whether the card is
+placed, which the host's one ranking decides (`project_channels/ENGINEERING.md` § 16, "The code signals"). A kind is
+pending while its evaluation finds it and over when it does not; nothing is stored. Each is evaluated in a thread for at
+most `CARD_SECONDS`; one that fails, is late or names another card is logged, stands in the run line's `cards_failed`
+and is left out, and the run goes on. A day run's event is read back first (`day_message.day_message_of`), so
+`Facts.day_message` tells a card or a section which row and which day lines the message was given; the day is planned once.
+
+Held, each to its PR: the agenda (P19), the return gap (P21), the sentence that a grep of the project folder never searches `client/`
 (P17). The plans pages, `uncited_conclusion` at write time and the reference forms `attribute:key`, `sitting:today` are
 P14's (below).
 
@@ -404,15 +418,16 @@ P14's (below).
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/client_day.py` | `window_start(day, window, zone, cutoff)`: the instant a client day's window opens (a window before the cut is on the next local date) |
-| `src/domain/coaching/sitting_day.py` | `agreed_on`, `agreed_days` and `missed_days` (for the strands), `sitting_day`: agreed today (weekdays and the one-off moves), sat today, the agreed days missed in a row back to the floor (the start, the day the weekdays were agreed, the look-back), a pause's days passed over, and the days since the latest missed one |
-| `src/domain/coaching/day_plan.py` | the practice row's day lines: the sitting offer, the scheduling question (PP-13: the day after the missed count reaches `sittings.missed_question`, only with a next line), the re-ask (PP-33: a limit of one) |
-| `src/domain/coaching/day_message.py`, `day_message_texts.py` | the composing box (the first declared box whose `compose` gives lines) and the day run's event: the header, then the row in one word, the box's lines and the day lines, a coach-written `what` quoted through `signal_value`; the frame and the write tool's day-run refusal |
-| `src/domain/coaching/summary.py` | `RunKind.DAY_MESSAGE`: the header, the status, the next line's `what`, engagement and the type's sections |
+| `src/domain/coaching/client_day.py` | `window_start(day, window, zone, cutoff)`: the instant a client day's window opens (a window before the cut is on the next local date); `message_until`: the instant from which the day's message no longer goes out, `day.latest_hour` (22) or one hour from the window start, whichever is later |
+| `src/domain/coaching/sitting_day.py` | `agreed_on`, `agreed_days` and `missed_days` (for the strands), `sitting_day`: agreed today (weekdays and the one-off moves), sat today, the days missed in a row back to the floor (the start, the day the weekdays were agreed, the look-back) and the days since the latest one; a missed day is one whose message invited (`Facts.invited_days`, from the day claims) and that had no sitting, or, where no message can invite (`can_invite`: the daily message off, no window), any agreed day without one; `instead_of_line`, what stands where no line is ahead |
+| `src/domain/coaching/day_hold.py` | `holds`: what keeps the day's message back, an open sitting of the day (not one code opened and nobody planned or closed, `SittingRecord.by_code_alone`) or a client who wrote less than `day.quiet_minutes` (30) ago; read by the tick and twice by the day task, the second time right before it counts the day |
+| `src/domain/coaching/day_plan.py` | the practice row's day lines: the sitting offer on every agreed day (reason enough for the message, `DayPlan.invites`); a day that had its sitting is `nothing`; the scheduling question (PP-13: the day after the missed count reaches `sittings.missed_question`, only with a next line), the re-ask (PP-33: a limit of one) |
+| `src/domain/coaching/day_message.py`, `day_message_texts.py` | the composing box (the first declared box whose `compose` gives lines) and the day run's event: the header, then the row in one word, the box's lines and the day lines, a coach-written `what` quoted through `signal_value`; `day_message_of`, the row and the day lines read back from the event; the frame and the write tool's day-run refusal |
+| `src/domain/coaching/summary.py` | `RunKind.DAY_MESSAGE` (`run_kind.py`): the header, the strands (above) and today |
 | `src/domain/coaching_hooks.py` | `COACHING_DAY_RUN_ORIGIN` (`background:coaching_day`), the day run's origin |
-| `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
-| `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started), settle, the read, the mirror, the plan, the count, the run through `notify` |
-| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the spans, the type facts (a failure: "not computed"), the next line; 43 documents for a small programme (`test_coaching_engine_reader.py` pins it), 282 on the three-year fixture, 561 with two contacts on every look-back day, under the 600 ceiling the look-back fixes (`ENGINE_READ_BUDGET`, the same test) |
+| `src/services/coaching/day_tick_task.py` | `DayTickTask` (`coaching_day_tick`): the hourly fan-out; the window, the hold, the forward-only claim, one `coaching_day` per programme and day (`docs/07_deployment/SCHEDULERS.md` § Coaching Day) |
+| `src/services/coaching/day_task.py` | `DayTask` (`coaching_day`): the claim `claimed → started → sent` (back to `claimed`, 500, when any read or call before `notify` fails or the turn never started; to `released` when something holds the message by now), settle, the read, the mirror, the plan, the count, the run through `notify` |
+| `src/services/coaching/engine_reader.py` | `EngineReader`: the fixed reader, one `read_projection` of every attribute (keyed-open keys left out), the sittings, return marks and contact days within `LOOKBACK_DAYS` (140), the day claims from the last sitting before the day on, the spans, the type facts (a failure: "not computed"), the next line; 44 documents for a small programme (`test_coaching_engine_reader.py` pins it), 283 on the three-year fixture, 563 with two contacts and a claim on every look-back day (`ENGINE_READ_BUDGET`, the same test: 600) |
 | `src/services/coaching/call_reader.py` | where a programme stands when a voice call begins (P16g): `CallReader.read`, the root, one `read_projection` of the attributes a type names and the kernel's own few, the day's sittings and the unit's plan; `part`, one part of the pack copy. A person waits for the call, so it is no `ProgrammeReader` |
 | `src/services/coaching/next_line.py` | the next line of the unit plan in force, shared by the readers |
 | `src/services/coaching/contact_service.py` | `ContactService.record`: one `contact_in` per client day and origin, create-only by `<day>:<origin>` |
@@ -432,9 +447,16 @@ Rules the engine keeps:
 - **The claim makes a day run once**, not the tick's timing or a task name: forward-only, one transaction; a failed
   enqueue, or one the queue answers with no task (the name still held), releases it for a later tick; a day task that
   finds it not `claimed` posts nothing.
+- **A known gap:** a process that dies between the claim and the queue's answer leaves the day `claimed` with no task, and
+  no later tick takes it; that one day has no message, the next is unaffected.
 - **Dark with no registered type:** the tick, the day task and the gate return before any read.
 - **No window, no day run;** a window opens the client day it names, in the client's zone at `day.cutoff_hour`.
-- **The row is the day plan's;** `nothing`, or a row no box composes, posts nothing and ends the day `sent`.
+- **The row is the day plan's;** `nothing`, or a row no box composes, posts nothing and ends the day `sent`. The one
+  exception is a practice row that carries the sitting offer: the offer goes alone, with no theme when the line has no
+  `what`, and with what stands instead when no line is ahead.
+- **The message never goes into a talk** (`day_hold.py`): a held day is left unspent, and the next tick of the same client
+  day looks again. The task's name carries the attempt, so the queue's memory of a used name does not swallow it. From the latest hour on
+  nothing goes out (`client_day.message_until`), and the day passes.
 - **The contact limit** is the lowest `availability:limit` among the client's open coaching programmes (not closed,
   not stopped); with none set, the number of open programmes (every one gets its day). A refused count posts nothing.
 - **The day run writes nothing:** the coaching tool refuses its every call; what the client answers is recorded in the
@@ -572,9 +594,8 @@ alone and reaches it only through its descriptor, so a Learning change never fai
 - **A span's end** (`ended_on`, "code: the first active day after a write ends it", §5.2.3): the write tool still
   refuses `ended_on` from the coach and nothing writes it yet; how an open pause ends is the owner's to settle (P21's
   return service is its other half).
-- **The ladder's timing.** The RFC reads both "smaller after two silent days" and, from the welcome, "smaller on day
-  2" (§5.4.5). Until the owner rules, the PoC's timing holds: smaller after two full silent days, the welcome day
-  itself silent (`ladder_step`).
+- **The ladder's timing** (settled 2026-12-23): smaller after three full silent days, so on the fourth day after the
+  last active one; from the welcome, whose day is itself silent, on day 3 (`ladder_step`, `day.ladder` (3, 7)).
 
 ## Names
 

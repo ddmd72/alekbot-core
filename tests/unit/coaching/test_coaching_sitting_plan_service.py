@@ -138,7 +138,7 @@ async def test_only_an_opening_that_plans_reads_the_clients_entries(world, monke
     monkeypatch.setattr(world.store, "commit", noted)
     await world.begin(None, origin="toy:phone")
     await world.begin()
-    assert read == [{"pauses"}, {"pauses", "goals", "situations", "events"}]
+    assert read == [{"pauses"}, {"pauses", "goals", "situations", "events", "requests"}]
 
 
 async def test_a_trial_plans_what_every_line_that_names_nothing_works_on(world):

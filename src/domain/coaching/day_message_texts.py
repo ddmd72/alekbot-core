@@ -8,7 +8,8 @@ content, then each day line led by its kind word. The rules that must hold are c
 every write of this run; the day plan chose the row); the texts explain them. They hold no example.
 
 Public interface:
-    DAY_FRAME, DAY_HEADER, ROW_LINE, OFFER_LINE, SCHEDULING_LINE, RE_ASK_LINE, DAY_RUN_REFUSED
+    DAY_FRAME, DAY_HEADER, ROW_LINE, OFFER_BARE_LINE, OFFER_LINE, OFFER_INSTEAD_LINE, UNIT_OVER, NEXT_UNIT_UNPLANNED,
+    INTAKE_NOT_THROUGH, NO_UNIT_PLAN, SCHEDULING_LINE, RE_ASK_LINE, QUIET_LINE, DAY_RUN_REFUSED
 """
 from __future__ import annotations
 
@@ -27,17 +28,24 @@ DAY_HEADER: Final[str] = (
     "pause note (the one note a long open pause gets), pause practice (a small practice the pause allows), comeback "
     "(the one line after a week of silence), or practice. The lines after it are the practice the type composed for "
     "the row; a line that says smaller means the client has been quiet, so the message is lighter, not longer. Then "
-    "each day line starts with its kind: a sitting offer offers today's sitting with what the next line is about and "
-    "never starts it; a scheduling question asks, once, whether the agreed sitting days still suit, since several "
+    "each day line starts with its kind: a sitting offer offers today's sitting, with what the next line is about when it says so, "
+    "or, with no line ahead, what stands in its place, and never starts it; a scheduling question asks, once, whether the agreed sitting days still suit, since several "
     "went by without a sitting; a re-ask means the client takes one unprompted message a day, so this message also "
     "carries a question you would otherwise have asked apart. Take every line up in this one answer. Nothing is "
     "recorded in this run: the coaching tool refuses every write here, and what the client answers is recorded in the "
     "turn their answer starts.")
 
 ROW_LINE: Final[str] = "row: {row}"
+OFFER_BARE_LINE: Final[str] = "sitting offer: today is an agreed sitting day"      # how every offer begins
 OFFER_LINE: Final[str] = "sitting offer: today is an agreed sitting day; the next line is about {what}"
+OFFER_INSTEAD_LINE: Final[str] = "sitting offer: today is an agreed sitting day; {instead}"
+UNIT_OVER: Final[str] = "no line of the unit is left, its end is still to be held"
+NEXT_UNIT_UNPLANNED: Final[str] = "the last unit is over, and no plan of the next one is in force yet"
+INTAKE_NOT_THROUGH: Final[str] = "the intake is not through yet"
+NO_UNIT_PLAN: Final[str] = "no unit plan is in force yet"
 SCHEDULING_LINE: Final[str] = "scheduling question: {missed} agreed sitting days in a row went by without a sitting"
 RE_ASK_LINE: Final[str] = "re-ask: the client's limit is one unprompted message a day"
+QUIET_LINE: Final[str] = "smaller message: the client has written nothing for some days"
 
 DAY_RUN_REFUSED: Final[str] = (
     "Tool note: nothing was written: this run is the client's daily message, started by code while the client is not "

@@ -112,10 +112,9 @@ async def test_a_failing_programme_is_counted_and_the_others_go_on(world, monkey
 
 
 
-async def test_a_re_enqueue_whose_name_is_taken_releases_the_claim_again(world):
+async def test_a_re_enqueue_after_a_release_is_not_swallowed_by_the_queues_memory_of_the_name(world):
     """The real queue adapter over a client that refuses a used name (Cloud Tasks' ALREADY_EXISTS): a re-claim after a
-    release whose task name the queue still holds enqueues nothing, so the claim goes back to `released` for a later
-    tick, never left `claimed` with no task."""
+    release goes by the name of its own attempt, so the queue takes it while it still holds the first one's."""
     from src.services.coaching.day_tick_task import DayTickTask
     from tests.support.recording_task_queue import make_task_queue
     queue, client = make_task_queue()
@@ -124,6 +123,6 @@ async def test_a_re_enqueue_whose_name_is_taken_releases_the_claim_again(world):
     assert (await tick({}, {}))[0]["enqueued"] == 1
     assert await world.store.mark_day(USER, SLUG, DAY, ClaimState.CLAIMED, ClaimState.RELEASED)
     again, status = await tick({}, {})
-    assert status == 200 and again["name_taken"] == 1 and again["enqueued"] == 0
-    assert world.claim()["state"] == ClaimState.RELEASED.value and world.claim()["attempt"] == 2
-    assert [t for t, _ in client.worker_tasks()] == ["coaching_day"]
+    assert status == 200 and again["name_taken"] == 0 and again["enqueued"] == 1
+    assert world.claim()["state"] == ClaimState.CLAIMED.value and world.claim()["attempt"] == 2
+    assert [t for t, _ in client.worker_tasks()] == ["coaching_day", "coaching_day"]

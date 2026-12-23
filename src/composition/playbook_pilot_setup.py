@@ -22,7 +22,7 @@ from ..agents.playbook_selector_agent import AGENT_TYPE as SELECTOR_AGENT_TYPE, 
 from ..domain.agent import AgentConfig
 from ..domain.chain_selection import Cutoff, ListCutoff
 from ..domain.code_signal import SignalCards
-from ..domain.coaching_types.learning.learning_signal import SIGNAL_CARDS
+from ..domain.coaching.registry import CoachingRegistry
 from ..domain.moment_index import MOMENT_EVENT_OVERRIDES, MOMENT_EVENT_POINTERS, moment_tree
 from ..domain.moment_vocabulary import OWN_CARDS_ONLY, ContourType
 from ..domain.moment_playbook import load_moment_playbook
@@ -131,27 +131,41 @@ def project_generation_reader(sessions: Any) -> GenerationReader:
     return read
 
 
+def coaching_signal_cards(registry: CoachingRegistry) -> SignalCards:
+    """The open code-signal card registry (`code_signal.SignalCards`): the card kinds the registered coaching types
+    declare (`DuesSpec.cards`), by the order declared; empty until a type is registered."""
+    return SignalCards((card.id, card.card_file) for d in registry.descriptors() for card in d.dues.cards)
+
+
+def _report_absent_cards(cards: SignalCards, tree: Playbook) -> None:
+    """A declared card the tree does not hold has no chain, so its moment would pass in silence: it is said here."""
+    missing = sorted(set(cards.cards()) - set(tree.files))
+    if missing:
+        logger.error("[PlaybookPilot] declared code-signal cards that are not in the playbook: %s", ", ".join(missing))
+
+
 def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, sessions: Any = None, *,
                            moment_root: Path = MOMENT_PLAYBOOK_PACKAGE_ROOT,
                            gemini_api_key: str = "",
-                           fallback_llm: Optional[LLMPort] = None) -> Optional[PlaybookPilotBundle]:
+                           fallback_llm: Optional[LLMPort] = None,
+                           signal_cards: SignalCards = SignalCards()) -> Optional[PlaybookPilotBundle]:
     """The pilot when `PROJECT_PLAYBOOK_PILOT` is on, installed on the container (its `workspace_service` and
     `playbook_pilot`, both read by everything built after it); None, and nothing touched, when it is off. With
     `PROJECT_PLAYBOOK_RANKING` also on, the pilot serves the moment tree and ranks the owner's turn through
     `ChainRankingService` (a missing Gemini key fails startup: never a silent selector); the workspace then serves the
     full moment tree, and each turn the project's slice of it. `fallback_llm` (the Claude adapter) becomes the
-    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing."""
+    service's fallback engine for a piece the primary cannot rank; without it a failed ranking places nothing.
+    `signal_cards` (`coaching_signal_cards`): the cards whose moment code counts."""
     if not playbook_pilot_enabled():
         return None
     history_reader = project_history_reader(sessions) if sessions is not None else None
     generation_reader = project_generation_reader(sessions) if sessions is not None else None
-    # The open code-signal card registry (`code_signal.SignalCards`): Learning's kinds and cards, registered here.
-    signal_cards = SignalCards(SIGNAL_CARDS.items())
     if playbook_ranking_enabled():
         if not gemini_api_key:
             raise ValueError("PROJECT_PLAYBOOK_RANKING is on but GEMINI_API_KEY is empty")
         files, updated = load_moment_files(moment_root)
         tree = moment_tree(files, updated)
+        _report_absent_cards(signal_cards, tree)
         primary = GeminiDecisionRankerAdapter(gemini_api_key, prompt_content_store=container.prompt_content_store,
                                               timeout_s=_RANKER_TIMEOUT_S)
         if fallback_llm is None:

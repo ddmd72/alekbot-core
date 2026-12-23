@@ -297,7 +297,7 @@ def _key(ctx: WriteContext, attribute: Attribute, raw: Any) -> Tuple[Optional[st
     if kind is KeyKind.SINGLE:
         return (None, "") if not given else (None, texts.takes_no_key(attribute.key))
     if not given:
-        return None, texts.key_needed(attribute.key)
+        return None, (texts.entry_needed if kind is KeyKind.LIST else texts.key_needed)(attribute.key)
     if kind is KeyKind.PARTS:
         return (given, "") if given in attribute.parts else (None, texts.part_unknown(attribute.key, attribute.parts))
     key = _ref(ctx, given, entry=True) if given.startswith(LABEL_PREFIX) else given
