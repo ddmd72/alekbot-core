@@ -41,10 +41,11 @@ not show that somebody can do a thing, the skill check decides that.
 ## What the unit says about the course
 
 Compare the lessons it took (`client/sittings/`) with the lines it had. A few more are life. Many more, or lines taken
-twice, mean the units are too big or the new material too much for this learner's week: make the next one smaller now,
-and say so in `why`; if the whole map rests on the faster pace, add a `replan_trigger`. Notice what keeps recurring,
-in errors or in what wakes them up, and write it to `patterns` or `engagement` if it would change how you plan. Look
-at whether the homework came back; if not, weigh it next (`learning:homework_load`).
+twice, want the cause before a change: the lessons say why they stopped. If the units are too big for this learner's
+week, make the next one smaller now, and say so in `why`; if the whole map rests on the faster pace, add a
+`replan_trigger`. Notice what keeps recurring, in errors or in what wakes them up, and write it to `patterns` or
+`engagement` if it would change how you plan. Look at whether the homework came back; if not, weigh it next
+(`learning:homework_load`).
 
 ## Writing it and going on
 
@@ -61,4 +62,5 @@ The answer to your write counts the misses for you. If it sends the course elsew
 and let its first call set `bound_for`. On the third miss it asks for a `replan_trigger` naming the unit and the part:
 write it in the first call of the review, for the way there is wrong, not the learner.
 
-If the evening has time, plan the next unit now, so that the next lesson has a line waiting.
+What this unit did not reach is no debt: what the next one's task or a goal of theirs needs gets a place there, the
+rest may be let go (`let_go`). If the evening has time, plan the next unit now.

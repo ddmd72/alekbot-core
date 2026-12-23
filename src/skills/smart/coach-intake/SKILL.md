@@ -93,10 +93,11 @@ the level: `learning-words` for single words and set phrases, `learning-sentence
 `learning-grammar` for connected talk whose forms need work, `learning-independent` when they hold a conversation and
 mostly need range. It decides how much is corrected.
 
-**The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, run by
-`coach-lesson` as any lesson is. It shows what no question does, how fast they take something new, and it is the first
-evening they leave with something they can use. If a dated situation lies far above their level and near in time,
-teach them to survive it with a few whole phrases and say plainly that this is what you are doing.
+**The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, by
+`coach-lesson`. No line stands behind it, so its plan comes from the talk alone, and is small. It shows what no
+question does, how fast they take something new, and it is the first evening they leave with something they can use.
+If a dated situation lies far above their level and near in time, teach them to survive it with a few whole phrases
+and say plainly that this is what you are doing.
 
 End when every skill has a level or `not_shown` and the trial lesson is held: `phase` intake, last `bound_for` goals.
 
@@ -129,7 +130,7 @@ writing and two of speech from the lessons and calls. Reading and listening keep
   level is noise at this size; leave it.
 - No speech to judge: standing `not_shown`, and invite a call in one plain sentence, not as a debt.
 
-Do not wait for perfect evidence past the fourth week; conclude with what there is.  The lessons never stopped, so
+Do not wait for perfect evidence past the fourth week; conclude with what there is. The lessons never stopped, so
 `phase` stays as it is, and `bound_for` too, unless a skill was placed anew: then review, for the time after the
 lesson. Last item: `check_progress` not_counted.
 

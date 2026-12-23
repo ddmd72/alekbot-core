@@ -14,7 +14,7 @@ import pytest
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
-from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PlanKind
+from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PartMark, PlanKind
 from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
 from src.domain.coaching_types.learning import learner_record_texts as record_tool
@@ -152,3 +152,10 @@ def test_the_help_the_checks_text_explains_is_what_the_kind_declares(kind):
     [fields] = [k.fields for k in LEARNING.vocabulary.evidence_kinds if k.id == kind]
     [declared] = [set(spec.values) for spec in fields if spec.name == "help"]
     assert declared == {"alone", "with_help", "not_done"}
+
+
+# The marks of a plan's finished part are the kernel's, and `help` in the evidence has the same words: were one renamed,
+# the lookup by name would still find the other.
+def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
+    explained = re.findall(r"^- `(\w+)`: ", TEXTS["coach-lesson"].body, re.MULTILINE)
+    assert set(explained) == {mark.value for mark in PartMark}
