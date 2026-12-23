@@ -8,6 +8,7 @@ import pytest
 
 from src.domain import run_start_pieces as module
 from src.domain.agent_note import AgentNote
+from src.domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from src.domain.project_draft import ProjectDraftKind
 from src.domain.project_draft_event import DraftEventResult, draft_event
 from src.domain.reminder_alert import build_reminder_alert
@@ -132,3 +133,12 @@ def test_a_reminder_run_piece_carries_the_checkpoint_due_value():
 
 def test_no_run_has_a_code_signal_piece_any_more():
     assert {shape.value for shape in InputShape}.isdisjoint({"code_signal"})
+
+
+def test_a_coaching_day_run_has_its_event_as_one_piece_and_none_without_lines():
+    def pieces(*lines, owner=False):
+        event = TurnEvent(header="h", lines=lines).to_context()
+        return run_start_pieces({TURN_EVENT_KEY: event}, "[System: toy]", COACHING_DAY_RUN_ORIGIN, owner)
+    [piece] = pieces("row: practice", "", "toy practice")
+    assert (piece.shape, piece.value, piece.text) == (InputShape.DAY_TASK, None, "row: practice\ntoy practice")
+    assert pieces("", " ") == () == run_start_pieces({}, "[System: toy]", COACHING_DAY_RUN_ORIGIN, False)

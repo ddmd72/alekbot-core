@@ -76,7 +76,7 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     ),
     "stopped": (
         "lesson with close or report, when the lesson ended before its line did: why it stopped, which the next lesson is "
-        "planned by. too_much, the line held more than fitted, so it may be split; stuck, the learner did not get "
+        "planned by. too_much, the line held more than one evening can, so it may be split; stuck, the learner did not get "
         "further with it, so it wants another way; outside, something that has nothing to do with the line."
     ),
     "stopped_words": (

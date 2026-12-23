@@ -2,7 +2,7 @@
 built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`, `boxes.py`, `views.py`). Composition registers it
 at the switch (P18); until then nothing calls it outside the tests.
 
-What is declared here and not filled yet: the dues and cards. `POLICY_OVERRIDES` is empty: every switch of the kernel
+What is declared here and not filled yet: the due kinds; the cards are `cards.py`'s. `POLICY_OVERRIDES` is empty: every switch of the kernel
 has the value a course needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take
 are those the packs' first-language layers serve, and `other`: a language with no value could never be told and a value
 with no layer would never show an error, so a difference is refused (packs of the first layout have no layers to compare).
@@ -18,6 +18,7 @@ from typing import Any, Callable, Mapping, Tuple
 
 from ...coaching.api import Box, DuesSpec, Facts, TypeData, TypeDescriptor, Vocabulary
 from .boxes import BOXES
+from .cards import CARDS
 from .course_pack import AnyPack, parse_packs
 from .lesson_rule import CourseThings
 from .pack import PACK_PARTS, Pack
@@ -56,6 +57,6 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     # is completed here.
     things = CourseThings(tuple(pack for pack in packs if isinstance(pack, Pack)))
     boxes = tuple(_completed(box, addresses(covers), things) if box.makes_sittings else box for box in BOXES)
-    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=boxes,
+    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=CARDS), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes})

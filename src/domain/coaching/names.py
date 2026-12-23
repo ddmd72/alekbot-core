@@ -77,10 +77,11 @@ WEEKDAYS: Tuple[str, ...] = ("monday", "tuesday", "wednesday", "thursday", "frid
 
 # The entry id prefix of each kernel list attribute (§5.2.3: `goal-3`, `wish-5`, `trig-1`, `brk-1`, `date-4`,
 # situations `situ-`; the open wishes are `how_coached` entries, §5.6.3). Events are a list too, each with its date and
-# outcome (`date_passed` reads every event, §5.4.3; concept §3.14: "each passed or near date"), `evt-`.
+# outcome (`date_passed` reads every event, §5.4.3; concept §3.14: "each passed or near date"), `evt-`. So are what the
+# client asked to work on, brought and likes: each stands and ends alone, and a second one erases none.
 LIST_PREFIXES: Mapping[str, str] = {
     GOALS_ATTR: "goal", HOW_COACHED: "wish", REPLAN_TRIGGER: "trig", PAUSES: "brk", AGREED_DATES: "date",
-    SITUATIONS: "situ", EVENTS: "evt", LET_GO: "letgo",
+    SITUATIONS: "situ", EVENTS: "evt", LET_GO: "letgo", REQUESTS: "req", MATERIAL: "mat", INTERESTS: "like",
 }
 
 # The typed fields of a pause span, an entry of `pauses` (§5.2.3): both ends are the first active day.

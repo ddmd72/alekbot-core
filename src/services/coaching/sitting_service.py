@@ -12,7 +12,7 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   then; it is held to its own plan's lines, and in the pointer's plan to that plan's version, attempt and unit.
 - **a plan** (`sitting_plan.py`): an opening through a box that declares one brings the sitting's plan and is refused
   without it, unless its origin is one whose sittings code opens. The ids its parts name are held to what the unit's plan
-  versions name (read before the transaction), the entries of the client's goals, situations and events (read in it) and
+  versions name (read before the transaction), the entries of the client's goals, situations, events and requests (read in it) and
   what the type vouches for. An opening that feeds the open sitting leaves the plan that stands alone; when that sitting has none
   (code opened it), the plan sent becomes its plan, as `change_plan` would take it, but only with that sitting's own
   line: a plan for another line is refused, naming the line that is open. A report asks for none.
@@ -57,8 +57,8 @@ from ...domain.coaching.extension.vocabulary import field_problems
 from ...domain.coaching.facts import RECENT_DAYS
 from ...domain.coaching.merge import merge_fields
 from ...domain.coaching.line_versions import same_line
-from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, SITTING, SITUATIONS, TRIAL_LINE,
-                                      UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
+from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, REQUESTS, SITTING, SITUATIONS,
+                                      TRIAL_LINE, UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import Amendment, PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
@@ -112,7 +112,7 @@ def _one_line(a: Line, b: Line, versions: Tuple[PlanRecord, ...]) -> bool:
 
 
 # The client's entries a part of a sitting's plan may name.
-_ENTRIES = (DocName(GOALS_ATTR), DocName(SITUATIONS), DocName(EVENTS))
+_ENTRIES = (DocName(GOALS_ATTR), DocName(SITUATIONS), DocName(EVENTS), DocName(REQUESTS))
 
 
 def _known(spec: Box, versions: Tuple[PlanRecord, ...], entries: CommitReads,

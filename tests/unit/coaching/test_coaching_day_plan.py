@@ -50,16 +50,27 @@ def test_the_welcome_is_not_sent_once_they_wrote_on_the_day():
     assert _plan(spans=[_span(resumes_on=DAY)], contact_days=[DAY]).row is DayRow.PRACTICE
 
 
-def test_practice_after_two_full_silent_days_is_smaller():
-    assert _plan(contact_days=[DAY - timedelta(days=3)]) == DayPlan(DayRow.PRACTICE, smaller=True)
-    assert not _plan(contact_days=[DAY - timedelta(days=2)]).smaller
+def test_practice_after_three_full_silent_days_is_smaller():
+    assert _plan(contact_days=[DAY - timedelta(days=4)]) == DayPlan(DayRow.PRACTICE, smaller=True)
+    assert not _plan(contact_days=[DAY - timedelta(days=3)]).smaller
 
 
-def test_the_sitting_offer_rides_an_agreed_day_with_a_next_line_and_no_sitting_yet():
+@pytest.mark.parametrize("since, smaller", [(3, False), (4, True), (6, True)])
+def test_the_message_gets_smaller_after_the_third_full_silent_day(since, smaller):
+    assert _plan(contact_days=[DAY - timedelta(days=since)]) == DayPlan(DayRow.PRACTICE, smaller=smaller)
+
+
+@pytest.mark.parametrize("since, smaller", [(2, False), (3, True)])
+def test_after_a_welcome_nobody_answered_the_welcome_day_is_the_first_silent_one(since, smaller):
+    assert _plan(spans=[_span(resumes_on=DAY - timedelta(days=since))], contact_days=[]).smaller is smaller
+
+
+def test_the_sitting_offer_rides_an_agreed_day_and_a_day_with_its_sitting_gets_no_message():
     offer = SittingDay(agreed_today=True, next_line="balance on one foot")
     assert _plan(sitting=offer).lines == (DayLine.SITTING_OFFER,)
-    assert _plan(sitting=SittingDay(agreed_today=True, next_line="x", sat_today=True)).lines == ()
-    assert _plan(sitting=SittingDay(agreed_today=True)).lines == ()
+    assert _plan(sitting=SittingDay(agreed_today=True, next_line="x", sat_today=True)) == DayPlan(DayRow.NOTHING)
+    assert _plan(sitting=SittingDay(agreed_today=True)).lines == (DayLine.SITTING_OFFER,)
+    assert _plan(sitting=SittingDay(next_line="x")).lines == ()
 
 
 def test_a_lighter_message_sends_only_on_a_sitting_day_or_with_content_due():

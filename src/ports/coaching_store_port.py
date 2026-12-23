@@ -141,8 +141,10 @@ class CoachingStorePort(ABC):
         created `claimed`, attempt 1. Sets `last_claimed_on`."""
 
     @abstractmethod
-    async def mark_day(self, user_id: str, slug: str, day: date, expected: ClaimState, state: ClaimState) -> bool:
-        """Moves the day's claim from `expected` to `state`; False when its stored state is not `expected`.
+    async def mark_day(self, user_id: str, slug: str, day: date, expected: ClaimState, state: ClaimState,
+                       invited: bool = False) -> bool:
+        """Moves the day's claim from `expected` to `state`; False when its stored state is not `expected`. `invited`: the
+        day's message reached the client and offered the sitting, kept on the claim.
         ValueError for a move the claim's states do not allow (`store_calls.allowed_claim_move`)."""
 
     @abstractmethod

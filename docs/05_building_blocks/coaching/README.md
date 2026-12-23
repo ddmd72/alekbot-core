@@ -58,6 +58,18 @@ about the learner, about the answer just given, and about the tutor's own work. 
 ones that clearly fit, at most one of each kind and often none, and the tutor weighs them against the talk. They are never
 a list of steps to carry out, and they are shown for that one reply only.
 
+Some moments nobody could read from the message, such as a word that has kept failing for days, or a free day with
+nothing to repeat. There code counts the fact, and its hint is weighed with all the others. In this way a hint can also
+reach the one message a day that the programme sends first. That message is now written from the same picture of the
+course a conversation has: what comes next and what was left, what is due, the homework, the dates ahead. And between
+sittings the coach sees what the client asked to work on, so that the next plan can take it up. Each such wish stands on
+its own, until it is met or taken back. And on a day agreed for a sitting the message comes even when there is nothing to
+practise: the invitation is reason enough, also between two units, when no next step is planned yet.
+
+The message is for a client who is not there. While a sitting is open or the two are still talking, it waits and is tried
+again an hour later, but never late in the evening: then the day passes without it. After a sitting held that day it does not come at all, and what is due waits for the next day. A day
+on which nobody was invited is never held against the client as a missed one.
+
 ## What the coach always has in front of it
 
 Two things are too important to be left on a page the coach has to think of opening. The plan of the unit under way

@@ -2,9 +2,9 @@
 
 A project run decides at several moments what to do next, and each moment starts from a piece of new text: the
 owner's message, an inbox item resting on his words said elsewhere, a note a sender handed over, a reminder that fell
-due, the press of a button on a proposal, the daily email batch, a tool result inside the run. The shape `DAY_TASK`
-(the tasks code woke a run for on the client's day) has no producer yet and keeps its readers. A code signal is no piece: it is context of every ranker call of a Learning run, and its
-card one more chain of the table (`learning_signal`). The cut (`moment_cut`)
+due, the press of a button on a proposal, the daily email batch, the event of a coaching programme's daily message
+(`DAY_TASK`: the lines code wrote on the client's day), a tool result inside the run. A code signal is no piece: it is
+context of the ranker calls of its run, and its card one more chain of the table (`code_signal`). The cut (`moment_cut`)
 admits a moment by the input's word in the vocabulary (`moment_vocabulary.INPUTS`); a piece the vocabulary has no word
 for carries `value=None` and meets only moments not restricted to an input list. The `kind` line is what the ranker
 reads in its `(kind: ...)` heading and the main model reads in the chain pointer, so it says what the text is and, when
@@ -17,7 +17,7 @@ Public interface:
     InputShape, SHAPE_VALUES
     RunInput(shape, value, kind, text)
     owner_text_input, relayed_input, sender_note_input, checkpoint_input, draft_press_input, email_batch_input,
-    tool_result_input
+    day_task_input, tool_result_input
     run_start_inputs(owner_text=, owner_turn=, context=) -> tuple[RunInput, ...]
     outside_item_count(owner_turn=, context=) -> int    the outside items the run takes in (the many-items event)
 """
@@ -48,7 +48,7 @@ class InputShape(str, Enum):
     DRAFT_COMMAND_REFUSED = "draft_command_refused"  # the same, refused
     EMAIL_BATCH = "email_batch"      # the daily email review's batch
     TOOL_RESULT = "tool_result"      # a tool result inside the run
-    DAY_TASK = "day_task"            # the tasks code woke a run for on the client's day (code-written lines)
+    DAY_TASK = "day_task"            # what code started the day's run for (code-written lines)
 
 
 # shape -> the input values it may carry (None: the vocabulary has no word for it)
@@ -125,6 +125,11 @@ def email_batch_input(emails: Sequence[Mapping[str, Any]]) -> RunInput:
     """The daily email review's batch, as the review shows it."""
     return RunInput(InputShape.EMAIL_BATCH, None, "emails brought for review",
                     json.dumps(emails, ensure_ascii=False, indent=2))
+
+
+def day_task_input(lines: Sequence[str]) -> RunInput:
+    """What code started the day's run for, line by line."""
+    return RunInput(InputShape.DAY_TASK, None, "the day's message, started by code", "\n".join(lines))
 
 
 def tool_result_input(value: str, text: str) -> RunInput:

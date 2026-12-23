@@ -135,7 +135,7 @@ def test_both_plans_a_milestone_checks_are_covered():
 
 
 def test_the_checker_reads_the_same_attributes_at_every_milestone():
-    read = {"goals", "events", "situations", "span", "rhythm", "availability", "agreed_dates", "time_outside",
+    read = {"goals", "events", "situations", "requests", "span", "rhythm", "availability", "agreed_dates", "time_outside",
             "learning:level", "learning:level_certified", "learning:item_label", "learning:can_do"}
     inputs = dict(LEARNING.steps.checker_inputs) | {m.id: m.checker_input for m in LEARNING.steps.milestones}
     assert {milestone: set(names) for milestone, names in inputs.items()} == dict.fromkeys(MILESTONES, read)

@@ -225,19 +225,25 @@ and the day task posts nothing.
 - **The tick** (`src/services/coaching/day_tick_task.py`) walks every active user with an account (read fresh: the
   payload names no user, so the `/worker` blueprint cannot refuse one) and each project of a registered coaching type
   that is neither closed nor unbound. A programme with no `availability:window` has no day run. Its client day (zone,
-  `day.cutoff_hour`) fires once the tick is at or past that day's window start; the day is then claimed forward-only
+  `day.cutoff_hour`) fires once the tick is at or past that day's window start, and no longer from 22:00 in
+  the client's zone on (`day.latest_hour`, `too_late`; the first hour from a later window start is allowed). While a sitting of the day is open or
+  the client wrote less than 30 minutes ago (`day.quiet_minutes`) the day is left unclaimed for the next tick
+  (`held`); otherwise it is claimed forward-only
   in one transaction (`claim_day`) and `coaching_day` enqueued under the dedup key `coaching_day:<user>:<slug>:<day>`
+  (`:<attempt>` after it from the claim's second attempt on)
   with the REMINDER kind's dispatch deadline. **Rhythm is the stored claim, never the task name** (a name dedupes only
   for about an hour, `decisions/worker_task_dedup.md`): a later tick of the same day finds the claim and does nothing;
   a failed enqueue moves the claim `claimed → released` and the next tick takes it again (attempt + 1). Answers the
-  counts `{programmes, enqueued, claimed_before, not_yet, no_window, failed}`.
+  counts `{programmes, enqueued, claimed_before, not_yet, too_late, no_window, held, name_taken,
+  failed}`.
 - **The day task** (`src/services/coaching/day_task.py`) moves the claim `claimed → started` (a redelivery that finds
   it `started` or `sent` ends 200 and posts nothing), settles, reads the facts, mirrors the status, plans the row,
   counts the client day under the lowest contact limit and starts the project's own run through `notify`. It answers
   500 (Cloud Tasks retries) only before a turn started: any failed read or call before `notify` (the user, the
   project, the root, the facts, the client's programmes for the limit, `ensure_agents`), or a turn that never started
-  (`is_retryable_failure`); the claim then goes back to `claimed`. A re-enqueue the queue answers with no task (the
-  name is still held) releases the claim again for a later tick. Every other outcome is final and ends `sent`.
+  (`is_retryable_failure`); the claim then goes back to `claimed`. When a talk began after
+  the tick, the claim goes to `released` and the next tick takes the day again. An enqueue the queue answers with no
+  task (the name is taken) releases the claim too. Every other outcome is final and ends `sent`.
   The payload names its user, so the `/worker` blueprint refuses a locked user before the task runs.
 
 The Learning PoC's clock this replaces is gone (COACHING_PLATFORM_RFC §6.3 P5a), with its job's lines (job

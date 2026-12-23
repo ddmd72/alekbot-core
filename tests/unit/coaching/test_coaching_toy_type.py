@@ -95,21 +95,23 @@ async def test_a_day_of_the_toy_runs_through_the_kernels_rules():
     # The day plan under the toy's override (smaller after three full silent days): two are still a full practice row,
     # composed by the box.
     plan = plan_day(facts, entry.switches, registered_break_kinds(d.vocabulary), DAY - timedelta(days=20), None,
-                    SittingDay(agreed_today=True, next_line="stand on the left foot", sat_today=True))
+                    SittingDay(next_line="stand on the left foot"))
     assert plan.row is DayRow.PRACTICE and not plan.smaller and plan.lines == ()
     assert session.compose(facts, plan) == ("Practice: one balance drill",)
     smaller = plan_day(replace(facts, contact_days=(DAY - timedelta(days=4),)), entry.switches,
                        registered_break_kinds(d.vocabulary), DAY - timedelta(days=20), None, SittingDay())
     assert smaller.smaller and session.compose(facts, smaller) == ("Practice smaller: drill-a, drill-b",)
-    # Review: the override is what decides. Two full silent days are smaller under the kernel's default, full under
-    # the toy's (3, 9); day 7 is no comeback under it, day 9 is.
+    # Review: the override is what decides. Two full silent days are smaller under a ladder of (2, 7), full under the
+    # toy's (3, 9); day 7 is the comeback under the kernel's default and none under the toy's, whose day is 9.
     two_silent = replace(facts, contact_days=(DAY - timedelta(days=3),))
     kinds, start = registered_break_kinds(d.vocabulary), DAY - timedelta(days=20)
-    assert plan_day(two_silent, Switches(), kinds, start, None, SittingDay()).smaller
+    assert plan_day(two_silent, Switches(day_ladder=(2, 7)), kinds, start, None, SittingDay()).smaller
     assert not plan_day(two_silent, entry.switches, kinds, start, None, SittingDay()).smaller
     rows = [plan_day(replace(facts, contact_days=(DAY - timedelta(days=n),)), entry.switches, kinds, start, None,
                      SittingDay()).row for n in (7, 9)]
     assert rows == [DayRow.PRACTICE, DayRow.COMEBACK]
+    assert plan_day(replace(facts, contact_days=(DAY - timedelta(days=7),)), Switches(), kinds, start, None,
+                    SittingDay()).row is DayRow.COMEBACK
 
 
 def test_the_provider_is_refused_an_undeclared_name_or_a_wrong_type():

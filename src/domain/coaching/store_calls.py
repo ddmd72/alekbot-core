@@ -194,7 +194,8 @@ class SittingChange:
 _CLAIM_MOVES = {
     ClaimState.CLAIMED: frozenset({ClaimState.STARTED, ClaimState.RELEASED}),
     # A failed fact read moves a started claim back to claimed, so the queue's retry runs it (HR M8).
-    ClaimState.STARTED: frozenset({ClaimState.SENT, ClaimState.CLAIMED}),
+    # One that found the client in the talk leaves the day to a later tick (`day_hold.py`).
+    ClaimState.STARTED: frozenset({ClaimState.SENT, ClaimState.CLAIMED, ClaimState.RELEASED}),
 }
 
 
