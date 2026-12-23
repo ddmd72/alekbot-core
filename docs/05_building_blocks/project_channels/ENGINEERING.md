@@ -329,8 +329,10 @@ wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whol
 `LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). Between the rules and the snapshot stand the keys
 the project's type gives from its records (hook 7, § 17: today a coaching programme's unit plan in force and its type's
 own sections; none for any other project, whose block is byte for byte as without the hook, pinned by
-`tests/unit/services/test_project_prompt_parts.py`). They are read when the block is built, like the files, and a failed
-read raises as theirs does: nothing is built or held and the next turn tries again. What they show is named by
+`tests/unit/services/test_project_prompt_parts.py`). They are read when the block is built, like the files. A failed
+read of the files raises; a failed hook does not: the block is built without its keys, is not held, and is marked
+`incomplete`, so Smart passes `degraded` to `prefix_for`, which sends the generation's stored prefix or this one,
+unstored, and the next turn asks again. What they show is named by
 `PromptParts.holds`, which goes into the generation's prefix as `RequestFrame.block_holds`: the request's own frame, not
 the process's block, says what the model was shown. The fold is the log's only writer and ends by
 starting a new generation. The block's stamp is the generation alone (owner rule: a project session's prefix never

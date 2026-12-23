@@ -203,7 +203,7 @@ P12's (below).
 | `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs none |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and logs the run line at `RunStart.finish` |
 | `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
-| `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises |
+| `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only` |
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
@@ -219,8 +219,10 @@ holds `unit_plan`, then a key per section of the type's. The kernel owns the fir
 the second: a type gives a section's text, the state it is in and the line that says it has moved on, and the words for
 where a plan's ids are explained. The block is frozen for a generation, so the summary ends with what is newer than the
 block that is sent (`RunStart.summary_for`, asked by Smart with the stored prefix's own `block_holds`): a plan version or
-another unit with its page and the next line whole, then each section's own line. A unit that ended gets none, since the
-summary announces the end. A new generation's block is built from what is in force then.
+another unit with its page (the summary gives its next line already), or, when the block holds a unit's plan and no
+unit is under way, that this unit has ended; then each section's own line. A new generation's block is built from what is
+in force then. When a read of these parts fails, the turn runs on the stored prefix, or on a block without them that is
+neither held nor stored (`ProjectPromptContext.incomplete`).
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
 history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an open

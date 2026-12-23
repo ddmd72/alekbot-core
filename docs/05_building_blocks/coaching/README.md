@@ -61,7 +61,8 @@ that today's sitting is built towards them. And a type may add a reference text 
 mistakes people of the learner's first language usually make up to the learner's level, each group with how loudly to
 correct it. Instructions are paid for once a conversation stretch and reread cheaply, which is why whole texts can stand
 there, and why they change only when the conversation folds. If a new plan, another unit or another level comes into force
-before that, the summary under the client's message says so, names the page and gives the next line of the new plan.
+before that, or the unit ends, the summary under the client's message says so and names the page to read instead. If these
+texts cannot be read for a moment, the client still gets an answer, and the next message tries again.
 
 ## Why the boundary is where it is
 

@@ -28,9 +28,14 @@ for in full on every turn, in the cached prompt a small part of that. But the ca
   pack, first language and level). The names are stored in the prefix frame with the bytes they describe. On a later turn
   the summary is compared with the frame that is sent, never with the process's own block: a second process may have
   built a newer one and still sends the stored bytes.
-- **The summary says what is newer**, as its own last lines, once Smart knows which frame it sends.
-- **A failed read builds nothing.** It raises, as a failed read of the rules does. A block without its plan, frozen for a
-  whole generation, would be worse than one turn that fails.
+- **The summary says what is newer**, as its own last lines, once Smart knows which frame it sends: the version or unit
+  in force and its page, or that the unit whose plan the block holds has ended. The next line of a newer plan stands in
+  the summary already and is not said twice.
+- **A failed read costs neither an answer nor a generation.** Every turn of a process that has not built the block yet
+  would fail with the hook, and a lasting fault would block the project. So the host catches the hook's failure alone:
+  the block is built without the type's parts, held by nobody, and marked incomplete. Smart then sends the generation's
+  stored prefix, or this one for one request, unstored; the next turn asks again. A block without its plan is thus never
+  frozen for a generation.
 - **No `PREFIX_VERSION` raise.** A project whose type gives nothing has the same bytes (a test pins them), and the names
   are not in the prefix key. A frame stored before reads as holding nothing, which is true of it.
 - **Learning's list is chosen by the records' own fields**, not by a list of ids: sound by the course item, accent and
@@ -46,8 +51,13 @@ for in full on every turn, in the cached prompt a small part of that. But the ca
 - **A part of its own beside the summary.** Rejected: a second place for what the summary is for.
 - **A list of excluded ids.** Rejected: the next pack version would make it wrong in silence.
 
+- **Let the hook's failure raise, as a failed read of the rules does.** Rejected: the client gets no answer although the
+  coach can work without these parts for a turn, from the summary and the pages.
+
 ## Consequences
 
+- A turn that falls back to its own incomplete block writes a prefix the next turn does not reuse. Only while the fault
+  lasts, and only when the generation has no stored prefix yet.
 - A generation's first request writes a larger prefix, and the plan and the list are then read from the cache.
 - Between a change and the fold a turn carries a few more lines, on top of the summary's bound.
 - A pack whose records stop using the words the exclusions read changes the list; a test over the shipped pack counts it.
