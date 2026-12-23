@@ -119,3 +119,6 @@ class ProjectSessionTarget:
             target.owner_id, target.slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at, note=note,
             run_started_at=run_started_at)
+
+    async def keep_silent_note(self, target: ProjectTarget, note: ReplyNote, run_started_at: datetime) -> bool:
+        return await self._sessions.keep_silent_note(target.owner_id, target.slug, note, run_started_at)

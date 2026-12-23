@@ -16,6 +16,12 @@ goes without it; a turn's native items hold the model's answer as sent, the note
   (`run_started_at`), and `missed_at`, the start mark of the latest later run whose reply was stored with no note (None
   once a newer note is stored). No turn seq: which turns a fold keeps verbatim is the fold model's choice, never forced by the
   note.
+- `note_after_silence`: a run that may end with no reply and did (a reminder, the day's message of a programme) also
+  wrote a note: why it stayed silent. It is kept apart (`ProjectStorePort.keep_silent_note`), since the owner has seen
+  nothing of that run: the note on the reply they may still answer stays as it is. `standing_silence`: it stands until a
+  run that started later has a reply stored, or the owner's `$new`. That is told when it is read, from what the record
+  holds anyway, so storing a reply does nothing for it. The record speaks of a reply that carried no note only as one
+  that missed its note (`missed_at`): in a project that holds no turn note such a reply ends no silence.
 - `note_after_reply`: what a stored reply does to the stored note, decided in the store's append transaction on the
   record it read (the run that started later keeps the latest note: two quick messages, or a background run racing an
   owner turn, never let an older run's note replace a newer one). It never raises: the note is never a reason to fail
@@ -31,6 +37,8 @@ Public interface:
     TurnNote(ReplyNote + run_started_at, missed_at)
     note_from_answer(answer) -> Optional[ReplyNote]
     note_after_reply(stored, note, run_started_at) -> Optional[TurnNote]
+    note_after_silence(reply, silent, note, run_started_at) -> Optional[TurnNote]
+    standing_silence(silent, reply, cleared_at) -> Optional[TurnNote]
 """
 from __future__ import annotations
 
@@ -127,6 +135,27 @@ def note_after_reply(stored: Optional[TurnNote], note: Optional[ReplyNote],
     if stored is None:
         return None
     return _built(**{**stored.model_dump(), "missed_at": run_started_at})
+
+
+def note_after_silence(reply: Optional[TurnNote], silent: Optional[TurnNote], note: ReplyNote,
+                       run_started_at: datetime) -> Optional[TurnNote]:
+    """The note to keep of a run that ended with no reply, or None when the record keeps what it holds: a run that
+    started later has a reply stored (`reply`) or stayed silent too (`silent`), or the note does not validate. A silent
+    run without a note leaves what stands: it is no reply that missed one."""
+    later = [n.latest_reply_at for n in (reply, silent) if n is not None]
+    if any(_utc(run_started_at) < _utc(at) for at in later):
+        return None
+    return _built(**{key: _cut(getattr(note, key, None)) for key in NOTE_KEYS}, run_started_at=run_started_at)
+
+
+def standing_silence(silent: Optional[TurnNote], reply: Optional[TurnNote],
+                     cleared_at: Optional[datetime]) -> Optional[TurnNote]:
+    """`silent` while it stands: None once a run that started no earlier has a reply on record (`reply`), or the owner's
+    `$new` came after it (`cleared_at`)."""
+    if silent is None:
+        return None
+    since = [at for at in (reply.latest_reply_at if reply is not None else None, cleared_at) if at is not None]
+    return None if any(_utc(at) >= _utc(silent.run_started_at) for at in since) else silent
 
 
 def _cut(part: Any) -> Any:

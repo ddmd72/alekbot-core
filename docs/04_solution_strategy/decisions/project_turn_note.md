@@ -40,7 +40,21 @@ and each says its length: up to 50 words. The record keeps 400 characters of a p
   fold keeps the note; a fresh model switch is also a `new` fold and keeps it too (owner, 2026-12-19: leave the note on a
   model switch, erase it only on the command).
 
+- **A run that ends with no reply keeps its note too, apart** (2026-12-23). A reminder or a programme's daily message may
+  decide to stay silent, and its note says why and what comes next; it was lost, so the next run decided anew. It is
+  stored beside the project's record, in the document `notes/silent`, without a turn. The next runs are shown it as a second turn-local part, "Your note on your run
+  of <time>, which you ended with no reply, so the owner saw nothing of it"; the system prompt, the tools and the history
+  are the same bytes with and without it, so the cached prefix holds. It ends with the first stored reply of a run that
+  started later, or with `$new`; that is told when it is read, from the turn note and `session.note_cleared_at`
+  (`standing_silence`), so storing a reply writes nothing more than before. Each project run reads one small document
+  more; one that cannot be read is no note, never a failed turn.
+
 ## Alternatives rejected
+
+- **The silent run's note in place of the turn note.** The owner has seen nothing of that run and may be about to answer
+  the reply before it, whose note says what the answer was asked for.
+- **The silent run's note as a field of the record.** `Project` refuses a field it does not know, and the owner's list
+  reads every project, so after a rollback one such record would close all of them to the older revision.
 
 - **Clear the note at the cut of a `new` fold.** A fresh model switch requests the same trigger, so the cut would have
   to tell the two apart (the pending switch, or a new stored flag), and the race guard would need a second flag for the

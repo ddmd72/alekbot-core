@@ -2,7 +2,7 @@
 
 Checked in order: `nothing` (stopped; daily message off; a sitting of today, open or closed) · `welcome` (the `resumes_on` day of a dated span, not active
 since) · `pause_note` (start + 30 days of an open span whose kind has `open_note` on, contact unsaid) ·
-`pause_practice` (paused, the kind and their word allow practice) · `nothing` (paused otherwise; past the ladder) ·
+`pause_practice` (paused, the kind and their word allow practice, and they did not ask not to be written to) · `nothing` (paused otherwise; past the ladder) ·
 `comeback` (silence exactly the ladder's day) · `practice`. The kernel chooses the row; the type's box composes the
 practice rows' content (`Box.compose`), the ladder's "smaller" included. A `lighter` daily message sends only on a
 sitting day or when the provider says `content_due`.
@@ -124,7 +124,7 @@ def plan_day(facts: Facts, switches: Switches, kinds: Mapping[str, BreakKind], s
             if (span.is_open and kind.open_note and span.contact is Contact.UNSAID
                     and day == span.start + timedelta(days=switches.pause_open_message_days)):
                 return DayPlan(DayRow.PAUSE_NOTE, span=span)
-            if span.practice is Practice.A_LITTLE:
+            if span.practice is Practice.A_LITTLE and span.contact is not Contact.DO_NOT_WRITE:
                 return DayPlan(DayRow.PAUSE_PRACTICE, span=span)
         return DayPlan(DayRow.NOTHING, span=span)
     step = ladder_step(silence(day, facts.contact_days, facts.spans, start_on), switches.day_ladder)

@@ -1040,7 +1040,8 @@ Nothing is stored; the agenda is recomputed on every run.
 - **`plan_day(facts, descriptor) -> DayPlan`**, one row, checked in order: `nothing` (stopped; daily message off; a
   sitting of today, open or closed: a second call on one evening is one too many, and what is due waits for the next day) ·
   `welcome` (the `resumes_on` day of a dated span, not active since) · `pause_note` (start + 30 days of an open span
-  whose kind has `open_note` on, contact unsaid) · `pause_practice` (paused, the kind and their word allow practice) ·
+  whose kind has `open_note` on, contact unsaid) · `pause_practice` (paused, the kind and their word allow
+  practice, and `contact` is not `do_not_write`) ·
   `nothing` (paused otherwise; past the ladder) · `comeback` (silence exactly day 7) · `practice`. On an agreed sitting
   day the practice row carries the **sitting offer** (the next line's `what`, no
   ids; without a theme when the line has none; with no line ahead, what the records say stands instead: the unit's end is

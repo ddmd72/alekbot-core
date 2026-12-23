@@ -45,6 +45,7 @@ from src.domain.subproject import (
     SubprojectClose,
     SubprojectSummary,
 )
+from src.domain.turn_note import standing_silence
 from src.domain.user import PerformanceTier
 from tests.support.redelivery_world import Rendezvous, require
 
@@ -1951,3 +1952,83 @@ async def test_a_plan_checks_spend_is_kept_under_its_own_kind_and_a_record_witho
     await kit.store.record(_tag(ProjectSpendKind.PLAN_CHECK), 0.25, d)
     assert await kit.store.get_spend("u1", "demo-project") == {
         d: DaySpend(0.75, {ProjectSpendKind.TURN: 0.5, ProjectSpendKind.PLAN_CHECK: 0.25})}
+
+
+# ------------------------------------------------------------------------------------------ the note of a silent run
+
+async def _silent(kit):
+    """The silent run's note while it stands, as the next run is shown it."""
+    project = await kit.store.get_project("u1", "demo-project")
+    return standing_silence(await kit.store.silent_note("u1", "demo-project"), project.turn_note,
+                            project.session.note_cleared_at)
+
+
+async def test_a_silent_runs_note_is_kept_with_no_turn_and_leaves_the_turn_note(kit):
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    before = await kit.store.get_project("u1", "demo-project")
+    at = T0 + timedelta(minutes=5)
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("silent 1"), at) is True
+    kept = await _silent(kit)
+    assert kept.reply_purpose.startswith("silent 1") and kept.run_started_at == at
+    assert await kit.store.get_project("u1", "demo-project") == before
+
+
+async def test_a_silent_note_changes_no_field_of_the_record_so_an_older_revision_still_reads_the_project(kit):
+    """`Project` refuses a field it does not know, and `list_projects` reads every project of the owner."""
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))
+    ref = kit.store._ref("u1", "demo-project")
+    before = (await ref.get()).to_dict()
+    await kit.store.keep_silent_note("u1", "demo-project", _reply_note("silent"), T0 + timedelta(minutes=5))
+    assert (await ref.get()).to_dict() == before
+
+
+async def test_a_silent_note_that_does_not_read_is_none_and_the_next_one_takes_its_place(kit):
+    await _seed(kit)
+    kept_at = kit.store._silent_note_ref(kit.store._ref("u1", "demo-project"))
+    await kept_at.set({"reply_purpose": "toy", "of_a_later_revision": 1})
+    assert await kit.store.silent_note("u1", "demo-project") is None
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("silent"), T0) is True
+    assert (await _silent(kit)).run_started_at == T0
+
+
+async def test_a_silent_run_that_started_before_a_stored_reply_or_a_later_silence_writes_nothing(kit):
+    await _seed(kit)
+    await _learner_turn(kit, "turn-1", T0 + timedelta(minutes=10), note=_reply_note("step 1"))
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("early"), T0) is False
+    assert await _silent(kit) is None
+    late = T0 + timedelta(minutes=20)
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("late"), late) is True
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("between"),
+                                            T0 + timedelta(minutes=15)) is False
+    assert (await _silent(kit)).run_started_at == late
+
+
+async def test_a_silent_note_stands_until_a_reply_of_a_run_that_started_later(kit):
+    await _seed(kit)
+    at = T0 + timedelta(minutes=10)
+    await kit.store.keep_silent_note("u1", "demo-project", _reply_note("silent"), at)
+    await _learner_turn(kit, "turn-1", T0, note=_reply_note("step 1"))                         # began before the silence
+    await kit.store.append_turn("u1", "demo-project", _member(), "turn-m")
+    await _learner_turn(kit, "turn-2", at + timedelta(minutes=1), answer="", unanswered="fallback")
+    assert (await _silent(kit)).run_started_at == at
+    await _learner_turn(kit, "turn-3", at + timedelta(minutes=2))                              # a reply without a note
+    assert await _silent(kit) is None
+
+
+async def test_the_owners_new_clears_the_silent_note_and_a_run_from_before_it_writes_none(kit):
+    await _seed(kit)
+    await kit.store.keep_silent_note("u1", "demo-project", _reply_note("silent"), T0)
+    cleared_at = T0 + timedelta(minutes=10)
+    await kit.store.clear_turn_note("u1", "demo-project", cleared_at)
+    assert await _silent(kit) is None
+    assert await kit.store.keep_silent_note("u1", "demo-project", _reply_note("late"), T0 + timedelta(minutes=5)) is False
+    assert await _silent(kit) is None
+
+
+async def test_a_silent_note_for_a_missing_project_is_refused_and_a_blank_one_is_none(kit):
+    assert await kit.store.keep_silent_note("u1", "missing", _reply_note("silent"), T0) is False
+    await _seed(kit)
+    blank = _reply_note("silent").model_copy(update={"next_step": " "})
+    assert await kit.store.keep_silent_note("u1", "demo-project", blank, T0) is False and await _silent(kit) is None
