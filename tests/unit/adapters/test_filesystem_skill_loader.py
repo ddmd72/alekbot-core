@@ -102,52 +102,46 @@ def test_the_word_round_sends_a_spoken_word_to_the_call_review_a_learning_run_ca
     assert "lang-call-review" in body and skills["lang-call-review"].project_types == ["learning"]
 
 
+def _body(name):
+    return " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}[name].split())
+
+
 def test_the_call_review_and_the_word_round_judge_a_word_by_one_rule():
-    skills = {s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}
-    review, round_ = skills["lang-call-review"], skills["lang-word-review"]
+    review, round_ = _body("lang-call-review"), _body("lang-word-review")
 
-    learning = (PROJECT_PACKAGES_ROOT / "types" / "learning" / "SKILL.md").read_text(encoding="utf-8")
-
-    # A result in a call and in the chat round mean the same thing, so the schedule code computes from them agrees; the
-    # Learning type's own text states the same rule and no older call states ("prompted") or summary.
+    # A result in a call and in the chat round mean the same thing, so the schedule code computes from them agrees. The
+    # two box texts state the rule and the type's own page leaves it to them; none keeps an older call state ("prompted").
     for body in (review, round_):
         assert "A word passes only when the learner produced it without being given it" in body
-    assert "only when the learner produced it without being given it" in learning
-    assert "prompted" not in learning and "summary" not in learning
-    assert "a recast" in review and "is not giving it" in review and "is not giving it" in round_
+        assert "is not giving it" in body and "prompted" not in body
+    assert "a recast" in review
     # Only the words on the call's must_say_today list get a result (a words.md word off the list gets none); the
-    # schedule is code's, so the answer names no dates.
-    assert "one result for each word on the list that the call reached" in review
-    assert "each word of words.md the call practised" not in review and "so it gets no result" in review
-    assert "name no dates" in review
+    # schedule is code's, so the answer names no day.
+    assert "Only the words under must_say_today at the end of the file get a result, one for each the call reached" in review
+    assert "no day on which a word comes back" in review
 
 
 def test_the_call_review_scores_only_the_list_the_call_opened_with_by_who_said_it_first():
-    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
+    review = _body("lang-call-review")
 
     # The list is the kept file's last part (`with_must_say`): only its words get a result; no list, no results.
-    assert "must_say_today" in MUST_SAY_HEADING and "must_say_today as Lelik was given it" in review
-    assert "Only those words get a result from this call" in review
-    assert "or the file has no list, the call scored nothing: record no word results" in review
+    assert "must_say_today" in MUST_SAY_HEADING and "Only the words under must_say_today at the end of the file" in review
+    assert "No list, or an empty one: no results" in review
     # Given means said by Lelik first, anywhere in the call; the closing re-ask is practice, not a second chance.
-    assert "given means said by Lelik anywhere in the call before the learner said it" in review
-    assert "not a second chance at its result" in review
-    assert "completes it with whatever fits" in review
-    # Lelik's notes are off the review's evidence.
-    assert "note" not in review
+    assert "in a call given means said by Lelik in any earlier line: the word, its beginning, or a recast" in review
+    assert "Once given it is a fail, also when it comes right at the end" in review
+    assert "an open slot takes whatever fits" in review
+    # Lelik's notes are off the review's evidence: the one note it speaks of is the tutor's own.
+    assert "Lelik's note" not in review and "his note" not in review
 
 
-def test_the_call_review_gives_practised_words_no_result_and_records_a_standing_how_to_talk_wish():
-    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
+def test_the_call_review_records_a_standing_wish_as_an_entry_of_how_coached():
+    review = _body("lang-call-review")
 
-    # Words already answered today are not on the list: no result, the journal names them as practised.
-    assert "They are not on the list and get no result" in review
-    assert "The journal entry names them as practised" in review
-    # A standing wish goes to the profile's how_to_talk, whole; a request about one moment stays in the journal.
-    assert "it belongs in the profile's how_to_talk" in review
-    assert "an update replaces it, so write it whole" in review
-    assert "A request about one moment stays in the journal entry" in review
-    assert "- how_to_talk in the profile, when the call showed a standing wish." in review
+    # A standing wish is an entry of the record's wishes, which the next call is given (`test_call_desk.py`); a request
+    # about one moment is none.
+    assert "How they want to be taught or spoken to, said of calls or lessons in general, is a `how_coached` entry" in review
+    assert "by `coaching`, step `client_message`" in review
 
 
 _SKILL_NAME = re.compile(r"(?<![\w-])lang-[a-z]+(?:-[a-z]+)*")
@@ -180,7 +174,7 @@ def test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning(
     assert not missing, f"named but not a Learning system skill: {missing}"
 
 
-@pytest.mark.parametrize("name", ["lang-local-contacts", "lang-writing-feedback"])
+@pytest.mark.parametrize("name", ["lang-local-contacts", "lang-word-review"])
 async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_run(name):
     repo = AsyncMock(spec=SkillRepository)
     repo.list_current.return_value = []
@@ -193,25 +187,22 @@ async def test_a_learning_method_skill_parses_and_is_listed_only_in_a_learning_r
     assert name in {s.name for s in await skills.list_skills("u1", project_type="learning")}
 
 
-def test_the_lesson_skill_no_longer_carries_a_lesson_across_the_fold():
-    """Owner 2026-12-17: a lesson lives in one sitting. The skill must not tell the bot that the lesson simply goes on
-    after the session was condensed. Since 2026-12-19 a lesson follows the general lapse rule (design
-    learning_state_layer §4.4, §5): after a pause the bot answers the learner's message and asks one recall question
-    before it goes on; no card announces the lapse any more."""
-    body = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-lesson"].split())
-    assert "the next message may come after the session was condensed" not in body
-    assert "the map still shows where the lesson stands" not in body
-    assert "one recall question" in body and "card says when the lesson has lapsed" not in body
+def test_the_call_review_adds_the_lacked_phrases_by_its_own_rule_and_records_no_pronunciation_score():
+    review = _body("lang-call-review")
+
+    # Added by the tutor's rule, never by asking the learner (owner decision): a gap the learner met. How many is the
+    # tutor's to weigh, by what the unit needs, since no text of a course sets a number.
+    assert "only if the learner says so" not in review
+    assert "What they reached for and lacked**, so that Lelik gave it or mended their attempt into it" in review
+    assert "What the unit under way needs goes to words.md first" in review and "the rest is left" in review
+    assert "What only Lelik said is no gap of theirs" in review
+    # Pronunciation reaches the record as what was heard, never as a score.
+    assert "where he asked for a word again or mended a sound, the `note` names the word and the sound" in review
+    assert not re.search(r"\b(?:scores?|ratings?|grades?)\b", review)
 
 
-def test_the_call_review_adds_at_most_three_lacked_phrases_by_its_own_rule_and_records_no_pronunciation_score():
-    review = " ".join({s.name: s.body for s in load_system_skills(SYSTEM_SKILLS_ROOT)}["lang-call-review"].split())
-
-    # Added by the tutor's rule, never by asking the learner (owner decision): a gap the learner met, at most three.
-    assert "add them only if the learner says so" not in review
-    assert "the learner tried to say something and lacked it, so Lelik gave it or corrected their attempt into it" in review
-    assert "A word Lelik only said, which the learner did not need to say, is not added" in review
-    assert "Add at most three from one call" in review
-    assert "names the phrases added in one line and says the learner can remove any" in review
-    # Pronunciation reaches the journal as what was heard, never as a score.
-    assert "Record no score or rating of pronunciation" in review
+def test_the_call_review_tells_what_it_added_and_that_it_can_go_as_the_voice_partner_promised():
+    """The voice partner tells the learner that a sent call adds the phrases they lacked "which they can remove"
+    (`VOICE_PERSONA_LESSON_ES`): they can only do so when the review's answer names them."""
+    review = _body("lang-call-review")
+    assert re.search(r"phrases (?:you )?added", review) and "removed" in review

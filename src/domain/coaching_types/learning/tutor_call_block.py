@@ -22,6 +22,7 @@ Public interface:
     TUTOR_BLOCK_FRAMING                                         model text: what the data are, for the call's model
     COURSE_BLOCK_FRAMING                                        the same of a course's block
     MUST_SAY_CAP, NEW_PHRASES_CAP, CALL_PHRASES_CAP, TOPICS_CAP
+    COURSE_WISHES_MAX                                           characters of a course's how_to_talk
     MustSayWord(record_id, word, meaning)
     LessonLists(must_say, new, practise, topics)
     must_say_words(ledger, text, today) -> Tuple[MustSayWord, ...]
@@ -107,6 +108,7 @@ TUTOR_BLOCK_NAME = "tutor_project"
 SAY_USE = "say"
 _VALUE_MAX = 80
 _HOW_TO_TALK_MAX = 400
+COURSE_WISHES_MAX: Final[int] = 800     # a course's wishes, the room the chat's summary gives them
 _TASK_MAX = 400                 # as a plan line's `call` part
 # A call works on a few phrases, each used many times in a scene (owner decision): the review scores at most this many.
 MUST_SAY_CAP: Final[int] = 3
@@ -252,7 +254,7 @@ def render_course_block(profile: Mapping[str, str], mode: str, lists: LessonList
              f"    language: {_value(profile.get('language', ''))}",
              f"    first_language: {_value(profile.get('first_language', ''))}",
              f"    minutes_per_day: {_value(profile.get('minutes_per_day', ''))}",
-             f"    how_to_talk: {_value(profile.get('how_to_talk', ''), _HOW_TO_TALK_MAX)}",
+             f"    how_to_talk: {_value(profile.get('how_to_talk', ''), COURSE_WISHES_MAX)}",
              f"    mode: {_value(mode)}",
              f"    task: {_value(task, _TASK_MAX)}"]
     return "\n".join(lines + _list_lines(lists.must_say, lists.practise, lists.new, lists.topics))

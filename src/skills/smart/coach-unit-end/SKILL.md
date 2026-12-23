@@ -49,7 +49,11 @@ week, make the next one smaller now, and say so in `why`; if the whole map rests
 
 ## Writing it and going on
 
-One call: labels and other marks, `phase` unit_end, `bound_for` where the course goes, and last `unit_result` with
+If about two weeks of lessons have passed since the intake and the early check has not been made, make it first
+(`learning:early_check`, in `coach-intake`): a level it places anew leaves a `replan_trigger`, and that sends the course
+to the review below.
+
+Then one call: labels and other marks, `phase` unit_end, `bound_for` where the course goes, and last `unit_result` with
 `result`, `part` and the evidence ids you judged by in `cites`. What comes next, the first that applies:
 1. the unit missed for the second time running, or a `replan_trigger` open: review;
 2. a check that is due and whose tasks have been done, before anything is planned on levels it may change:

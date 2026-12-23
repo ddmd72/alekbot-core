@@ -10,6 +10,7 @@ from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_course import CallCourse, call_course
 from src.domain.coaching_types.learning.kept_call import TASK_MAX, CallTask
+from src.domain.coaching_types.learning.tutor_call_block import COURSE_WISHES_MAX, LessonLists, render_course_block
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.services.coaching.call_reader import CallReader
 from tests.support.coaching_store_kit import SLUG, USER, value
@@ -38,6 +39,24 @@ def test_the_calls_task_is_the_days_lessons_and_the_next_ones_on_a_day_without_o
     assert call_course(facts(), active, today, coming, had_today).task == task
 
 
+def _wishes(*said):
+    return facts(*(value(f"w{n}", "how_coached", {"text": text}, minute=n, key=f"wish-{n}")
+                   for n, text in enumerate(said, 1)))
+
+
+@pytest.mark.parametrize("said, given", [
+    (("Toy old", "Toy new"), "Toy new; Toy old"),
+    (("Toy old", "b" * COURSE_WISHES_MAX), "b" * COURSE_WISHES_MAX),                    # the older one has no room
+    (("Toy old", "b" * COURSE_WISHES_MAX, "Toy new"), "Toy new; Toy old"),              # one too long: left out whole
+    ((("toy " * COURSE_WISHES_MAX),), ("toy " * (COURSE_WISHES_MAX // 4)).strip()),     # alone and longer than the room
+    ((), ""),
+], ids=["order", "full", "whole-ones", "one-huge", "none"])
+def test_the_newest_wishes_reach_the_call_first_and_whole(said, given):
+    wishes = call_course(_wishes(*said), True, None, None, False).how_to_talk
+    assert wishes == given
+    assert f'how_to_talk: "{given}"' in render_course_block({"how_to_talk": wishes}, "", LessonLists(), "")
+
+
 def test_a_long_task_is_cut_to_what_a_plan_line_may_hold():
     [task] = [call_course(facts(), True, None, (_at("u1:l1"), {"call": "toy " * 200}), False).task]
     assert len(task.text) <= TASK_MAX and task.text.endswith("toy")
@@ -46,9 +65,9 @@ def test_a_long_task_is_cut_to_what_a_plan_line_may_hold():
 def test_the_languages_go_by_their_names_and_the_open_wishes_together():
     held = facts(value("v1", "learning:language", {"value": "es"}),
                  value("v2", "learning:first_language", {"value": "other", "name": "Toylang"}),
-                 value("w1", "how_coached", {"value": "Toy wish one"}, key="w1"),
-                 value("w2", "how_coached", {"value": "Toy wish two"}, key="w2", status="ended"),
-                 value("w3", "how_coached", {"value": "Toy  wish three"}, key="w3"))
+                 value("w1", "how_coached", {"text": "Toy wish one"}, key="w1"),
+                 value("w2", "how_coached", {"text": "Toy wish two"}, key="w2", status="ended"),
+                 value("w3", "how_coached", {"text": "Toy  wish three"}, key="w3"))
     course = call_course(held, True, None, None, False)
     assert (course.language, course.first_language, course.how_to_talk) == ("Spanish", "Toylang",
                                                                             "Toy wish one; Toy wish three")

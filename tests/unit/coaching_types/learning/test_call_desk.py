@@ -1,17 +1,24 @@
 """The review of a sent call (COACHING_PLATFORM_RFC §5.6.2; `call_desk.py`): what the run stores in the course, over the
 real hooks, kernel and store kit (`lesson_world.py`), from the file the review task gives it. Every line is a marker."""
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
+from src.composition.coaching_setup import learning_call_course, learning_lessons, learning_run_hooks
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from src.domain.coaching_types.learning.learner_record_texts import tutor_binding_line
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+from src.domain.coaching_hooks import joined_run_hooks
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
-from tests.unit.coaching.write_world import DAY, item
+from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
+from tests.support.coaching_store_kit import SLUG, USER
+from tests.unit.coaching.write_world import DAY, ZONE, item
 from tests.unit.coaching_types.learning.lesson_world import WITH_CAN_DO, LessonWorld, verdict
+from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
 SAID = "Line marker one\nLine marker number two\nLine marker one"
 TASK = "Toy task one"
@@ -313,3 +320,42 @@ async def test_the_evidence_stands_when_the_lesson_cannot_be_written(world, monk
     failed = await turn.lesson("close", line_ran="yes", evidence=[said("G01")])
     assert failed.failed and texts.REASON_STORE in failed.result_str and kinds(world) == ["verdict"]
     assert world.lessons() == [] and date.fromisoformat(world.evidence()[0]["on"]) == DAY
+
+
+async def test_a_wish_said_in_a_call_is_shown_in_the_chat_and_given_to_the_next_call(world):
+    """How the client wants to be spoken to is the one thing that sets a manner in the course, so what the review of one
+    call writes reaches the chat and the voice partner's next call."""
+    run = await review(world)
+    await world.wrote(run.coaching("client_message", item("add", attribute="how_coached", value="Toy  wish one"),
+                                   item("add", attribute="requests", value="Toy request")))
+    assert "Toy wish one" in (await world.turn()).note
+    course = learning_call_course(REGISTRY, world.store)
+    assert (await course(USER, SLUG, ZONE)).how_to_talk == "Toy wish one"
+    await world.wrote((await world.turn()).coaching("client_message", item("set", attribute="how_coached", key="wish-1",
+                                                                          fields={"status": "ended"})))
+    assert (await course(USER, SLUG, ZONE)).how_to_talk == ""
+
+
+class _Users:
+    """The user's record as the binding reads it; `slug` an exception: the read fails."""
+
+    def __init__(self, slug):
+        self.slug = slug
+
+    async def get_user(self, user_id):
+        if isinstance(self.slug, Exception):
+            raise self.slug
+        return SimpleNamespace(tutor_project=self.slug)
+
+
+@pytest.mark.parametrize("held, learner, says", [
+    (SLUG, True, tutor_binding_line(True)), ("other-project", True, tutor_binding_line(False)),
+    (None, True, tutor_binding_line(False)), (RuntimeError("toy"), True, None), (SLUG, False, None),
+], ids=["here", "elsewhere", "nowhere", "unread", "no-learner"])
+async def test_the_learners_turn_says_whether_the_voice_partner_is_bound_to_the_course(world, held, learner, says):
+    """The page asks to offer the voice partner when he is not bound, and nothing else shows it before a call."""
+    world.hooks = joined_run_hooks(world.kernel.hooks, learning_run_hooks(
+        world.words, TutorBindingService(_Users(held)), learning_lessons(REGISTRY, world.kernel.sittings)))
+    summary = (await world.turn(learner=learner)).start.summary
+    assert [said for said in summary if said in (tutor_binding_line(True), tutor_binding_line(False))] == (
+        [says] if says else [])

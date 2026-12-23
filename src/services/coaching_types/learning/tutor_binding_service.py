@@ -5,13 +5,17 @@ Two writers, one pointer on the user's record (`UserProfile.tutor_project`):
 - `learner_record`'s `bind_tutor` in a Learning project's run binds it there (`bind`): the answer names the project
   that lost the binding, which the bot tells the learner;
 - the close of a project releases it when it names that project (`release`).
+A course's summary says whether its project has them (`holds`), since only then can the tutor know whether to offer it.
 A tutor call does not read it here: the host's `services/voice_bound_project.py` reads the pointer for hook 6 (P8).
 
 Public interface:
     TutorBindingService(users)
     bind(user_id, slug) -> TutorBinding         backend errors propagate
     release(user_id, slug) -> bool              never raises (logged)
+    holds(user_id, slug) -> Optional[bool]      whether the calls are bound to `slug`; None: not known (logged)
 """
+from typing import Optional
+
 from ....domain.coaching_types.learning.tutor_binding import TutorBinding
 from ....ports.user_repository import UserRepository
 from ....utils.logger import logger
@@ -29,6 +33,15 @@ class TutorBindingService:
         elif outcome.previous not in (None, slug):
             logger.info("[TutorBinding] %s moved from %s to %s", user_id[:8], outcome.previous, slug)
         return outcome
+
+    async def holds(self, user_id: str, slug: str) -> Optional[bool]:
+        """Whether the tutor's calls are bound to `slug`. Never raises: a failed read is logged and answers None."""
+        try:
+            user = await self._users.get_user(user_id)
+        except Exception:
+            logger.error("[TutorBinding] %s: binding to %s not read", user_id[:8], slug, exc_info=True)
+            return None
+        return user is not None and user.tutor_project == slug
 
     async def release(self, user_id: str, slug: str) -> bool:
         """The binding cleared when it names `slug` (the project closed). Never raises: a failure is logged, and the

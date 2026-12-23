@@ -26,7 +26,7 @@ DAY_HEADER: Final[str] = (
     "channel as the day's one unprompted message from the programme, they are not present, and they answer when they "
     "have time. The first line below names the row in one word: welcome (the first day back after a dated pause), "
     "pause note (the one note a long open pause gets), pause practice (a small practice the pause allows), comeback "
-    "(the one line after a week of silence), or practice. The lines after it are the practice the type composed for "
+    "(the one line after a week of silence, which neither mentions the silence nor asks about it), or practice. The lines after it are the practice the type composed for "
     "the row; a line that says smaller means the client has been quiet, so the message is lighter, not longer. Then "
     "each day line starts with its kind: a sitting offer offers today's sitting, with what the next line is about when it says so, "
     "or, with no line ahead, what stands in its place, and never starts it; a scheduling question asks, once, whether the agreed sitting days still suit, since several "

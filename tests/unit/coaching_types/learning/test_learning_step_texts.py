@@ -11,7 +11,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
+from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+from src.domain.project_awaiting_answers_texts import AWAITING_ANSWERS_TOOL
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PartMark, PlanKind
@@ -159,3 +162,47 @@ def test_the_help_the_checks_text_explains_is_what_the_kind_declares(kind):
 def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
     explained = re.findall(r"^- `(\w+)`: ", TEXTS["coach-lesson"].body, re.MULTILINE)
     assert set(explained) == {mark.value for mark in PartMark}
+
+
+# ----------------------------------------------------------------------------- the type's own texts and the box texts
+
+# Read beside the step texts: the page and the fold rules of the type, the texts of its two boxes without a lesson, and
+# the one on talks with real people.
+# The most each may weigh, in characters; the page is in the prompt of every run.
+OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 2_600, "lang-word-review": 2_300, "lang-call-review": 2_800,
+            "lang-local-contacts": 1_800}
+_PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
+OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,
+             **{skill.name: skill.body for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in OWN_SIZE}}
+HOST_NAMES = {AWAITING_ANSWERS_TOOL, "status", "keep"}      # the host's: a tool, two keys of the fold's answer
+
+
+@pytest.mark.parametrize("name", sorted(OWN_SIZE))
+def test_a_text_of_the_type_stays_small_and_names_only_what_the_code_declares(name):
+    text = OWN_TEXTS[name]
+    assert len(text) <= OWN_SIZE[name]
+    assert not {token for token in CODE.findall(text)
+                if not (_is_page(token) if token.startswith("client/") else token in NAMES | HOST_NAMES)}
+
+
+@pytest.mark.parametrize("name", sorted(OWN_SIZE))
+def test_a_text_of_the_type_speaks_of_no_file_field_or_skill_the_course_no_longer_has(name):
+    gone = r"journal|profile|targets?\.md|course_map\.md|how_to_talk|item_state|learning state"
+    assert not re.findall(gone, OWN_TEXTS[name])
+
+
+async def test_a_course_is_offered_one_text_for_a_lesson():
+    repo = AsyncMock(spec=SkillRepository)
+    repo.list_current.return_value = []
+    service = SkillService(repo, AsyncMock(spec=SecurityPort), load_system_skills(SYSTEM_SKILLS_ROOT),
+                           coaching_types=frozenset({"learning"}), registered_coaching_types=["learning"])
+    listed = {skill.name for skill in await service.list_skills("user-1", "learning")}
+    assert {name for name in listed if name.startswith("lang-")} == set(OWN_SIZE) - {"SKILL.md", "FOLD.md"}
+    assert {text for box in LEARNING.boxes for text in box.texts} <= listed
+
+
+# How the tutor sounds is the user's: the persona tokens, and what the learner asks for in the course (`how_coached`).
+@pytest.mark.parametrize("name", sorted(OWN_SIZE))
+def test_a_text_of_the_type_prescribes_no_tone(name):
+    tone = r"\b(?:warm\w*|kind(?:ly|ness)|gentl[ey]|friendly|cheerful\w*|patient\w*|humou?r|jok(?:e|es|ing)|encourag\w+)\b"
+    assert not re.findall(tone, OWN_TEXTS[name], re.IGNORECASE)
