@@ -62,6 +62,24 @@ def test_a_list_holds_every_mistake_of_the_pair_up_to_the_level_but_sound_accent
     assert not any(str(RECORDS[i].get("item") or "").startswith(("S", "H")) for i in ids)
 
 
+@pytest.mark.parametrize("level", ["A1", "A2", "B1", "B2"])
+def test_the_list_ends_with_the_pages_that_hold_its_records_the_fullest_first(level):
+    ids, text = _listed(_facts(writing=level))
+    last = text.rsplit("\n", 1)[1]
+    assert last.startswith("A mistake's whole record: grep its id in one page at a time")
+    pages = re.findall(r"client/programme-items/(\S+?)\.md", last)
+    counts = [sum(r["id"] in ids for r in PARTS[page]) for page in pages]
+    assert sum(counts) == len(ids) and all(counts) and counts == sorted(counts, reverse=True)
+    assert not text.endswith("\n") and "client/programme-items/." not in text + SECTION.about
+
+
+@pytest.mark.parametrize("level", ["A1", "A2", "B1", "B2"])
+def test_a_new_levels_line_names_pages_that_hold_most_of_the_mistakes_first_met_there(level):
+    first = [i for i in _listed(_facts(writing=level))[0] if _field(i, "appears")[:2] == level]
+    pages = re.findall(r"client/programme-items/(\S+?)\.md", SECTION.newer(_facts(writing=level)))
+    assert 2 * sum(r["id"] in first for page in pages for r in PARTS[page]) > len(first)
+
+
 def test_a_record_that_sums_up_others_stays_when_most_of_its_items_have_no_mistake_of_their_own():
     named = {i for i in RECORDS if "as the items it names" in _field(i, "correct from") and _field(i, "appears")[:2] == "A1"}
     kept = named & set(_listed(_facts(writing="A1"))[0])
@@ -77,6 +95,8 @@ def test_each_line_gives_the_records_id_item_and_words_under_how_to_correct_it()
     ids, text = _listed(_facts(writing="A1"))
     groups = {}
     for line in text.split("\n"):
+        if line.startswith("A mistake's whole record"):
+            continue
         if not line.startswith("- "):
             group = groups.setdefault(line.rstrip(":"), [])
         else:

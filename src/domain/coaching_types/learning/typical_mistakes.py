@@ -11,7 +11,8 @@ half-levels: a mistake that *appears* at A1 may hang on an item taught at A2) th
 below, less, by the records' own fields:
 
 - the retired ones, and those of the layer's other languages;
-- **sound**: the course item is a sound (`S`, `H`). Writing does not show it, and a call is reviewed on its text;
+- **sound**: the course item is a sound (`S`, `H`). Writing does not show it, and a call is reviewed on its text. A
+  record about reading or spelling aloud that names no sound of the course carries no field that says so, and stays;
 - **accent**: `correct from` says it is never corrected and not said back either;
 - **those that sum up others**: `correct from` hands over to the items they name, and more than half of the course items
   they name have a mistake of their own in the list's layer. One whose items mostly have none says something no other
@@ -33,6 +34,7 @@ Public interface:
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
@@ -46,11 +48,12 @@ TYPICAL_MISTAKES: Final[str] = "typical_mistakes"
 ABOUT: Final[str] = (
     "what people of the learner's first language usually get wrong up to the learner's level, so that a slip is known for "
     "a habit and is met as loudly as it deserves. It says what to expect, never what this learner did: that is in the "
-    "records. Sound and accent are left out, since writing does not show them. Each line: the mistake's id, the course "
-    "item it belongs to, the wrong form (*) and the right one. A mistake's whole record: grep its id in "
-    f"client/{ITEMS_FOLDER}.")
-NEWER: Final[str] = ("Your instructions do not hold the typical mistakes for the learner's level as it is now, {level}: "
-                     "`{section}` follows at the next fold. Until then the mistakes usual at {level} are in {pages}.")
+    "records. The sounds the course teaches and the accent are left out, since writing does not show them. Each line: the "
+    "mistake's id, the course item it belongs to if it has one, the wrong form (*) and the right one. The last line "
+    "names the pages with the whole records.")
+WHOLE: Final[str] = "A mistake's whole record: grep its id in one page at a time, the first holds the most: {pages}."
+NEWER: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) for the learner's level as it is "
+                     "now, {level}. Until they do, most of the mistakes that first appear at {level} are in {pages}.")
 ADDRESSES: Final[str] = ("grep it in {grammar} (G; an item of another half-level is in that half-level's file), "
                          "{items}phrases.md (F), {items}sounds.md (S, H), {items}checks.md (CHK), {can_dos} (CD), {words} (W)")
 
@@ -58,7 +61,7 @@ MEND: Final[str] = "Shown at once, and the learner mends it; until it is taught,
 LIGHT: Final[str] = "Lightly: the right form in your answer, no more"
 WORD: Final[str] = "A word or a phrase: corrected once it is taught, until then only the right form said back"
 ROUTINE: Final[str] = "Never corrected as a mistake: the usual way is taught as a whole phrase"
-SAID_BACK: Final[str] = "Never asked to mend: only the right form said back"
+SAID_BACK: Final[str] = "Not asked to mend at this level: only the right form said back"
 _GROUPS: Final[Tuple[str, ...]] = (MEND, LIGHT, WORD, ROUTINE, SAID_BACK)
 
 _LEVELS: Final[Tuple[str, ...]] = ("A1", "A2", "B1", "B2")
@@ -81,6 +84,11 @@ def _half(facts: Facts) -> str:
     judged = [level for level in (_said(facts, LEVEL, skill) for skill in _PRODUCTIVE) if level in order]
     half = max(judged, key=order.index) if judged else _said(facts, "frame")
     return {_BEFORE: HALVES[0], _BEYOND: HALVES[-1]}.get(half, half if half in HALVES else "")
+
+
+def _page(layer: str, half: str) -> str:
+    """The part of the copy, and the page of the same name, that holds a layer's records of one half-level."""
+    return f"errors-{layer}-{half_slug(half)}"
 
 
 def _from(record: Mapping[str, Any]) -> str:
@@ -151,11 +159,16 @@ class _Render(_Covers):
             return ""
         (_, language, _), level = at
         groups: Dict[str, List[str]] = {}
-        order = [f"errors-{at[0][2]}-{half_slug(half)}" for half in HALVES]
-        for record in _shown((r for name in order for r in parts.get(name, ())), language, level):
+        pages = {str(r["id"]): name for name in (_page(at[0][2], half) for half in HALVES) for r in parts.get(name, ())}
+        shown = _shown((r for name in dict.fromkeys(pages.values()) for r in parts[name]), language, level)
+        for record in shown:
             head = " ".join(str(record[k]) for k in ("id", "item") if record.get(k))
             groups.setdefault(_how(record, level), []).append(f"- {head} · {record['text']}")
-        return "\n".join(line for how in _GROUPS if how in groups for line in (f"{how}:", *groups[how]))
+        if not shown:
+            return ""
+        lines = [line for how in _GROUPS if how in groups for line in (f"{how}:", *groups[how])]
+        most_first = (name for name, _ in Counter(pages[str(r["id"])] for r in shown).most_common())
+        return "\n".join((*lines, WHOLE.format(pages=", ".join(f"client/{ITEMS_FOLDER}{name}.md" for name in most_first))))
 
 
 class _Newer(_Covers):
@@ -164,7 +177,7 @@ class _Newer(_Covers):
         if at is None:
             return ""
         (_, _, layer), level = at
-        pages = " and ".join(f"client/{ITEMS_FOLDER}errors-{layer}-{half_slug(h)}.md" for h in HALVES if h[:2] == level)
+        pages = " and ".join(f"client/{ITEMS_FOLDER}{_page(layer, h)}.md" for h in HALVES if h[:2] == level)
         return NEWER.format(section=TYPICAL_MISTAKES, level=level, pages=pages)
 
 
