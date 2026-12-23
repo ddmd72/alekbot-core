@@ -30,7 +30,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, the outcome as it was | stays | same |
-| the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version | the new version's lines are begun by nothing: a revision lists only what is still to run |
+| the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version | a line the new version words as an older one did goes on from it: its evenings before the revision count; a line worded anew is begun by nothing |
 | the unit's last line done | closed | none left; the stamp stays | done: the unit's end comes due |
 | a new unit, a new attempt | the open one stays open, and its close moves nothing | the first line of the plan that came into force | nothing of another attempt counts |
 | the trial | as any other | never moves | none |
@@ -39,7 +39,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 1. One box has at most one open sitting.
 2. The pointer never moves back and passes no line that is not `done`, except to a line the coach names; it is empty
    once the last line is done.
-3. A line is `done` only on what sittings of that line, in that plan, version and attempt, hold.
+3. A line is `done` only on what sittings of that line, in that attempt at the unit, hold.
 4. An amendment and a late report never undo the move of a later sitting.
 5. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
 
@@ -54,9 +54,11 @@ come before the close of the one before). Which of it says anything about the li
 that closed and amended it write is its own too, whatever the day it carries: a late report is told on a later day than
 its sitting's. The record keeps those turns' ids, so a later amendment still counts it.
 
-**Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, plan,
-version, unit, attempt and line, before this one, back to the first of two bounds. One is the line's last `done`: a line
-run again starts anew. The other is a gap of `return.line_only_below` days (PP-2) or more between two neighbouring
+**Which earlier sittings count toward a line** (`SittingView.earlier`): closed `partial` ones of the same box, unit,
+attempt and line, before this one, back to the first of two bounds. Whether a line of an older version of the plan is
+the same line is `line_versions.py`'s to tell, by its words, as it is for the summary; only a rule a type wrote itself
+(`SittingRule.by_line` None) is given the sittings of the line's own version alone. One bound is the line's last `done`:
+a line run again starts anew. The other is a gap of `return.line_only_below` days (PP-2) or more between two neighbouring
 sittings of the box, of whatever line: after a break that long a conclusion waits for new evidence, and after a
 shorter one the line is taken up as it was left. The gap is counted between the sittings, so it makes no difference
 whether the client declared a pause. What the sittings add up to is the box's rule's. A trial has none.
@@ -70,7 +72,8 @@ Public interface:
     Judged(record, view, verdict)                     a sitting as its rule left it
     open_decision(sittings, box, performed_on, active) -> Feed | NewSitting | str
     late_report(sittings, box, performed_on, line=None) -> Amend | NewSitting
-    counted(sittings, box, line, day, line_only_below) -> the closed sittings that count toward a line on a day
+    counted(sittings, box, line, day, line_only_below, versions=()) -> the closed sittings that count toward a line on a day
+    plan_versions(rule, versions) -> the versions in which the earlier sittings of a rule's line are looked for
     closed(record, box, act, read) -> Judged
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     settle(sittings, today, boxes, at, reads) -> tuple of Judged
@@ -85,11 +88,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
+from .line_versions import fields_of, same_line
 from .merge import merge_fields
 from .names import Actor, Flag, KernelCloser, Outcome, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
@@ -120,9 +124,9 @@ class Amend:
 @dataclass(frozen=True)
 class SittingRead:
     """What was read for one sitting before the transaction that closes or amends it: the evidence from its client day
-    on, the plan version its line is of, the sittings of the read window, and the days between two sittings from which on
+    on, the plan version its line is of, the sittings of the read window, the days between two sittings from which on
     the earlier ones no longer count (the type's `return.line_only_below`), and every version of the unit its line is
-    of, by which an earlier sitting of the day says what it took."""
+    of, by which an earlier sitting says what it took and whether it ran the same line."""
 
     evidence: Tuple[EvidenceRecord, ...] = ()
     plan: Optional[PlanRecord] = None
@@ -196,11 +200,9 @@ def late_report(sittings: Tuple[SittingRecord, ...], box: str, performed_on: dat
 
 def _line_fields(line: Union[SittingLine, str], read: SittingRead) -> Optional[Mapping[str, Any]]:
     """The fields of `line` in its own plan version; None for the trial, and for a plan that was not read."""
-    plans = (read.plan, *read.versions) if isinstance(line, SittingLine) else ()
-    plan = next((p for p in plans if p is not None and isinstance(line, SittingLine) and p.envelope.id == line.plan), None)
-    if plan is None or not isinstance(line, SittingLine):
+    if not isinstance(line, SittingLine):
         return None
-    return dict(zip(line_ids(plan.for_, plan.outline), plan.outline)).get(line.line)
+    return fields_of(line, tuple(p for p in (read.plan, *read.versions) if p is not None))
 
 
 def _seen(e: EvidenceRecord) -> SittingEvidence:
@@ -237,8 +239,9 @@ def _when(s: SittingRecord) -> Tuple[date, datetime]:
 
 
 def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine, str], day: date,
-            line_only_below: int) -> Tuple[SittingRecord, ...]:
-    """The closed ones among `sittings` that count toward `line` on `day` (module docstring), oldest first."""
+            line_only_below: int, versions: Sequence[PlanRecord] = ()) -> Tuple[SittingRecord, ...]:
+    """The closed ones among `sittings` that count toward `line` on `day` (module docstring), oldest first; `versions`
+    are the plan's, by which a sitting of the line in another version is known."""
     if not isinstance(line, SittingLine):
         return ()
     found: List[SittingRecord] = []
@@ -247,7 +250,7 @@ def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine
         if (later - s.performed_on).days >= line_only_below:
             break
         later = s.performed_on
-        if s.line != line:
+        if not isinstance(s.line, SittingLine) or not same_line(s.line, line, versions):
             continue
         if s.outcome is Outcome.DONE:
             break
@@ -256,9 +259,15 @@ def counted(sittings: Iterable[SittingRecord], box: str, line: Union[SittingLine
     return tuple(reversed(found))
 
 
-def _earlier(record: SittingRecord, read: SittingRead) -> Tuple[SittingRecord, ...]:
+def plan_versions(rule: Optional[SittingRule], read_versions: Iterable[Optional[PlanRecord]]) -> Tuple[PlanRecord, ...]:
+    """The versions the earlier sittings of a line are looked for in: all of them under the kernel's rule of a line; a
+    type's own rule sees those of the line's own version alone, as it was written for."""
+    return tuple(p for p in read_versions if p is not None) if rule is not None and rule.by_line is not None else ()
+
+
+def _earlier(record: SittingRecord, box: Box, read: SittingRead) -> Tuple[SittingRecord, ...]:
     return counted((s for s in read.sittings if _when(s) < _when(record)), record.box, record.line,
-                   record.performed_on, read.line_only_below)
+                   record.performed_on, read.line_only_below, plan_versions(box.rule, (read.plan, *read.versions)))
 
 
 def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Mapping[str, Any]) -> SittingView:
@@ -267,7 +276,7 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
     return SittingView(box=record.box, origin=record.origin, performed_on=record.performed_on, line=record.line,
                        line_fields=_line_fields(record.line, read) or {}, lines=lines,
                        evidence=_evidence(record, box, act, read),
-                       report=act.report, record=held, earlier=_earlier(record, read), closer=act.closer)
+                       report=act.report, record=held, earlier=_earlier(record, box, read), closer=act.closer)
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:

@@ -5,9 +5,11 @@ a day that ended.
 
 For the sittings given it reads, each query once:
 - the evidence of their boxes' kinds from the earliest of their client days on (one query);
-- for those of a unit plan's line, the versions of the unit (one query per unit) and the sittings from the plan
-  version's day on (one query), never further back than `LOOKBACK_DAYS` before the sitting; for a trial the sittings
-  of its day alone, whose closes say from when the day's evidence is its own. A box with no rule needs none of these.
+- for those of a unit plan's line, the versions of the unit (one query per unit) and the sittings from the day of the
+  first version that held the line on (one query; `line_versions.since`: a revision that kept the line's words does not
+  lose its evenings), never further back than `LOOKBACK_DAYS` before the sitting; under a rule a type wrote itself, from
+  the day of the line's own version; for a trial the sittings of its day alone, whose closes say from when the day's
+  evidence is its own. A box with no rule needs none of these.
 The break after which earlier sittings no longer count is the type's switch (`return.line_only_below`), handed over
 with what was read.
 
@@ -19,10 +21,11 @@ from datetime import date, timedelta
 from typing import Dict, Iterable, Mapping, Optional, Union
 
 from ...domain.coaching.facts import LOOKBACK_DAYS
+from ...domain.coaching.line_versions import since as line_since
 from ...domain.coaching.names import PlanKind
 from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import RegisteredType
-from ...domain.coaching.sittings import SittingRead
+from ...domain.coaching.sittings import SittingRead, plan_versions
 from ...ports.coaching_store_port import CoachingStorePort
 
 
@@ -40,8 +43,10 @@ async def read_sittings(store: CoachingStorePort, user_id: str, slug: str, entry
     since: Dict[str, date] = {}
     for record in judged:
         plan, day = plans.get(record.envelope.id), record.performed_on
-        since[record.envelope.id] = day if plan is None else min(
-            day, max(plan.envelope.on, day - timedelta(days=LOOKBACK_DAYS)))
+        since[record.envelope.id] = day
+        if plan is not None and isinstance(record.line, SittingLine):
+            first_held = line_since(record.line, plan_versions(boxes[record.box].rule, versions.values()) or (plan,))
+            since[record.envelope.id] = min(day, max(first_held or plan.envelope.on, day - timedelta(days=LOOKBACK_DAYS)))
     window = (await store.sittings_since(user_id, slug, min(since.values()))).records
     return {r.envelope.id: SittingRead(
         evidence, plans.get(r.envelope.id),

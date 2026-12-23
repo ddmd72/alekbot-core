@@ -431,7 +431,7 @@ def source_unknown_tail(name: str, in_force: bool) -> str:
 def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,
                   unchecked: bool = False, goes_on: bool = False) -> str:
     """What a version coming into force changed. `goes_on`: a unit plan of the attempt already running, a revision,
-    whose lines begin anew: nothing says which of them an earlier version already ran."""
+    whose lines are offered from its first again: the pointer does not know which of them an earlier version ran."""
     tail = "; in force"
     if unchecked:
         tail += (" marked unchecked: its plan check failed and is still owed; ask for it with set on plan_check, "
