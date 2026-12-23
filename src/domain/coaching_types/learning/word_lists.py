@@ -25,27 +25,47 @@ now, not that it once held.
 
 A round in a pause is at most `PAUSE_ROUND`, 5: the first of `round_ids`.
 
+**How the words go** (`words_going`), what the chat's summary says of them beside how many are due:
+
+| Field | What it is |
+|---|---|
+| `due` | the words due and not answered today, the most overdue first, all of them |
+| `before`, `before_on` | how many stood due `DIRECTION_DAYS` ago, before that day's answers; None when no word was kept then |
+| `new` | the words added in the last `NEW_DAYS` |
+| `passed`, `missed` | the words answered today, by the day's first answer |
+| `failing` | the words that keep failing (`word_leech.py`, as `stuck_ids`), each with its misses among its latest results |
+
+The past number is worked out from each word's own history, since no count is kept: its clock is replayed up to that
+day. What leaves no trace in the history (an earlier parking, a reset, a hold at a correction) is not in it, so it shows
+a direction and is no statistic.
+
 This module holds the lists' shapes, waiving the one-public-class rule.
 
 Public interface:
     SMALLER_ROUND, PAUSE_ROUND
     WordsToday(due, round_ids, smaller_ids, stuck_ids), words_today(records, day) -> WordsToday
+    DIRECTION_DAYS, NEW_DAYS
+    Failing(word, misses, of), WordsGoing(...), words_going(records, day) -> WordsGoing
     learnt(phrases), under_review(phrases) -> tuple[Phrase, ...]
     NextUp(phrases, about), next_up(items, what, phrase_records) -> NextUp
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date
-from typing import Any, Final, Iterable, Mapping, Sequence, Tuple
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Tuple
 
 from ...project_registry import RegistryRecord
+from .item_clock import answered
 from .learning_signal_finders import known_words, stuck_finding
 from .topic_map import Phrase, is_held
-from .word_schedule import due_today
+from .word_leech import RECENT_WINDOW
+from .word_schedule import DueWord, WordClock, WordResult, due_today, new_word
 
 SMALLER_ROUND: Final[int] = 15
 PAUSE_ROUND: Final[int] = 5
+DIRECTION_DAYS: Final[int] = 4      # far enough back to show a direction, near enough that the course was the same
+NEW_DAYS: Final[int] = 14
 
 
 @dataclass(frozen=True)
@@ -64,6 +84,63 @@ def words_today(records: Sequence[RegistryRecord], day: date) -> WordsToday:
     ids = tuple(w.record_id for w in round_)
     stuck = tuple(r.record_id for r in records if stuck_finding(r, day) is not None)
     return WordsToday(len(round_) + len(later), ids, ids[:SMALLER_ROUND], stuck)
+
+
+@dataclass(frozen=True)
+class Failing:
+    """A word that keeps failing: its misses among its `of` latest results."""
+
+    word: DueWord
+    misses: int
+    of: int
+
+
+@dataclass(frozen=True)
+class WordsGoing:
+    """How the words go on one day (module docstring)."""
+
+    due: Tuple[DueWord, ...] = ()
+    before: Optional[int] = None
+    before_on: Optional[date] = None
+    new: Tuple[DueWord, ...] = ()
+    passed: Tuple[DueWord, ...] = ()
+    missed: Tuple[DueWord, ...] = ()
+    failing: Tuple[Failing, ...] = ()
+
+
+def _clock_on(clock: WordClock, day: date) -> Optional[WordClock]:
+    """`clock` as the day `day` began; None for a word that was not kept yet, or no longer. With no answer since, the
+    clock now is that of then."""
+    if clock.added > day or (clock.dropped is not None and clock.dropped <= day):
+        return None
+    if not any(entry.day >= day for entry in clock.history):
+        return replace(clock, dropped=None)
+    then = new_word(clock.added)
+    for entry in clock.history:
+        if entry.day >= day:
+            break
+        then = answered(then, entry.result, entry.day)
+    return then
+
+
+def words_going(records: Sequence[RegistryRecord], day: date) -> WordsGoing:
+    """How the ledger's words go on `day`; a line whose clock does not read is in none of it."""
+    words = known_words(records)
+    first, rest = due_today(words, day)
+    today = {w.record_id: w.clock.history[-1].result for w in words if w.clock.answered_on(day)}
+    then = day - timedelta(days=DIRECTION_DAYS)
+    kept = [clock for w in words if (clock := _clock_on(w.clock, then)) is not None]
+    stuck = {r.record_id for r in records if stuck_finding(r, day) is not None}
+    failing = []
+    for w in (w for w in words if w.record_id in stuck):
+        latest = w.clock.history[-RECENT_WINDOW:]
+        failing.append(Failing(w, sum(1 for e in latest if e.result is WordResult.FAIL), len(latest)))
+    return WordsGoing(
+        due=first + rest, before=sum(1 for c in kept if c.in_rounds(then) and c.due <= then) if kept else None,
+        before_on=then if kept else None,
+        new=tuple(w for w in words if w.clock.added > day - timedelta(days=NEW_DAYS)),
+        passed=tuple(w for w in words if today.get(w.record_id) is WordResult.PASS),
+        missed=tuple(w for w in words if today.get(w.record_id) is WordResult.FAIL), failing=tuple(failing))
 
 
 def learnt(phrases: Iterable[Phrase]) -> Tuple[Phrase, ...]:

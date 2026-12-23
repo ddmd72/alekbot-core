@@ -19,8 +19,9 @@ from __future__ import annotations
 
 from typing import Final, Tuple
 
-from ...coaching.api import Box, FieldKind, FieldSpec
+from ...coaching.api import Answer, Box, FieldKind, FieldSpec, NamedThings
 from .lesson_rule import CUT_SHORT, LESSON_RULE, SHEET, TUTOR, YES
+from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
 from .practice import LESSON, compose
 from .vocabulary import (CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE, SENT_CALL_ORIGIN,
                          TASK_STEP, VERDICT)
@@ -32,13 +33,22 @@ PRACTICE: Final[str] = "learning:practice"
 
 _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 
+# What a lesson's line works on and what shows it. A check task has a score and no verdict, so an answer to one counts.
+_MANAGED = ("alone", "with_help")
+_NAMED = NamedThings(
+    line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
+    answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),
+             Answer(TASK_STEP, "help", _MANAGED), Answer(CHECK_TASK), Answer(ERROR, right=())),
+    pages=(ITEMS_FOLDER, CAN_DOS_PAGE))
+
 BOXES: Tuple[Box, ...] = (
     Box(LESSON, texts=("coach-lesson",), activity=True, presence=True, held=True, makes_sittings=True,
         evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
         closers=(SHEET, TUTOR), rule=LESSON_RULE,
         record_fields=(FieldSpec("items", FieldKind.IDS), FieldSpec("can_dos", FieldKind.IDS),
                        FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
-                       FieldSpec("ran", FieldKind.ENUM, (YES, CUT_SHORT)), FieldSpec("next_line"))),
+                       FieldSpec("ran", FieldKind.ENUM, (YES, CUT_SHORT)), FieldSpec("next_line")),
+        named=_NAMED),
     Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
     Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False, compose=compose),
 )
