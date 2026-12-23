@@ -141,6 +141,8 @@ The model is stateless; "I am following skill X" exists only as the skill text p
 
 The model message stays a single part (`conversation_handler.py:936`). A second text part would be sent by `OpenAIAdapter`/`GrokAdapter` as a list of `input_text` items in an assistant message (`openai_adapter.py:594-596`), a shape the Responses API rejects; and it would buy nothing, since `_apply_history_tier` decides full-or-summary per message (`base_agent.py:422`).
 
+**In a project channel** the turn is stored with its tool activity, `use_skill`'s result included, and every later request of the session re-sends it in full (`PROJECT_CHANNELS_RFC.md` §5.2). That result is the body's one copy there: the handler adds the raw block to the answer only when the kept activity does not hold it word for word (`skill_contexts_missing_from`). There is no stub and no window; the body leaves with its turn at a fold.
+
 **Window.** The tier counts model messages and keeps `N+1` of them full (`model_turns_from_end <= N`). Smart's `N` resolves USER → ACCOUNT → `SearchConfig.DEFAULT_HISTORY_RECENT_FULL_TURNS = 2`; the owner's live value is 2, so the last **3 exchanges** carry the body. More is a config change.
 
 **Paths that do not persist.** Only `ConversationHandler` writes history. A skill loaded on the `notify()` path or via `ask_alek` is used for that run only — acceptable, those runs are single-turn. The stub reaches consolidation (model `p.text` is serialized); it is one neutral line.

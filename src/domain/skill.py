@@ -422,6 +422,20 @@ def render_catalog(skills: Sequence[Skill]) -> Optional[str]:
     return f"available_skills {{\n{_CATALOG_HEADER}\n{lines}\n}}"
 
 
+def _body_block(context: Mapping[str, Any]) -> str:
+    """A loaded body as history shows it: its marker line, then the text; `use_skill` answers with the same block."""
+    return f"{body_marker(context['name'], int(context.get('version', 0)))}\n{context['body']}"
+
+
+def skill_contexts_missing_from(tool_activity: str, contexts: Sequence[Any]) -> List[Any]:
+    """The contexts whose body `tool_activity` does not hold as `use_skill`'s own result. A project turn is stored with
+    its tool activity, which every later request re-sends before the answer (PROJECT_CHANNELS_RFC §5.2): a body it
+    holds, word for word, needs no second copy in the answer. The text is compared, not the fact that a tool ran, so
+    a body the activity lost for any reason still reaches the answer."""
+    return [c for c in contexts if not (isinstance(c, dict) and c.get("name") and c.get("body")
+                                        and f"{TOOL_RESULT_PREFIX}{_body_block(c)}" in tool_activity)]
+
+
 def fold_skill_contexts(full_text: str, summary: str, contexts: Sequence[Any]) -> Tuple[str, str]:
     """Append loaded skill bodies to full_text (raw, unescaped) and one stub each to the summary."""
     by_name: Dict[str, Any] = {}
@@ -430,8 +444,6 @@ def fold_skill_contexts(full_text: str, summary: str, contexts: Sequence[Any]) -
             by_name[ctx["name"]] = ctx
     if not by_name:
         return full_text, summary
-    blocks = "\n\n".join(
-        f"{body_marker(c['name'], int(c.get('version', 0)))}\n{c['body']}" for c in by_name.values()
-    )
+    blocks = "\n\n".join(_body_block(c) for c in by_name.values())
     stubs = "\n".join(skill_stub(name) for name in by_name)
     return f"{full_text}\n\n{blocks}", f"{summary}\n\n{stubs}"
