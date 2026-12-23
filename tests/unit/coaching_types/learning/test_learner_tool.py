@@ -420,6 +420,17 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     assert props["line_ran"]["enum"] == ["yes", "cut_short"]
 
 
+def test_the_note_of_an_evidence_says_how_much_of_it_is_kept_in_both_tools():
+    from src.domain.coaching.names import MAX_EVIDENCE_NOTE
+    from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
+    from tests.unit.coaching_types.learning.test_learning_records import LEARNING
+    course, _ = _with_a_lesson()
+    lesson = course["parameters"]["properties"]["evidence"]["items"]["properties"]
+    observe = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
+    for fields in (lesson, observe):
+        assert f"up to {MAX_EVIDENCE_NOTE} characters" in fields["note"]["description"]
+
+
 def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_phrases():
     from src.domain.coaching.api import plan_schema
     from src.domain.coaching_types.learning.lesson_texts import LESSON_DESCRIPTION, LESSON_PARAMS

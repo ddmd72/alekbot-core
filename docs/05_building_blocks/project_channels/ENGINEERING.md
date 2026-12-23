@@ -230,10 +230,13 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    session, so the owner's words are stored once. A long turn that failed, was cancelled or was lost stores the owner's
    words as his own turn, unanswered for `long_turn` (`_save_unanswered_long_turn`), never quoted inside a `late:`
    system note: a note is the system's voice, and the fold would not count the words as the owner's.
-   The stored answer is the delivered text with what `_prepare_history_texts` adds to a chat's `full_text`, except a
-   skill body the turn's tool activity already holds as `use_skill`'s result (`skill.skill_contexts_missing_from`): the
-   prompt text sends the activity before the answer, so the body is in the session once, for as long as its turn is. A
-   turn stored before this rule keeps its second copy until it leaves the session: a stored turn is never rewritten.
+   The stored answer is the delivered text with what `_prepare_history_texts` adds to a chat's `full_text`, except what
+   the turn's tool activity already holds word for word: a skill body as `use_skill`'s result
+   (`skill.skill_contexts_missing_from`), a web specialist's report and an email attachment's label
+   (`history_context_block.context_missing_from`). The prompt text sends the activity before the answer, so each is in
+   the session once, for as long as its turn is; a native replay sends the tool results alone. The drive's lines, a mail
+   search's list and a drive note's line are digests in words of their own and stay in the answer. A turn stored before
+   this rule keeps its second copy until it leaves the session: a stored turn is never rewritten.
 6. Background writers aimed at the channel (`UserNotificationService.notify`, `notify_document_link`) store a
    background turn through `ProjectSessionTarget` when the channel is the caller's workroom: `text` is the bare alert
    every reader reads, `sent_text` the user message as the run sent it (the `[System: …]` frame; for an alert whose
@@ -1115,7 +1118,8 @@ twin (item 9).
    `open_file` and a video resend (`DriveOperations`), `send_file_to_user`, a drive copy's source, the image and video
    generators' reference images, `draft_skill`'s `from_file` and an external task's attached files. The record tools
    (`catalogue`, `learning`) write only `project.slug` and are not gated. The project block tells a project's run its
-   folder (`// folder: projects/<slug>/ — this run's whole workspace…`), and a project's reminder alert and its
+   folder (`// folder: projects/<slug>/ — this run's whole workspace…`; for a project whose type has a read-only root of
+   its own the line names it beside the folder, `PromptParts.read_root`), and a project's reminder alert and its
    learning clock frame say the same where no project block is. A reminder's `workspace_file` follows the rule: never
    directly under `projects/` (refused before any model call), a project's own reminder only in its folder, an ordinary
    reminder never in a project's folder (`reminder_workspace_file_refusal`, at the write, where the reminder's project
@@ -1798,7 +1802,7 @@ host call site (the first six since P8):
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
-| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
+| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,

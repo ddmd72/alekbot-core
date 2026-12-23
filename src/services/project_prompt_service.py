@@ -194,7 +194,8 @@ class ProjectPromptService:
                                          generation=project.session.generation, recent_log=log_tail,
                                          title=project.title, aliases=project.aliases, mode=project.mode,
                                          subprojects=project.subprojects, structure=project.structure,
-                                         structure_logged=project.session.structure_logged, parts=typed.parts)
+                                         structure_logged=project.session.structure_logged, parts=typed.parts,
+                                         read_root=typed.read_root)
             has_skill = bool(skill_text.strip())
             if not incomplete:
                 self._built[(user_id, slug)] = (stamp, block, has_skill, registries or (), typed.holds)

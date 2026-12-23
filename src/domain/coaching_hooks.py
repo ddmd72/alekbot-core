@@ -324,10 +324,13 @@ class PromptPart:
 class PromptParts:
     """Hook 7's answer: the block's keys, in order, and `holds`, one opaque name for each state of the records they
     show. The host keeps `holds` beside the block's bytes, in the generation's stored prefix, reads nothing in it, and
-    hands it back to `RunStart.summary_beside`: that is how code knows on a later turn what a frozen block holds."""
+    hands it back to `RunStart.summary_beside`: that is how code knows on a later turn what a frozen block holds.
+    `read_root`: the read-only root this project has beside its folder (`CLIENT_ROOT`), named by the block's folder
+    line; "" for a project that has none."""
 
     parts: Tuple[PromptPart, ...] = ()
     holds: Tuple[str, ...] = ()
+    read_root: str = ""
 
 
 ReadRootsHook = Callable[[], Tuple[ReadRoot, ...]]

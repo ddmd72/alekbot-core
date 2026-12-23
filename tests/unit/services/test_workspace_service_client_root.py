@@ -94,6 +94,127 @@ async def test_every_other_command_is_refused_as_read_only(command, args):
     assert result.failed and "nothing changes it" in result.text
 
 
+@pytest.mark.parametrize("prefix", ["projects/toy-room/", "/projects/toy-room/", "workspace:projects/toy-room/", "workspace:"])
+async def test_the_pages_are_found_inside_the_runs_own_folder_and_the_answer_shows_where_they_are(prefix):
+    for command, args in (("view", {"path": "client/now.md"}), ("view", {"path": "client/"}), ("view", {"path": "client"}),
+                          ("grep", {"path": "client/evidence/", "pattern": "toy:drill"}),
+                          ("history", {"path": "client/about.md", "pattern": "toy"})):
+        true = await _run(_service()[0], command, **args)
+        meant = await _run(_service()[0], command, **{**args, "path": prefix + args["path"]})
+        assert meant.text == true.text and not meant.failed
+        assert "projects/" not in meant.text
+
+
+@pytest.mark.parametrize("command,args", [
+    ("create", {"path": "projects/toy-room/client/new.md", "content": "x"}),
+    ("str_replace", {"path": "projects/toy-room/client/now.md", "old_str": "toy", "new_str": "y"}),
+    ("rename", {"path": "projects/toy-room/a.md", "new_path": "projects/toy-room/client/a.md"}),
+    ("rename", {"path": "projects/toy-room/client/now.md", "new_path": "projects/toy-room/now.md"}),
+    ("insert", {"path": "workspace:projects/toy-room/client/now.md", "insert_line": "end", "insert_text": "x"}),
+    ("delete", {"path": "/projects/toy-room/client/now.md"}),
+    ("restore", {"path": "projects/toy-room/client/now.md", "generation": "1"}),
+    ("copy", {"path": "projects/toy-room/client/Toy Plan (1).md", "source": "projects/toy-room/a.md"}),
+    ("create", {"path": "projects/toy-room/client", "content": "x"}),
+])
+async def test_a_write_to_the_pages_inside_the_runs_own_folder_is_refused_as_read_only(command, args):
+    service, _ = _service()
+    result = await _run(service, command, **args)
+    assert result.failed and "client/" in result.text and "nothing changes it" in result.text
+    assert await service._store.list(USER, "projects/") == []
+
+
+async def test_a_live_file_at_that_very_path_is_the_file_for_every_command_and_the_page_beside_it_a_page():
+    service, pages = _service()
+    path = "projects/toy-room/client/now.md"                    # a page has this name too: the file is what stands there
+    service._store.seed(USER, path, "toy file line\n")
+    for prefix in ("", "workspace:"):
+        shown = await _run(service, "view", path=prefix + path)
+        assert "toy file line" in shown.text and f"[workspace:{path}" in shown.text and pages.asked == []
+    assert not (await _run(service, "str_replace", path=path, old_str="file line", new_str="new line")).failed
+    assert "toy new line" in (await _run(service, "grep", path=path, pattern="toy")).text
+    assert "toy summary line" in (await _run(service, "view", path="client/now.md")).text
+    beside = await _run(service, "view", path="projects/toy-room/client/index.md")
+    assert "index line" in beside.text and "projects/" not in beside.text
+
+
+async def test_a_live_file_there_is_moved_out_or_deleted_and_the_path_is_the_pages_again():
+    service, _ = _service()
+    for name in ("old.md", "now.md"):
+        service._store.seed(USER, f"projects/toy-room/client/{name}", "toy file line\n")
+    moved = await _run(service, "rename", path="projects/toy-room/client/old.md", new_path="projects/toy-room/old.md")
+    assert not moved.failed, moved.text
+    deleted = await _run(service, "delete", path="projects/toy-room/client/now.md")
+    assert not deleted.failed, deleted.text
+    assert [e.path for e in await service._store.list(USER, "projects/")] == ["projects/toy-room/old.md"]
+    assert "toy summary line" in (await _run(service, "view", path="projects/toy-room/client/now.md")).text
+    back = await _run(service, "rename", path="projects/toy-room/old.md", new_path="projects/toy-room/client/old.md")
+    assert back.failed and "nothing changes it" in back.text
+
+
+async def test_only_a_path_of_that_form_costs_the_look_for_a_file(monkeypatch):
+    service, _ = _service()
+    looked, real = [], service._store.list
+
+    async def spy(user_id, prefix, include_versions=False):
+        looked.append(prefix)
+        return await real(user_id, prefix, include_versions)
+
+    monkeypatch.setattr(service._store, "list", spy)
+    await _run(service, "view", path="client/now.md")
+    await _run(service, "view", path="projects/toy-room/client/")
+    assert looked == []
+    await _run(service, "view", path="projects/toy-room/client/now.md")
+    assert looked == ["projects/toy-room/client/now.md"]
+
+
+async def test_a_project_without_pages_keeps_a_folder_of_that_name():
+    service, pages = _service()
+    path = "projects/plain-room/client/notes.md"
+    assert not (await _run(service, "create", room="plain-room", path=path, content="toy note\n")).failed
+    shown = await _run(service, "view", room="plain-room", path=path)
+    assert "toy note" in shown.text and path in shown.text
+    found = await _run(service, "grep", room="plain-room", path="projects/plain-room/client/", pattern="toy note")
+    assert path in found.text and pages.asked == []
+
+
+async def test_another_projects_pages_and_a_like_named_folder_are_not_the_runs_pages():
+    service, pages = _service()
+    other = await _run(service, "view", path="projects/plain-room/client/now.md")
+    alike = await _run(service, "view", path="projects/toy-room/clients/now.md")
+    assert other.failed and "toy summary line" not in other.text + alike.text and pages.asked == []
+
+
+@pytest.mark.parametrize("path", [
+    "projects/toy-room/client/../a.md", "projects/toy-room/client/../../plain-room/a.md", "projects/toy-room/client//now.md",
+    "projects/toy-room/./client/now.md", "projects/toy-room/../toy-room/client/now.md", "projects/toy-room/Client/now.md"])
+async def test_no_spelling_of_a_page_leads_out_of_the_pages(path):
+    service, _ = _service()
+    for slug in (ROOM, "plain-room"):
+        service._store.seed(USER, f"projects/{slug}/a.md", "toy secret")
+    for command, args in (("view", {}), ("grep", {"pattern": "toy"})):
+        result = await _run(service, command, path=path, **args)
+        assert result.failed and "toy secret" not in result.text
+
+
+async def test_a_path_that_names_no_pages_costs_no_read_of_the_programme(monkeypatch):
+    service, pages = _service()
+    checked = []
+    monkeypatch.setattr(pages, "_check", lambda user_id, slug: checked.append(slug))
+    assert not (await _run(service, "create", path="projects/toy-room/a.md", content="toy note")).failed
+    await _run(service, "view", path="projects/toy-room/")
+    await _run(service, "grep", path="projects/toy-room/", pattern="toy")
+    assert checked == []
+    await _run(service, "view", path="projects/toy-room/client/now.md")
+    assert set(checked) == {ROOM}
+
+
+async def test_the_ordinary_chat_reads_a_projects_own_folder_as_it_is():
+    service, pages = _service()
+    service._store.seed(USER, "projects/toy-room/client/offer.md", "toy offer")
+    shown = await _run(service, "view", room=None, path="projects/toy-room/client/offer.md")
+    assert "toy offer" in shown.text and not shown.failed and pages.asked == []
+
+
 async def test_a_run_of_no_project_and_a_missing_page_are_refused():
     service, _ = _service()
     alone = await _run(service, "view", room=None, path="client/now.md")

@@ -21,7 +21,10 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a span's end day, a unit result's stamped unit and attempt and the version of a plan in force are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
   §5.2.1) by the same step on the same client day is refused, unless it corrects the first: its `why` then starts
-  with the word `correction` and it supersedes the first. A list entry is keyed by its entry id.
+  with the word `correction` and it supersedes the first. A list entry is keyed by its entry id. The first `outcome`
+  of an entry is no second value of what was noted but the next thing known of it (an event noted in the morning, over in
+  the evening), so it needs no such reason and supersedes nothing, as on any later day; an outcome that is there already,
+  or another field changed with it, is held to I2.
 - **Intake's exit row** (§5.3.7 item 6): intake's exit write (`bound_for` written by `intake`) is refused while a
   placed belief, an attribute item of the type's intake checklist, has neither a value nor `not_shown` in this intake:
   a belief merged by standing counts in the current epoch, any other after intake's last exit write.
@@ -36,6 +39,7 @@ Public interface:
     coerce_fields(specs, raw, registered) -> (values, problems)
     kept_fields(specs, raw, registered) -> (values, what was left out)
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
+    first_outcome(attribute, held, given)
     placed_beliefs(descriptor), unplaced(items, doc_of, attribute_of, epoch, since)
     normalised(value), topic_slug(topic), cut(text, limit), line_ids(for_, outline)
 """
@@ -53,11 +57,11 @@ from .breaks import registered_break_kinds
 from .descriptor import TypeDescriptor
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.vocabulary import (FROM_BREAK_KINDS, FROM_FRAMES, FROM_SETTINGS, FROM_STEPS, FROM_UNIT_KINDS,
-                                   Attribute, FieldKind, FieldSpec, MergeRule, field_problems)
+                                   Attribute, FieldKind, FieldSpec, KeyKind, MergeRule, field_problems)
 from .id_list import IDS_NAMED, closest, id_list
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import (INTAKE, KERNEL_STEPS, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR,
-                    UNIT_RESULT)
+                    UNIT_RESULT, GoalOutcome)
 from .projection import ProjectionDoc
 
 CODE_WRITTEN: Tuple[str, ...] = (UNIT, PLAN_CHECK_ATTR)
@@ -65,6 +69,7 @@ IN_FORCE_BY_PLAN: Tuple[str, ...] = (UNIT_PLAN_ATTR,)
 CODE_FIELDS: Mapping[str, Tuple[str, ...]] = {PAUSES: ("ended_on",), UNIT_RESULT: ("unit", "attempt"),
                                               PROGRAMME_PLAN: ("version",)}
 CORRECTION = "correction"
+OUTCOME_FIELD = "outcome"       # of a goal, a situation, an event: how it went
 _SPACES = re.compile(r"\s+")
 _TOPIC = re.compile(r"[^a-z0-9_-]+")
 _FLAGS = {"true": True, "false": False}
@@ -232,6 +237,16 @@ def same_day_record(doc: ProjectionDoc, key: Optional[str], step: str, day: date
     if anchor is not None and anchor.on == day and keys <= {key}:
         return anchor.id
     return None
+
+
+def first_outcome(attribute: Attribute, held: Mapping[str, Any], given: Mapping[str, Any]) -> bool:
+    """Whether `given` brings the first outcome of the list entry that holds `held`, and changes nothing else of it (I2;
+    a goal's `open` is no outcome yet)."""
+    def said(fields: Mapping[str, Any]) -> bool:
+        return fields.get(OUTCOME_FIELD) not in (None, "", GoalOutcome.OPEN.value)
+
+    return (attribute.key_kind is KeyKind.LIST and said(given) and not said(held)
+            and all(held.get(name) == value for name, value in given.items() if name != OUTCOME_FIELD))
 
 
 def placed_beliefs(descriptor: TypeDescriptor) -> Tuple[ChecklistItem, ...]:

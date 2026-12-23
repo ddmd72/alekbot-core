@@ -8,6 +8,9 @@ type's sections choose. **A failed read raises**: this reader never gives half o
 were the whole. The host catches it (`ProjectPromptService`): the turn runs on a block without the parts, which is neither
 held nor stored, and the next turn asks again.
 
+A programme's project has its pages (`client/`), so the answer names that root (`PromptParts.read_root`): the block's
+folder line then says that it stands beside the project's folder. No root record: no pages, and none is named.
+
 The facts it hands to the type carry the programme's first day, not today: nothing in a block that stands for a whole
 generation may depend on the day it was built.
 
@@ -27,7 +30,7 @@ from ...domain.coaching.prompt_block import UNIT_PLAN_ABOUT, UNIT_PLAN_PART, pla
 from ...domain.coaching.records import PlanRecord
 from ...domain.coaching.references import outline_unit
 from ...domain.coaching.registry import CoachingRegistry
-from ...domain.coaching_hooks import PromptPart, PromptParts
+from ...domain.coaching_hooks import CLIENT_ROOT, PromptPart, PromptParts
 from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
 from .next_line import next_line
@@ -66,7 +69,7 @@ class PromptPartsReader:
                 found.append(PromptPart(section.id, section.about, text))
             # Held also when there is nothing to show (a copy that holds no such part): the block is not behind.
             holds.append(state)
-        return PromptParts(tuple(found), tuple(holds))
+        return PromptParts(tuple(found), tuple(holds), CLIENT_ROOT)
 
     async def _unit_plan(self, user_id: str, slug: str, facts: Facts) -> Optional[PlanRecord]:
         """The version in force of the unit in progress, by the rule of the summary's next line (`next_line`, which

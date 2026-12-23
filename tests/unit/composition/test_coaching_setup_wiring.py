@@ -77,6 +77,18 @@ async def test_the_workspace_serves_client_pages_for_a_registered_type_and_none_
     assert with_client_root(None, REGISTRY, kit.store) is None
 
 
+async def test_the_real_pages_are_read_through_the_projects_own_folder_and_a_project_with_no_programme_keeps_its_files(kit):
+    files = InMemoryWorkspaceStore()
+    served = with_client_root(WorkspaceService(files), REGISTRY, kit.store, {toy.PACKAGE: toy.ToyServices()})
+    inside = await _view(served, f"projects/{SLUG}/client/index.md")
+    assert not inside.failed and inside.text == (await _view(served, "client/index.md")).text
+    files.seed(USER, "projects/toy-shed/client/list.md", "toy shed list")
+    with run_project_scope("toy-shed"):
+        own = await served.run(WorkspaceCall(user_id=USER, origin="chat", fire_key=None), "view",
+                               {"path": "projects/toy-shed/client/list.md"})
+    assert "toy shed list" in own.text
+
+
 def test_without_a_workspace_store_or_the_projects_there_is_no_words_ledger():
     from src.composition.coaching_setup import build_words_ledger
     assert build_words_ledger(None, object()) is None
