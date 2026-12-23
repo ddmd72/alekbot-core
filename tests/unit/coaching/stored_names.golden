@@ -310,6 +310,9 @@ value:learning:language.value es
 value:learning:language.value other
 value:learning:lesson.ran cut_short
 value:learning:lesson.ran yes
+value:learning:lesson.stopped outside
+value:learning:lesson.stopped stuck
+value:learning:lesson.stopped too_much
 value:learning:level.listening.value A1
 value:learning:level.listening.value A1+
 value:learning:level.listening.value A2
@@ -542,11 +545,14 @@ field:learning:item_label value
 field:learning:language name
 field:learning:language value
 field:learning:lesson can_dos
+field:learning:lesson check_tasks
 field:learning:lesson homework
 field:learning:lesson items
 field:learning:lesson next_line
 field:learning:lesson phrases
 field:learning:lesson ran
+field:learning:lesson stopped
+field:learning:lesson stopped_words
 field:learning:lesson words
 field:learning:lesson_length minutes
 field:learning:level.listening value

@@ -219,7 +219,8 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
     project's `log.md`, for the quarantined ids) from the tool's arguments. `blocks_text`: topics.md's text, read by
     the caller when a word names a block (None reads as an empty file); `origin`: the run's
     (`word_origin_for`): a new word's origin, and whether a result was given in a call; `capped`: whether a lesson
-    brings at most `LESSON_NEW_PHRASES` new phrases of a block. Never raises for the model's input: a refusal is an outcome with nothing written."""
+    brings at most `LESSON_NEW_PHRASES` new phrases of a block. Never raises for the model's input: a refusal is an
+    outcome with nothing written."""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):

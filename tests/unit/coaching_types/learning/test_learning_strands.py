@@ -8,6 +8,7 @@ import pytest
 
 from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching.extension.views import PageExtra
+from src.domain.coaching.sitting_plan import PlanPart, SittingPlan
 from src.domain.coaching.standing import Standing
 from src.domain.coaching_types.learning import strands
 from src.domain.coaching_types.learning.boxes import BOXES as LEARNING_BOXES
@@ -133,6 +134,25 @@ def test_an_open_lesson_keeps_its_own_words_and_the_checks_of_its_line():
     unread = replace(inside, standing=replace(inside.standing, extra=None))
     assert strands.lesson(unread) == ("FORMS → client/programme-items/ · checks: not computed\n"
                                       "WORDS → client/words.md · today: not computed")
+
+
+def test_an_open_lesson_tells_of_the_words_and_the_forms_its_plan_works_on():
+    unit = replace(plan("plan-1"), plan_kind="unit_plan", for_="u1", outline=({"items": ("G1",)},))
+    parts = tuple(PlanPart(f"p{n}", "toy part", "Toy.", ids) for n, ids in enumerate(
+        (("W1", "W2"), ("W3", "G9"), ("W8",)), start=1))
+    held = replace(sitting(1, DAY, box="learning:lesson"), record={"words": ("W2", "W4")},
+                   plan=SittingPlan(at(DAY), "Toy", parts))
+    lines = (word("W1", due=_ago(3), history=(HistoryEntry(DAY, PASS),)), word("W2", due=_ago(0), added=DAY),
+             word("W3", due=_ago(1), history=(HistoryEntry(DAY, FAIL),)), word("W4", due=_ago(-1), added=DAY),
+             word("W5", due=_ago(1), history=(HistoryEntry(DAY, FAIL),)))
+    labels = (_label("v1", "G1:writing", -2), _label("v2", "G9:reading", -5), _label("v3", "G7", -5))
+    inside = _facts(*lines, labels=labels, sittings=(held,), plan=unit, versions=(unit,), line=held.line)
+    assert strands.lesson(inside) == (
+        "FORMS → client/programme-items/ · check due on this line: G1 (writing) shaky, due since Sat 2027-03-06 · "
+        "check due on what its plan works on: G9 (reading) shaky, due since Wed 2027-03-03\n"
+        'WORDS → client/words.md · in its plan: W1 "toy W1", right · W2 "toy W2", no answer today · W3 "toy W3", missed · '
+        'added in this lesson: W4 "toy W4" · others answered today: 1, 0 right; missed: W5 "toy W5"')
+    assert set(strands.READS[1].plan_keys(("W1", "G9"))) == {f"G9:{s}" for s in ("listening", "reading", "speaking", "writing")}
 
 
 @pytest.mark.parametrize("name, section", [("words", "WORDS"), ("learning:item_label", "FORMS"),

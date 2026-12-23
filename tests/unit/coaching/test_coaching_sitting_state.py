@@ -343,6 +343,23 @@ def test_only_what_an_answer_can_be_of_is_called_unanswered():
     assert "evt-1" not in row and "both" in row and "left" in row
 
 
+def test_what_a_type_answers_in_its_own_ledger_is_asked_of_no_evidence():
+    """The toy, as if the left side were answered in a ledger the kernel does not read."""
+    inp, state = _open(), _step("p1 finished alone; p2 finished not_done; p3 in work; p4 in work").state
+    box = inp.descriptor.sitting_box
+
+    def text(own_ledger):
+        d = replace(inp.descriptor, boxes=(replace(box, named=replace(box.named, line_fields=(), own_ledger=own_ledger)),
+                                           inp.descriptor.boxes[1]))
+        return _shown(state, d=d).text
+
+    row = next(line for line in text(None).splitlines() if "client/evidence/" in line)
+    assert "left" in row and "p2 left first: no answer recorded for left" in text(None)
+    mine = text(lambda thing: thing == "left")
+    assert "no answer recorded for left" not in mine and "p2 left first" in mine
+    assert not [line for line in mine.splitlines() if "client/evidence/" in line and "left" in line]
+
+
 def test_a_trial_shows_what_its_plan_works_on():
     inp = _open()
     held = replace(inp.open_sittings[0], line="trial", state=STATE)
