@@ -663,7 +663,7 @@ is under 6,000 characters (a test on a fixture with every kind due and an intake
 
 | Run kind | Kernel sections | Type sections (Learning) |
 |---|---|---|
-| chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; the voice-note note when the turn is spoken |
+| chat | the agenda whole (or "dues not computed"); **the anchor lines and the step at work's progress section** (§5.3.7; the anchor lines first); one sentence on how to read what follows; with no line left of a unit in progress, that its end comes next and by which text (P16h); the open re-plan triggers with id and text (P16h, at most 600 characters, a cut said in one line; P19's agenda takes them over); **the strands** (below); today, with whether it is an agreed day; the direction and the ids in force only while a step that writes by them is at work (the ids also while a plan is unchecked or its newer version waits for its check); the per-reply thread note never hidden; **policies in force** (the current values of the switches the texts read, §5.5.6); "n records this version cannot show" | among the strands: the stage, the levels held, `return_pace` when on; the words; the forms; the kinds of work; whether the homework set last still waits or what came of it, with a lesson open only that it waits; the voice-note note when the turn is spoken |
 | day message | no agenda; the day plan's row and lines, in the event; the strands (below) but for what the client asked for and the line after the next one, which serve a plan, and the lists of ids in the last sittings' records, and with a sitting open without its plan and how that stands; a small message (`DayMessage.small`: the welcome, the comeback, a pause's rows, the ladder's smaller day) has the dates ahead, how they want to be coached and today alone, and in a pause no day is called an agreed one; today with the status and whether it is an agreed day | in the event (the practice box's `compose`): on an ordinary day how the words go, the words due with the way each is asked, the phrases of the last two lessons; among the strands the stage, the levels and `return_pace`, and on an ordinary day the forms and what came of the homework set last |
 | call review | status; today's sittings; the plan of the day's sitting, open or closed, a line that the day's answers were not read here, how its parts stand and the parts due in this run's answer (§5.3.2); the open wishes about how the client is coached | stage, words due (the call's task comes from the kept file; rendered from P16e) |
 | reminder run | status; the next line's `what` through `signal_value` (no ids); the client's open wishes on how to be coached, since that run speaks to them (as built) | — |
@@ -1157,7 +1157,8 @@ the content of the practice rows (the ladder's "smaller" and a span's practice i
 of the box names, which evidence answers it and where an id is looked up (§5.3.4, "What a line names"), and, when the type wants them, `open_points` (`OpenPoints(rests_on, checks,
 check_keys)`, §5.3.4) and `own_ledger(id) -> bool`, which ids a type answers in a ledger of its own: a sitting's plan may
 work on them (`known`, §5.3.2), the kernel asks for no answer to them and calls none of them unanswered, and the type's
-own section says how they went.
+own section says how they went. `other_names` are the fields in which evidence names something no line does; an answer that
+fills neither those nor the fields that name a line's things is written, and told that it counts toward nothing.
 
 **As built: the kernel's rule of a line** (`line_rule.py`). When a sitting may end as `done` is one question for every
 type whose lines name things, so the kernel answers it and a type only declares (`LineRule`, over the box's `named`):
@@ -1328,6 +1329,9 @@ subscribes to known attributes.
     too, or a new version of the unit's plan. `leave_out` changes the lesson's plan alone.
   - *A word* (`W12`) is answered in `words.md` and never in the evidence, so it is declared `own_ledger`, and Learning's
     section `lesson` says how it went.
+  - *An error that names neither an item nor a typical mistake* is kept and counts against nothing; the answer to its write
+    says so (`other_names`: `mistake`). One that names the mistake alone is followed by it and is no miss of the item the
+    mistake belongs to: the tutor leaves the item out on purpose on a point taught that evening.
   - *Open points* rest on the pack's own `uses`: the items a can-do needs. The packs do not say what an item or a check
     task rests on, so nothing is declared for them. The day an item is checked again stands in `learning:item_label`,
     one a skill.

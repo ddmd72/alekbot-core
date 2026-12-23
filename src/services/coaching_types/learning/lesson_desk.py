@@ -62,8 +62,8 @@ from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, TRIAL_LINE, Bou
                                      WriteAnswer, missing_things, modality_refusals)
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
-from ....domain.coaching_types.learning.lesson_ops import (CLOSE, OPEN, RECORD, LessonCall, lesson_evidence,
-                                                           parse_lesson)
+from ....domain.coaching_types.learning.lesson_ops import (CLOSE, OPEN, RECORD, LessonCall, homework_set,
+                                                           lesson_evidence, parse_lesson)
 from ....domain.coaching_types.learning.lesson_rule import LESSON_THINGS, SHEET, TUTOR, beside, counts
 from ....utils.logger import logger
 
@@ -179,7 +179,9 @@ class LessonDesk:
     def _items(args: Mapping[str, Any], standing: Optional[SittingStanding]) -> Tuple[Any, ...]:
         before, known = None, []
         if standing is not None:
-            before = next((s.envelope.id for s in reversed(standing.sittings) if s.performed_on < standing.today), None)
+            earlier = [s for s in standing.sittings if s.performed_on < standing.today]
+            set_by = [s for s in earlier if homework_set(s.record)]
+            before = next((s.envelope.id for s in reversed(set_by or earlier)), None)
             known = [i for line in standing.outline for i in LESSON_THINGS.ids(line)]
         return lesson_evidence(args, before, known)
 

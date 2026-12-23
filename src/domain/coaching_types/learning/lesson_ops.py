@@ -19,6 +19,7 @@ Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
     LessonCall(action, line, day, fields, why, plan)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
+    homework_set(record) -> str                            the homework a lesson's record holds
     lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
 from __future__ import annotations
@@ -106,11 +107,17 @@ def _as_known(fields: Dict[str, Any], known: Mapping[str, str]) -> Dict[str, Any
             for name, value in fields.items()}
 
 
+def homework_set(record: Mapping[str, Any]) -> str:
+    """The homework a lesson's record holds; "" for none."""
+    return str(record.get("homework") or "").strip()
+
+
 def lesson_evidence(args: Mapping[str, Any], homework_of: Optional[str] = None,
                     known: Iterable[str] = ()) -> Tuple[Any, ...]:
     """The call's evidence as the coaching tool's observe items (module docstring), in order; an item that is no object
-    is kept as it is, for the write to refuse by its number. `homework_of`: the lesson before this one, whose homework a
-    `homework_done` is about. `known`: the ids the unit's plan names, as it writes them."""
+    is kept as it is, for the write to refuse by its number. `homework_of`: the last lesson of an earlier day that set
+    homework, or the last one when none did: what a `homework_done` is about. `known`: the ids the unit's plan
+    names, as it writes them."""
     by_case = {i.casefold(): i for i in known}
     raw = args.get(EVIDENCE_PARAM)
     found: List[Any] = []

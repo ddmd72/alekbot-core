@@ -144,7 +144,7 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
         kinds = [v.evidence_kind(a.kind) for a in box.named.answers]
         shown = {f.name for kind in kinds if kind is not None for f in kind.fields}
         problems += [f"box {box.id}: named: {name!r} is no field of an evidence kind that answers"
-                     for name in box.named.evidence_fields if name not in shown and None not in kinds]
+                     for name in (*box.named.evidence_fields, *box.named.other_names) if name not in shown and None not in kinds]
         for answer in box.named.answers:
             found = v.evidence_kind(answer.kind)
             spec = next((f for f in found.fields if f.name == answer.field), None) if found is not None else None

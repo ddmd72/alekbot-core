@@ -51,7 +51,7 @@ except for their import paths, but for the first group (P16a):
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in), `strands.py` (what they
-  say: the words, the checks of forms, the kinds of work, the homework set last, and with a lesson open what of them touches its line or its
+  say: the words, the checks of forms, the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
@@ -105,7 +105,8 @@ desk per run; its docstring is the table of every action in every state of the e
   has an answer, right or wrong, in this lesson or an earlier partial one of the same line, also one held under an
   earlier version of the unit's plan (the kernel's rule, `line_rule.py`). Sending the lesson's phrase sheet is that word
   too, and nothing more: with a thing unanswered the line stays the next one, and the answer names it. A line that names
-  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the lesson before.
+  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the last lesson of an earlier
+  day that set any (with none set, of the lesson before).
 - **A lesson is opened with the tutor's plan** (`lesson_plan`, the kernel's piece; `coaching/ENGINEERING.md`, "A sitting's
   plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
   same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
@@ -118,6 +119,9 @@ desk per run; its docstring is the table of every action in every state of the e
   not reached stands among the open points. `leave_out` changes the lesson's plan alone.
 - **An error may name the typical mistake it is a case of** (`mistake`, an id of the pack's `XL` records), so that one that
   returns can be followed. The kernel's write holds it to the ids the descriptor hands in (`CourseThings.mistakes`).
+  Such an error is followed as that mistake and is not counted as a miss of the item the mistake belongs to: the coach
+  leaves `item` out on purpose, on a point taught that evening. One that names neither is kept, and the answer to its
+  write says that it counts against nothing (`NamedThings.unnamed`).
 - **No cap on new phrases in a course**: the plan decides. The refusal of a fourth phrase of a block a day and the field
   `asked_for_more` hold in a project without a course (`learner_record_write.py`, `capped`).
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
