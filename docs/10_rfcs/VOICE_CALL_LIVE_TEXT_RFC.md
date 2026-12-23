@@ -1,6 +1,6 @@
 # RFC: Live call text on the web call screen
 
-**Status:** Accepted (owner decisions recorded 2026-11-08, §8), amended 2026-11-16 (§8). Built: S1 (relay pacer, adapter deltas, barge-in cut, line/snapshot frames, `text` feature; text panel on both mode pages), S2 (interpreter Show view), S2a (save as file). Probe P1 not run: the barge-in cut is the relay's alone (§4.3). P2 (ear lag) at the first UAT call. Not built: S3–S5.
+**Status:** Accepted (owner decisions recorded 2026-11-08, §8), amended 2026-11-16 (§8). Built: S1 (relay pacer, adapter deltas, barge-in cut, line/snapshot frames, `text` feature; text panel on both mode pages), S2 (interpreter Show view), S2a (save as file), the closed listening text of a tutor call (§4.12). Probe P1 not run: the barge-in cut is the relay's alone (§4.3). P2 (ear lag) at the first UAT call. Not built: S3–S5.
 **Date:** 2026-11-08
 **Owner:** Dmytro
 **Milestone:** Voice — modes, next
@@ -66,7 +66,7 @@ or shared transcript (the record stays `/voice/submit-transcript`); a server-kep
 | Page | Lelik's lines | Caller's lines | Extra |
 |---|---|---|---|
 | Interpreter | yes, main text | yes, secondary, "as heard" | "Show" view (§4.8); "Ask Lelik" answers as Lelik blocks (§4.8) |
-| Tutor | yes, main text | yes, secondary, "as heard" | none in v1; marked corrections need a model tool (§8 Q6) |
+| Tutor | yes, main text, except a closed listening text (§4.12) | yes, secondary, "as heard" | marked corrections need a model tool (§8 Q6) |
 | Main `/cabinet/call` | unchanged in v1 | — | opt-in later only if the owner wants it (§8 Q2) |
 
 Modes are xAI-only (`decisions/lelik_voice_modes.md:28-30`), so v1 needs only the xAI deltas. OpenAI matters only if
@@ -173,6 +173,8 @@ build B as a stopgap.
 - `kind: "ask"` marks both lines of an "Ask Lelik" exchange (the page draws them as a Lelik block, §4.8): the caller's
   utterance the relay marked with the ask note (`voice_session_service.py:555-558`) and Lelik's reply while the latch
   is `active`. Absent on every other line; snapshot lines carry it too.
+- `closed_text` and the snapshot's `closed_texts` (tutor calls only) mark a listening text whose words are kept back
+  (§4.12).
 - Nothing goes page → relay for this feature.
 
 ### 4.8 The page
@@ -298,6 +300,55 @@ by construction: nothing new is persisted server-side, and what barge-in cut (§
   end-of-call summary of the companion call keeps reading `summary`. The code and the token ship in one release
   window; a gap between them fails that summary into its existing alert (`voice_control_plane_app.py:339-359`).
 
+### 4.12 A listening text stays off the screen until it is opened
+
+The page prints what Lelik says, so in a lesson a task for the ear alone was a reading task. In a tutor call Lelik can
+therefore close a text: while he reads it the page shows a "Listen" mark in its place, his questions on it are printed
+as usual, and the text appears where the mark stood once the learner has answered.
+
+**The contract with the model: the words travel before the voice.** Two tools, `close_listening_text(text)` and
+`open_listening_text()` (`src/domain/voice_listening_tools.py`). No provider speaks after a tool call by itself: the
+relay answers the call and starts the next reply (`_reply_or_owe`), and the reading is that next reply. So a call made
+before the reading is answered before the first word of it exists. And since the relay holds the words, nothing else
+has to be timed: it finds where the text ends, that a question is not the text, a second reading and a reading resumed
+after an interruption by itself. A pair of "start" and "stop" calls was rejected: a call arrives when it is generated,
+seconds before the speech of its response has been played, and on xAI after that speech.
+
+The relay declares the tools itself, and only on a tutor call that has live text, because the text is kept back in that
+call's pacer: no other call is offered them, and the main service and the relay need not agree on a version.
+
+**What is kept back** (`ListeningText`, `src/domain/voice_listening_text.py`), sentence by sentence, since a phrase of
+3-4 s can hold the end of the text and the start of a question:
+
+- the reading reply, from its first word up to the text's last sentence, whatever its words are. An introduction said in
+  that reply is under the mark too. When the last sentence is never recognised (the words were changed, or the call gave
+  a title or nothing), the whole reply is kept back, questions included, and what was said joins the closed words;
+- in any other reply, sentences of which three quarters of the words stand in the text in the same places, when such a
+  run has eight words or more. A shorter one is a quotation in a comment and is shown; a question made of the text's
+  words is never taken for it. A sentence not yet generated to its end waits; at a barge-in an undecided one is kept
+  back.
+
+**The page and the wire.** Kept words stay on the relay as an ordinary line whose frames are not sent. The page gets
+only its place, and the snapshot names such lines beside `lines`:
+
+```json
+{"v":1,"seq":47,"type":"closed_text","line":"l9","state":"reading"}          // then "read"
+{"v":1,"seq":48,"type":"snapshot","lines":[…],"closed_texts":[{"line":"l9","state":"read"}]}
+```
+
+Opening sends the line's usual `append` and `end`. An older page or app ignores the unknown frame type and key, so it
+shows nothing in that place and then the opened text as a plain line. A new `kind` or `op` of `line` would not do: a
+page draws a line of an unknown kind as plain text.
+
+**When it opens.** On `open_listening_text`, which is refused while the learner has had no turn since they last heard the
+text; and at the end of the call, before `bye`, when Lelik never opened it. No timer opens it sooner: the relay cannot
+tell a forgotten text from a hard question. Every closed text opens at once. At a barge-in only what was played is kept
+to be opened, as for any line (§4.3). A closed line is not dropped by the 50-line cap.
+
+**The record** is whole at every moment: the turns the relay reports, and so "To project", hold what was said, closed or not.
+"Copy text" and the files are built after the call from the page's lines, when every text is open; a page that lost its
+connection before the end misses the text, as it misses any last line.
+
 ## 5. Cost and load
 
 No provider cost: both transcripts are already produced and billed (xAI bills audio seconds). Relay CPU: one 100 ms
@@ -315,7 +366,9 @@ transcript arrives late, cut ordering on both turn ownerships, nothing released 
 lines of an ask exchange. Save as file: the renderer and the generalised file name (pure); the summarizer's
 `{title, summary}` parse and retry; the service with fakes (drive, notifications, extractor) — chat writes no
 history, drive goes to `Inbox/<voice calls folder>` (created, then reused; named by the UI language), failures give their line; the route — auth, caps, target; the drive predicate and
-the start response's flag. Deep research's existing drive-copy tests stay green unchanged. The page: manual UAT.
+the start response's flag. The closed listening text (§4.12): no word of it in a frame or a snapshot while it is read,
+after a barge-in, by a late delta, on a reconnected page or at a second reading; it opens at the call's end when nobody
+opened it; the reported words stay whole. Deep research's existing drive-copy tests stay green unchanged. The page: manual UAT.
 
 Live probes (each a few cents of xAI audio): **P1** barge-in on xAI — a long reply interrupted at ~3 s: is there a
 cancel, what do `.done` and `response.done` carry, do deltas keep coming. **P2** ear lag — a UAT call watching text
