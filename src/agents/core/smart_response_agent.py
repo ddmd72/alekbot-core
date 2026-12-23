@@ -15,7 +15,7 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from pydantic import ValidationError
 
@@ -42,6 +42,8 @@ from ...domain.native_format import NATIVE_FORMATS_KEY, to_plain
 from ...domain.memory_fact import PROPOSE_MEMORY_FACTS_TOOL
 from ...domain.workspace import WORKSPACE_TOOL, WorkspaceCall, WorkspaceReferences
 from ...domain.local_time import local_date
+from ...domain.answer_field import (ANSWER_OBJECT_KEYS, AnswerField, FieldAnswer, answer_field_schema, field_answers,
+                                    render_answer_fields, values_from_answer)
 from ...domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RecordWrite, RunEnd, RunStart
 from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from ...infrastructure.workspace_tools import (WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler,
@@ -641,6 +643,11 @@ class SmartResponseAgent(BaseAgent):
         run_start: RunStart = RunStart()
         run_ended: List[Any] = []
         history_len = 0
+        # The answer keys of the project's type (`ProjectRunHooks.answer_fields`), what its `finish` is told of each:
+        # the names the request asks for (known once the prefix is), and the reply's values (None until it is given).
+        answer_fields: Tuple[AnswerField, ...] = ()
+        asked: Optional[FrozenSet[str]] = None
+        reply_values: Optional[Dict[str, str]] = None
         try:
             project = await self._project_context(history_session_id)
             # A project's key is drawn once and stored on its record (PROJECT_CHANNELS_RFC §5.3): a key per turn would
@@ -699,6 +706,7 @@ class SmartResponseAgent(BaseAgent):
                 view = ProjectView(slug=project.slug, project_type=project.project_type,
                                    registries=tuple(project.registries))
                 type_tools = tuple(self._project_run_hooks.project_tools(view))
+                answer_fields = tuple(self._project_run_hooks.answer_fields.get(project.project_type, ()))
                 run_start = await self._project_run_hooks.run_start(view, ProjectRun(
                     user_id=prompt_user_id or "", owner_present=bool(message.context.get("interactive_delivery")),
                     context=message.context, record=record_binding, zone=self._user_timezone or "UTC",
@@ -793,6 +801,10 @@ class SmartResponseAgent(BaseAgent):
                 prompt_extra["open_projects"] = open_projects
             if project:
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
+                if answer_fields:
+                    # From the type alone, so the same on every run of the generation (decisions/
+                    # project_type_answer_key.md). None declared: the prompt is as without the seam, byte for byte.
+                    extra_static_blocks.append(render_answer_fields(answer_fields))
                 turn_parts: List[str] = []
                 prompt_extra["turn_parts_out"] = turn_parts
                 template_parts: List[str] = []    # the tokens' text the prompt was built from (the prefix key)
@@ -1028,7 +1040,7 @@ class SmartResponseAgent(BaseAgent):
                 clean_history, message, turn_key, turn_local=project_mode,
                 pointers=pilot.event_pointer_block(pilot_trace) if pilot and pilot_trace is not None else "")
 
-            response_schema = self._response_schema_for(project_full=project is not None)
+            response_schema = self._response_schema_for(project_full=project is not None, answer_fields=answer_fields)
             prefix: Optional["ProjectPrefix"] = None
             if project is not None and project.prefixes is not None:
                 # One prefix per generation, whoever runs the request (§5.3; decisions/
@@ -1044,6 +1056,11 @@ class SmartResponseAgent(BaseAgent):
                                                            degraded=bool(failed_reads))
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
+            if project is not None:
+                # The type's keys this request asks for, its prefix decides: a stored prefix sent in place of a poorer
+                # candidate (a failed account read) may predate a key, and its answer then owes none.
+                asked = frozenset(response_schema.get("required") or ()) - ANSWER_OBJECT_KEYS if response_schema \
+                    else frozenset()
             # The record tools this request declares, its generation's prefix decides: the workspace refuses a text write
             # to a registry one of them writes; a prefix that predates them leaves those writes to the workspace.
             workspace_session.record_tools = frozenset(
@@ -1146,11 +1163,17 @@ class SmartResponseAgent(BaseAgent):
                 )
 
             silence_allowed = bool(message.context.get("silence_allowed"))
+            answer: Dict[str, Any] = {}
             smart_response, history_summary, reply_note = self._build_smart_response(
-                delegation_result, silence_allowed=silence_allowed)
+                delegation_result, silence_allowed=silence_allowed, answer_out=answer,
+                silent_keys=frozenset(NOTE_KEYS) | asked if asked is not None else frozenset())
             smart_response, history_summary, scrubbed = scrub_reply(smart_response, history_summary, turn_key)
             reply_note, note_scrubbed = self._scrubbed_note(reply_note, turn_key)
             scrubbed += note_scrubbed
+            field_values: Dict[str, str] = {}
+            for name, value in values_from_answer(answer, answer_fields).items():
+                field_values[name], count = scrub_value(value, turn_key)
+                scrubbed += count
             if scrubbed:
                 logger.warning("[SmartResponseAgent] scrubbed %d key/tag spellings from the reply", scrubbed)
             if (not smart_response.text.strip() and delegation_result.async_dispatches):
@@ -1248,6 +1271,9 @@ class SmartResponseAgent(BaseAgent):
             if pilot is not None and pilot_trace is not None:
                 await pilot.commit(pilot_trace, smart_response.text)
 
+            if not is_empty_turn(smart_response.text, smart_response.structured_data, delivery_items, ()):
+                # The reply is given: from here a key it lacks is missing. A run that only dispatched work gave none.
+                reply_values = field_values
             return AgentResponse.success(
                 task_id=message.task_id,
                 agent_id=self.agent_id,
@@ -1271,7 +1297,8 @@ class SmartResponseAgent(BaseAgent):
         finally:
             if pilot is not None and pilot_trace is not None:
                 pilot.end(pilot_trace)   # a turn that did not commit reaches the trace sink uncommitted
-            await self._finish_run(run_start, run_ended, history_len)
+            await self._finish_run(run_start, run_ended, history_len,
+                                   field_answers(answer_fields, asked, reply_values))
 
     @staticmethod
     async def _native_items(eff: _EffectiveExecution, this_turn: List[Message],
@@ -1430,17 +1457,20 @@ class SmartResponseAgent(BaseAgent):
             return place, None
 
     def _build_smart_response(
-        self, result: DelegationResult, *, silence_allowed: bool = False,
+        self, result: DelegationResult, *, silence_allowed: bool = False, answer_out: Optional[Dict[str, Any]] = None,
+        silent_keys: FrozenSet[str] = frozenset(),
     ) -> tuple[SmartResponse, Optional[str], Optional[ReplyNote]]:
         """Convert DelegationResult into SmartResponse + optional history_summary + the reply's turn note.
 
         Extraction itself (terminal_tool_args vs schema-enforced text) lives in
         extract_structured_response — shared helper. What stays local to
         Smart is the structured_data fallback below, specific to Smart's own
-        delivery-item side channel.
+        delivery-item side channel. `answer_out` receives the answer object's keys, and `silent_keys` are
+        those that alone make an empty reply (`extract_note`).
         """
         (user_text, summary, rich, link_list), note = extract_note(
-            result.terminal_tool_args, result.text, silence_allowed=silence_allowed,
+            result.terminal_tool_args, result.text, silence_allowed=silence_allowed, answer_out=answer_out,
+            silent_keys=silent_keys,
         )
         final_rich = rich if rich else result.structured_data
         return SmartResponse(text=user_text or "", structured_data=final_rich, link_list=link_list), summary, note
@@ -1462,10 +1492,16 @@ class SmartResponseAgent(BaseAgent):
             return None, total
 
     @classmethod
-    def _response_schema_for(cls, project_full: bool = False) -> dict:
+    def _response_schema_for(cls, project_full: bool = False, answer_fields: Sequence[AnswerField] = ()) -> dict:
         """The response schema: the project variant (its `response_summary` is a label) when the whole session is in
-        view."""
-        return cls._PROJECT_RESPONSE_SCHEMA if project_full else cls._RESPONSE_SCHEMA
+        view, with the keys of the project's type after the turn note's; with none it is the constant itself."""
+        if not project_full:
+            return cls._RESPONSE_SCHEMA
+        base = cls._PROJECT_RESPONSE_SCHEMA
+        if not answer_fields:
+            return base
+        return {**base, "properties": {**base["properties"], **{f.name: answer_field_schema(f) for f in answer_fields}},
+                "required": [*base["required"], *(f.name for f in answer_fields)]}
 
     def _record_binding(self, call: WorkspaceCall, slug: str, record_day: Optional[date],
                         session: WorkspaceSession) -> Callable[[RecordWrite], Any]:
@@ -1646,15 +1682,17 @@ class SmartResponseAgent(BaseAgent):
                 )
 
     @staticmethod
-    async def _finish_run(run_start: RunStart, ended: List[Any], history_len: int) -> None:
+    async def _finish_run(run_start: RunStart, ended: List[Any], history_len: int,
+                          answers: Mapping[str, FieldAnswer]) -> None:
         """Hook 1's `finish` (COACHING_PLATFORM_RFC §5.7), once, when the run ends: the skills the run loaded (its own
-        `use_skill` results; none when the run raised). A failure there is logged and changes nothing."""
+        `use_skill` results; none when the run raised) and what came of the type's answer keys. A failure there is
+        logged and changes nothing."""
         loaded: Tuple[str, ...] = ()
         if ended:
             result = ended[0]
             loaded = skill_bodies_in(render_tool_activity([*result.messages[history_len:], *result.terminal_round]))
         try:
-            await run_start.finish(RunEnd(skills_loaded=loaded))
+            await run_start.finish(RunEnd(skills_loaded=loaded, answers=answers))
         except Exception as e:
             logger.error("[SmartResponseAgent] run finish failed: %s: %s", type(e).__name__, e, exc_info=True)
 
