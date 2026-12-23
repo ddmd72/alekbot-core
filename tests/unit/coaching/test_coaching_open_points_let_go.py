@@ -76,6 +76,21 @@ async def test_a_plan_that_changes_under_the_write_is_read_again(world, monkeypa
     assert "up is still planned: line u1:l1" in answer and (await world.points()).let_go == ()
 
 
+async def test_a_next_line_that_moves_back_under_the_write_is_read_again(world, monkeypatch):
+    await world.evening("left", next_line="u1:l3", ran="yes")
+    read, moves = world.writes._reads.read, iter(["u1:l1"])
+
+    async def overtaken(run, write, *rest):
+        got = await read(run, write, *rest)
+        for back in moves if write.args.get("attribute") == "let_go" else ():
+            await world.evening("calm", next_line=back, ran="yes")
+        return got
+
+    monkeypatch.setattr(world.writes._reads, "read", overtaken)
+    answer = await world.let_go("left")
+    assert "left is still planned: line u1:l1" in answer and (await world.points()).let_go == ()
+
+
 def test_the_word_is_of_the_types_that_declare_open_points_alone():
     def fields(descriptor):
         return build_coaching_declaration(descriptor)["parameters"]["properties"]["records"]["items"]["properties"]["fields"]

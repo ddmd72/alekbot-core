@@ -228,6 +228,46 @@ async def test_a_let_go_taken_back_opens_the_point_again(world):
     assert ("right", "never taught", 0) in await here(world)
 
 
+async def test_a_later_version_that_keeps_the_old_line_does_not_bring_back_what_was_let_go(world):
+    old = line("toy stand", "left"), line("toy turn", "right"), REST
+    await world.planned(*old, days=1)
+    await world.evening("left", hit=["left"], days=1, ran="yes")
+    await world.evening("right", missed=["right"], days=2, ran="yes", next_line="u1:l3")
+    assert "not written" not in await world.let_go("right", 2)
+    await world.planned(*old, line("toy leap", "leap"), days=3)             # it starts at its first line
+    await world.evening("left", hit=["left"], days=3, ran="yes", next_line="u1:l3")
+    assert world.next_line() == "u1:l3" and [v.fields["thing"] for v in (await world.points(3)).let_go] == ["right"]
+    assert "right" not in [thing for thing, *_ in await here(world, 3)]
+
+
+# ----------------------------------------------------------------------------- how far back it reads
+
+
+async def test_what_an_earlier_unit_left_is_read_with_its_sittings_and_the_running_unit_keeps_its_own(world):
+    await world.evening("left", "right", missed=["right"], begun=["right"])
+    await world.ended()
+    await world.planned(line("toy turn", "calm"), unit="u2", days=10)
+    await world.evening("calm", days=20)
+    assert ("right", "tried without success", 1) in told((await world.points(30)).earlier)
+    standing = (await world.seen(30)).facts.standing
+    assert {s.line.unit for s in standing.sittings} == {"u2"} and {p.for_ for p in standing.versions} == {"u2"}
+
+
+async def test_a_unit_that_ended_before_the_look_back_shows_nothing(world):
+    await world.ended(days=1)
+    await world.planned(REST, unit="u2", days=2)
+    assert [p.thing for p in (await world.points(140)).earlier] == ["left", "right", "hop"]
+    assert (await world.points(150)).earlier == ()
+
+
+async def test_the_line_an_open_practice_runs_is_ahead_though_the_plan_has_dropped_it(world):
+    await world.opens("left")
+    await world.planned(HOP)
+    assert await here(world) == ()
+    await world.shuts()
+    assert [thing for thing, *_ in await here(world)] == ["left", "right"]
+
+
 # ----------------------------------------------------------------------------- what rests on what
 
 
