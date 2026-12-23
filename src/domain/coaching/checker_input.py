@@ -6,6 +6,9 @@ said to the model by the checker's prompt tokens, so a section here is a header 
 - **the plan** checked, at its version: what it is for, the milestones it was saved at, what it derives from and
   cites, its prose, its outline line by line, whole;
 - beside a **unit plan**, the programme plan it stands in: the one in force for the frame, else the frame's newest;
+- beside a **programme plan**, the plan of the unit that runs under this very check (`under_check`, PP-34), whole, with
+  the text that plan was made by: it is taught before the check's answer is in, and no check of its own ever reads it.
+  Left out when no unit was planned under the check;
 - the **pack part** the plan covers (`PackSpec.part_for`, over the programme's own copy), left out when the type
   names none;
 - the **frame** and the **setting** in force, and the **text the plan was made by** (the step's skill body), or a line
@@ -43,18 +46,20 @@ from .value_words import quoted, value_words
 
 NONE_IN_FORCE = "no value in force"
 # The section headers, which the prompt token explains by name.
-SECTION_TITLES = (_THE_PLAN, _PROGRAMME, _CONTENT, _FRAME, _MADE_BY, _BREAKS, _RECORD, _CHECKS) = (
+SECTION_TITLES = (_THE_PLAN, _PROGRAMME, _CONTENT, _FRAME, _MADE_BY, _BREAKS, _RECORD, _CHECKS, _UNIT, _UNIT_BY) = (
     "the plan to check", "the programme plan it stands in", "the content it must cover", "frame and setting in force",
     "the text it was made by", "open breaks", "what the record holds about the client",
-    "the checks so far and the last re-plan")
+    "the checks so far and the last re-plan", "the unit that already runs under this check",
+    "the text that unit was made by")
 
 
 @dataclass(frozen=True)
 class CheckerFacts:
     """What the task read for one check: the pending record, the checked plan, the facts of the client day, the frame in
     force, the programme plan beside a unit plan, the values of the milestones' inputs by attribute, the text the plan
-    was made by (None: its step has none of its own), for the plateau's option the log of `check_progress`, and the parts
-    of the programme's pack copy the type asked for (`PackSpec.part_reads`)."""
+    was made by (None: its step has none of its own), for the plateau's option the log of `check_progress`, the parts
+    of the programme's pack copy the type asked for (`PackSpec.part_reads`), and beside a programme plan the plan of the
+    unit that runs under this check, with the text it was made by."""
 
     pending: ValueRecord
     plan: PlanRecord
@@ -65,6 +70,8 @@ class CheckerFacts:
     made_by: Optional[str] = None
     progress: Tuple[ValueRecord, ...] = ()
     parts: PackRecords = field(default_factory=dict)
+    unit: Optional[PlanRecord] = None
+    unit_made_by: Optional[str] = None
 
 
 def input_attributes(descriptor: TypeDescriptor, milestones: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -124,6 +131,10 @@ def _spans(facts: Facts) -> List[str]:
     return lines or ["none"]
 
 
+def _made_by(plan: PlanRecord, text: Optional[str]) -> str:
+    return text if text is not None else f"the step {plan_step(plan)} has no text of its own"
+
+
 def render_checker_input(read: CheckerFacts, descriptor: TypeDescriptor) -> str:
     """The checker's one user message (module docstring)."""
     facts, milestones = read.facts, held_milestones(read.pending)
@@ -131,14 +142,17 @@ def render_checker_input(read: CheckerFacts, descriptor: TypeDescriptor) -> str:
         (_THE_PLAN, [f"saved at: {', '.join(milestones)}", *_plan_lines(read.plan)])]
     if read.programme is not None:
         sections.append((_PROGRAMME, _plan_lines(read.programme)))
+    if read.unit is not None:
+        sections.append((_UNIT, _plan_lines(read.unit)))
     part = _pack_part(descriptor, read)
     if part is not None:
         sections.append((_CONTENT, [part]))
     sections.append((_FRAME, [
         f"frame: {_words(read.frame) if read.frame else NONE_IN_FORCE}",
         *_value_lines(SETTING, facts.values.get(SETTING, ()), descriptor)]))
-    sections.append((_MADE_BY, [
-        read.made_by if read.made_by is not None else f"the step {plan_step(read.plan)} has no text of its own"]))
+    sections.append((_MADE_BY, [_made_by(read.plan, read.made_by)]))
+    if read.unit is not None:
+        sections.append((_UNIT_BY, [_made_by(read.unit, read.unit_made_by)]))
     sections.append((_BREAKS, _spans(facts)))
     rows = [line for attribute in input_attributes(descriptor, milestones) if attribute not in (FRAME, SETTING)
             for line in _value_lines(attribute, read.values.get(attribute, ()), descriptor)]

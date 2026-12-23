@@ -6,8 +6,9 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
    (`check_run.due`: a redelivery after the result, an old task beside a retry, a check a newer one took the place
    of). All of it is read before the model is called, so none of these costs anything.
 2. **The input** (`checker_input.py`), read now: the checked plan, the facts of the client day (`EngineReader`), the
-   programme plan beside a unit plan, the values of every milestone's input, the text the plan was made by
-   (`read_text`, the step's skill; none for a step on the kernel's common text), the log of the checks at the plateau,
+   programme plan beside a unit plan, or beside a programme plan the unit's that runs under this check, the values of
+   every milestone's input, the text each plan was made by (`read_text`, the step's skill; none for a step on the
+   kernel's common text), the log of the checks at the plateau,
    the parts of the programme's own pack copy the type's content comes from (`pack_reads.py`).
 3. **The call** (`run_checker`, composition's): the project's execution setting as stored now goes with it, so a
    changed setting changes the next check.
@@ -41,7 +42,7 @@ from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from ...domain.coaching.names import (CHECK_PROGRESS, COMMON_TEXT, FRAME, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
-                                      UNIT_PLAN_ATTR, RecordKind)
+                                      UNDER_CHECK, UNIT_PLAN_ATTR, RecordKind)
 from ...domain.coaching.plan_check import PLATEAU_OPTION, CheckLog, frame_in_force, held_milestones, programme_of
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PlanRecord, ProgrammeRoot, ValueRecord
@@ -201,12 +202,27 @@ class PlanCheckTask:
         progress: Tuple[ValueRecord, ...] = ()
         if PLATEAU_OPTION in milestones:
             progress = oldest_first((await self._store.history(check.user_id, check.slug, CHECK_PROGRESS)).records)
-        use = d.steps.use(plan_step(plan))
-        skill = use.skill if use is not None and use.skill != COMMON_TEXT else ""
-        made_by = await self._checker.read_text(check.user_id, skill) if skill else None
+        made_by = await self._made_by(check, plan)
+        unit = self._under_check(check)
+        unit_made_by = await self._made_by(check, unit) if unit is not None else None
         parts = await read_copy_parts(self._store, ProgrammeRef(check.user_id, check.slug), frame,
                                       lambda held: d.pack.part_reads(frame or "", facts, held))
-        return CheckerFacts(check.pending, plan, facts, frame or "", programme, values, made_by, progress, parts)
+        return CheckerFacts(check.pending, plan, facts, frame or "", programme, values, made_by, progress, parts, unit,
+                            unit_made_by)
+
+    async def _made_by(self, check: _Check, plan: PlanRecord) -> Optional[str]:
+        """The text of the step that makes such a plan; None for a step with none of its own."""
+        use = check.descriptor.steps.use(plan_step(plan))
+        skill = use.skill if use is not None and use.skill != COMMON_TEXT else ""
+        return await self._checker.read_text(check.user_id, skill) if skill else None
+
+    @staticmethod
+    def _under_check(check: _Check) -> Optional[PlanRecord]:
+        """The unit plan in force that runs under the check of this programme plan's version (PP-34)."""
+        forced = check.log.in_force(UNIT_PLAN_ATTR)
+        if forced is None or not forced.fields.get(UNDER_CHECK) or check.plan.envelope.id not in forced.cites:
+            return None
+        return check.log.plans.get(str(forced.fields.get("plan") or ""))
 
     async def _values(self, check: _Check, named: Tuple[str, ...],
                       read: Mapping[str, Tuple[ValueRecord, ...]]) -> Dict[str, Tuple[ValueRecord, ...]]:

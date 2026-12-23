@@ -33,7 +33,8 @@ except for their import paths, but for the first group (P16a):
   name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
-  two milestones, what the plan checker reads (the learner's requests too, which a unit's plan may name), the client
+  two milestones, what the plan checker reads (whatever the texts of the two plans ask the coach to plan from: the requests, the lesson's
+  length and what they like among them), the client
   waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
   (P19–P22).
@@ -82,6 +83,9 @@ except for their import paths, but for the first group (P16a):
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
     content a plan is checked against, built from the course's own copy, the order inside each half-level in question
     last, with its reasons: `part_reads` names the copy's parts it needs.
+  - `map_count.py`: what the answer to every write of a map says of it (`PackSpec.plan_count`): the points of the level, from
+    where each skill stands to the frame's end, that have no unit and no label that settles them, and the new points beside
+    each unit's lessons. Its docstring is the rule. `pack_records.py`: what it shares with `pack_use.py`.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when

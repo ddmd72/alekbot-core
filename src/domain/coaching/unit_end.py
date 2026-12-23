@@ -24,6 +24,7 @@ domain.
 Public interface:
     UnitAttemptId = (unit id, attempt), LineageKey = (frame, lineage)
     lineage_of(programme, unit_id) -> str, lineage_key(unit, plans) -> LineageKey
+    entry_at(programme, unit, plans) -> Optional[int]       where a unit that was opened stands in an outline
     opened_attempt(units, result, unit_id, key, plans) -> int
     lineage_attempts(units, plans) -> tuple of UnitAttemptId        those of the latest unit's lineage
     result_fields(current, unit, given) -> fields
@@ -61,6 +62,15 @@ def lineage_key(unit: ValueRecord, plans: Mapping[str, PlanRecord]) -> LineageKe
     cited = (plans.get(c) for c in unit.cites)
     frame = next((p.for_ for p in cited if p is not None and p.plan_kind == PROGRAMME_PLAN), None)
     return frame, str(unit.fields.get("lineage") or unit.fields.get("id") or "")
+
+
+def entry_at(programme: PlanRecord, unit: ValueRecord, plans: Mapping[str, PlanRecord]) -> Optional[int]:
+    """The place in `programme`'s outline of the unit a `unit` value opened, by its lineage, since a later version may
+    number its units anew; None: no unit of this plan."""
+    frame, lineage = lineage_key(unit, plans)
+    if frame != programme.for_:
+        return None
+    return next((n for n in range(len(programme.outline)) if lineage_of(programme, f"u{n + 1}") == lineage), None)
 
 
 def opened_attempt(units: Sequence[ValueRecord], result: Optional[ValueRecord], unit_id: str, key: LineageKey,

@@ -29,6 +29,9 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 - **an open point let go** (a write of `let_go`, of a type that declares open points): the projection of the non-keyed
   attributes, every saved unit plan version with the log of `unit`, and the open sitting, for the lines ahead and what they
   need (`open_points.py`);
+- **what a programme plan is counted over** (a programme `plan`, of a type with `PackSpec.plan_count`): the projection with
+  every entry of the keyed attributes the count names, the pack copies and the parts it chooses. This read alone may fail:
+  the plan is saved and its answer says that it was not counted;
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
   which is the day of what the file holds, so the same file read again finds what it already gave.
 
@@ -38,10 +41,13 @@ Public interface:
     WriteReads(store, registry)
     read(run, item, descriptor, day) -> Tuple[PreRead, int]     the pre-read and its unresolved names
 """
+from dataclasses import replace
 from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ...domain.coaching.descriptor import TypeDescriptor
+from ...domain.coaching.extension.pack import PackRecords
+from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
@@ -57,12 +63,14 @@ from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
 from ...domain.coaching.sittings import SittingRead
+from ...domain.coaching.standing import PointsRead
 from ...domain.coaching.unit_end import lineage_attempts
 from ...domain.coaching.write_ops import PreRead
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .check_log_read import oldest_first, read_check_log
 from .next_line import unit_lines
+from .pack_reads import read_copy_parts
 from .sitting_read import read_sittings
 
 
@@ -114,6 +122,7 @@ class WriteReads:
             found["holding"] = await self._holding(run, descriptor, kind, day)
             if kind == PROGRAMME_PLAN:
                 found["triggers"] = Triggers(await self._setting_changed(run))
+                found["counted"] = await self._counted(run, descriptor, str(args.get("for") or "").strip(), day)
         if setting and attribute == UNIT_RESULT:
             results = (await self._store.history(run.user_id, run.slug, UNIT_RESULT)).records
             units = await self._units(run)
@@ -185,6 +194,26 @@ class WriteReads:
         return Facts(day=day, values={k: tuple(v) for k, v in values.items()}, anchors=read.anchors(),
                      latest_evidence=read.latest_evidence), read.pointer
 
+    async def _counted(self, run: CoachingRun, d: TypeDescriptor, frame: str,
+                       day: date) -> Optional[Tuple[Facts, PackRecords]]:
+        """What the type counts a programme plan over (`PackSpec.plan_count`); a failed read costs the count, not the plan."""
+        count = d.pack.plan_count
+        if count is None:
+            return None
+        try:
+            facts, _ = await self._facts(run, d, day)
+            read = await self._store.read_projection(run.user_id, run.slug, count.values, dict.fromkeys(count.values))
+            keyed: Dict[str, List[ValueRecord]] = {}
+            for name, doc in read.docs.items():
+                keyed.setdefault(name.attribute, []).extend(doc.values)
+            facts = replace(facts, values={**facts.values, **{k: tuple(v) for k, v in keyed.items()}})
+            return facts, await read_copy_parts(self._store, ProgrammeRef(run.user_id, run.slug), frame or None,
+                                                lambda held: count.reads(frame, facts, held))
+        except Exception as e:
+            logger.error("[CoachingWrite] %s:%s plan not counted: %s: %s", run.user_id[:8], run.slug,
+                         type(e).__name__, e)
+            return None
+
     async def _letting_go(self, run: CoachingRun, d: TypeDescriptor, day: date) -> LetGoRead:
         facts, pointer = await self._facts(run, d, day)
         unit = await unit_lines(self._store, run.user_id, run.slug, facts, pointer, always=True, every=True)
@@ -192,7 +221,9 @@ class WriteReads:
         plan = facts.value(UNIT_PLAN_ATTR)
         return LetGoRead(lines_ahead(d, facts, unit.plan, unit.line[0] if unit.line is not None else None,
                                      open_line(held[-1] if held else None, unit.plans)),
-                         planned_things(d, unit.plans, unit.units), str(plan.fields.get("plan") or "") if plan is not None else "",
+                         planned_things(d, PointsRead(
+                             day, unit.plans, unit.units, programmes=unit.programmes, programme=unit.programme)),
+                         str(plan.fields.get("plan") or "") if plan is not None else "",
                          pointer)
 
     async def _sittings(self, run: CoachingRun, args: Mapping[str, Any],
