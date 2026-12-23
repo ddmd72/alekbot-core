@@ -567,15 +567,6 @@ def test_a_second_reading_nobody_closed_is_kept_back_and_leaves_a_mark_of_its_ow
         ("l2", "append", _TEXT), ("l6", "append", _TEXT)]
 
 
-def test_a_second_reading_of_a_text_announced_by_a_title_is_known_by_the_first():
-    pacer = _closed_pacer(text="un texto corto")
-    _say(pacer, "item-a8", _T1, _T2, _T3)
-    pacer.tick(10**6)
-    _say(pacer, "item-a9", _T1, _T2, _T3, start=8000)
-
-    _assert_no_word_of_the_text(pacer.tick(10**6), pacer.snapshot())
-
-
 def test_a_sentence_still_being_generated_waits_for_its_end():
     pacer = _closed_pacer()
     _say(pacer, "item-a8", _T1, _T2, _T3)
@@ -601,14 +592,28 @@ def test_a_transcript_whose_turn_was_never_announced_is_a_turn_of_the_caller_too
 def test_a_cut_in_an_older_text_leaves_the_reading_of_the_next_one_awaited():
     pacer = _closed_pacer()
     _say(pacer, "item-a8", _T1, _T2, _T3)
-    # Generated while the first text still plays: a second one, of which the call gives only a title.
-    _say(pacer, "item-a9", "Ahora otro. ", start=8000, done=False)
-    pacer.close_text("Un texto sobre la playa")
+    pacer.reply_started()                  # generated while the first text still plays: it only closes a second one
+    pacer.close_text("La playa es larga y tranquila. Hace frío.")
     pacer.reply_done()
+    pacer.tick(0)
     pacer.cut(0)
-    _say(pacer, "item-b1", "La playa es larga y tranquila. ", start=16000)
+    _say(pacer, "item-b1", "Escucha, la costa. ", "La playa es larga y tranquila. ", "Hace frío. ", start=16000)
 
-    assert "playa" not in str(pacer.tick(10**6))
+    assert "costa" not in str(pacer.tick(10**6))   # the introduction too: this is the reading
+
+
+def test_a_reading_resumed_in_part_is_still_cut_short_until_its_last_sentence():
+    pacer = _closed_pacer()
+    _say(pacer, "item-a8", _T1, _T2, _T3)
+    pacer.tick(0)
+    pacer.cut(0)
+    _say(pacer, "item-a9", "Sigo. ", _T2, "¿Bien hasta aquí?", start=8000)   # said to its end, not cut
+    pacer.tick(10**6)
+    pacer.caller_turn("item-u7")
+    _say(pacer, "item-b1", "Vale. ", _T3, _ASK, start=10**6)
+
+    frames = pacer.tick(2 * 10**6)
+    assert _T3.strip() not in str(frames) and _ASK in str(frames)
 
 
 def test_the_text_opens_only_after_the_caller_had_a_turn_since_it_was_heard():
@@ -659,11 +664,13 @@ def test_with_no_text_closed_an_opening_changes_nothing():
 
 
 def test_a_reply_generated_while_the_reading_still_plays_lets_none_of_it_out():
-    pacer = _closed_pacer(text="un texto corto")   # only the reading reply itself is known
-    _say(pacer, "item-a8", _T1, _T2, _T3)
+    pacer = _closed_pacer()
+    # Only the rule for the reading itself keeps back an introduction and a changed sentence.
+    _say(pacer, "item-a8", "Escucha, la costa. ", _T1, "Dura la costa entera. ", _T3)
     frames = pacer.tick(0)
     _say(pacer, "item-a9", _ASK, start=8000)       # the next reply arrives before the reading has been played
     frames += pacer.tick(10**6)
 
     _assert_no_word_of_the_text(frames, pacer.snapshot())
+    assert "costa" not in str(frames)
     assert _marks(frames)[-2:] == [("l3", "append", _ASK), ("l3", "end", "done")]

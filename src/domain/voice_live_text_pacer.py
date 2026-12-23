@@ -132,8 +132,7 @@ class LiveTextPacer:
     def close_text(self, text: str) -> bool:
         """The partner closes a listening text (`text`: its words as they will be read): from now on they are kept back
         until `open_text`, and the reading is awaited, in the reply still open or a later one. True when the open reply
-        has read the text already. A text closed while another one is joins it; "" and a title close the next reply
-        whole."""
+        has read the text already. A text closed while another one is joins it."""
         if self._listening is None:
             self._listening = ListeningText()
         self._listening.add(text)
@@ -143,8 +142,7 @@ class LiveTextPacer:
         line = self._kept(self._latest_lelik)
         if line is None or line.reply_done:
             return False
-        if self._listening.words_known or not line.received:
-            line.reading = AWAITED  # else its words so far would be taken for the text
+        line.reading = AWAITED
         return self._listening.end_in(line.received) is not None
 
     def reading_owes_reply(self) -> bool:
@@ -385,8 +383,6 @@ class LiveTextPacer:
         listening = self._listening
         if listening is None or line.reading is None or line.number < self._closed_at:
             return
-        if heard:
-            listening.learn(line.received)
         if listening.end_in(heard) is not None:
             self._reading = None
         elif not listening.holds_part_of(heard):

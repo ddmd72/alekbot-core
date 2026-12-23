@@ -8,8 +8,7 @@ in the same places; a question never repeats a statement. What is kept back depe
 - `AWAITED`, the text was closed and not heard yet. The reply that holds a sentence of the text is the reading, and it is
   kept back from its first word to the text's last sentence (all of it when that sentence never comes), so an
   introduction or a changed word cannot let the text out. A reply that ended without one is an ordinary answer and is
-  shown. When the call gave no words, or a mere title (`words_known`), the next reply is taken for the reading, and its
-  statements are learnt as the text.
+  shown.
 - `CUT_SHORT`, the reading was interrupted before the text's last sentence. Until that sentence is spoken, every repeat is
   kept back, however short.
 - Otherwise a repeat is kept back when it is two sentences in a row or most of a text. One sentence of a longer text said
@@ -40,20 +39,13 @@ class ListeningText:
 
     def __init__(self) -> None:
         self._texts: List[List[str]] = []
-        self.words_known = False  # the text closed last came with its words
         self._repeat_of: Dict[Tuple[str, ...], bool] = {}  # a reply is judged again at every phrase and beat
 
     def add(self, text: str) -> None:
-        """A text is closed. A text ends as a sentence does; a title given in its place does not."""
-        self.words_known = self._add(_words(text)) and bool(_SENTENCE_END.search(text))
-
-    def learn(self, spoken: str) -> bool:
-        """The reply that read a text whose words the call did not give: its statements are the text. False when it
-        held none (it only asked something), or when the words are known."""
-        if self.words_known:
-            return False
-        self.words_known = self._add([word for _, words in _sentences(spoken) if words[-1:] != ["?"] for word in words])
-        return self.words_known
+        """A text is closed: the words that will be read (`parse_listening_text` lets no other through)."""
+        words = _words(text)
+        self._texts = [known for known in self._texts if known != words] + [words]
+        self._repeat_of.clear()
 
     def holds_part_of(self, spoken: str) -> bool:
         """Whether a sentence of `spoken` repeats a closed text."""
@@ -79,7 +71,7 @@ class ListeningText:
         read = whole + 1 if end is None else sum(1 for sentence_end, _ in sentences if sentence_end <= end)
         closed: List[Optional[bool]] = []
         if reading == AWAITED:
-            if not self.words_known or any(repeats):
+            if any(repeats):
                 closed = [True] * min(read, len(sentences))
             elif not finished:
                 return [(sentence_end, undecided) for sentence_end, _ in sentences]
@@ -99,16 +91,8 @@ class ListeningText:
             closed.append(undecided if self._repeats(sentences[-1][1]) or not cut else False)
         return [(sentence_end, kept) for (sentence_end, _), kept in zip(sentences, closed)]
 
-    def _add(self, words: List[str]) -> bool:
-        if words:
-            self._texts = [text for text in self._texts if text != words] + [words]
-            self._repeat_of.clear()
-        return bool(words)
-
     def _is_last_sentence(self, words: Sequence[str]) -> bool:
-        if not words or not self._texts:
-            return False
-        return _same_share(words, self._texts[-1], len(self._texts[-1]) - len(words)) >= _SAME_SHARE
+        return bool(words) and _same_share(words, self._texts[-1], len(self._texts[-1]) - len(words)) >= _SAME_SHARE
 
     def _repeats(self, words: Sequence[str]) -> bool:
         # One word alone ("Two:" before a statement) says nothing: it stands in almost any text.

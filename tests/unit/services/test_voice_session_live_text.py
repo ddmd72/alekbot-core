@@ -13,8 +13,8 @@ import pytest
 from src.domain.voice_audio_frame import AudioFrame
 from src.domain.voice_control_protocol import control_token_digest
 from src.domain.voice_listening_tools import (
-    CLOSE_LISTENING_TEXT, LISTENING_TOOLS, OPEN_LISTENING_TEXT, TEXT_CLOSED, TEXT_CLOSED_LATE, TEXT_NOT_OPENED,
-    TEXT_OPENED,
+    CLOSE_LISTENING_TEXT, LISTENING_TOOLS, OPEN_LISTENING_TEXT, TEXT_CLOSED, TEXT_CLOSED_LATE, TEXT_NOT_CLOSED,
+    TEXT_NOT_OPENED, TEXT_OPENED,
 )
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
@@ -600,18 +600,90 @@ async def test_a_caller_talking_over_the_reading_gets_none_of_it_and_the_end_of_
 
 
 @pytest.mark.asyncio
-async def test_a_close_call_nobody_can_read_still_keeps_the_next_reply_back():
+@pytest.mark.parametrize("arguments", ["{not json", '{"text": "Un texto sobre un viaje en tren"}'],
+                         ids=["unreadable", "title"])
+@pytest.mark.parametrize("introduction", ["", "Escucha este texto. "], ids=["silent", "introduced"])
+async def test_a_close_call_without_the_words_is_refused_and_asked_again_once_and_closes_nothing(
+        arguments, introduction):
+    call = await _listening_call()
+    for index in range(3):
+        await call.says("response_created")
+        if introduction:
+            await call.audio(800, item_id=f"item-i{index}")
+            await call.delta(introduction, 0, item_id=f"item-i{index}")
+        await _closes(call, f"call-{index}", arguments=arguments)
+        await call.says("response_done")
+        assert call.provider.answers[-1] == (f"call-{index}", TEXT_NOT_CLOSED)
+        assert call.provider.replies == 1       # one more try, not one after another
+    await _caller_says(call, "¿Y bien?")
+    await call.says("response_created")
+    await _closes(call, "call-4", arguments=arguments)
+    await call.says("response_done")
+    assert call.provider.replies == 2           # a new turn of the learner
+
+    await call.says("response_created")
+    await _closes(call, "call-5")               # with the words now
+    await call.says("response_done")
+    assert call.provider.answers[-1] == ("call-5", TEXT_CLOSED) and call.provider.replies == 3
+    await _reads(call)
+    await call.play(4800)
+    assert "El tren" not in _said_to(call.page) and _QUESTION.strip() in _said_to(call.page)
+    await call.end()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments,answer", [(None, TEXT_CLOSED), ("{}", TEXT_NOT_CLOSED)])
+async def test_a_refused_close_beside_an_accepted_one_starts_one_reply(arguments, answer):
     call = await _listening_call()
     await call.says("response_created")
-    await _closes(call, arguments="{not json")
+    await _closes(call, "call-1", arguments="{}")
+    await _closes(call, "call-2", arguments=arguments)
+    await call.says("response_done")
+
+    assert call.provider.answers[-1] == ("call-2", answer) and call.provider.replies == 1
+    await call.end()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [OPEN_LISTENING_TEXT, CLOSE_LISTENING_TEXT])
+async def test_a_silent_opening_or_a_refused_close_the_caller_cut_leaves_the_reply_to_their_turn(name):
+    call = await _listening_call()
+    await call.says("response_created")
+    await call.says("tool_call", call_id="call-1", name=name, arguments="{}")
+    await call.says("speech_started", item_id="item-u7")
+    await call.says("speech_stopped", item_id="item-u7")
+    await call.says("response_done")
+
+    assert call.provider.replies == 0
+    await call.end()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [False, True], ids=["refused", "opened"])
+async def test_two_openings_in_one_silent_response_start_one_reply(answered):
+    call = await _listening_call()
+    await call.says("response_created")
+    await _closes(call)
     await call.says("response_done")
     await _reads(call)
     await call.play(2400)
+    if answered:
+        await _caller_says(call, "A las ocho.")
+    # An opening in a reply that spoke got no reply of its own, so it uses up nothing.
+    await call.says("response_created")
+    await call.audio(800, item_id="item-a9")
+    await call.delta("Veamos.", 0, item_id="item-a9")
+    await call.says("tool_call", call_id="call-2", name=OPEN_LISTENING_TEXT, arguments="{}")
+    await call.says("response_done")
+    asked = call.provider.replies
 
-    assert "El tren" not in _said_to(call.page) and "junto al mar" not in _said_to(call.page)
+    await call.says("response_created")
+    for call_id in ("call-3", "call-4"):
+        await call.says("tool_call", call_id=call_id, name=OPEN_LISTENING_TEXT, arguments="{}")
+    await call.says("response_done")
+
+    assert call.provider.replies == asked + 1
     await call.end()
-    assert _text_of(call.page, "l2").strip() == _LISTENING_TEXT
-    assert _text_of(call.page, "l3") == _QUESTION.strip()   # the questions of that reply were shown all along
 
 
 @pytest.mark.asyncio

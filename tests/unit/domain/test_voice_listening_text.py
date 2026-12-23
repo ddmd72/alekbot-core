@@ -29,13 +29,12 @@ def test_the_reading_is_kept_back_up_to_its_last_sentence_and_the_question_after
     assert _kept(TEXT + " El albergue está lejos. ¿Verdadero o falso?", reading=AWAITED)[3:] == [False, False]
 
 
-@pytest.mark.parametrize("spoken,text", [
-    (S1 + "Luego viene otra cosa muy distinta. ¿Has entendido?", TEXT),   # the last sentence was changed
-    (TEXT + QUESTION, "Un texto sobre un viaje en tren"),                 # a title in place of the text
-    (TEXT + QUESTION, ""),                                                # nothing given
-], ids=["changed-end", "title", "blank"])
-def test_a_reading_whose_end_is_not_recognised_is_kept_back_whole(spoken, text):
-    assert set(_kept(spoken, reading=AWAITED, text=text)) == {True}
+def test_a_reading_whose_last_sentence_was_changed_is_kept_back_whole():
+    assert _kept(S1 + "Luego viene otra cosa muy distinta. ¿Has entendido?", reading=AWAITED) == [True, True, True]
+
+
+def test_a_text_given_without_its_last_full_stop_ends_where_it_ends():
+    assert _kept("Escucha. " + TEXT + QUESTION, reading=AWAITED, text=TEXT[:-1]) == [True, True, True, True, False]
 
 
 def test_a_whole_reply_without_a_sentence_of_an_awaited_text_is_shown_once_it_is_complete():
@@ -104,14 +103,3 @@ def test_every_closed_text_counts_and_the_last_one_closed_is_the_one_being_read(
     assert [kept for _, kept in listening.judge(beach + "Hace frío.", reading=None, finished=True)] == [True, True]
     assert listening.end_in(TEXT) is None
     assert listening.end_in("La playa es larga. Hace frío. ¿Verdad?") == len("La playa es larga. Hace frío. ")
-
-
-def test_only_the_statements_of_a_reading_without_given_words_are_learnt():
-    listening = ListeningText()
-    listening.add("un texto corto")
-    assert listening.learn("¿Listos? ¿Empezamos?") is False
-    assert listening.learn(SHORT + " ¿Cómo se llama la chica?") is True
-
-    spoken = "Otra vez. " + SHORT + " ¿Cómo se llama la chica?"
-    assert [kept for _, kept in listening.judge(spoken, reading=None, finished=True)] == [False, True, True, False]
-    assert listening.learn(TEXT) is False   # the words are known now

@@ -11,9 +11,18 @@ def test_the_close_call_requires_the_text_the_parser_reads_and_the_open_call_tak
     (field,) = close["parameters"]["required"]
 
     assert parse_listening_text(json.dumps({field: "El tren sale."})) == "El tren sale."
+    assert "numbers, times and prices as words" in close["parameters"]["properties"][field]["description"]
     assert opening["parameters"] == {"type": "object", "properties": {}}
 
 
-@pytest.mark.parametrize("arguments", [None, "", "{not json", "[]", "{}", '{"text": 7}'])
-def test_arguments_with_no_text_read_as_an_empty_text(arguments):
+@pytest.mark.parametrize("arguments", [
+    None, "", "{not json", "[]", "{}", '{"text": 7}', '{"text": ""}', '{"text": " ... "}',
+    '{"text": "Un texto sobre un viaje en tren"}', '{"text": "Un viaje en tren\\n"}', '{"text": "Texto 2.1"}'])
+def test_arguments_without_one_sentence_carry_no_text(arguments):
     assert parse_listening_text(arguments) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "Tengo un libro.", "¿Listos?", "«¡Hola!»", "Me llamo Ana. Tengo un libro", "Me llamo Ana\nTengo un libro"])
+def test_a_text_is_one_with_a_sentence_in_it_its_last_full_stop_may_be_missing(text):
+    assert parse_listening_text(json.dumps({"text": text})) == text
