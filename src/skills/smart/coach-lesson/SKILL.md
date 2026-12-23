@@ -128,7 +128,7 @@ something mended, and last what is sure to come, off the record. Then a little t
 
 - An answer gives a verdict for each item it uses, and a `learning:sample` too when it is a whole piece written alone;
   homework gives `learning:homework_done`, a mistake outside tonight's points `learning:error`, a change of manner
-  `engagement`. A can-do or task is `not_done` only if you set it; one not reached gets no record.
+  `engagement`. A can-do or task is `not_done` only if they tried it; one not tried gets no record.
 - A phrase given is added with its `block`, and its first recall is its `result`. A unit has one block, added at its
   first lesson, and the trial its own, named in the learner's words. A phrase that mends a mistake is `is_correction`,
   without a `block`. A line of grammar leaves two phrases of their own made with the form.
