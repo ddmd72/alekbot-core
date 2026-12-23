@@ -1,0 +1,245 @@
+"""What the last reviewed call leaves for the next lesson (COACHING_PLATFORM_RFC §5.6.2; `call_found.py`): a review writes
+through its own run's tools, and the learner's next turns show it, over the real hooks, kernel, words ledger and store kit
+(`lesson_world.py`). Every line of a call is a marker."""
+import re
+from datetime import date, timedelta
+
+import pytest
+
+from src.domain.coaching_types.learning import lesson_texts as texts
+from src.domain.coaching_types.learning.call_found import CALL_FOUND
+from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
+from src.domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK
+from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
+from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.services.coaching_types.learning.tutor_call_record import TutorCallRecord
+from tests.support.coaching_store_kit import SLUG, USER
+from tests.unit.coaching.write_world import DAY, item
+from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+from tests.unit.coaching_types.learning.test_call_desk import line, said, sample
+
+SAID = "Line marker one\nLine marker number two\nLine marker one"
+TITLE = "THE LAST CALL REVIEWED"
+EVIDENCE = "client/evidence/2027-03.md"
+PAUSE = {"start": DAY.isoformat(), "span_kind": "pause", "break_kind": "ordinary", "practice": "a_little", "contact": "unsaid",
+         "resumes_on": (DAY + timedelta(days=5)).isoformat()}
+
+
+@pytest.fixture
+async def world(kit_db):
+    """A course with three phrases, W1 to W3, added on its first day."""
+    held = await LessonWorld(kit_db).begin()
+    turn = await held.turn()
+    for text in ("Toy phrase one", "Toy phrase two", "Toy phrase three"):
+        await held.wrote(turn.tool(kind="word", op="add", word=text, block="B1"))
+    return held
+
+
+async def review(world, *, name=None, task="u1:l1", day=None, said_=SAID):
+    """The run that reviews one call of `day`; `name`: another call of it."""
+    day = day or world.today()
+    path = f"projects/{SLUG}/calls/{name or f'call-{day}-1930-0a1b2c3d'}.md"
+    held = await TutorCallRecord(world.store.evidence_since, world.kernel.write, clock=world.clock).held(
+        USER, SLUG, path, day)
+    about = {TASK_FIELD: CallTask("Toy task", line(world, task)).to_record()} if task else {}
+    about["recorded"] = [piece.to_record() for piece in held]
+    return await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
+        TURN_ID_CONTEXT_KEY: f"call:{path}", RECORD_DAY_KEY: day.isoformat(),
+        RUN_FILE_KEY: RunFile(path, said_, about, day).to_context()})
+
+
+def error(item_id="G29", mistake="XL016", quote="marker number two"):
+    return {"kind": "error", "quote": quote, "fields": {"item": item_id, "mistake": mistake, "skill": "speaking"}}
+
+
+async def result(world, turn, word_id, how):
+    await world.wrote(turn.tool(kind="word", op="update", id=word_id, result=how))
+
+
+async def shown(world):
+    """The section of the learner's next turn, or ""."""
+    return next((block for block in (await world.turn()).note.split("\n") if block.startswith(TITLE)), "")
+
+
+async def lesson(world, **close):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
+    await world.wrote(turn.lesson("close", line_ran="cut_short", **close))
+
+
+async def test_the_mistake_the_phrase_missed_and_the_task_reach_the_turns_before_the_next_lesson(world):
+    """The day's lesson is closed before the call, as on an evening of both."""
+    await lesson(world)
+    run = await review(world)
+    await result(world, run, "W1", "pass")
+    await result(world, run, "W2", "fail")
+    done = await run.lesson("close", line_ran="yes", evidence=[error(), said("G02"), sample()])
+    assert not done.failed
+    world.night(4)
+    expected = (f'{TITLE}, Mon 2027-03-08, not taken up by a lesson yet · its task was held to its end · went wrong → {EVIDENCE}: '
+                'G29 (XL016) "marker number two" · phrases missed that day, in the call or outside it, and not answered since: W2 "Toy phrase two"')
+    first = await world.turn()
+    assert first.note.count(TITLE) == 1 and expected in first.note
+    await world.wrote(first.lesson("open"))                         # the turn that plans the lesson had it
+    assert await shown(world) == ""
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    assert await shown(world) == ""
+
+
+@pytest.mark.parametrize("ran, outcome, says", [
+    ("yes", "done", "its task was held to its end"), ("cut_short", "partly", "its task was broken off")])
+async def test_how_the_task_went_is_kept_whatever_lesson_the_day_had(world, ran, outcome, says):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
+    await world.wrote(turn.lesson("close", line_ran="yes"))
+    before = world.lessons()
+    answer = await (await review(world)).lesson("close", line_ran=ran)
+    assert not answer.failed and texts.NOTHING_TO_ADD + texts.CALL_TASK_KEPT in answer.result_str
+    [task] = world.evidence()[3:]
+    assert (task["evidence_kind"], task["fields"], task["answer_text"]) == (CALL_TASK, {"outcome": outcome}, "Line marker number two")
+    assert world.lessons() == before and says in await shown(world)
+
+
+async def test_a_lesson_open_while_the_call_was_reviewed_has_not_taken_it_up_and_shows_it(world):
+    await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
+    fed = await (await review(world)).lesson("close", line_ran="yes", evidence=[error()])
+    assert texts.call_fed_open("u1:l1") + texts.CALL_TASK_KEPT in fed.result_str
+    assert "THIS SITTING" in (await world.turn()).note and "G29 (XL016)" in await shown(world)
+    await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
+    world.night()
+    assert "held to its end" in await shown(world) and "G29 (XL016)" in await shown(world)
+
+
+async def test_what_is_no_lesson_after_the_call_does_not_take_it_up(world):
+    """The lesson the call leaves itself, one told of later that was held before it, and one code opened for a phrase."""
+    world.night(2)
+    run = await review(world)
+    await world.wrote(run.lesson("close", line_ran="yes", evidence=[error()]))
+    assert world.lessons()[-1]["origin"] == "learning:sent_call"
+    await world.wrote((await world.turn()).lesson("report", day=str(DAY + timedelta(days=1)), line="u1:l1", line_ran="cut_short",
+                                                  evidence=[verdict("G01")]))
+    world.night()
+    await world.wrote(world.phrase(await world.turn(), "Toy phrase four"))
+    assert [(found["performed_on"], found["origin"]) for found in world.lessons()] == [
+        ("2027-03-08", "fallback"), ("2027-03-09", "chat"), ("2027-03-10", "learning:sent_call"), ("2027-03-11", "fallback")]
+    assert "G29 (XL016)" in await shown(world)
+
+
+async def test_the_next_call_takes_the_place_of_the_one_before(world):
+    await world.wrote((await review(world)).lesson("close", line_ran="cut_short", evidence=[error()]))
+    world.night()
+    await world.wrote((await review(world, task=None)).lesson("record", evidence=[error("G30", "XL002"), sample()]))
+    found = await shown(world)
+    assert "Tue 2027-03-09" in found and "G30 (XL002)" in found and "G29" not in found and "task" not in found
+    world.night()
+    await world.wrote((await review(world, task=None)).lesson("record", evidence=[said("G01"), sample()]))
+    assert await shown(world) == ""                                 # it left nothing to take up
+
+
+async def test_a_phrase_answered_since_is_not_missed_any_more(world):
+    run = await review(world)
+    for word_id in ("W1", "W2"):
+        await result(world, run, word_id, "fail")
+    await result(world, run, "W3", "pass")
+    world.clock.now += timedelta(minutes=1)
+    await world.wrote(run.lesson("record", evidence=[sample()]))
+    found = await shown(world)
+    assert "W1 " in found and "W2 " in found and "W3" not in found
+    world.night(2)
+    await result(world, await world.turn(), "W1", "pass")
+    assert re.search(r'since: W2 "Toy phrase two"$', await shown(world))
+
+
+async def test_a_call_past_midnight_brings_its_words_of_the_calendar_day(world):
+    """The course's day is the evening's, the words ledger's the one after midnight, which the file's name holds."""
+    world.clock.now += timedelta(hours=7)
+    after = DAY + timedelta(days=1)
+    path = f"projects/{SLUG}/calls/call-{after}-0030-0a1b2c3d.md"
+    run = await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
+        TURN_ID_CONTEXT_KEY: "call:late", RECORD_DAY_KEY: after.isoformat(),
+        RUN_FILE_KEY: RunFile(path, SAID, {}, DAY).to_context()})
+    await result(world, run, "W1", "fail")
+    await world.wrote(run.lesson("record", evidence=[sample()]))
+    found = await shown(world)
+    assert found.startswith(f"{TITLE}, Mon 2027-03-08") and 'W1 "Toy phrase one"' in found
+
+
+async def test_the_same_call_reviewed_again_says_the_task_once_and_the_first_word_stands(world):
+    await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[sample()]))
+    await world.wrote((await review(world)).lesson("close", line_ran="cut_short", evidence=[said("G01")]))
+    assert [e["fields"] for e in world.evidence() if e["evidence_kind"] == CALL_TASK] == [{"outcome": "done"}]
+    assert [e["evidence_kind"] for e in world.evidence()].count(CALL_RESULT) == 1
+
+
+async def test_a_close_mended_in_the_same_run_leaves_the_later_word(world):
+    run = await review(world)
+    await world.wrote(run.lesson("close", line_ran="cut_short", evidence=[said("G01")]))
+    world.clock.now += timedelta(minutes=1)
+    await world.wrote(run.lesson("close", line_ran="yes"))
+    assert "held to its end" in await shown(world)
+
+
+@pytest.mark.parametrize("given", [{"line": "u1:l2"}, {"day": "2027-03-07"}])
+async def test_a_close_that_is_refused_says_nothing_of_the_task(world, given):
+    refused = await (await review(world)).lesson("close", line_ran="yes", **given)
+    assert refused.failed and world.evidence() == []
+
+
+async def test_it_is_bounded_in_what_it_names_and_in_how_long_it_stands(world):
+    long = "Маркер " * 40
+    words = [f"Toy {long}{n}" for n in range(7)]
+    turn = await world.turn()
+    await world.wrote(turn.tool(kind="block", op="add", topic="Topic one", name="Block two"))
+    for text in words:
+        await world.wrote(turn.tool(kind="word", op="add", word=text, block="B2"))
+    run = await review(world, said_=f"{SAID}\n{long}")
+    for number in range(4, 11):
+        await result(world, run, f"W{number}", "fail")
+    await world.wrote(run.lesson("close", line_ran="yes", evidence=[
+        *(error(f"G{n}", "XL016", long.strip()) for n in range(20, 26)), said("G26", "wrong", long.strip())]))
+    found = await shown(world)
+    assert found.count("(XL016)") == 4 and "3 more" in found and found.count('"Toy Маркер') == 4
+    assert found.endswith("3 more") and len(found.encode()) <= CALL_FOUND.budget
+    world.night(14)
+    assert TITLE in (await world.turn()).note
+    world.night(1)
+    assert await shown(world) == ""
+
+
+@pytest.mark.parametrize("failing, says", [("ledger", "phrases missed: not computed"), ("evidence", "what went wrong: not computed")])
+async def test_what_was_not_read_is_said_and_the_rest_stands(world, monkeypatch, failing, says):
+    run = await review(world)
+    await result(world, run, "W1", "fail")
+    await world.wrote(run.lesson("close", line_ran="yes", evidence=[error()]))
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("toy store down")
+
+    monkeypatch.setattr(*((world.store, "evidence_since") if failing == "evidence" else (world.host.store, "read")), down)
+    found = await shown(world)
+    assert says in found and "held to its end" in found and ("G29" in found, "W1" in found) == (
+        failing == "ledger", failing == "evidence")
+
+
+async def test_a_mistake_of_no_item_goes_by_its_own_id_and_the_kinds_of_work_know_the_call(world):
+    """A sound belongs to no item, and a call may leave no sample of speech."""
+    await lesson(world)
+    await world.wrote((await review(world, task=None)).lesson("record", evidence=[
+        {"kind": "error", "quote": "marker number two", "fields": {"mistake": "XL048", "skill": "speaking"}}]))
+    assert (await shown(world)).endswith(f'went wrong → {EVIDENCE}: XL048 "marker number two"')
+    note = (await world.turn()).note
+    assert "last call reviewed Mon 2027-03-08" in note and "no call reviewed yet" not in note
+
+
+async def test_it_stands_in_a_pause_and_after_it(world):
+    await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[error()]))
+    await world.wrote((await world.turn()).coaching("pause", item("add", attribute="pauses", fields=PAUSE)))
+    world.night()
+    assert "G29 (XL016)" in await shown(world)
+
+
+async def test_only_the_chat_shows_it(world):
+    await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[error()]))
+    assert TITLE not in (await review(world)).note and TITLE in (await world.turn()).note
+    assert date.fromisoformat(world.evidence()[0]["on"]) == DAY

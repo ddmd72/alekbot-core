@@ -26,8 +26,8 @@ from typing import Final, Tuple
 from ...coaching.api import Box, FieldKind, FieldSpec, Planned, with_line_rule
 from .lesson_rule import LESSON_RULE, LESSON_THINGS, SHEET, TUTOR
 from .practice import LESSON, compose
-from .vocabulary import (CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE, SENT_CALL_ORIGIN,
-                         TASK_STEP, VERDICT)
+from .vocabulary import (CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE,
+                         SENT_CALL_ORIGIN, TASK_STEP, VERDICT)
 
 __all__ = ["LESSON", "SENT_CALL", "PRACTICE", "LESSON_BOX", "LESSON_WORD", "BOXES"]
 
@@ -45,6 +45,6 @@ LESSON_BOX: Final[Box] = with_line_rule(Box(
 
 BOXES: Tuple[Box, ...] = (
     LESSON_BOX,
-    Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT,)),
+    Box(SENT_CALL, texts=("lang-call-review",), activity=True, presence=False, evidence_kinds=_LEARNT + (CALL_RESULT, CALL_TASK)),
     Box(PRACTICE, texts=("lang-word-review",), activity=True, presence=False, compose=compose),
 )

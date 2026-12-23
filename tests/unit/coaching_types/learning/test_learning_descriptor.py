@@ -118,7 +118,7 @@ EVIDENCE_SOURCES = {
     "learning:can_do_attempt": ("turn", "file_quote"), "learning:task_step": ("turn", "file_quote"),
     "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
     "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
-    "learning:call_unread": ("file_quote",),
+    "learning:call_task": ("file_quote",), "learning:call_unread": ("file_quote",),
 }
 
 
@@ -129,7 +129,7 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
 
 
 BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result",
-                                                                 "learning:call_unread"))
+                                                                 "learning:call_task", "learning:call_unread"))
 
 
 @pytest.mark.parametrize("kind_id", BY_SKILL)
@@ -282,7 +282,7 @@ def test_what_each_box_may_record():
     learnt = {"learning:sample", "learning:verdict", "learning:can_do_attempt", "learning:task_step",
               "learning:check_task", "learning:error"}
     assert {b.id: set(b.evidence_kinds) for b in LEARNING.boxes} == {
-        "learning:lesson": learnt | {"learning:homework_done"}, "learning:sent_call": learnt | {"learning:call_result"},
+        "learning:lesson": learnt | {"learning:homework_done"}, "learning:sent_call": learnt | {"learning:call_result", "learning:call_task"},
         "learning:practice": set()}
 
 

@@ -9,8 +9,8 @@ refuses a difference, and startup with it.
 Public interface:
     PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH,
     RETURN_PACE
-    SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, HOMEWORK_DONE, CALL_RESULT, CALL_UNREAD,
-    SENT_CALL_ORIGIN
+    SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, HOMEWORK_DONE, CALL_RESULT, CALL_TASK (TASK_DONE,
+    TASK_PARTLY), CALL_UNREAD, SENT_CALL_ORIGIN
     SKILLS                                       the four skills, the parts of `learning:level`
     LATER_SKILLS, ASKED_SKILLS                   those the course leaves for later, and those it asks for
     learning_vocabulary(data) -> Vocabulary      ValueError naming what does not fit
@@ -43,6 +43,8 @@ CHECK_TASK: Final[str] = "learning:check_task"
 ERROR: Final[str] = "learning:error"
 HOMEWORK_DONE: Final[str] = "learning:homework_done"
 CALL_RESULT: Final[str] = "learning:call_result"
+CALL_TASK: Final[str] = "learning:call_task"
+TASK_DONE, TASK_PARTLY = "done", "partly"                # its `outcome`: held to its end, or broken off
 CALL_UNREAD: Final[str] = "learning:call_unread"
 
 SENT_CALL_ORIGIN: Final[str] = "learning:sent_call"     # the sent-call box's id too: one meaning, a call sent here

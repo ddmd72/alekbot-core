@@ -251,7 +251,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    background turn, and `holds` re-checks the channel just before the post (moved: the post goes to the primary, the
    turn stays in the project session). No workroom: the main channel, with a line in the alert saying why. A failed
    read runs nothing and retries. A post in the workroom opens with the owner's Slack mention (their `slack` platform
-   identity); the primary fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
+   identity), once also when the model wrote it itself at the head of the text, as it does after seeing its earlier posts open so (a mention of anybody else, or one further on, stays); the primary
+   fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
    a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
    Before its run, a project's reminder passes the reminders gate (`ExecuteReminderTask(reminder_fire=)`, hook 4 of
    § 17): a held fire is stamped as delivered and ends silent (a one-time note removed, nothing run or posted, status
