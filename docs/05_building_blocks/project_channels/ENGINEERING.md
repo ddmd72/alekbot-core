@@ -92,6 +92,7 @@ covers:
   src/domain/run_inputs.py
   src/domain/code_signal.py
   src/domain/voice_binding.py
+  src/domain/answer_field.py
   src/domain/coaching_hooks.py
   src/domain/call_opening.py
   src/domain/call_file_source.py
@@ -134,7 +135,9 @@ widened to every project). The latest note on the bot's own reply
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
 reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
 an unanswered owner turn stored no reply and leaves the note as it is. The note never fails a turn and
-never enters the stored history; it names no turn, so which turns a fold keeps stays the fold model's choice.
+never enters the turn's plain-text history (own words, `answer`); the native items of a turn (§ 2) hold the model's
+answer as sent, the note in it, and so does the tool activity of a reply held back for a refused record. It names no
+turn, so which turns a fold keeps stays the fold model's choice.
 Every Smart project run asks for the three keys (`_PROJECT_RESPONSE_SCHEMA`; Claude gets them only from the token
 `OUTPUT_FORMAT_JSON_PROJECT`, which both project profiles list in place of `OUTPUT_FORMAT_JSON`) and reads them out of
 the one parsed answer object (`extract_note`). Smart scrubs each part with the turn's key and returns the `ReplyNote`
@@ -147,7 +150,8 @@ turn-local hint part after the turn note
 `NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. Only the owner's `$new` command
 clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_project_fold` before the fold is queued;
 it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
-a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`.
+a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`. A project type may add required keys
+of its own beside the three (§ 17, the answer keys of a type).
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
 or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
@@ -306,7 +310,8 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
   (`_EffectiveExecution.rotated`) or a fallback answered a call (`served_by_fallback`); the OpenAI adapter returns the
   run's output items as the SDK sent them (`model_dump(mode="json", exclude_unset=True)`) and the outputs as converted,
   or None (another provider's message in the run, a tool result with a file, a call without its output, a model without
-  the channel). The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
+  the channel). The answer is stored as sent, the turn note and a type's answer keys (§ 17) in it.
+  The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
   turn's content document; a turn over `MAX_CONTENT_BYTES` with them is stored as text alone (logged), never refused.
 - *Replay.* `turns_to_history` puts a turn's `native` on its model message (`Message.native`, never dumped). The OpenAI
   adapter sends the items in place of the text when `native.model` is the request's model and the model has the
@@ -1786,7 +1791,27 @@ host call site (the first six since P8):
   stored or cached.
   `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
-  showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised); a failure there is logged.
+  showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
+  failure there is logged.
+- **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; no type
+  declares one yet). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
+  kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
+  object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
+  required and never empty, in the response schema after the note's keys, and in a system-prompt block after the
+  project block (`render_answer_fields`; Claude's only carrier); both are in the prefix, so a new or reworded key
+  rebuilds a running generation's prefix once, through the schema's digest, while a change of the block's own wording
+  needs a raise of `PREFIX_VERSION`. With no keys the schema, the prompt and `prefix_key` are what they are without the
+  seam. `RunEnd.answer(name)` says what came of a key: `GIVEN` with the value (scrubbed with the turn's key), `MISSING`
+  (a reply without it), `NO_REPLY` (silent, failed, only work dispatched, or an attempt another provider took over), or
+  `NOT_ASKED` when the schema the run sent does not require it (a stored prefix from before the key, sent when the
+  account reads failed). A missing or wrong-typed key costs neither the reply nor the turn note; a value that breaks
+  the answer's JSON (an unescaped quote, a cut) costs all three: the raw text goes out, as for any answer that cannot
+  be read. In every project run an answer that is one object of the note's and the type's keys alone is an empty reply
+  (`extract_note(silent_keys=)`, logged `outcome=keys_only`): silence where it is allowed, the empty-answer failure
+  elsewhere. The value is the model's text of any length; the hook cuts and checks it. The core stores the value
+  nowhere of its own, and the stored `answer` is the reply alone; the native items, and a held reply's call in the tool
+  activity, keep the model's answer as sent, key included, as they do for the turn note. The fold and the keep-alive
+  resend the frame, key included, and read nothing of it.
 - **A type's own record tools are data.** A type's `template.yaml` names its tools and the registry roles each writes
   (`tools:`); the loader carries it as `TypePackage.tool_roles`, `ProjectPackages.type_tool_roles` merges the loaded
   types' and refuses at startup a tool that takes a general tool's name or role, or a role two tools claim, and `compose`

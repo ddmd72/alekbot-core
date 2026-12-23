@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 import pytest
 
 from src.domain.agent_note import AgentNote
-from src.domain.coaching_hooks import GateAnswer, ReadRoot, no_read_roots, run_every_reminder, with_read_root
+from src.domain.answer_field import AnswerField, AnswerOutcome, FieldAnswer
+from src.domain.coaching_hooks import (
+    GateAnswer, ProjectRunHooks, ReadRoot, RunEnd, joined_run_hooks, no_read_roots, run_every_reminder, with_read_root,
+)
 from src.domain.playbook import Playbook, PlaybookFile
 from src.domain.skill import sha256_text
 
@@ -79,3 +82,28 @@ async def test_a_raising_first_finish_does_not_skip_the_second_and_its_error_rea
     with pytest.raises(RuntimeError, match="kernel finish failed"):
         await start.finish(RunEnd())
     assert ended == ["kernel", "type"]
+
+
+SHED, TOOLS = AnswerField("shed_state", "Where the shed work stands."), AnswerField("tool_list", "What to buy.")
+
+
+def test_a_pair_declares_no_answer_key_by_default_and_refuses_one_declared_twice_for_a_type():
+    assert ProjectRunHooks().answer_fields == {}
+    ProjectRunHooks(answer_fields={"garden": (SHED,), "kitchen": (SHED, TOOLS)})      # one name, two types
+    with pytest.raises(ValueError, match="declared twice"):
+        ProjectRunHooks(answer_fields={"garden": (SHED, TOOLS, SHED)})
+
+
+def test_joined_pairs_join_each_types_answer_keys_and_refuse_a_name_both_declare():
+    first = ProjectRunHooks(answer_fields={"garden": (SHED,)})
+    joined = joined_run_hooks(first, ProjectRunHooks(answer_fields={"garden": (TOOLS,), "kitchen": (SHED,)}))
+    assert joined.answer_fields == {"garden": (SHED, TOOLS), "kitchen": (SHED,)}
+    with pytest.raises(ValueError, match="declared twice"):
+        joined_run_hooks(first, first)
+
+
+def test_a_runs_end_answers_for_a_key_it_does_not_hold_that_it_was_not_asked():
+    given = FieldAnswer(AnswerOutcome.GIVEN, "roof")
+    end = RunEnd(answers={"shed_state": given})
+    assert end.answer("shed_state") is given
+    assert end.answer("tool_list") == RunEnd().answer("shed_state") == FieldAnswer(AnswerOutcome.NOT_ASKED)

@@ -8,7 +8,7 @@ import logging
 import pytest
 
 from src.domain.messaging import RichContent
-from src.utils.llm_response_parser import extract_structured_response, parse_llm_response
+from src.utils.llm_response_parser import extract_note, extract_structured_response, parse_llm_response
 
 OBJ = '{"full_response": "Hello", "response_summary": "Sum"}'
 
@@ -347,3 +347,49 @@ def test_prose_beside_the_call_supplies_the_reply_and_no_note_though_the_termina
     args = {"response": json.dumps(_envelope(full_response=""))}
     (reply, summary, _r, _l), note = extract_note(args, "Options compared, go ahead?")
     assert reply == "Options compared, go ahead?" and summary == "Compared 📋" and note is None
+
+
+class TestAnswerOut:
+    """`extract_note`'s `answer_out`: the one envelope object the reply and the note were read from."""
+
+    FULL = {"full_response": "Hello", "response_summary": "Sum", "shed_state": "roof"}
+
+    @pytest.mark.parametrize("args, text", [
+        ({"response": json.dumps(FULL)}, ""), ({"response": FULL}, ""), (FULL, ""), (None, json.dumps(FULL))])
+    def test_it_receives_every_key_of_the_envelope_whatever_the_providers_shape(self, args, text):
+        out = {}
+        parsed, _ = extract_note(args, text, answer_out=out)
+        assert out == self.FULL and parsed == extract_note(args, text)[0]
+
+    @pytest.mark.parametrize("args, text", [({"response": "Just words"}, ""), (None, "Just words"), (None, "")])
+    def test_a_reply_without_an_envelope_leaves_it_empty(self, args, text):
+        out = {}
+        extract_note(args, text, silence_allowed=True, answer_out=out)
+        assert out == {}
+
+
+class TestSilentKeys:
+    """`extract_note`'s `silent_keys`: an answer that is one object of those keys alone is an empty reply."""
+
+    KEYS = frozenset({"next_step", "shed_state"})
+    ALONE = '{"shed_state": "none", "next_step": "felt"}'
+
+    @pytest.mark.parametrize("args, text", [
+        ({"response": ALONE}, ""), ({"response": json.loads(ALONE)}, ""), (None, ALONE),
+        (None, f"```json\n{ALONE}\n```")])
+    def test_the_keys_alone_are_an_empty_reply_and_are_handed_out(self, args, text, caplog):
+        out = {}
+        parsed, _ = extract_note(args, text, answer_out=out, silent_keys=self.KEYS)
+        assert not parsed[0] and out == json.loads(self.ALONE)
+        assert _one(caplog).outcome == "keys_only"
+
+    @pytest.mark.parametrize("text", [
+        "Roof first.\n" + ALONE, "Roof first.\n```json\n" + ALONE + "\n```", ALONE + "\nRoof first.",
+        "```json\n" + ALONE + "\n```\nRoof first.\n```\nfelt, nails\n```",
+        '{"shed_state": "none", "other": 1}', "{}"])
+    def test_prose_around_them_or_another_key_is_read_as_before(self, text):
+        assert extract_note(None, text, silent_keys=self.KEYS) == extract_note(None, text)
+        assert extract_note(None, text)[0][0] == text
+
+    def test_a_chat_that_names_no_keys_reads_them_as_text(self):
+        assert extract_structured_response({"response": self.ALONE}, "")[0] == self.ALONE
