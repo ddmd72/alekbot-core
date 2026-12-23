@@ -231,10 +231,9 @@ toy type in `tests/unit/agents/core/test_smart_project_run_hooks.py`. The ledger
 a missing step text refuses the start), `test_learning_steps.py` (the milestones, the exit writes and the checker's
 input over records), `test_learning_records.py` (a course's first records through the write service and the store) and
 `test_learning_step_texts.py` (the step texts and the lesson's: scope, size, names, and the numbers that also stand in
-code). The kernel's common text is held by
-`tests/unit/coaching/test_coaching_common_text.py`. The pages
-are opened through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the store, in
-`test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
+code). The kernel's common text is held by `tests/unit/coaching/test_coaching_common_text.py`. The pages are opened
+through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the
+store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 
 ## Invariants and traps
 
