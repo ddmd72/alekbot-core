@@ -13,15 +13,16 @@ stands, on every reply. Code keeps it on the sitting's record and shows it under
 |---|---|---|
 | a message of the client's; a sitting with a plan is open as it comes, or this reply opens or closes it | its parts, as the plan stands after the reply's tools | a miss |
 | a message of the client's, no such sitting | none | nothing |
-| the review of a call; a sitting of the call's day has a plan | its parts | a miss |
+| the review of a call; a sitting of the call's day is open with its plan | its parts | a miss |
 | the review of a call, else | none | nothing |
 | the day's message, a reminder, any other run code starts; the fold; the keep-alive | none: never read | nothing |
 
 **Which sitting** (`stated_sitting`): the open one, else the day's last. After the client's own message a state is due only
 from one that the run met open with its plan, or gave its plan, or closed: a run that began before the plan was there was
 never shown it. A whole state said when none is due goes to the day's last all the same.
-A closed sitting takes the state too, and its close is not judged again: the state is what the coach says of its plan,
-and no rule of a close reads it.
+A sitting closed by the reply, or before it, takes the state of an answer to the client too, and its close is not judged
+again: the state is what the coach says of its plan, and no rule of a close reads it. The review of a call says nothing of
+a sitting that another run closed: its marks tell what came of the parts there, and the call was no part of it.
 
 **A miss** is a reply with no key, one that says `none`, and one of which nothing reads. The state kept before it stays,
 the time of the miss beside it (`missed`), and the next message says so. So nothing erases a state: a run that says
@@ -30,8 +31,9 @@ nothing leaves it as it was, and the next reply that says it puts it right.
 **A value that reads in part keeps what reads.** Each part stands by itself, so a part that was read is as good as in a
 whole value, and one that was not keeps what was said of it before; the next message names those (`unread`). What reads
 is only the words above, in their order, after the part's number and, if it is said, its name; `alone` and `with_help`
-read without `finished` too, since only a finished part takes them. Other words, a `finished` with no mark, a bare
-`not_done` (it may say that the part is still to do) and two answers for one part are no answer, never a guess.
+read without `finished` too, since only a finished part takes them. A bare `not_done` reads so for a part that stood in
+work or finished before: it was tried. Of any other part it may say that it is still to do, and is no answer, as other
+words, a `finished` with no mark and two answers for one part are none: never a guess.
 Numbers share the words after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is all from the one to the other; any other sign
 there leaves those before it unread, and so do words that end in a colon, which head what comes next. A semicolon or a
 new line starts afresh, and what follows words that do not read before the next one is unread too, so that no part takes
@@ -83,6 +85,7 @@ _SAID: Final[Mapping[Tuple[str, ...], Tuple[PartStands, Optional[PartMark]]]] = 
     **{("finished", *mark.value.split("_")): (PartStands.FINISHED, mark) for mark in PartMark},
     **{tuple(mark.value.split("_")): (PartStands.FINISHED, mark) for mark in (PartMark.ALONE, PartMark.WITH_HELP)},
 }
+_NOT_DONE: Final[Tuple[str, ...]] = tuple(PartMark.NOT_DONE.value.split("_"))      # said bare: of a part tried before
 _MARKED: Final[Mapping[Optional[PartMark], str]] = {PartMark.ALONE: ", alone", PartMark.WITH_HELP: ", with help"}
 _NUMBER = re.compile(r"\b(p\d{1,4})\b")
 _TOGETHER = re.compile(r"[\s,/]*(?:\band\b[\s,/]*)?")    # between two numbers that share the words after them
@@ -148,7 +151,7 @@ def state_field(words: Iterable[str]) -> AnswerField:
         "shows it to you under the next message: by it a later reply knows what was gone through, how it went and what was "
         "not reached. Nothing else tells it, and the next reply puts a wrong one right. "
         f"It is due in an answer to the client while a {word} with a plan is open, the reply that opens or closes it "
-        f"included, and in the review of a call when the {word} of that day has a plan: every part that stands, one this "
+        f"included, and in the review of a call while the {word} of that day is open with its plan: every part that stands, one this "
         "reply adds too, by its number (they follow the order you send the parts in) and how it stands: not reached; in "
         "work; or finished with one mark, alone (without your help), with_help, or not_done (tried, and it did not come "
         "right). A semicolon goes between two parts. It asks for nothing: the order stays free, and a part may well stay "
@@ -199,8 +202,9 @@ def _unnamed(text: str, part: PlanPart) -> str:
     return re.sub(rf"\b{part.id}\b[\s\W]*{re.escape(name)}(?!\w)", bare, text)
 
 
-def _read(value: str, parts: Sequence[PlanPart]) -> Dict[str, PartState]:
-    """The parts a value says, by their numbers; none of one too long to be a state."""
+def _read(value: str, parts: Sequence[PlanPart], tried: Set[str]) -> Dict[str, PartState]:
+    """The parts a value says, by their numbers; none of one too long to be a state. `tried`: those that stood in work or
+    finished before it, of which a bare `not_done` reads."""
     if len(value) > _READ:
         return {}
     text = " ".join(value.casefold().replace("\n", ";").split())
@@ -218,13 +222,15 @@ def _read(value: str, parts: Sequence[PlanPart]) -> Dict[str, PartState]:
             if through or _TOGETHER.fullmatch(after):
                 continue
             words = _words(after)
-            said = _SAID.get(words) if reads and not _HEADS.search(after) else None
-            reads = reads and (said is not None or not words)
+            bare = words == _NOT_DONE
+            said = _SAID.get(("finished", *words) if bare else words) if reads and not _HEADS.search(after) else None
             for one in ahead:
-                found.setdefault(one, set()).add(PartState(one, *said) if said is not None else None)
+                known = said is not None and (not bare or one in tried)
+                found.setdefault(one, set()).add(PartState(one, *said) if said is not None and known else None)
+                reads = reads and (known or not words)
             ahead = []
-    known = {p.id for p in parts}
-    return {number: one for number, said_of in found.items() if number in known and len(said_of) == 1
+    held = {p.id for p in parts}
+    return {number: one for number, said_of in found.items() if number in held and len(said_of) == 1
             for one in said_of if one is not None}
 
 
@@ -234,7 +240,8 @@ def next_state(plan: SittingPlan, state: Optional[SittingState], value: Optional
     due = tuple(p.id for p in plan.parts_now)
     if state is not None and state.started is not None and started <= state.started:
         return StateStep(StateOutcome.OVERTAKEN, state, due)
-    said = _read(value, plan.parts_now) if value is not None else {}
+    tried = {p.id for p in (state.parts if state is not None else ()) if p.stands is not PartStands.NOT_REACHED}
+    said = _read(value, plan.parts_now, tried) if value is not None else {}
     if not said:
         outcome = (StateOutcome.MISSING if value is None or not value.strip() else
                    StateOutcome.NONE if _words(value) == (NOTHING_DUE,) else StateOutcome.UNREADABLE)

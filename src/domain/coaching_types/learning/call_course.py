@@ -8,8 +8,15 @@ given the part a voice partner can use. Drawn once, when the call begins:
 | `language`, `first_language` | the languages the course records, by their English name; the name given for one no pack covers | none is recorded |
 | `how_to_talk` | the learner's open wishes about how they are taught, the newest first, whole ones as far as `COURSE_WISHES_MAX` allows | they have none |
 | `task` | the table below | the course is paused or stopped: a call in a pause is practice |
-| `next_up` | the phrases the coming line names, else what it is about (`word_lists.next_up`) | no line is left |
+| `next_up` | the phrases the coming line brings, else what it is about (`word_lists.next_up`) | no line is left |
+| `stage` | how far the learner is, as the course records it (`learning:stage`); `mode` gives the block's word for it | none is recorded |
 | `read` | False when the course could not be read: the call then runs without the rest | |
+
+**Which stage a call is told** (`CallCourse.mode`). The project's own mode mirrors the course's stage from the first unit on:
+a stage takes effect with a unit, never inside one (`ModeMirror`). So with a unit running the call has the project's mode, as
+the lessons' cards have. With none running, in the intake first of all, the project has no mode yet or an old one, and the
+call has the stage as soon as it is recorded; so it does when the project has no mode at all. A later intake breaks into a
+unit that has no result: what it finds holds at once, and still holds on the way from it to the next unit.
 
 Which task a call gets, the first row that holds. A voice partner with no task makes one up, so each stretch of a course
 in which a call can say something of the learner gives it one:
@@ -26,29 +33,31 @@ A task that is no line's names no line, so a call of it is on record as evidence
 Public interface:
     CourseLine = (SittingLine, its fields)
     SpentUnit = (what the map says of the unit, the lines of its plan)
-    CallCourse(language, first_language, how_to_talk, task, next_up, read)
+    CallCourse(language, first_language, how_to_talk, task, next_up, read, stage, in_unit)
+        .mode(mirrored) -> the learner's stage for the call; `mirrored`: the project's mode
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
-    call_course(facts, active, today, coming, had_today, phrase_records, spent) -> CallCourse
+    call_course(facts, active, today, coming, had_today, phrase_records, spent, running) -> CallCourse
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Tuple
 
+from ...code_signal import cut_at_word
 from ...coaching.api import EntryStatus, Facts, SittingLine, ValueRecord
 from ...voice_language_pair import LANGUAGE_NAMES
 from .call_measure import Measure
 from .kept_call import TASK_MAX, CallTask
 from .tutor_call_block import COURSE_WISHES_MAX
-from .vocabulary import FIRST_LANGUAGE, LANGUAGE, OTHER
+from .vocabulary import FIRST_LANGUAGE, LANGUAGE, OTHER, STAGE
 from .word_lists import NextUp, next_up
 
 CourseLine = Tuple[SittingLine, Mapping[str, Any]]
 SpentUnit = Tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]]
 _WISHES: Final[str] = "how_coached"
 _BOUND_FOR, _SITUATIONS, _INTAKE = "bound_for", "situations", "intake"
-CALL_ATTRIBUTES: Final[Tuple[str, ...]] = (LANGUAGE, FIRST_LANGUAGE, _WISHES, _BOUND_FOR, _SITUATIONS)
+CALL_ATTRIBUTES: Final[Tuple[str, ...]] = (LANGUAGE, FIRST_LANGUAGE, _WISHES, _BOUND_FOR, _SITUATIONS, STAGE)
 PHRASES_PART: Final[str] = "phrases"
 INTAKE_TASK: Final[str] = (
     "a first sample, before the course is planned. A personal exchange, a role play of a situation of theirs, then a minute "
@@ -66,6 +75,12 @@ class CallCourse:
     task: Optional[CallTask] = None
     next_up: NextUp = NextUp()
     read: bool = True
+    stage: str = ""
+    in_unit: bool = False
+
+    def mode(self, mirrored: str) -> str:
+        """The learner's stage for this call (module docstring); `mirrored`: the project's mode."""
+        return mirrored if self.in_unit and mirrored else self.stage or mirrored
 
 
 def _language(facts: Facts, attribute: str) -> str:
@@ -94,12 +109,12 @@ def _wishes(facts: Facts) -> str:
         if len(longer) <= COURSE_WISHES_MAX:
             out = longer
         elif not out:
-            out = said[:COURSE_WISHES_MAX + 1].rsplit(" ", 1)[0][:COURSE_WISHES_MAX]
+            out = cut_at_word(said, COURSE_WISHES_MAX)
     return out
 
 
 def _cut(text: str) -> str:
-    return text[:TASK_MAX].rstrip()
+    return cut_at_word(text, TASK_MAX)
 
 
 def _line_task(line: Optional[CourseLine]) -> Optional[CallTask]:
@@ -126,10 +141,14 @@ def _unit_task(spent: SpentUnit) -> Optional[CallTask]:
     return CallTask(_cut(text), None, Measure.UNIT) if text else None
 
 
+def _in_intake(facts: Facts) -> bool:
+    bound = facts.value(_BOUND_FOR)
+    return bound is not None and bound.fields.get("value") == _INTAKE
+
+
 def _task(facts: Facts, today: Optional[CourseLine], coming: Optional[CourseLine], had_today: bool,
           spent: Optional[SpentUnit]) -> Optional[CallTask]:
-    bound = facts.value(_BOUND_FOR)
-    if bound is not None and bound.fields.get("value") == _INTAKE:
+    if _in_intake(facts):
         return _intake_task(facts)
     of_line = _line_task(today if had_today else coming)
     return _unit_task(spent) if of_line is None and spent is not None else of_line
@@ -137,13 +156,18 @@ def _task(facts: Facts, today: Optional[CourseLine], coming: Optional[CourseLine
 
 def call_course(facts: Facts, active: bool, today: Optional[CourseLine], coming: Optional[CourseLine],
                 had_today: bool, phrase_records: Iterable[Mapping[str, Any]] = (),
-                spent: Optional[SpentUnit] = None) -> CallCourse:
+                spent: Optional[SpentUnit] = None, running: bool = False) -> CallCourse:
     """The course as a call takes it. `today`: the line of today's lesson (None for one that runs no plan's
     line, `had_today` then says that there was a lesson); `coming`: the line that comes next; `phrase_records`: the
-    phrases of the course's own copy of its pack; `spent`: the unit in progress when none of its lines is left."""
+    phrases of the course's own copy of its pack; `spent`: the unit in progress when none of its lines is left;
+    `running`: whether a unit is in progress."""
+    stage = facts.value(STAGE)
+    of_intake = _in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
     fields = coming[1] if coming is not None else {}
     return CallCourse(
         language=_language(facts, LANGUAGE), first_language=_language(facts, FIRST_LANGUAGE),
         how_to_talk=_wishes(facts),
         task=_task(facts, today, coming, had_today, spent) if active else None,
-        next_up=next_up(tuple(fields.get("items") or ()), str(fields.get("what") or ""), phrase_records))
+        next_up=next_up(tuple(fields.get("items") or ()), str(fields.get("what") or ""), phrase_records),
+        stage=str(stage.fields.get("value") or "") if stage is not None else "",
+        in_unit=running and not of_intake)

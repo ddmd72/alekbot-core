@@ -118,7 +118,7 @@ EVIDENCE_SOURCES = {
     "learning:can_do_attempt": ("turn", "file_quote"), "learning:task_step": ("turn", "file_quote"),
     "learning:check_task": ("turn", "file_quote"), "learning:error": ("turn_quote", "file_quote"),
     "learning:homework_done": ("turn",), "learning:call_result": ("file_quote",),
-    "learning:call_unread": ("file_quote",),
+    "learning:call_task": ("file_quote",), "learning:call_unread": ("file_quote",),
 }
 
 
@@ -129,7 +129,7 @@ def test_the_evidence_kinds_and_where_each_may_come_from():
 
 
 BY_SKILL = tuple(k for k in EVIDENCE_SOURCES if k not in ("learning:homework_done", "learning:call_result",
-                                                                 "learning:call_unread"))
+                                                                 "learning:call_task", "learning:call_unread"))
 
 
 @pytest.mark.parametrize("kind_id", BY_SKILL)
@@ -256,8 +256,10 @@ def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_each
         ("attribute", "rhythm", None), ("attribute", "availability", "sittings"), ("attribute", "availability", "window"),
         ("attribute", "learning:lesson_length", None), ("attribute", "learning:language", None)]
     skills = ("listening", "reading", "speaking", "writing")
-    assert _checklist("intake") == [("attribute", "learning:level", s) for s in skills] + [
-        ("attribute", "learning:first_language", None)] + [("evidence", "learning:sample", s) for s in skills]
+    assert _checklist("intake") == [("entries", "learning:item_label", None)] + [
+        ("attribute", "learning:level", s) for s in skills] + [
+        ("attribute", "learning:first_language", None)] + [
+        ("evidence", "learning:sample", s) for s in skills if s != "listening"]                  # left for later (§5.6.1)
     assert {use.step for use in LEARNING.steps.uses if use.checklist} == {"start", "intake"}
 
 
@@ -281,7 +283,7 @@ def test_what_each_box_may_record():
     learnt = {"learning:sample", "learning:verdict", "learning:can_do_attempt", "learning:task_step",
               "learning:check_task", "learning:error"}
     assert {b.id: set(b.evidence_kinds) for b in LEARNING.boxes} == {
-        "learning:lesson": learnt | {"learning:homework_done"}, "learning:sent_call": learnt | {"learning:call_result"},
+        "learning:lesson": learnt | {"learning:homework_done"}, "learning:sent_call": learnt | {"learning:call_result", "learning:call_task"},
         "learning:practice": set()}
 
 

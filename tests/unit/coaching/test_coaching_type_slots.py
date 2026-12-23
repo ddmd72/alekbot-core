@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from src.domain.coaching.api import Facts, FieldKind, FieldSpec, PackSpec, parse_vocabulary
+from src.domain.coaching.api import Facts, FieldKind, FieldSpec, PackSpec, PlanCount, parse_vocabulary
 from src.domain.coaching.extension.vocabulary import field_problems
 from src.domain.coaching.validation import TypeAssets, descriptor_problems, services_problems
 from tests.fixtures.coaching_types import toy
@@ -41,6 +41,15 @@ def test_the_toys_closer_and_pack_part_are_declared_and_clean():
 ])
 def test_a_bad_closer_or_part_is_the_one_problem_named(descriptor, problem):
     assert descriptor_problems(descriptor, ASSETS) == (problem,)
+
+
+def test_a_count_of_a_plan_reads_whole_only_attributes_with_a_key_for_each_entry():
+    def counting(*values):
+        return _pack(plan_count=PlanCount(say=lambda frame, facts, parts, outline: "", values=values))
+
+    assert descriptor_problems(counting("toy:skill_label"), ASSETS) == ()
+    assert descriptor_problems(counting("toy:mood", "toy:skill_label"), ASSETS) == (
+        "pack: plan_count reads 'toy:mood', no attribute with a key for each entry",)
 
 
 def test_a_pack_that_is_copied_and_names_its_parts_is_clean():

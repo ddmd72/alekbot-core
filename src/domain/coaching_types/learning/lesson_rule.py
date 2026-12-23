@@ -33,7 +33,7 @@ Public interface:
     YES, CUT_SHORT                   what the tutor says of the line at a close, the kernel's words
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
-                                     the typical mistakes
+                                     the typical mistakes, `.mistaken_items`, the item each belongs to
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
     counts(view, written) -> bool    whether any of it is work on the lesson's line
 """
@@ -74,11 +74,20 @@ class CourseThings:
     packs: Tuple[Pack, ...]
 
     def __call__(self, facts: Facts) -> Mapping[str, Tuple[str, ...]]:
+        found: Dict[str, Tuple[str, ...]] = {
+            can_do.id: can_do.uses for pack in self._taught(facts) for can_do in pack.can_dos if can_do.uses}
+        return found
+
+    def _taught(self, facts: Facts) -> Tuple[Pack, ...]:
+        """The packs of the course's language."""
         value = facts.value(LANGUAGE)
         code = str(value.fields.get("value") or "") if value is not None else ""
-        found: Dict[str, Tuple[str, ...]] = {
-            can_do.id: can_do.uses for pack in self.packs if pack.code == code for can_do in pack.can_dos if can_do.uses}
-        return found
+        return tuple(pack for pack in self.packs if pack.code == code)
+
+    def tasks(self, facts: Facts) -> Mapping[str, str]:
+        """What each can-do and check task of the course's language asks for, in the pack's words."""
+        taught = self._taught(facts)
+        return {**{c.id: c.text for pack in taught for c in pack.can_dos}, **{c.id: c.text for pack in taught for c in pack.checks}}
 
     @property
     def ids(self) -> Tuple[str, ...]:
@@ -92,12 +101,17 @@ class CourseThings:
         """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
         return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
 
+    @property
+    def mistaken_items(self) -> Mapping[str, str]:
+        """The course item each typical mistake belongs to, of those that belong to one."""
+        return {e.id: e.item for pack in self.packs for e in pack.errors if e.item}
+
 
 LESSON_THINGS: Final[NamedThings] = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
     answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),
              Answer(TASK_STEP, "help", _MANAGED), Answer(CHECK_TASK), Answer(ERROR, right=())),
-    pages=(ITEMS_FOLDER, CAN_DOS_PAGE), own_ledger=is_word,
+    pages=(ITEMS_FOLDER, CAN_DOS_PAGE), own_ledger=is_word, other_names=("mistake",),
     open_points=OpenPoints(checks=ITEM_LABEL, check_keys=item_labels))
 
 

@@ -15,6 +15,7 @@ Callers:
   - AgentWorkerHandler (async document delivery via notify_document_link / notify_file_bytes)
 """
 import asyncio
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, TYPE_CHECKING
@@ -93,6 +94,17 @@ _SLACK = "slack"
 # Waits before the 2nd and 3rd upload attempt of a draft's file (Slack's 5xx on an upload is transient, a retry usually
 # lands); a module constant so a test shortens it.
 _FILE_RETRY_DELAYS = (1.0, 3.0)
+
+
+def _opening_with_mention(slack_id: str, text: str) -> str:
+    """`text` opening with one Slack mention of `slack_id`. The history keeps what was posted, so a model that sees its
+    earlier messages open with the mention may write one itself: what it wrote there stands for the one added here, and
+    what follows it stays as written, a line break before a list or a heading included. A mention of anybody else, and
+    one further on in the text, is never touched."""
+    rest = re.sub(rf"\A(?:\s*<@{re.escape(slack_id)}(?:\|[^<>]*)?>)+", "", text)
+    if rest == text:
+        return f"<@{slack_id}> {text}"
+    return f"<@{slack_id}>{' ' if rest[:1].isalnum() else ''}{rest}"
 
 
 async def _send_draft_file(channel: Any, notice: LiteralNotice, thread_id: Optional[str]) -> None:
@@ -679,7 +691,7 @@ class UserNotificationService:
     async def _send_answer_text(response_channel, channel_info, text: str, link_list: list) -> None:
         # Mention a Slack DM user so the message makes a sound.
         if channel_info.platform == "slack" and channel_info.channel_id.startswith("U"):
-            text = f"<@{channel_info.channel_id}> {text}"
+            text = _opening_with_mention(channel_info.channel_id, text)
         await response_channel.send_long_text(text, link_list=link_list or None)
 
     async def notify(
@@ -896,6 +908,8 @@ class UserNotificationService:
                 logger.warning(
                     f"[Notification] Agent returned {response.status} for user {user_id[:8]}"
                 )
+                if save_history:
+                    await self._keep_silent_note(project, response, run_started_at)
                 return NotifyResult(
                     delivered=False,
                     agent_status=response.status,
@@ -1016,13 +1030,25 @@ class UserNotificationService:
             return framed, [MessagePart(text=framed)]
         return own, [MessagePart(text=own), MessagePart(text=framed, turn_local=True)]
 
+    async def _keep_silent_note(self, project: Optional["ProjectTarget"], response: AgentResponse,
+                                run_started_at: datetime) -> None:
+        """What a project run that chose to end with no reply noted for the next one. Nothing is posted and no turn is
+        stored; a failed write is logged, the run's result stays what it was."""
+        note = (response.metadata or {}).get(TURN_NOTE_METADATA_KEY)
+        if self._project_target is None or project is None or not isinstance(note, ReplyNote):
+            return
+        try:
+            await self._project_target.keep_silent_note(project, note, run_started_at)
+        except Exception as exc:
+            logger.warning("[Notification] the note of a silent run in %s was not kept: %s", project.slug, exc)
+
     @staticmethod
     async def _with_owner_mention(target: "ProjectSessionTarget", user_id: str, text: str) -> str:
         """A project's reminder posted in its workroom (a channel others read; Slack-only, `$project` binds nothing
         else) opens with the owner's Slack mention so it makes a sound for them. No stored Slack identity or a failed
         read leaves the text as it is."""
         slack_id = await target.owner_slack_id(user_id)
-        return f"<@{slack_id}> {text}" if slack_id else text
+        return _opening_with_mention(slack_id, text) if slack_id else text
 
     async def _primary_if_moved(self, target: "ProjectSessionTarget", workroom: "ProjectTarget", user_id: str) -> Any:
         """Just before a project run's post (PROJECT_CHANNELS_RFC §5.8): None while the workroom's channel is still the

@@ -65,7 +65,8 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
         "attempt with not_done, and counts for its line; one that never came up has no record. mistake, of an error: the id "
         "of the typical mistake of your instructions it is a case of, so that one that comes back can be followed over the "
-        "months; an error that is none of them has no mistake. An error that names an item counts as a miss of it."
+        "months; an error that is none of them has no mistake. An error that names an item counts as a miss of it; one that "
+        "names neither item nor mistake counts against nothing."
     ),
     "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",
     "evidence.note": (f"A short remark of yours, up to {MAX_EVIDENCE_NOTE} characters, such as whether the learner used "
@@ -351,6 +352,8 @@ LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right no
 
 CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
 CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
+CALL_TASK_WHY: Final[str] = "the review said how the call's task went"
+CALL_TASK_KEPT: Final[str] = " How the call's task went is kept with the call."
 CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, so it was practice, and practice is no "
                                 "lesson; its evidence is what the course keeps of it")
 CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is over, and it changes no lesson's plan."

@@ -296,7 +296,8 @@ either history key is set.
    keys are required, `minLength` 1; the predicate is `project is not None`, and the project profiles carry the token
    `OUTPUT_FORMAT_JSON_PROJECT`). The reply's note is read from the same parsed object as the reply (`extract_note`),
    scrubbed with the turn's key and returned in the metadata (`TURN_NOTE_METADATA_KEY`); the stored note comes back as a
-   turn-local hint part (project channels ENGINEERING, the turn note). A type's own answer keys
+   turn-local hint part (project channels ENGINEERING, the turn note). An empty reply of a run that may be silent carries its note in
+  the failure's metadata, and the note comes back as a part of its own. A type's own answer keys
    (`ProjectRunHooks.answer_fields`; none declared today) join that schema and add one static block after the project
    block; their values come from the same object and go to the type's `finish` alone (`RunEnd.answers`; project channels
    ENGINEERING § 17). An answer that is an object of the note's and those keys alone is an empty reply

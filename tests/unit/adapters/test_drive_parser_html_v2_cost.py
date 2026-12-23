@@ -8,7 +8,9 @@ minimum is the cost of the code (Python's `timeit` takes the minimum for the sam
 `timing`: `make test-unit` runs it alone after the parallel suite, because a machine whose cores the suite
 saturates inflates CPU time unevenly and for longer than a child runs (on the CI runner the same conversion took
 0.72 s idle and up to 2.2 s under the parallel suite) — no number of samples taken there measures the code. Memory is
-measured on the first conversion of each fresh process (ru_maxrss is a high-water mark)."""
+measured on the first conversion of each fresh process, from the high-water mark of the child's own memory: VmHWM on Linux,
+where ru_maxrss survives exec, so a child's starts from the memory of the pytest process that spawned it and hides its own
+under it; ru_maxrss on macOS, as before."""
 import json
 import subprocess
 import sys
@@ -37,19 +39,23 @@ else:
     import bs4, markdownify
     from src.adapters.drive_parser.html_text import html_page_text
     convert = lambda: html_page_text(page)[0]
-scale = 1024 if sys.platform.startswith("linux") else 1         # ru_maxrss: KiB on Linux, bytes on macOS
+def high_water():                                               # bytes; the module docstring says why not one source
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/status") as status:
+            return next(int(line.split()[1]) * 1024 for line in status if line.startswith("VmHWM:"))
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss   # macOS: bytes
 cpu, added, chars = [], None, 0
 for _ in range(conversions):
     gc.collect()                                                # each conversion starts from the same heap
-    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale
+    before = high_water()
     started = time.process_time()
     out = convert()
     cpu.append(time.process_time() - started)
     if added is None:                                           # a high-water mark: only a fresh process's first
-        added = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale - before
+        added = high_water() - before
     chars = len(out)
     del out
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale
+peak = high_water()
 print(json.dumps({"cpu": cpu, "added": added, "peak": peak, "chars": chars}))
 """
 

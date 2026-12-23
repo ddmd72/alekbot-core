@@ -10,7 +10,7 @@ programme: true
 
 Whoever wrote a plan reads it with the reasons still in mind and does not see what is missing. So at the few moments
 when a plan sets weeks of work, another reader gets it cold: the plan, the content it must cover, the learner's goals,
-dates and levels, and nothing of this conversation. It comes back with findings. It is better than you at noticing a
+dates, week and levels, with a level's first map the plan of its first unit too, and nothing of this conversation. It comes back with findings. It is better than you at noticing a
 hole, a date missed or a load that cannot be carried. It is worse at knowing this learner. Your part is the judgement
 between the two, once: there is one round for each check, not a dialogue.
 
@@ -31,6 +31,8 @@ Read them on the version's page in `client/plans/`, each with the evidence it na
   asks for a course by the book against what this learner is here for. `why` names that fact. "I prefer it so" is not
   one.
 - Right about the fault and wrong about the cure: accept it and mend it your own way; say so in `why`.
+A finding on the first unit's plan is mended in that unit: its lines still to run, through `coach-unit-plan`. The map
+cites it all the same.
 Accepting all of them to be done with it, or rejecting all to keep the plan, both waste the check. A finding with two
 parts, one right, is accepted, with the part taken named.
 

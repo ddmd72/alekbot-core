@@ -17,13 +17,15 @@ and what of it a plan must cover. The kernel makes the copy and never reads into
   ({part: its records}), so a plan is checked against the version its frame runs on, never a newer loaded pack.
 - `part_reads(frame, facts, held)`: the parts `part_for` needs, out of the names `held` by the copy. Only the check of a
   plan reads them.
+- `plan_count`: what code counts of a programme plan at each write of it, told in the answer and never a refusal
+  (`PlanCount`): the write is the one moment every version passes, the mended one too, which no check reads.
 
 This module holds the point's shapes, waiving the one-public-class rule (RFC §4.1).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 
 from ..facts import Facts
 
@@ -55,6 +57,18 @@ def _no_copy(code: str) -> Optional[PackContent]:
 
 
 @dataclass(frozen=True)
+class PlanCount:
+    """`say(frame, facts, parts, outline)`: the count of a programme plan's outline in words, "" for nothing to say. The facts
+    hold every entry of the keyed attributes in `values` beside the others, with no type facts; `parts` is what the
+    programme's copy holds under the names `reads` chose, {} with no copy. The outline is as saved, so any field of an
+    entry may be missing or odd."""
+
+    say: Callable[[str, Facts, PackRecords, Sequence[Mapping[str, Any]]], str]
+    reads: Callable[[str, Facts, Tuple[str, ...]], Tuple[str, ...]] = _no_reads
+    values: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PackSpec:
     parse: Callable[[Mapping[str, str]], Any] = dict
     select: Callable[[Facts], Optional[str]] = _no_pack
@@ -64,3 +78,4 @@ class PackSpec:
     parts: Tuple[str, ...] = ()
     select_by: Tuple[str, ...] = ()
     copy: Callable[[str], Optional[PackContent]] = _no_copy
+    plan_count: Optional[PlanCount] = None

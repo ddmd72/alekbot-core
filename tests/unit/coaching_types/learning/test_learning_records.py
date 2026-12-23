@@ -78,6 +78,15 @@ async def test_after_a_units_last_line_the_summary_names_the_text_of_its_end(cou
     assert "the unit's end comes next" in text and "use_skill coach-unit-end" in text
 
 
+def test_a_field_whose_owners_take_the_same_few_words_says_them():
+    item = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
+    fields = item["fields"]["properties"]
+    assert fields["break_kind"] == {"type": "string", "description": "one of: ordinary, illness_or_loss"}
+    assert fields["practice"]["description"] == "one of: none, a_little"
+    # `value` and `help` mean another thing for each owner, and a day has no words.
+    assert not {"description"} & {*fields["value"], *fields["help"], *fields["resumes_on"]}
+
+
 def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes():
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]

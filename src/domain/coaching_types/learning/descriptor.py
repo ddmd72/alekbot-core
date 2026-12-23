@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Tuple
 
 from ...coaching.api import Box, DuesSpec, Facts, TypeData, TypeDescriptor, Vocabulary
 from .boxes import BOXES
-from .cards import CARDS
+from .cards import cards
 from .course_pack import AnyPack, parse_packs
 from .lesson_rule import CourseThings
 from .pack import PACK_PARTS, Pack
@@ -54,9 +54,9 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
                    for layer in pack.layers for language in layer.languages)
     # Which page explains an id, and what a can-do needs, depend on the packs, so what the lesson's box says of its things
-    # is completed here.
+    # is completed here, and so is the card that asks which item a mistake belongs to.
     things = CourseThings(tuple(pack for pack in packs if isinstance(pack, Pack)))
     boxes = tuple(_completed(box, addresses(covers), things) if box.makes_sittings else box for box in BOXES)
-    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=CARDS), boxes=boxes,
-                          views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+    return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
+                          views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes})

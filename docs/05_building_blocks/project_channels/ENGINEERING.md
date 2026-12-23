@@ -130,7 +130,7 @@ subcollection (§ 14).
 
 **The turn note** (`Project.turn_note`, `src/domain/turn_note.py`; alek-ops `designs/learning_state_layer.md` §3.5,
 widened to every project). The latest note on the bot's own reply
-(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS`, with
+(`TurnNote`: the three parts of the latest reply's answer object, `NOTE_KEYS`, each cut to `NOTE_PART_MAX_CHARS` between words, with
 `run_started_at` and `missed_at`) is written only in the reply's own append transaction (`append_turn(..., note,
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
 reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
@@ -150,7 +150,11 @@ turn-local hint part after the turn note
 `NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. Only the owner's `$new` command
 clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_project_fold` before the fold is queued;
 it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
-a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`. A project type may add required keys
+a model switch's `new` fold included. A run that may end with no reply (a reminder, a programme's daily message) and does
+keeps its note beside the record, in `notes/silent` (`note_after_silence`, `ProjectStorePort.keep_silent_note`): Smart hands it over
+with the empty answer, no turn is stored, and the turn note stays, since the owner may still answer that reply. The next
+runs get it as one more keyed turn-local part (`render_silent_note`), until a reply of a run that started later is stored
+or the owner's `$new`. Decision: `decisions/project_turn_note.md`. A project type may add required keys
 of its own beside the three (§ 17, the answer keys of a type).
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
@@ -251,7 +255,8 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    background turn, and `holds` re-checks the channel just before the post (moved: the post goes to the primary, the
    turn stays in the project session). No workroom: the main channel, with a line in the alert saying why. A failed
    read runs nothing and retries. A post in the workroom opens with the owner's Slack mention (their `slack` platform
-   identity); the primary fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
+   identity), once also when the model wrote it itself at the head of the text, as it does after seeing its earlier posts open so (a mention of anybody else, or one further on, stays); the primary
+   fallback and ordinary reminders carry none. In a workroom a change to another project's reminder is refused with a `Tool note:`;
    a `workspace_file` naming a project's `log.md` is refused at set time (RFC §5.8, delta C3).
    Before its run, a project's reminder passes the reminders gate (`ExecuteReminderTask(reminder_fire=)`, hook 4 of
    § 17): a held fire is stamped as delivered and ends silent (a one-time note removed, nothing run or posted, status
@@ -896,7 +901,8 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
   `propose_new_project` refuses the name (in a channel: "propose_bind reopens it").
 - **Reopen** is a bind proposal of the closed project (`BindPayload.reopens`, notice `PROJECT_REOPEN_DRAFT`, button
   "Reopen here"): `bind_here(reopen=True)` clears the close (`reopen_project`), sets the Passport's status back to the
-  type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply.
+  type's first status, binds as BIND does and adds `PROJECT_REOPENED` to the reply. A project of a coaching type keeps
+  both days in its programme's record (`project_closed`, `COACHING_PLATFORM_RFC.md` §5.7 row 5).
 - **Reminders** tied to the project (`AgentNote.project_slug`) are not touched by the close: they keep firing, into the
   primary chat once the channel is released (Flow 1, step 7). After a done close click, `ProjectCloseReminders.tell`
   lists the open ones (`list_active_notes`, the project's own, the soonest first) and
@@ -1504,7 +1510,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   name> · <day>` for a lesson, `# <topic> · <block name>` for a block, `# <topic>` for a topic, a set of words taking
   the block or topic it shares, else `# Phrases · <day>`), then per phrase its `word` on one line and its `meaning`
   under it, a blank line after each; a topic's sheet opens each block's group with `## <block name>`. A dropped word is
-  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson), `block`, `topic`, `ids`.
+  never on a sheet. Scopes: `lesson` (the latest lesson, or a named block's latest lesson; in a course the latest
+  one has also what the day's lessons hold with no block), `block`, `topic`, `ids`.
   The sheet leaves as a `rich_content` file delivery item (`sheet_delivery_item`: `filename`, `title`, `content`)
   carried on the tool result (`WorkspaceResult.delivery_items` → `ToolResult.delivery_items`), which the delegation
   engine folds into the turn's items and `ConversationHandler._deliver_item` uploads through the platform's media

@@ -60,6 +60,8 @@ NEGATIVE = [
         ChecklistItem(ChecklistKind.EVIDENCE, "toy:jump"),)), of="steps"), "undeclared evidence kind 'toy:jump'"),
     ("checklist fact", _plus("uses", StepUse("goals", "common", checklist=(
         ChecklistItem(ChecklistKind.TYPE_FACT, "toy:mood"),)), of="steps"), "undeclared type fact 'toy:mood'"),
+    ("checklist entries", _plus("uses", StepUse("goals", "common", checklist=(
+        ChecklistItem(ChecklistKind.ENTRIES, "rhythm"),)), of="steps"), "'rhythm' is no attribute of open keys"),
     ("prefix", _plus("evidence_kinds", EvidenceKind("jump", (), ("turn",))), "does not carry the package id 'toy:'"),
     ("client wait", _steps(client_waits=(ClientWait("intake", "toy:jump"),)), "unknown evidence kind 'toy:jump'"),
     ("milestone input", _steps(milestones=(replace(CLEAN.steps.milestones[0], checker_input=("toy:mood",)),)),
@@ -179,6 +181,7 @@ def _naming(**fields):
     ({"answers": (Answer("toy:drill", "side", ("up",)),)},
      "box toy:session: named: 'side' of 'toy:drill' does not take up"),
     ({"evidence_fields": ("side", "arm")}, "box toy:session: named: 'arm' is no field of an evidence kind that answers"),
+    ({"other_names": ("leg",)}, "box toy:session: named: 'leg' is no field of an evidence kind that answers"),
     ({"answers": (Answer("toy:hop"),)}, "state: reads: undeclared evidence kind 'toy:hop'"),
 ])
 def test_startup_refuses_named_things_the_type_does_not_declare(fields, problem):

@@ -22,7 +22,7 @@ from ..domain.project import (
     SessionCut,
     SnapshotReplace,
 )
-from ..domain.turn_note import ReplyNote
+from ..domain.turn_note import ReplyNote, TurnNote
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_spend import DaySpend
 from ..domain.subproject import StructureChange, StructureOutcome
@@ -144,8 +144,21 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def clear_turn_note(self, user_id: str, slug: str, cleared_at: datetime) -> bool:
         """The owner's `$new` command: in one transaction the project's turn note is removed and
-        `session.note_cleared_at` is set to `cleared_at`, so a run that started before it writes no note after it. A
-        fold, a model switch's included, never touches the note. False when there is no such project."""
+        `session.note_cleared_at` is set to `cleared_at`, so a run that started before it writes no note after it, and the
+        note of a silent run from before it no longer stands. A fold, a model switch's included, never touches the note.
+        False when there is no such project."""
+
+    @abstractmethod
+    async def keep_silent_note(self, user_id: str, slug: str, note: ReplyNote, run_started_at: datetime) -> bool:
+        """The note of a run that ended with no reply on purpose (`turn_note.note_after_silence`), in one transaction:
+        no turn, no seq, and the turn note stays as it is. False, with nothing written, when there is no such project, a
+        run that started later has a reply or a silence on record, or the run started before `session.note_cleared_at`.
+        Kept outside the record, which a revision that does not know the note must still read."""
+
+    @abstractmethod
+    async def silent_note(self, user_id: str, slug: str) -> Optional[TurnNote]:
+        """The note `keep_silent_note` kept last, whether or not it still stands (`turn_note.standing_silence`); None when
+        there is none or it does not read."""
 
     @abstractmethod
     async def drop_pending_execution(self, user_id: str, slug: str) -> Optional[ProjectExecutionSetting]:
@@ -173,8 +186,8 @@ class ProjectStorePort(ABC):
         A run's reply in any project (`run_started_at` given: the start mark of the run that wrote the reply; `note`: the
         note its answer carried, None when it carried none) also updates the latest note in the same transaction, on
         the record it read (`turn_note.note_after_reply`): only when no run that started later has a reply stored (its
-        note, or its miss); a note replaces the stored one, each part cut to `NOTE_PART_MAX_CHARS`, and a reply without
-        one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An unanswered owner
+        note, or its miss); a note replaces the stored one, each part cut to `NOTE_PART_MAX_CHARS` between words, and a
+        reply without one, or with one that does not validate (a blank part), sets the stored note's `missed_at`. An unanswered owner
         turn (`unanswered` set: no reply was stored) leaves the note as it is. The note never fails the turn: with
         `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note is touched
         (logged), and a stored note that does not read is left as it is (logged). A retried append that finds its turn

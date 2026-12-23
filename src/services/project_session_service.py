@@ -166,6 +166,10 @@ class ProjectSessionService:
         writes none after it (`ProjectStorePort.clear_turn_note`). False when there is no such project."""
         return await self._store.clear_turn_note(user_id, slug, _now())
 
+    async def keep_silent_note(self, user_id: str, slug: str, note: ReplyNote, run_started_at: datetime) -> bool:
+        """Keep the note of a run that ended with no reply; no turn is stored (`ProjectStorePort.keep_silent_note`)."""
+        return await self._store.keep_silent_note(user_id, slug, note, run_started_at)
+
     async def append_member_turn(self, user_id: str, slug: str, *, turn_id: str, author_user_id: str,
                                  author_display_name: str, text: str, prompt_text: str) -> Optional[ProjectTurn]:
         """Store another member's message (never answered) once per `turn_id` (the platform message's id).

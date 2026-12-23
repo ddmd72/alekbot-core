@@ -50,7 +50,7 @@ HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by 
 # The turn's native items (`NativeItems`, NATIVE_TURN_HISTORY_RFC §4.2), set by Smart in project mode when one model of an
 # adapter that writes them served the whole run; the handler stores them on the owner turn.
 NATIVE_ITEMS_METADATA_KEY = "native_items"
-TURN_NOTE_METADATA_KEY = "turn_note"             # the reply's `ReplyNote`, project mode; absent when the reply held none
+TURN_NOTE_METADATA_KEY = "turn_note"             # the reply's `ReplyNote`, project mode; absent when there was none. Also on a silent end
 RECORD_DAY_KEY = "run_record_day"                 # a project run's own record day, `YYYY-MM-DD` (module docstring)
 RUN_FILE_KEY = "run_file"                          # the file a run quotes: its id and text (module docstring)
 

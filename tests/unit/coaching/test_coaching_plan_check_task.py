@@ -33,7 +33,7 @@ from src.domain.skill import Skill
 from src.domain.user import UserBotConfig, UserProfile
 from src.infrastructure.agent_config import COACHING_PLAN_CHECKER
 from src.services.coaching.engine_reader import EngineReader
-from src.services.coaching.plan_check_queue import CHECK_DEADLINE_S, PlanCheckQueue
+from src.services.coaching.plan_check_queue import CHECK_DEADLINE_S, FIRST_UNIT_WAIT_S, PlanCheckQueue
 from src.services.coaching.plan_check_task import MAX_CHECK_DELIVERIES, PlanCheckTask
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
@@ -620,6 +620,54 @@ async def test_the_checker_reads_the_plan_the_programmes_values_and_the_text_it_
     assert "the step unit_plan has no text of its own" in given
     assert given.index("toy:skill_label:drill one") < given.index("toy:skill_label:drill two")
     assert "foam pad" in given and "toy:level: no value in force" in given
+
+
+async def test_the_unit_planned_under_a_first_plans_check_is_read_beside_it_with_the_text_it_was_made_by(world, monkeypatch):
+    _toy_steps(monkeypatch, uses=tuple(u for u in toy.STEPS.uses if u.step != "unit_plan")
+               + (StepUse("unit_plan", "toy-unit-planning"),))
+    world.skills.bodies["toy_unit_planning"] = "Toy text the unit was made by."
+    await world.write("plan", programme_item())
+    planned = await world.write("unit_plan", item("plan", **UNIT_PLAN), run=world.run("t-2"))
+    assert not planned.failed, planned.text
+    world.script(answer())
+    assert await world.deliver(0) == ({"findings": 0}, 200)
+    given = world.requests()[0].messages[0].parts[0].text
+    unit = given.split("## the unit that already runs under this check\n")[1].split("\n\n")[0]
+    assert unit.startswith("plan-2 · unit_plan for") and "line 1: drill: toy stand" in unit
+    assert "## the text that unit was made by\nToy text the unit was made by." in given
+    assert "## the plan to check\nsaved at: first_plan\nplan-1 " in given
+
+
+async def test_a_unit_that_does_not_run_under_the_check_is_not_shown_beside_the_plan(world):
+    await _bound_first(world)
+    await world.write("unit_plan", item("plan", **UNIT_PLAN), run=world.run("t-3", days=1))
+    await world.write("goals", item("set", attribute="frame", value=FRAME_B), run=world.run("t-4", days=1))
+    await world.write("plan", programme_item(FRAME_B), run=world.run("t-5", days=1))
+    world.script(answer())
+    assert (await world.deliver())[1] == 200
+    given = world.requests()[-1].messages[0].parts[0].text
+    assert f"for {json.dumps(FRAME_B)}" in given or FRAME_B in given
+    assert "the unit that already runs under this check" not in given
+
+
+async def test_a_frames_first_plan_waits_for_the_first_unit_of_the_same_turn_and_a_retry_does_not(kit_db):
+    waits = []
+
+    class Waiting(RecordingDispatch):
+        async def enqueue_worker_task(self, task_type, payload, delay_seconds=0, **rest):
+            waits.append(delay_seconds)
+            return await super().enqueue_worker_task(task_type, payload, **rest)
+
+    world = CheckWorld(kit_db)
+    world.queue = Waiting()
+    world.writes = CoachingWriteService(world.store, REGISTRY, world.dispatch.dispatch, clock=world.clock,
+                                        on_check=PlanCheckQueue(world.queue).enqueue)
+    await world.programme()
+    await world.write("plan", programme_item())
+    await world.fail()
+    again = await world.write("plan_check", RETRY, run=world.run("t-2"))
+    assert not again.failed, again.text
+    assert waits == [FIRST_UNIT_WAIT_S, 0]
 
 
 async def test_a_unit_plan_of_a_frame_without_a_plan_in_force_is_read_beside_that_frames_newest(world, monkeypatch):

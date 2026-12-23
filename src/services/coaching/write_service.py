@@ -40,7 +40,7 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.envelope import FORM_VERSION, Envelope, envelope_problem
@@ -106,6 +106,7 @@ class CoachingWriteService:
             return WriteAnswer(texts.call_refused(await self._call_refusal(run, call, steps)), failed=True)
         day = run.day(entry.switches.day_cutoff_hour)
         labels: Dict[str, Label] = {}
+        lost: Set[str] = set()          # the labels of the items refused so far
         lines: List[str] = []
         written: List[str] = []
         refused = 0
@@ -116,10 +117,12 @@ class CoachingWriteService:
             if broken:
                 answer = ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True)
             else:
-                ctx = WriteContext(entry.descriptor, run, call.step, day, self._instant(), labels)
+                ctx = WriteContext(entry.descriptor, run, call.step, day, self._instant(), labels, lost)
                 answer, label, broken = await self._item(run, item, ctx, steps, counts)
                 if label is not None and item.label:
                     labels[item.label] = label
+                elif answer.refused and item.label:
+                    lost.add(item.label)
             lines.append(texts.item_line(answer.index, answer.op, answer.text))
             written.extend(answer.written)
             refused += answer.refused

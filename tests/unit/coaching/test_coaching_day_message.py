@@ -37,6 +37,13 @@ def test_the_event_is_the_row_word_the_composed_lines_then_the_day_lines():
     assert day_event(DayPlan(DayRow.PAUSE_PRACTICE), ("toy",), SittingDay())[1][0] == "row: pause practice"
 
 
+def test_what_the_next_line_is_about_is_not_cut_inside_a_word():
+    long = " ".join(f"toyword{n:03}" for n in range(20))
+    _, (_, line) = day_event(DayPlan(DayRow.PRACTICE, lines=(DayLine.SITTING_OFFER,)), (),
+                             SittingDay(agreed_today=True, next_line=long))
+    assert line == texts.OFFER_LINE.format(what=signal_value(" ".join(f"toyword{n:03}" for n in range(7))))
+
+
 @pytest.mark.parametrize("row", list(DayRow))
 @pytest.mark.parametrize("said", [(), (DayLine.SITTING_OFFER,), (DayLine.SCHEDULING_QUESTION, DayLine.RE_ASK), tuple(DayLine)])
 def test_a_run_reads_the_row_and_the_day_lines_back_as_they_were_planned(row, said):

@@ -2,7 +2,7 @@
 §5.3.6, §5.3.7). Pure: stdlib and domain. The write service runs what `prepare` returns through the store's commit.
 
 `prepare(item, ctx)` checks what needs no read (the op's arguments, the attribute or kind, the typed fields, the
-reason) and answers either the refusal or a `Prepared`: the documents and counters the commit reads, the `apply` it
+reason) and answers either the refusal, with every reason found and the words or fields that are taken, or a `Prepared`: the documents and counters the commit reads, the `apply` it
 runs on them (pure, so a contended transaction may run it again), and the item's re-run keys. `apply` checks what
 needs the reads (a list entry that exists, I2 against the value in force, intake's exit row, a span against the
 others), then allocates the ids and builds the records, so a refused item uses up no id (the store writes back
@@ -87,17 +87,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
+from typing import AbstractSet, Any, Callable, Dict, Final, List, Mapping, Optional, Tuple, Union
 
 from . import coaching_tool_texts as texts
 from . import check_run, unit_end
 from ..code_signal import signal_value
-from .breaks import PauseSpan, overlap, parse_span, registered_break_kinds
+from .breaks import SPAN_FORM, SPAN_NEEDS, PauseSpan, overlap, parse_span, registered_break_kinds
 from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
+from .extension.pack import PackRecords
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
-from .extension.vocabulary import Attribute, FieldSpec, KeyKind, MergeRule
+from .extension.vocabulary import VALUE_FIELD, Attribute, FieldSpec, KeyKind, MergeRule
+from .id_list import closest
+from .facts import Facts
 from .ids import entry_id, record_id
 from .kernel_vocabulary import KERNEL_VOCABULARY, THING_FIELD
 from .merge import Standing, effective_standing, m3_replaces, merge_fields
@@ -119,7 +122,7 @@ from .run import CoachingRun
 from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
-from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, cut, epoch_steps,
+from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, completes_pause, cut, epoch_steps,
                           first_outcome, is_code_read, is_correction, kept_fields, line_ids, normalised,
                           placed_beliefs, registered_sets, same_day_record, topic_slug, unplaced)
 
@@ -132,6 +135,7 @@ MARK_ENDED_WHY = "the programme plan came into force, so the unit plan in force 
 REPLAN_WHY = "the programme plan that came into force is not the version the unit was planned under"
 UNCHECKED_ENDED_WHY = "every finding of the unit plan's check is answered and none was accepted"
 TAKEN_WHY = "the re-plan took this trigger up"
+_NAMES_NEAR: Final[int] = 5       # of the attributes declared, those a refusal of an unknown one names
 EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epoch"
 
 
@@ -153,7 +157,8 @@ class PreRead:
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
-    (`sittings`); and what letting a point go is judged by (`letting`)."""
+    (`sittings`); what letting a point go is judged by (`letting`); and what the type counts a programme plan over, None when
+    it was not read (`counted`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -170,12 +175,13 @@ class PreRead:
     filed: Tuple[EvidenceRecord, ...] = ()
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
     letting: LetGoRead = LetGoRead()
+    counted: Optional[Tuple[Facts, PackRecords]] = None
 
 
 @dataclass(frozen=True)
 class WriteContext:
     """One item's context: the type, the run, the call's step, the client day, the item's instant, the call's labels
-    so far and what the service read before the commit."""
+    so far, those of its items that were refused, and what the service read before the commit."""
 
     descriptor: TypeDescriptor
     run: CoachingRun
@@ -183,6 +189,7 @@ class WriteContext:
     day: date
     at: datetime
     labels: Mapping[str, Label] = field(default_factory=dict)
+    refused: AbstractSet[str] = frozenset()
     pre: PreRead = PreRead()
 
 
@@ -251,13 +258,25 @@ def _refs(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
     return tuple(ctx.pre.refs.get(t) or _ref(ctx, t) or t for t in texts_)
 
 
+def _unlinked(ctx: WriteContext, raw: Any, again: bool = False) -> str:
+    """What the answer says of the references of `raw` whose label no written item of the call has."""
+    named = [str(r).strip() for r in (raw if isinstance(raw, list) else [raw]) if r]
+    lost = tuple(dict.fromkeys(n for n in named if n.startswith(LABEL_PREFIX) and _ref(ctx, n) is None))
+    refused = tuple(n for n in lost if n[len(LABEL_PREFIX):] in ctx.refused)
+    return texts.unlinked_tail(refused, tuple(n for n in lost if n not in refused), again)
+
+
 def _given(args: Mapping[str, Any], specs: Tuple[FieldSpec, ...]) -> Optional[Dict[str, Any]]:
+    """The fields sent. `value` is the only field of an attribute with one, and the field of that name of one with
+    several, whose others may stand beside it in `fields`."""
     fields = args.get("fields")
+    named = ({VALUE_FIELD: args["value"]} if len(specs) > 1 and args.get("value") is not None
+             and any(s.name == VALUE_FIELD for s in specs) else {})
     if isinstance(fields, dict):
-        return dict(fields)
+        return {**named, **fields}
     if "value" in args and len(specs) == 1:
         return {specs[0].name: args["value"]}
-    return None
+    return named or None
 
 
 def _status_given(attribute: Attribute, raw: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str], str]:
@@ -273,17 +292,49 @@ def _status_given(attribute: Attribute, raw: Dict[str, Any]) -> Tuple[Dict[str, 
     return {k: v for k, v in raw.items() if k != "status"}, str(status), ""
 
 
+def _standing_given(attribute: Attribute, args: Mapping[str, Any]) -> Tuple[Optional[str], str]:
+    """The standing a write carries (None for an attribute without one), and why it is refused."""
+    if attribute.merge is MergeRule.STANDING and attribute.standing is not None:
+        allowed = attribute.standing.levels + (PROVISIONAL, NOT_SHOWN)
+        standing = str(args.get("standing") or PROVISIONAL)
+        return standing, "" if standing in allowed else texts.standing_unknown(attribute.key, allowed)
+    return None, texts.standing_unknown(attribute.key, ()) if args.get("standing") else ""
+
+
 def _boxes(ctx: WriteContext) -> Dict[str, Box]:
     return {b.id: b for b in ctx.descriptor.boxes}
 
 
 def _typed(ctx: WriteContext, name: str, specs: Tuple[FieldSpec, ...],
            raw: Mapping[str, Any]) -> Union[Dict[str, Any], str]:
-    coded = [f for f in raw if f in CODE_FIELDS.get(name, ())]
-    if coded:
-        return texts.field_by_code(coded[0])
-    values, problems = coerce_fields(specs, raw, registered_sets(ctx.descriptor))
+    coded = tuple(f for f in raw if f in CODE_FIELDS.get(name, ()) or (f == PACK_VERSION and any(
+        s.name == f for s in specs)))
+    values, found = coerce_fields(specs, {k: v for k, v in raw.items() if k not in coded},
+                                  registered_sets(ctx.descriptor))
+    problems = tuple(texts.field_by_code(f) for f in coded) + found
+    if {*raw} - {s.name for s in specs} - {*coded}:
+        problems += (texts.fields_taken(name, _sendable(name, specs)),)
     return texts.fields_refused(problems) if problems else values
+
+
+def _span_lacks(ctx: WriteContext, raw: Mapping[str, Any]) -> Tuple[str, ...]:
+    """What a new pause was not given of the fields a span cannot do without."""
+    missing = tuple(f for f in SPAN_NEEDS if raw.get(f) in (None, ""))
+    kinds = tuple(registered_break_kinds(ctx.descriptor.vocabulary))
+    return (texts.span_lacks(SPAN_FORM, kinds, missing),) if missing else ()
+
+
+def _sendable(name: str, specs: Tuple[FieldSpec, ...]) -> Tuple[str, ...]:
+    """The fields a write of `name` may give: those declared, less code's own."""
+    return tuple(s.name for s in specs if s.name not in (*CODE_FIELDS.get(name, ()), PACK_VERSION))
+
+
+def _no_attribute(d: TypeDescriptor, name: str) -> str:
+    """The refusal of a name no attribute has, with the ones that may be meant."""
+    declared = tuple(a.key for a in d.attributes if a.key not in (*CODE_WRITTEN, *IN_FORCE_BY_PLAN))
+    bare = name.rpartition(":")[2].casefold()
+    meant = tuple(key for key in declared if key.rpartition(":")[2] == bare)
+    return texts.attribute_unknown(name, meant, closest((name,), declared)[:_NAMES_NEAR])
 
 
 def _doc_of(attribute: Attribute, key: Optional[str]) -> DocName:
@@ -334,7 +385,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     name = str(args.get("attribute") or "").strip()
     attribute = attribute_of(ctx.descriptor, name)
     if attribute is None:
-        return texts.attribute_unknown(name)
+        return _no_attribute(ctx.descriptor, name)
     adding = item.op is Op.ADD
     if name == PROGRAMME_PLAN and not adding:
         return _prepare_set_plan(item, ctx, why)
@@ -347,15 +398,17 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     if adding and attribute.key_kind is not KeyKind.LIST:
         return texts.not_a_list(name)
     key: Optional[str] = None
+    problems: List[str] = []                    # every one a read is not needed for, told together
     answered: Optional[PlanFinding] = None      # the finding a `set finding` answers
     if not adding:
         key, problem = _key(ctx, attribute, args.get("key"))
-        if problem:
+        if problem and attribute.key_kind is KeyKind.PARTS:         # the fields hang on the part
             return problem
+        problems += [problem] if problem else []
         log = _log(ctx)                 # the findings of every open check are answered (§5.3.6 item 4)
         open_ = {(r.fields.get("plan"), r.fields.get("version")) for r in log.open_checks()}
         findings = tuple(f.envelope.id for f in ctx.pre.findings if (f.plan, f.version) in open_)
-        if name == FINDING and key not in findings:
+        if name == FINDING and not problems and key not in findings:
             return texts.finding_unknown(key or "", findings)
         answered = next((f for f in ctx.pre.findings if name == FINDING and f.envelope.id == key), None)
     specs = attribute.fields_for(key if attribute.key_kind is KeyKind.PARTS else None)
@@ -363,16 +416,22 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     if raw is None and args.get("standing") == NOT_SHOWN and attribute.merge is MergeRule.STANDING \
             and effective_standing(attribute, ctx.step, NOT_SHOWN) == NOT_SHOWN:
         raw = {}                        # a belief not shown has no value to give; kept provisional it would need one
-    if raw is None:
-        return texts.FIELDS_MISSING
     ends: Optional[str] = None
-    if not adding:
+    if raw is None:
+        problems += [texts.FIELDS_MISSING, texts.fields_taken(name, _sendable(name, specs))]
+    elif not adding:
         raw, ends, problem = _status_given(attribute, raw)
         if problem:
-            return problem
-    values = _typed(ctx, name, specs, raw)
-    if isinstance(values, str):
-        return values
+            problems.append(problem)
+            raw = {k: v for k, v in raw.items() if k != "status"}
+    typed = _typed(ctx, name, specs, raw or {})
+    values = typed if isinstance(typed, dict) else {}
+    problems += [typed] if isinstance(typed, str) else []
+    problems += _span_lacks(ctx, raw or {}) if adding and name == PAUSES else ()
+    standing, problem = _standing_given(attribute, args)
+    problems += [problem] if problem else []
+    if problems:
+        return texts.fields_refused(problems)
     letting = name == LET_GO and (adding or THING_FIELD in values)
     if letting:
         values[THING_FIELD] = str(values.get(THING_FIELD) or "").strip()
@@ -385,14 +444,6 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
     if name == LAST_REPLAN and values.get("triggers"):
         taken = tuple(dict.fromkeys(_ref(ctx, t, entry=True) or str(t) for t in values["triggers"]))
         values["triggers"] = list(taken)
-    standing: Optional[str] = None
-    if attribute.merge is MergeRule.STANDING and attribute.standing is not None:
-        allowed = attribute.standing.levels + (PROVISIONAL, NOT_SHOWN)
-        standing = str(args.get("standing") or PROVISIONAL)
-        if standing not in allowed:
-            return texts.standing_unknown(name, allowed)
-    elif args.get("standing"):
-        return texts.standing_unknown(name, ())
     cites = _refs(ctx, args.get("cites"))
     uncited: Tuple[str, ...] = ()
     if name == UNIT_RESULT:          # a gate's conclusion cites one of each window's ids (§5.3.3)
@@ -430,14 +481,16 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             if held is None:
                 return _refused(texts.entry_unknown(REPLAN_TRIGGER, trigger))
         supersedes: Optional[str] = None
+        before = current.fields if current is not None else {}
         if not adding and is_code_read(attribute):
             same = same_day_record(doc, key, ctx.step, ctx.day)
             if same is not None:
                 if is_correction(why):
                     supersedes = same
-                elif ends or not first_outcome(attribute, current.fields if current is not None else {}, values):
+                elif ends or not (first_outcome(attribute, before, values)
+                                  or completes_pause(attribute, before, values)):
                     return _refused(texts.same_day(ctx.step, name, same))
-        fields = merge_fields(current.fields if current is not None else {}, values)
+        fields = merge_fields(before, values)
         if name == UNIT_RESULT:
             fields = unit_end.result_fields(current, reads.doc(DocName(UNIT)).value(), values)
             problem_ = unit_end.part_problem(fields)
@@ -496,6 +549,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             text = texts.not_applied(what, rid, texts.STANDING_NOT_PROVISIONAL)
         text += texts.sittings_closed(tuple(s.envelope.id for s in closed))
         text += texts.uncited_tail(uncited) if uncited else ""
+        text += _unlinked(ctx, args.get("cites"), again=not adding)
         if name == UNIT_RESULT and fields.get("unit"):
             text += texts.unit_end_tail(str(fields.get("result") or ""), str(fields.get("part") or ""),
                                         str(fields.get("unit") or ""),
@@ -601,30 +655,37 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         return texts.FILE_NEEDS_QUOTE
     if not run.file_text and not run.turn_text.strip():
         return texts.TURN_TEXT_MISSING
+    unquoted = ""
+    if quote and not run.file_text and TURN in kind.sources and TURN_QUOTE not in kind.sources:
+        quote, unquoted = "", texts.quote_left_out(kind_id)     # kept with the turn whole, so nothing is lost with it
     source = FILE_QUOTE if run.file_text else TURN_QUOTE if quote else TURN
-    if not source_taken(kind, source):
-        return texts.source_refused(kind_id, source, kind.sources)
-    modality = run.modality.value
-    if not modality_taken(kind, source, modality):
+    fits, modality = source_taken(kind, source), run.modality.value
+    if fits and not modality_taken(kind, source, modality):     # sending it again changes nothing: told alone
         return texts.modality_refused(kind_id, modality, kind.modalities)
     raw = args.get("fields")
+    raw = dict(raw) if isinstance(raw, dict) else {}
     versioned = names_version(kind)
-    if versioned and isinstance(raw, dict) and PACK_VERSION in raw:
-        return texts.field_by_code(PACK_VERSION)
-    values = _typed(ctx, kind_id, kind.fields, dict(raw) if isinstance(raw, dict) else {})
-    if isinstance(values, str):
-        return values
-    taken = sources_for(kind, values)
-    if source not in taken:
-        by = kind.sources_by.field if kind.sources_by is not None else ""
-        return texts.source_by_refused(kind_id, by, values.get(by), source, taken)
+    typed = _typed(ctx, kind_id, kind.fields, raw)
+    values = typed if isinstance(typed, dict) else {}
+    rows = kind.sources_by
+    by = rows.field if rows is not None else ""
+    named = (values if isinstance(typed, dict) else raw).get(by) if by else None
+    taken = sources_for(kind, {by: named})
+    narrowed = rows is not None and str(named) in dict(rows.sources)
+    problems = [] if fits or narrowed else [texts.source_refused(kind_id, source, kind.sources)]
+    problems += [typed] if isinstance(typed, str) else []
+    if source not in taken and (narrowed or rows is not None and named is None):
+        problems.append(texts.source_by_refused(kind_id, by, named, source, taken))     # the wider answer would mislead
     span: Optional[Tuple[int, int]] = None
     words = run.file_text or run.turn_text
-    if quote:
-        found = find_quote(words, quote, in_file=bool(run.file_text))
-        if isinstance(found, str):
-            return found
+    found = find_quote(words, quote, in_file=bool(run.file_text)) if quote else None
+    problems += [found] if isinstance(found, str) else []
+    if problems:
+        return texts.fields_refused(problems)
+    if found is not None and not isinstance(found, str):
         span, words = (found.start, found.end), found.text
+    box = ctx.descriptor.sitting_box
+    unnamed = texts.of_nothing(box.named.unnamed(kind, values) if box is not None else ())
     about = _refs(ctx, args.get("about"))
     remark = str(args.get("note") or "").strip()
     note = cut(remark, MAX_EVIDENCE_NOTE)
@@ -641,8 +702,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
         record = EvidenceRecord(envelope=_env(ctx, rid, _EVIDENCE, why), evidence_kind=kind_id, fields=fields,
                                 source=source_record, asked_text=asked,
                                 answer_text=cut(words, MAX_QUOTED_TEXT), about=about, note=note)
-        said = (texts.written_as(kind_id, rid) + texts.client_words_cut(len(words), MAX_QUOTED_TEXT)
-                + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE))
+        said = (texts.written_as(kind_id, rid) + unnamed + unquoted + texts.client_words_cut(len(words), MAX_QUOTED_TEXT)
+                + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE) + _unlinked(ctx, args.get("about")))
         return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
     names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))
@@ -667,7 +728,8 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     def apply(reads: CommitReads) -> CommitWrites:
         rid = record_id(RecordKind.NOTE, reads.allocate(_NOTE))
         record = NoteRecord(envelope=_env(ctx, rid, _NOTE, why), topic=topic, text=text, about=about)
-        said = texts.written_as(f"note on {topic}", rid) + texts.note_cut(len(sent), MAX_NOTE_TEXT)
+        said = (texts.written_as(f"note on {topic}", rid) + texts.note_cut(len(sent), MAX_NOTE_TEXT)
+                + _unlinked(ctx, item.args.get("about")))
         return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
     return Prepared(CommitNames(counters=(_NOTE,)), apply, (Op.NOTE.value, topic, normalised(text)))
@@ -860,8 +922,12 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     # What was sent and not used is named in the answer, beside the outline's own parts.
     unused = texts.label_unknown_tail("derived_from", str(args["derived_from"])) if args.get(
         "derived_from") and derived_from is None else ""
+    unused += _unlinked(ctx, args.get("cites"))
     unused += texts.IN_FORCE_NOT_FLAG if not isinstance(args.get("in_force") or False, bool) else ""
     version_counter = f"{kind}:{for_}"
+    count = ctx.descriptor.pack.plan_count if kind == PROGRAMME_PLAN else None
+    counted = "" if count is None else texts.PLAN_NOT_COUNTED if ctx.pre.counted is None else texts.plan_counted(
+        count.say(for_, *ctx.pre.counted, outline))
     # What the milestones read (their triggers, §5.3.6 item 2), and what coming into force reads.
     docs = (DocName(kind), DocName(BOUND_FOR), DocName(LAST_REPLAN)) + _check_docs(ctx)
     docs += tuple(n for n in _in_force_docs(kind) if n not in docs)
@@ -909,7 +975,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 tail += done.tail
                 entered = True
         tail += unused + (texts.source_unknown_tail(source, entered) if source else "")
-        tail += texts.outline_dropped(pid, dropped, entered)
+        tail += texts.outline_dropped(pid, dropped, entered) + counted
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))
@@ -965,11 +1031,9 @@ def prepare(item: WriteItem, ctx: WriteContext) -> Union[Prepared, str]:
     if item.problem or item.op is None:
         return item.problem or texts.OP_UNKNOWN
     why = str(item.args.get("why") or "").strip()
-    if not why:
-        return texts.WHY_MISSING
     prepared = _PREPARE[item.op](item, ctx, why)
-    if isinstance(prepared, str):
-        return prepared
+    if isinstance(prepared, str) or not why:
+        return texts.fields_refused([*([] if why else [texts.WHY_MISSING]), *([prepared] if isinstance(prepared, str) else [])])
     pack = ctx.descriptor.pack
     point = copy_point(pack, item.op, item.args)
     if point is not None:       # the write may call for a pack copy, made in its own commit

@@ -55,7 +55,7 @@ from ..domain.project_prompt import project_log_path, project_rules_path, recent
 from ..domain.project_template import LedgerFile
 from ..domain.secret_digest import keyed_digest
 from ..domain.subproject import Subproject
-from ..domain.turn_note import TurnNote
+from ..domain.turn_note import TurnNote, standing_silence
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..utils.logger import logger
@@ -129,6 +129,7 @@ class ProjectPromptContext:
     # The project's latest turn note, read from the record on every load (both paths) and never part of the stamp: a
     # note stored after the block was built shows at the next run (`domain/turn_note.py`).
     turn_note: Optional[TurnNote] = None
+    silent_note: Optional[TurnNote] = None      # of a run since then that ended with no reply, read the same way
     # What the block holds of the type's records (`PromptParts.holds`), held with it: Smart puts it on the prefix's
     # candidate, and reads it back from the prefix the request sends.
     block_holds: Tuple[str, ...] = ()
@@ -167,9 +168,10 @@ class ProjectPromptService:
 
     async def load(self, user_id: str, slug: str) -> Optional[ProjectPromptContext]:
         """The project's prompt inputs; None when there is no such project."""
-        project = await self._store.get_project(user_id, slug)
+        project, kept = await asyncio.gather(self._store.get_project(user_id, slug), self._silent_note(user_id, slug))
         if project is None:
             return None
+        silent_note = standing_silence(kept, project.turn_note, project.session.note_cleared_at)
         stamp = (project.session.generation,)
         async with self._lock:
             held = self._built.get((user_id, slug))
@@ -178,7 +180,8 @@ class ProjectPromptService:
                                             project.session.generation, project.template, _stamp_text(stamp),
                                             self._prefixes, title=project.title, description=project.description,
                                             mode=project.mode, subprojects=tuple(project.open_subprojects),
-                                            registries=held[3], turn_note=project.turn_note, block_holds=held[4])
+                                            registries=held[3], turn_note=project.turn_note,
+                                            silent_note=silent_note, block_holds=held[4])
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -205,8 +208,16 @@ class ProjectPromptService:
                                     project.session.generation, project.template, _stamp_text(stamp), self._prefixes,
                                     title=project.title, description=project.description, mode=project.mode,
                                     subprojects=tuple(project.open_subprojects),
-                                    registries=registries or (), turn_note=project.turn_note,
+                                    registries=registries or (), turn_note=project.turn_note, silent_note=silent_note,
                                     block_holds=typed.holds, incomplete=incomplete)
+
+    async def _silent_note(self, user_id: str, slug: str) -> Optional[TurnNote]:
+        """What the latest silent run noted; None when it could not be read: a hint never stops a turn."""
+        try:
+            return await self._store.silent_note(user_id, slug)
+        except Exception as exc:
+            logger.warning("[ProjectPrompt] the note of a silent run in project=%s was not read: %s", slug, exc)
+            return None
 
     async def _typed_parts(self, user_id: str, project: Project) -> Tuple[PromptParts, bool]:
         """The type's keys, and whether they are missing because the hook failed (module docstring)."""

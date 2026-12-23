@@ -10,7 +10,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 
 | Strand | Whose | What it says |
 |---|---|---|
-| programme | the kernel | the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
+| programme | the kernel | in a chat, that the project was closed and opened again, with both days, for two weeks after (`project_closing.py`); the unit with its plan's page (none running: the one concluded last, and its result), the sittings held in it, the agreed days of two weeks with none; the lines done, by their words over every version of the plan, and the lines passed over; in a chat, of a type whose programme plan is read (`open_points.py`), how long the whole programme plan is: its sittings, those still ahead and the day they end on at the agreed days, a figure for the coach's own weighing; the next line whole, on how many days it was begun and how each thing it names was answered; the line after it |
 | the open points | the kernel | of a type that declares them (`open_points.py`): what the plans named and no sitting reached, those a line ahead needs first, each with why it is open and how often it was carried; those of the units before as a count |
 | the last sittings | the kernel | the last two: the day, the line, how it ended, how many parts of its plan were finished and which came to what (`sitting_state.py`), what its record holds |
 | the type's sections | the type | what only its subject has, in the order of its declaration (`SummarySection.outside`) |
@@ -83,17 +83,18 @@ from .extension.boxes import NEXT_LINE_FIELD, NamedThings, SittingView
 from .extension.views import PageRead, PageSource
 from .extension.vocabulary import FieldKind
 from .facts import RECENT_DAYS, Facts
-from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS, REQUESTS, SITUATIONS,
-                    UNIT,
+from .names import (AGREED_DATES, AVAILABILITY, ENGAGEMENT, EVENTS, GOALS_ATTR, HOW_COACHED, INTERESTS,
+                    PROJECT_CLOSED, REQUESTS, SITUATIONS, UNIT,
                     UNIT_RESULT,
                     EntryStatus, GoalOutcome, KernelCloser, Outcome, SittingStatus)
 from .open_points import DECIDE_AT, OpenPoint, open_points, point_words, unit_words
 from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
-from .sitting_day import SITTINGS_PART, agreed_days
+from .sitting_day import SITTINGS_PART, agreed_a_week, agreed_day_after, agreed_days
 from .sitting_plan import plan_words
 from .sitting_state import state_line, state_rows, stated_sitting
 from .standing import Standing
+from .unit_end import entry_at
 from .value_words import clock_words, quoted, whole_words
 
 Fields = Mapping[str, Any]
@@ -335,7 +336,7 @@ def _concluded(facts: Facts, standing: Optional[Standing]) -> str:
 def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fields]], in_progress: bool,
               text: Tuple[str, ...], uncut: bool, chat: bool = True) -> Tuple[Strand, ...]:
     """`text`: the lines after the next line and its answers, on where the text of a sitting is; the line after the next
-    one is a chat's alone."""
+    one is a chat's alone, and so is the project's close: the day's message is written with nobody there to answer."""
     standing = facts.standing
     unit = facts.value(UNIT) if in_progress else None
     head: List[str] = []
@@ -356,8 +357,49 @@ def programme(d: TypeDescriptor, facts: Facts, next_line: Optional[Tuple[str, Fi
         read = "" if standing.whole else f" since {standing.since.isoformat()}"
         below = [f"  done{read}: {' · '.join(_name(w, uncut) for w in done)}" if done else "",
                  "  passed over, not done: " + " · ".join(_named(i, f, uncut) for i, f in over) if over else ""]
-    top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "", *below])
-    return (*top, *(_next(d, facts, standing, next_line, text, uncut, chat) if next_line is not None else ()))
+    top = _strand("programme", PROGRAMME_MAX, [_joined([texts.PROGRAMME, *head]) if any(head) else "",
+                                               _length(d, facts, in_progress) if chat and any(head) else "", *below])
+    return (*(_closed(facts) if chat else ()), *top, *(_next(d, facts, standing, next_line, text, uncut, chat) if next_line is not None else ()))
+
+
+def _closed(facts: Facts) -> Tuple[Strand, ...]:
+    """That the project was closed and is opened again, for the recent days after it (`project_closing.py`)."""
+    value = facts.value(PROJECT_CLOSED)
+    if value is None or value.fields["opened_on"] < facts.day - timedelta(days=RECENT_DAYS):
+        return ()
+    return (Strand((texts.project_closed(_day(value.fields["closed_on"]), _day(value.fields["opened_on"])),)),)
+
+
+def _sizes(outline: Sequence[Fields]) -> List[int]:
+    """The sittings each unit asks for; 0 where its entry gives no number."""
+    given = [entry.get("size") for entry in outline]
+    return [int(s) if isinstance(s, (int, float)) and not isinstance(s, bool) and s > 0 else 0 for s in given]
+
+
+def _length(d: TypeDescriptor, facts: Facts, in_progress: bool) -> str:
+    """How long the programme plan is against the agreed days (module docstring); "" when it gives no sizes. The sittings
+    ahead are those of the units after the one opened last, and what is left of that one while it runs; not said when that
+    one is no unit of this plan, as before a new frame's first unit."""
+    standing, word = facts.standing, d.vocabulary.plan_fields.size_unit
+    plan = standing.points.programme if standing is not None and standing.points is not None else None
+    sizes = _sizes(plan.outline) if plan is not None else []
+    if standing is None or standing.points is None or plan is None or not sum(sizes) or not word:
+        return ""
+
+    def many(count: int) -> str:
+        return f"{count} {word}{'' if count == 1 else 's'}"
+
+    unsized = sizes.count(0)
+    said = [f"  the whole programme plan, for your own weighing: {len(sizes)} units, {many(sum(sizes))}"
+            + (f", {unsized} of the units with no size" if unsized else "")]
+    unit = facts.value(UNIT)
+    at = entry_at(plan, unit, {p.envelope.id: p for p in standing.points.programmes}) if unit is not None else None
+    if at is not None:
+        ahead = sum(sizes[at + 1:]) + (max(sizes[at] - len(standing.held), 0) if in_progress else 0)
+        week, end = agreed_a_week(facts), agreed_day_after(facts, ahead)
+        said.append(f"{many(ahead)} still ahead" + (
+            f", at {week} agreed day{'' if week == 1 else 's'} a week until about {end.isoformat()}" if end is not None else ""))
+    return " · ".join(said)
 
 
 def _next(d: TypeDescriptor, facts: Facts, standing: Optional[Standing], line: Tuple[str, Fields],
@@ -669,11 +711,11 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
 
 def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[Strand, ...]:
     """The sitting of the call's day with a plan, open or closed; nothing on a day without one. The review's read holds no
-    answers, and a line says so."""
+    answers, and a line says so. It is asked how the parts stand of an open one alone (`sitting_state.py`)."""
     held = stated_sitting(facts.sittings, facts.day)
     if held is None:
         return ()
     ended = [f"closed {clock_words(held.closed_at, zone)}", _ended(held)] if held.closed_at is not None else ["open"]
     first = _joined([f"{texts.DAY_SITTING} {held.envelope.id}", f"line {_line_name(held)}", *ended])
     return (*_plan(d, held, uncut, zone), Strand((first, texts.DAY_ANSWERS_UNREAD)), *_stands(d, held, {}, uncut, zone),
-            *_due(held, uncut))
+            *(_due(held, uncut) if held.closed_at is None else ()))

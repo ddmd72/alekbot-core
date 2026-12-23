@@ -33,7 +33,8 @@ except for their import paths, but for the first group (P16a):
   name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
-  two milestones, what the plan checker reads (the learner's requests too, which a unit's plan may name), the client
+  two milestones, what the plan checker reads (whatever the texts of the two plans ask the coach to plan from: the requests, the lesson's
+  length and what they like among them), the client
   waits) and `boxes.py` (lesson, sent call, daily practice).
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
   (P19–P22).
@@ -44,13 +45,14 @@ except for their import paths, but for the first group (P16a):
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
   the part with the call's task), `call_measure.py` (a call that measures), `call_evidence.py` (what is on record of a
-  call read again) and `call_unread.py` (the coach's line about a call that was not read). The service half is `call_desk.py`, below.
+  call read again), `call_found.py` (what the last reviewed call left for the next lesson) and `call_unread.py` (the
+  coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in), `strands.py` (what they
-  say: the words, the checks of forms, the kinds of work, the homework set last, and with a lesson open what of them touches its line or its
+  say: the words, the checks of forms, the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
@@ -81,6 +83,9 @@ except for their import paths, but for the first group (P16a):
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
     content a plan is checked against, built from the course's own copy, the order inside each half-level in question
     last, with its reasons: `part_reads` names the copy's parts it needs.
+  - `map_count.py`: what the answer to every write of a map says of it (`PackSpec.plan_count`): the points of the level, from
+    where each skill stands to the frame's end, that have no unit and no label that settles them, and the new points beside
+    each unit's lessons. Its docstring is the rule. `pack_records.py`: what it shares with `pack_use.py`.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when
@@ -104,7 +109,8 @@ desk per run; its docstring is the table of every action in every state of the e
   has an answer, right or wrong, in this lesson or an earlier partial one of the same line, also one held under an
   earlier version of the unit's plan (the kernel's rule, `line_rule.py`). Sending the lesson's phrase sheet is that word
   too, and nothing more: with a thing unanswered the line stays the next one, and the answer names it. A line that names
-  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the lesson before.
+  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the last lesson of an earlier
+  day that set any (with none set, of the lesson before).
 - **A lesson is opened with the tutor's plan** (`lesson_plan`, the kernel's piece; `coaching/ENGINEERING.md`, "A sitting's
   plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
   same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
@@ -117,6 +123,13 @@ desk per run; its docstring is the table of every action in every state of the e
   not reached stands among the open points. `leave_out` changes the lesson's plan alone.
 - **An error may name the typical mistake it is a case of** (`mistake`, an id of the pack's `XL` records), so that one that
   returns can be followed. The kernel's write holds it to the ids the descriptor hands in (`CourseThings.mistakes`).
+  Such an error is followed as that mistake and is not counted as a miss of the item the mistake belongs to: the coach
+  leaves `item` out on purpose, on a point taught that evening. One that names neither is kept, and the answer to its
+  write says that it counts against nothing (`NamedThings.unnamed`).
+- **Every phrase added while a lesson is open is that lesson's**, on its record, in the summary's list and on its sheet,
+  with a block or without: one that mends a mistake carries none. Only a phrase of a block opens a lesson or joins one
+  already closed, since nothing says of the other that it was taught. The hint `new-words-begin` ends with a phrase of a
+  block alone.
 - **No cap on new phrases in a course**: the plan decides. The refusal of a fourth phrase of a block a day and the field
   `asked_for_more` hold in a project without a course (`learner_record_write.py`, `capped`).
 - **The day's answers find their lesson in any order.** Answers written before the lesson is opened or reported, by this
@@ -157,6 +170,15 @@ the project has a programme; before that a call, its file and its review are wha
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
+- **The stage a call is told** (the block's `mode`, `CallCourse.mode`) is the learner's as soon as the course has it, in the
+  intake first of all, when the project has no mode yet. While a unit runs it is the project's mode, which a new stage
+  reaches with the next unit, unless a later intake broke into that unit: what it found holds at once.
+- **`next_phrases` holds only what can be said in the course's language**: the phrases that stand in double quotes in the
+  text of the pack's phrase items the line names. The rest of an item's text describes it in English, and nothing marks a
+  text without quotes as a phrase, so an item with none gives nothing. When no item gives any, the tool says
+  what the line is about. A new phrase in a pack goes in double quotes, or no call names it.
+- **A value too long for its place is cut between words** (`code_signal.cut_at_word`): in the three lists, in a course's
+  block, in the call's task and on the day's message.
 - **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
   ends a hold: `call_word_lists.py`'s docstring is the table.
 - **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under
@@ -190,6 +212,16 @@ the project has a programme; before that a call, its file and its review are wha
   count it as missed.
 - **`learning:call_result` is written once a call**, by code, beside the first sample of speech; the client wait for a
   sample of speech ends by it, so a call without one leaves the wait standing.
+- **How the task went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review
+  says it (`outcome`: `done` to its end, `partly` when broken off). The lesson of that day may be open in the chat or closed before, and then takes
+  little or nothing of it, so the lesson's record is no place to look for it. The first word stands when a call is read again.
+- **What the call found reaches the next lesson** by one line of the chat's summary, `learning:call_found`
+  (`call_found.py`'s table): whether the task was held, what went wrong with the learner's words, and the phrases missed
+  that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
+  reviewed, or 14 days are over, so of two calls between two lessons it tells of the later alone. The words file does not
+  say that an answer was given in a call, so the line speaks of the day and says that the miss may be from outside the
+  call. The summary's "last call reviewed" goes by the same record (`strands.last_call`), since a call may leave no sample
+  of speech and so no `learning:call_result`. A note the review leaves is on `client/notes.md` and not in the line.
 - **Its day.** The course's records take the client's day of the call's start (a call at half past midnight is of the
   evening before), its word results the calendar day, as the words ledger counts.
 
@@ -285,7 +317,10 @@ registered no list of skills holds them, since they name a tool no run has yet. 
 later**: the texts were written when the call page printed every word Lelik says, so nothing showed that a learner
 understood by ear. A tutor call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that
 is switched off and no step text uses it yet: the map, the unit plan, the intake and the checks each still say in one
-sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole. Four rules the texts
+sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole. The code says the same
+in one place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left out, and the intake's
+checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is still shown. The day a text
+asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the two together). Four rules the texts
 share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a

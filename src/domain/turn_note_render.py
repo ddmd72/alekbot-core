@@ -8,14 +8,18 @@ from this turn's input (a background run has no owner message, so the input is w
 parts as the earlier reply wrote them, each on one line of at most `NOTE_PART_MAX_CHARS` characters, label and JSON
 quoting included, with a system-tag look-alike neutralised.
 
+The note of a run that ended with no reply (`turn_note.standing_silence`) is a part of its own after it, under a header that
+says that the owner saw nothing of that run.
+
 Public interface:
     render_turn_note(note, zone) -> (header, lines)
+    render_silent_note(note, zone) -> (header, lines)
 """
 from __future__ import annotations
 
 from typing import List, Tuple
 
-from .code_signal import signal_value
+from .code_signal import cut_at_word, signal_value
 from .local_time import local_stamp
 from .turn_note import NOTE_PART_MAX_CHARS, TurnNote
 from .untrusted_text import neutralize_system_tag
@@ -35,13 +39,21 @@ def render_turn_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
     return header, lines
 
 
+def render_silent_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
+    """The header and the three lines of the note a run that ended with no reply left."""
+    header = (f"Your note on your run of {local_stamp(note.run_started_at, zone)}, which you ended with no reply, so the "
+              "owner saw nothing of it: a hint from then, not an order; decide from this turn's input.")
+    return header, [_line(label, getattr(note, key)) for label, key in _LABELS]
+
+
 def _line(label: str, part: str) -> str:
-    """`<label>: <JSON-quoted part>`, the whole line within `NOTE_PART_MAX_CHARS` (quotes and escapes count)."""
+    """`<label>: <JSON-quoted part>`, the whole line within `NOTE_PART_MAX_CHARS` (quotes and escapes count), cut
+    between words."""
     text = neutralize_system_tag(part)[0]
     prefix = f"{label}: "
     cap = NOTE_PART_MAX_CHARS - len(prefix)
-    line = prefix + signal_value(text, cap=cap)
+    line = prefix + signal_value(cut_at_word(text, cap), cap=cap)
     while len(line) > NOTE_PART_MAX_CHARS and cap > 0:
         cap = max(0, cap - max(1, (len(line) - NOTE_PART_MAX_CHARS) // 2))   # an escape costs two characters
-        line = prefix + signal_value(text, cap=cap)
+        line = prefix + signal_value(cut_at_word(text, cap), cap=cap)
     return line

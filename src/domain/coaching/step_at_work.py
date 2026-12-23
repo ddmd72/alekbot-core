@@ -17,19 +17,20 @@ never add a line to the system-voice part). One window:
 records after this step's last exit write, and for intake within the current epoch, so a re-intake never starts out
 done. An evidence item counts what its kind may come from (`evidence_sources.counts`, the write's own rule); its key,
 where it has one, is matched with the record's `page_by` field when the kind declares that field, else with what the
-record is `about`.
+record is `about`. An item of `entries` is a line only while its attribute holds nothing in force, whenever it would
+have been written; it is no belief that intake places, so the exit does not wait for it.
 
 Public interface:
     steps_at_work(anchors, latest_evidence, bound_for, descriptor) -> tuple of step ids
     step_exit(anchors, step, descriptor) -> Optional[Anchor]
     ProgressItem(name, state, detail), ProgressState
-    progress(step, descriptor, facts, epoch, evidence, intake_fact) -> Tuple[ProgressItem, ...]
+    progress(step, descriptor, facts, epoch, evidence, since, empty) -> Tuple[ProgressItem, ...]
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Collection, Dict, Iterable, Mapping, Optional, Tuple
 
 from .anchors import Anchor, Anchors, exit_anchor
 from .descriptor import TypeDescriptor
@@ -98,6 +99,7 @@ class ProgressState(str, Enum):
     YES = "yes"
     NO = "no"
     NOT_COMPUTED = "not_computed"
+    NONE_YET = "none_yet"
 
 
 @dataclass(frozen=True)
@@ -167,9 +169,11 @@ def _fact_state(facts: Facts, name: str) -> ProgressState:
 
 
 def progress(step: str, descriptor: TypeDescriptor, facts: Facts, epoch: Optional[str],
-             evidence: Tuple[EvidenceRecord, ...], since: Optional[Anchor]) -> Tuple[ProgressItem, ...]:
+             evidence: Tuple[EvidenceRecord, ...], since: Optional[Anchor],
+             empty: Collection[str] = ()) -> Tuple[ProgressItem, ...]:
     """The progress items of `step` (module docstring): `since` is the step's last exit write, `epoch` the current
-    epoch, `evidence` the evidence read from the window's day on."""
+    epoch, `evidence` the evidence read from the window's day on, `empty` the attributes of its `entries` items that hold
+    nothing."""
     intake = step == INTAKE
     items = []
     if intake:
@@ -186,6 +190,8 @@ def progress(step: str, descriptor: TypeDescriptor, facts: Facts, epoch: Optiona
             items.append(_attribute_item(item, descriptor, facts, epoch, since, intake))
         elif item.kind is ChecklistKind.EVIDENCE:
             items.append(_evidence_item(item, descriptor, evidence, since))
+        elif item.kind is ChecklistKind.ENTRIES:
+            items.extend([ProgressItem(item.name, ProgressState.NONE_YET)] if item.name in empty else [])
         else:
             state = _fact_state(facts, item.name)
             items.append(ProgressItem(item.name, ProgressState.DONE if state is ProgressState.YES else

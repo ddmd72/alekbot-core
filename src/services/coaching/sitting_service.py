@@ -31,7 +31,7 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
   puts a change under its plan the same way.
 
 - **keep_state** puts what the coach said of the plan's parts at a run's end on the sitting it is of, closed or not
-  (`sitting_state.py`): the day's sittings are read once, then the record is changed in one transaction on its key. It
+  (`sitting_state.py`; the review of a call changes none that is closed): the day's sittings are read once, then the record is changed in one transaction on its key. It
   judges nothing and moves nothing; when nothing is due and nothing said, that one read is all.
 
 A refusal is an answer, a sentence the type's tool passes on; a failed read or write raises, logged.
@@ -292,8 +292,8 @@ class SittingService:
 
     async def keep_state(self, run: CoachingRun, value: Optional[str], own_message: bool) -> StateStep:
         """What the reply of `run` said of the plan's parts (None: its answer had no key), on the sitting it is of;
-        `own_message`: the run answered the client, so a state is due only from a sitting it met, planned or closed. The
-        caller logs what it raises."""
+        `own_message`: the run answered the client, so a state is due only from a sitting it met, planned or closed. Any
+        other run leaves a sitting that it did not close itself as it was. The caller logs what it raises."""
         day, at = self._today(run), self._clock()
         turn = run.turn.id if run.turn is not None else ""
         nothing = StateStep(StateOutcome.NOT_DUE)
@@ -306,6 +306,8 @@ class SittingService:
 
             def said(stored: Optional[SittingRecord], owed: bool = due is not None) -> StateStep:
                 if stored is None or stored.plan is None:
+                    return nothing
+                if not own_message and stored.status is SittingStatus.CLOSED and not (turn and stored.closed_turn == turn):
                     return nothing
                 step = next_state(stored.plan, stored.state, value, at, run.now)
                 return step if owed or step.outcome is StateOutcome.KEPT else nothing

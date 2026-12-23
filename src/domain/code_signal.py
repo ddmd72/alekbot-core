@@ -24,6 +24,7 @@ Public interface:
     SIGNAL_VALUE_MAX
     CodeSignal(kind, fact, subject="")      .kind_name() -> str, .line() -> str
     signal_value(text, cap=SIGNAL_VALUE_MAX) -> str
+    cut_at_word(text, cap) -> str           one line, at most `cap` characters, no word cut in two
     SignalCards(cards=())                   the open registry: (kind, card) pairs in block order
         .card_of(kind) -> Optional[str], .kind_of(path) -> Optional[str], .in_order(signals) -> tuple
         .kinds() -> tuple, .cards() -> tuple, len(), `kind in cards`
@@ -47,6 +48,13 @@ def signal_value(text: str, cap: int = SIGNAL_VALUE_MAX) -> str:
     """A value from the project's records as a fact carries it: whitespace collapsed to one line, cut at `cap`
     characters, JSON-quoted."""
     return json.dumps(" ".join(str(text).split())[:cap], ensure_ascii=False)
+
+
+def cut_at_word(text: str, cap: int) -> str:
+    """`text` on one line, at most `cap` characters, ending at the end of a word: half a word reads as another word, or
+    as an invented one. Only a word longer than all the room is cut inside."""
+    line = " ".join(str(text).split())
+    return line if len(line) <= cap else line[:cap + 1].rsplit(" ", 1)[0][:cap]
 
 
 def _kind_name(kind: str) -> str:

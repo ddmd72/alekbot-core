@@ -28,6 +28,9 @@ the review says how the line ran. Any other call is practice: what the learner d
 - One `learning:call_result` a call: the first time a sample of the learner's speech is written from it, with the task's
   words when it had one. It rests on the longest line the learner said, not on the sample chosen, so the same call
   reviewed again finds it written.
+- How the call's task went is the call's own record, `learning:call_task`, written as soon as a close says it: the day's
+  lesson may be open in the chat or closed before, and takes little or nothing of it. One an earlier review of this call
+  left stands.
 
 Public interface:
     CallDesk(sittings, programme, call_lines, task, held)       `held`: what stood of the call when the run began
@@ -43,7 +46,7 @@ from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
 from ....domain.coaching_types.learning.lesson_ops import OPEN, RECORD, LessonCall, parse_lesson
 from ....domain.coaching_types.learning.lesson_rule import TUTOR, YES
-from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, SAMPLE, SENT_CALL_ORIGIN
+from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK, SAMPLE, SENT_CALL_ORIGIN, TASK_DONE, TASK_PARTLY
 from .lesson_desk import SITTING_STEP, LessonAnswer, LessonDesk, Written, _Refused
 
 _SPEAKING = "speaking"
@@ -64,6 +67,7 @@ class CallDesk(LessonDesk):
         self._task_line = task.line if task is not None else None
         self._held = held
         self._result_written = False
+        self._task_said = next((str(h.fields.get("outcome")) for h in held if h.kind == CALL_TASK), "")
 
     async def op(self, args: Mapping[str, Any]) -> LessonAnswer:
         standing: Optional[SittingStanding] = None
@@ -112,13 +116,14 @@ class CallDesk(LessonDesk):
             raise _Refused(texts.CALL_HAS_NO_TASK)
         if call.line not in ("", line.line):
             raise _Refused(texts.call_other_line(line.line, call.line))
+        await self._task_went(call.fields.get(RAN_FIELD) or "")
         held = self._lesson_of_line(standing)
         if held is not None and held is standing.open_now:
-            return texts.call_fed_open(line.line)
+            return texts.call_fed_open(line.line) + self._task_kept()
         if held is not None:
             fields = {RAN_FIELD: YES} if call.fields.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
             if not fields and not written:
-                return texts.NOTHING_TO_ADD
+                return texts.NOTHING_TO_ADD + self._task_kept()
             return await self._again(held, fields, texts.CALL_WHY, standing, written)
         if call.action == RECORD:
             return texts.call_recorded(line.line)
@@ -159,6 +164,19 @@ class CallDesk(LessonDesk):
         answer = await self._sent([{"op": "observe", "kind": CALL_RESULT, "fields": fields,
                                     "quote": longest_line(self._lines), "why": texts.CALL_RESULT_WHY}])
         self._result_written = not answer.failed
+
+    async def _task_went(self, ran: str) -> None:
+        """How the task went, on the call's own record (module docstring). `_task_said` is what stands of it; a close of
+        this run that says otherwise than one before it is written beside that one, and the later is read."""
+        outcome = TASK_DONE if ran == YES else TASK_PARTLY
+        if not ran or outcome == self._task_said or any(h.kind == CALL_TASK for h in self._held):
+            return
+        answer = await self._sent([{"op": "observe", "kind": CALL_TASK, "fields": {"outcome": outcome},
+                                    "quote": longest_line(self._lines), "why": texts.CALL_TASK_WHY}])
+        self._task_said = "" if answer.failed else outcome
+
+    def _task_kept(self) -> str:
+        return texts.CALL_TASK_KEPT if self._task_said else ""
 
     async def _sent(self, records: List[Any]) -> WriteAnswer:
         return await self._write({"step": SITTING_STEP, "records": records})

@@ -166,7 +166,7 @@ async def test_a_reading_with_nothing_new_still_closes_the_lesson_the_first_one_
     assert w.course.lessons() == []
     await w.deliver()
     [lesson] = w.course.lessons()
-    assert lesson["record"]["items"] == ["G01"] and kinds(w) == ["verdict", "sample", "call_result"]
+    assert lesson["record"]["items"] == ["G01"] and kinds(w) == ["verdict", "sample", "call_result", "call_task"]
 
 
 async def test_the_last_failure_marks_the_call_and_the_coach_reads_one_line_of_it(kit_db):

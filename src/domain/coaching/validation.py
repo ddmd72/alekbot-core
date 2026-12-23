@@ -110,6 +110,9 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
     if item.kind is ChecklistKind.ATTRIBUTE:
         attribute = next((a for a in _attributes(v) if a.key == item.name), None)
         return f"undeclared attribute {item.name!r}" if attribute is None else _key_problem(attribute, item.key)
+    if item.kind is ChecklistKind.ENTRIES:
+        open_keys = {a.key for a in _attributes(v) if a.key_kind is KeyKind.KEYED_OPEN}
+        return None if item.name in open_keys and item.key is None else f"{item.name!r} is no attribute of open keys"
     if item.kind is ChecklistKind.EVIDENCE:
         kind = v.evidence_kind(item.name)
         if kind is None:
@@ -144,7 +147,7 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
         kinds = [v.evidence_kind(a.kind) for a in box.named.answers]
         shown = {f.name for kind in kinds if kind is not None for f in kind.fields}
         problems += [f"box {box.id}: named: {name!r} is no field of an evidence kind that answers"
-                     for name in box.named.evidence_fields if name not in shown and None not in kinds]
+                     for name in (*box.named.evidence_fields, *box.named.other_names) if name not in shown and None not in kinds]
         for answer in box.named.answers:
             found = v.evidence_kind(answer.kind)
             spec = next((f for f in found.fields if f.name == answer.field), None) if found is not None else None
@@ -366,6 +369,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"pack: select_by {name!r} is no attribute with one document")
     for part in sorted({p for p in d.pack.parts if "/" in p or not p}):
         say(f"pack: part {part!r} is no document id")
+    for name in d.pack.plan_count.values if d.pack.plan_count is not None else ():      # each is read whole, key by key
+        if not any(a.key == name and a.key_kind is KeyKind.KEYED_OPEN for a in _attributes(v)):
+            say(f"pack: plan_count reads {name!r}, no attribute with a key for each entry")
     for part in _repeated(d.pack.parts):
         say(f"pack: part {part!r} is named twice")
     for use in s.uses:

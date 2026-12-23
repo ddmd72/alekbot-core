@@ -87,8 +87,9 @@ the others.
 A `plan` of kind `unit_plan`. The prose holds the final task, why this theme (the id it answers), the success, who
 the partner plays, and which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the
 learner may see in a message about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, `call` where
-there is one, and in your own words the shape, which items are known, who needs what from whom and why, never the
-sentences or the facts of their life, and the homework. Do not date a line: a missed day only moves it.
+there is one, and in fields of your own the shape, which items are known, who needs what from whom and why, never
+the sentences or the facts of their life, and the homework: all in one write. Do not date a line: a missed day only
+moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.

@@ -558,10 +558,10 @@ never in another language without asking.
 
 ### A1
 
-- F01 · ¿Puede repetirlo más despacio? · wording: unchecked · source: standard among teachers (◆)
-- F02 · ¿Me lo puede escribir? · wording: unchecked · source: standard among teachers (◆)
-- F03 · ¿Cómo se escribe? · wording: unchecked · source: standard among teachers (◆)
-- F04 · No he entendido la última parte · wording: unchecked · note: "he entendido" is a set phrase here; the perfecto is G11 · source: standard among teachers (◆)
+- F01 · asking to repeat or to slow down: "¿Puede repetirlo más despacio?" · wording: unchecked · source: standard among teachers (◆)
+- F02 · asking to have a thing written down: "¿Me lo puede escribir?" · wording: unchecked · source: standard among teachers (◆)
+- F03 · asking how a word is spelt or said: "¿Cómo se escribe?" · wording: unchecked · source: standard among teachers (◆)
+- F04 · saying which part one has not understood: "No he entendido la última parte" · wording: unchecked · note: "he entendido" is a set phrase here; the perfecto is G11 · source: standard among teachers (◆)
 - F05 · asking what a word means and how to say a thing: "¿Qué significa…?", "¿Cómo se dice … en español?", "¿Cómo se llama esto?" · wording: unchecked · functions: PCIC 1.2, 2.19 (A1) · source: standard among teachers (◆)
 - F07 · saying you do not know, cannot or do not remember, and taking time: "No lo sé", "No me acuerdo", "Un momento, por favor", "A ver…", "Pues…" · wording: unchecked · functions: PCIC 2.20-2.26, 6.25 (A1-B1); pronunciation, filled pauses (S11) · note: at A1 "No lo sé", "Un momento, por favor", "A ver…" · source: standard among teachers (◆)
 - F14 · greeting, addressing someone, thanking, apologising and saying goodbye, and answering each, with tú or usted: "Buenos días", "Perdone", "Muchas gracias", "De nada", "Lo siento", "No pasa nada", "Hasta luego" · wording: unchecked · functions: PCIC 5.1-5.5, 5.10-5.13, 5.21 (A1-A2) · note: tú with neighbours, peers and in shops is common in Spain, usted at offices, with a doctor and with older people; "Perdone" for usted, "Perdona" for tú · source: standard among teachers (◆)

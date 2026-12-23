@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, List, Mapping, Optional, Sequence, Tuple
 
-from ..code_signal import signal_value
+from ..code_signal import SIGNAL_VALUE_MAX, cut_at_word, signal_value
 from . import day_message_texts as texts
 from .day_plan import DayLine, DayPlan, DayRow, SittingDay
 from .descriptor import TypeDescriptor
@@ -61,7 +61,7 @@ def composed(descriptor: TypeDescriptor, facts: Facts, plan: DayPlan) -> Tuple[s
 def _day_line(line: DayLine, sitting: SittingDay) -> str:
     if line is DayLine.SITTING_OFFER:
         if sitting.next_line:
-            return texts.OFFER_LINE.format(what=signal_value(sitting.next_line))
+            return texts.OFFER_LINE.format(what=signal_value(cut_at_word(sitting.next_line, SIGNAL_VALUE_MAX)))
         return texts.OFFER_INSTEAD_LINE.format(instead=sitting.instead) if sitting.instead else texts.OFFER_BARE_LINE
     if line is DayLine.SCHEDULING_QUESTION:
         return texts.SCHEDULING_LINE.format(missed=sitting.missed_in_a_row)

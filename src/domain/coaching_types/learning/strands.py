@@ -10,43 +10,54 @@ instruction, and names the page that holds more.
 |---|---|
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
-| `kinds_of_work` | the last day each skill was worked at, and the last call |
-| `homework` | what came of the homework set last, or that nothing is recorded of it yet |
+| `kinds_of_work` | the last day each skill was worked at, those of `ASKED_SKILLS` left out for long, and the last call |
+| `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
 lesson's plan (`NamedThings.own_ledger`), and this section does.
 
+`Tasks` stands beside the plan of the open lesson: the pack's own words of each can-do and check task that a part not yet
+finished names, once each. The plan carries bare ids, and an answer is judged by what the task asks. The words are those
+of the pack the process holds, so no read is added.
+
 **What is not here, because no record holds it**: the time the learner agreed to give the words a day, so a number of
 words has no norm beside it (`_load` is where minutes go once it is recorded); a call that was sent and waits for its
 review, so the last one is called the last reviewed. A skill's last day before the evidence window is not read: the
-skill is named as absent.
+skill is named as absent. A skill the course leaves for later (`LATER_SKILLS`) never is: nobody asks for it, so the line
+would stand for ever and push to what cannot be done; the day's message names no skill as absent either.
 
 **Each falls alone.** What a section needs and could not be read is said to be not computed, there and nowhere else
 (`PageExtra.unread`). With no word kept there is nothing to say of the words, so the section is not there.
 
 Public interface:
     READS                                                   what these read beside the facts, each with its window
+    WORKED                                                  the kinds of evidence among them
+    last_call(facts, evidence) -> Optional[EvidenceRecord]  the newest evidence of the call reviewed last
     words, forms, kinds_of_work, homework, lesson(facts) -> str       a section's text, "" for none
+    Tasks(things)(facts) -> str                                       the same
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ...code_signal import signal_value
-from ...coaching.api import RECENT_DAYS, Facts, PageExtra, PageRead, PageSource, SittingLine, ValueRecord
-from .lesson_rule import LESSON_THINGS, is_word, item_labels
+from ...code_signal import cut_at_word, signal_value
+from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
+                              SittingLine, ValueRecord)
+from .lesson_ops import homework_set
+from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
-from .vocabulary import CALL_RESULT, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, SAMPLE, SKILLS, TASK_STEP, VERDICT
+from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
+                         SAMPLE, SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
 from .word_schedule import DueWord
 
 EVIDENCE_DAYS: Final[int] = RECENT_DAYS     # the kernel's window for the answers: one read serves both
-_WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
+WORKED: Final[Tuple[str, ...]] = (VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, SAMPLE)
 
 
 def _labels_of(line: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -63,9 +74,13 @@ def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
 READS: Final[Tuple[PageRead, ...]] = (
     PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
                                                              plan_keys=_labels_of_plan),
-    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in _WORKED))
+    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in WORKED))
 
+TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
+_HOMEWORK_CAP: Final[int] = 200             # of the homework's, in an open lesson
+# What came of it, where the stored word alone would not say it: "not, recorded on" reads as not recorded.
+_CAME: Final[Mapping[str, str]] = {"not": "not done", "": "how it went was not said"}
 _DUE_NAMED, _FAILING_NAMED, _CHECKS_NAMED = 10, 5, 8
 _PAGE: Final[str] = " → client/"
 _NOT_READ: Final[str] = "not computed"
@@ -184,20 +199,27 @@ def forms(facts: Facts) -> str:
     return _block("FORMS", [shown, f"next check: {_check(ahead[0], 'on')}" if ahead else ""], page=ITEMS_FOLDER)
 
 
+def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
+    """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
+    not leave a sample of speech, so its `call_result` alone does not tell."""
+    own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK))
+    return max((e for e in (*own, *evidence) if e is not None and e.source.file), key=lambda e: e.envelope.at, default=None)
+
+
 def kinds_of_work(facts: Facts) -> str:
     standing = facts.standing
     if standing is None or facts.last_sitting_on is None:
         return ""
-    extra, since = _extra(facts, *_WORKED), facts.day - timedelta(days=EVIDENCE_DAYS)
+    extra, since = _extra(facts, *WORKED), facts.day - timedelta(days=EVIDENCE_DAYS)
     if extra is None:
         return _block("KINDS OF WORK", [_NOT_READ])
-    found = sorted((e for kind in _WORKED for e in extra.evidence.get(kind, ()) if e.envelope.on >= since),
+    found = sorted((e for kind in WORKED for e in extra.evidence.get(kind, ()) if e.envelope.on >= since),
                    key=lambda e: e.envelope.on)
     last: Dict[str, date] = {str(e.fields.get("skill")): e.envelope.on for e in found}
     worked = [f"{skill} {_day(last[skill])}" for skill in sorted(set(SKILLS) & set(last), key=lambda s: last[s],
                                                                 reverse=True)]
-    absent = [skill for skill in SKILLS if skill not in last]
-    call = facts.latest_evidence.get(CALL_RESULT)
+    absent = [skill for skill in ASKED_SKILLS if skill not in last]
+    call = last_call(facts, found)
     return _block("KINDS OF WORK", [
         f"last: {', '.join(worked)}" if worked else "",
         f"nothing in {EVIDENCE_DAYS} days: {', '.join(absent)}" if absent else "",
@@ -206,15 +228,21 @@ def kinds_of_work(facts: Facts) -> str:
 
 def homework(facts: Facts) -> str:
     """The evidence of a homework names the lesson that set it. The facts hold the newest alone: when that one is of
-    another lesson and given since, what is recorded of this one is not known, and nothing is said."""
-    asked = next((s for s in last_lessons(facts) if str(s.record.get("homework") or "").strip()), None)
+    another lesson and written after this one closed, what is recorded of this one is not known, and nothing is said; the
+    answer to the last homework in the lesson that sets the next is the common case, and hides nothing. In an open lesson
+    it stands until something is recorded of it."""
+    asked = next((s for s in last_lessons(facts) if homework_set(s.record)), None)
     if asked is None:
         return ""
     done, title = facts.latest_evidence.get(HOMEWORK_DONE), f"set on {_day(asked.performed_on)}"
+    in_lesson = facts.standing is not None and facts.standing.open_sitting is not None
     if done is not None and asked.envelope.id in done.about:
-        return _block("HOMEWORK", [f"{title}: {done.fields.get('outcome')}, recorded on {_day(done.envelope.on)}"])
-    since = done is not None and done.envelope.on >= asked.performed_on
-    return "" if since else _block("HOMEWORK", [f"{title}: nothing recorded of it yet"])
+        outcome = str(done.fields.get("outcome") or "")
+        return "" if in_lesson else _block("HOMEWORK", [
+            f"{title}: {_CAME.get(outcome, outcome)}, recorded on {_day(done.envelope.on)}"])
+    since = done is not None and done.envelope.at > (asked.closed_at or asked.envelope.at)
+    words = f", {signal_value(cut_at_word(homework_set(asked.record), _HOMEWORK_CAP), _HOMEWORK_CAP)}" if in_lesson else ""
+    return "" if since else _block("HOMEWORK", [f"{title}{words}: nothing recorded of it yet"])
 
 
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:
@@ -260,3 +288,24 @@ def lesson(facts: Facts) -> str:
     return "\n".join(p for p in (
         _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
         _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), touched), page=WORDS_PAGE)) if p)
+
+
+@dataclass(frozen=True)
+class Tasks:
+    """What the tasks of the open lesson's parts ask for (module docstring), with what the packs know. A class, so that
+    two descriptors built from one package are equal."""
+
+    things: CourseThings
+
+    def __call__(self, facts: Facts) -> str:
+        held = facts.standing.open_sitting if facts.standing is not None else None
+        if held is None or held.plan is None:
+            return ""
+        done = {p.id for p in held.state.parts if p.stands is PartStands.FINISHED} if held.state is not None else set()
+        asked = self.things.tasks(facts)
+        parts: Dict[str, str] = {}                          # each id with the first open part that names it
+        for part in held.plan.parts_now:
+            for thing in part.ids if part.id not in done else ():
+                parts.setdefault(thing, part.id)
+        return _block("WHAT THE TASKS OF ITS PARTS ASK FOR", (), *(
+            f"{thing} ({part}): {signal_value(asked[thing], TASK_CAP)}" for thing, part in parts.items() if thing in asked))

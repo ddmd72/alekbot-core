@@ -27,7 +27,7 @@ ROOMY = 40 * 1024      # by the same measure as the bound of 48 KB (test_pack_us
 
 
 def test_the_pack_holds_this_many_records_of_each_kind():
-    assert (SPANISH.code, SPANISH.version) == ("es", 3)
+    assert (SPANISH.code, SPANISH.version) == ("es", 5)
     assert Counter(item.part for item in SPANISH.items) == {
         "grammar": 165, "sound_produce": 21, "sound_recognise": 10, "phrase": 102}
     assert Counter(can_do.half for can_do in SPANISH.can_dos) == {
@@ -121,3 +121,12 @@ def test_a_record_version_2_placed_first_stands_where_what_it_uses_is_taught(id_
     assert SPANISH.order[first[id_]].id == step
     uses = next((c.uses for c in SPANISH.can_dos if c.id == id_), ())
     assert [used for used in uses if first[used] > first[id_]] == []
+
+
+def test_a_phrase_item_words_its_phrases_in_quotes_unless_it_is_a_topic_or_a_word_list():
+    """Only what stands in quotes can be told to the learner as a phrase (`word_lists.next_up`), so a phrase written
+    without them is one no call ever names."""
+    bare = {record["id"] for record in PARTS["phrases"] if not re.search(r'"[^"]+"', record["text"])}
+    assert bare == {"F10", "F11", "F12",                                                        # topics of a lesson
+                    "F20", "F21", "F22", "F23", "F25", "F26", "F101", "F102", "F106"}           # words, not phrases
+    assert all(record["text"].count('"') % 2 == 0 for record in PARTS["phrases"])

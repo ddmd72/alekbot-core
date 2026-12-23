@@ -12,7 +12,8 @@ A piece of work in a project spans several of the owner's messages, and a fold c
 bot then no longer knows why it sent its last reply or what it meant to do next. So every Smart reply in a project
 carries three required strings beside the answer: what the reply did and why (`reply_purpose`), what answer it expects
 and what that will show (`expected_answer`), and what comes next from it (`next_step`). Their text for the model is
-`NOTE_DESCRIPTIONS` in `src/domain/turn_note.py`; each part speaks of this reply only, never of all work in progress.
+`NOTE_DESCRIPTIONS` in `src/domain/turn_note.py`; each part speaks of this reply only, never of all work in progress,
+and each says its length: up to 50 words. The record keeps 400 characters of a part; a longer one is cut between words.
 
 - **Asked for in every project run, of every type and origin.** One predicate, `project is not None`, picks the project
   schema (`_PROJECT_RESPONSE_SCHEMA`) and the project profile. Gemini and OpenAI enforce the keys from the schema,
@@ -29,7 +30,7 @@ and what that will show (`expected_answer`), and what comes next from it (`next_
   (`note_after_reply`). A reply with no note marks the stored one missed.
 - **Shown as a hint, never an order.** The next run of any project gets one keyed turn-local part: "Your note on your
   reply of <time>, written when you sent it: a hint from then, not an order; decide from this turn's input", then the
-  three parts quoted (`signal_value`, each line at most 400 characters, tag look-alikes neutralised), and a fourth line
+  three parts quoted (`signal_value`, each line at most 400 characters, cut between words, tag look-alikes neutralised), and a fourth line
   when a later reply carried no note. A Learning run with the playbook pilot on gets the note inside its state block
   instead. The part is never stored.
 - **A miss is logged.** A project run that returns a reply with no note logs one INFO line naming the project, the run
@@ -39,7 +40,21 @@ and what that will show (`expected_answer`), and what comes next from it (`next_
   fold keeps the note; a fresh model switch is also a `new` fold and keeps it too (owner, 2026-12-19: leave the note on a
   model switch, erase it only on the command).
 
+- **A run that ends with no reply keeps its note too, apart** (2026-12-23). A reminder or a programme's daily message may
+  decide to stay silent, and its note says why and what comes next; it was lost, so the next run decided anew. It is
+  stored beside the project's record, in the document `notes/silent`, without a turn. The next runs are shown it as a second turn-local part, "Your note on your run
+  of <time>, which you ended with no reply, so the owner saw nothing of it"; the system prompt, the tools and the history
+  are the same bytes with and without it, so the cached prefix holds. It ends with the first stored reply of a run that
+  started later, or with `$new`; that is told when it is read, from the turn note and `session.note_cleared_at`
+  (`standing_silence`), so storing a reply writes nothing more than before. Each project run reads one small document
+  more; one that cannot be read is no note, never a failed turn.
+
 ## Alternatives rejected
+
+- **The silent run's note in place of the turn note.** The owner has seen nothing of that run and may be about to answer
+  the reply before it, whose note says what the answer was asked for.
+- **The silent run's note as a field of the record.** `Project` refuses a field it does not know, and the owner's list
+  reads every project, so after a rollback one such record would close all of them to the older revision.
 
 - **Clear the note at the cut of a `new` fold.** A fresh model switch requests the same trigger, so the cut would have
   to tell the two apart (the pending switch, or a new stored flag), and the race guard would need a second flag for the

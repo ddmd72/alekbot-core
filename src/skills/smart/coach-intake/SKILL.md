@@ -86,13 +86,13 @@ slip is a slip; an accent counts only where it changes the word and keeps happen
 forms, it takes the label of the weakest, and `check` says which are known. What you did not ask is not unknown: leave
 it out, or write `assumed` for the ground below their level and spot-check it later.
 
-**Write as it comes**: the answer itself with `observe` (`learning:sample` for a whole piece, `learning:verdict` for
-one item, `learning:error` for a mistake worth teaching), then what it proves: `learning:item_label`, keyed
-`<item>:<skill>`, with a `next_check` about a week on for what you call known, and `learning:level` by skill, citing
-the evidence, once an evening, when that skill's samples are in. Set `learning:stage` from what they produce, not from
-the level: `learning-words` for single words and set phrases, `learning-sentences` for short sentences of their own,
-`learning-grammar` for connected talk whose forms need work, `learning-independent` when they hold a conversation and
-mostly need range. It decides how much is corrected.
+**Write as it comes**, outside practice: the answer itself with `observe` (`learning:sample` for a whole piece,
+`learning:verdict` for one item, `learning:error` for a mistake worth teaching), then what it proves:
+`learning:item_label`, keyed `<item>:<skill>`, with a `next_check` about a week on for what you call known, and
+`learning:level` by skill, citing the evidence, once an evening, when that skill's samples are in. Set
+`learning:stage` from what they produce, not from the level: `learning-words` for single words and set phrases,
+`learning-sentences` for short sentences of their own, `learning-grammar` for connected talk whose forms need work,
+`learning-independent` when they hold a conversation and mostly need range. It decides how much is corrected.
 
 **The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, by
 `coach-lesson`. No line stands behind it, so its plan comes from the talk alone, and is small. It shows what no
@@ -104,7 +104,7 @@ End when every skill has a level or `not_shown` and the trial lesson is held: `p
 
 **A second intake**, after a long break or a stall, opens a fresh page: earlier levels no longer hold, though the old
 records tell you where to look. Do not re-ask who they are; ask what changed, and where the summary calls a thing open
-that you know from before, write it again. Sample all four skills anew.
+that you know from before, write it again. Sample the skills anew, all but listening.
 
 ## Goals (`goals`): what the course is for
 
@@ -113,7 +113,7 @@ they want pull apart and only they can say which comes first.
 - `goals`: up to eight, each something they will do in the language (`what`), what success looks like to them
   (`success`), `priority`, and a `date` where life has one. "Improve grammar" is not a goal; find what it is for.
 - `frame`: the full level the course now works towards, the one above their weakest shown skill and never past B2;
-  `learning:level_certified` with that `level` and `not_done`.
+  `learning:level_certified` with that `level` and `status` not_done.
 - `setting`: how units are led. `task_led` or `mixed` only when they brought real situations, `mixed` being about one
   unit in three built round a situation; else `book_led`, themes in the pack's order.
 - Weigh the goals against the week in lessons. If a date cannot be met, plan what can be useful by it and say so in
