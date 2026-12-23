@@ -123,6 +123,50 @@ async def test_a_write_to_the_pages_inside_the_runs_own_folder_is_refused_as_rea
     assert await service._store.list(USER, "projects/") == []
 
 
+async def test_a_live_file_at_that_very_path_is_the_file_for_every_command_and_the_page_beside_it_a_page():
+    service, pages = _service()
+    path = "projects/toy-room/client/now.md"                    # a page has this name too: the file is what stands there
+    service._store.seed(USER, path, "toy file line\n")
+    for prefix in ("", "workspace:"):
+        shown = await _run(service, "view", path=prefix + path)
+        assert "toy file line" in shown.text and f"[workspace:{path}" in shown.text and pages.asked == []
+    assert not (await _run(service, "str_replace", path=path, old_str="file line", new_str="new line")).failed
+    assert "toy new line" in (await _run(service, "grep", path=path, pattern="toy")).text
+    assert "toy summary line" in (await _run(service, "view", path="client/now.md")).text
+    beside = await _run(service, "view", path="projects/toy-room/client/index.md")
+    assert "index line" in beside.text and "projects/" not in beside.text
+
+
+async def test_a_live_file_there_is_moved_out_or_deleted_and_the_path_is_the_pages_again():
+    service, _ = _service()
+    for name in ("old.md", "now.md"):
+        service._store.seed(USER, f"projects/toy-room/client/{name}", "toy file line\n")
+    moved = await _run(service, "rename", path="projects/toy-room/client/old.md", new_path="projects/toy-room/old.md")
+    assert not moved.failed, moved.text
+    deleted = await _run(service, "delete", path="projects/toy-room/client/now.md")
+    assert not deleted.failed, deleted.text
+    assert [e.path for e in await service._store.list(USER, "projects/")] == ["projects/toy-room/old.md"]
+    assert "toy summary line" in (await _run(service, "view", path="projects/toy-room/client/now.md")).text
+    back = await _run(service, "rename", path="projects/toy-room/old.md", new_path="projects/toy-room/client/old.md")
+    assert back.failed and "nothing changes it" in back.text
+
+
+async def test_only_a_path_of_that_form_costs_the_look_for_a_file(monkeypatch):
+    service, _ = _service()
+    looked, real = [], service._store.list
+
+    async def spy(user_id, prefix, include_versions=False):
+        looked.append(prefix)
+        return await real(user_id, prefix, include_versions)
+
+    monkeypatch.setattr(service._store, "list", spy)
+    await _run(service, "view", path="client/now.md")
+    await _run(service, "view", path="projects/toy-room/client/")
+    assert looked == []
+    await _run(service, "view", path="projects/toy-room/client/now.md")
+    assert looked == ["projects/toy-room/client/now.md"]
+
+
 async def test_a_project_without_pages_keeps_a_folder_of_that_name():
     service, pages = _service()
     path = "projects/plain-room/client/notes.md"

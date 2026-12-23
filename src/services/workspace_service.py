@@ -16,8 +16,8 @@ the run's project alone: `view` of a page shows it (a long page as its outline),
 searches the pages a path names, `history client/<page> pattern=<text>` lists how its values changed; any other
 command naming a `client/` path is refused, and so is every command in a run bound to no project. A grep of the
 project's folder never reaches it. The same path written inside the project's own folder (`projects/<slug>/client/…`) is
-read as `client/…` when the run's project has such pages, and the answer shows the path as it is; in a project that has
-none it stays what it says, a file or a folder of the project.
+read as `client/…` when the run's project has such pages, and the answer shows the path as it is. It stays what it says
+where a live file of the project stands at that very path, for every command, and in a project that has no pages.
 
 A project's registry (PROJECT_CHANNELS_RFC §5.7) is checked when create, str_replace or insert writes it: every line the
 write brings must read as a record by the fold's own reader (`project_registry.check_written_lines`), or the write is
@@ -300,15 +300,19 @@ class WorkspaceService:
             return await self._copy(call, args, log)
         raise WorkspaceRefused(f"unknown command '{command}'; use one of: {', '.join(COMMANDS)}", reason="command")
 
-    @staticmethod
-    async def _true_client_paths(call: WorkspaceCall, pages: ClientPages, args: Mapping[str, Any]) -> Mapping[str, Any]:
+    async def _true_client_paths(self, call: WorkspaceCall, pages: ClientPages,
+                                 args: Mapping[str, Any]) -> Mapping[str, Any]:
         """The arguments with a `client/` path the caller put into the run's own folder written as it is (module
-        docstring). Only such a path costs the read that tells whether the project has pages."""
+        docstring). Only such a path costs the reads: whether a live file stands there, and if none does, whether the
+        project has pages."""
         room = current_run_project()
         own = f"{_PROJECTS}/{room}/{CLIENT_ROOT}"
-        meant = {key: f"{CLIENT_ROOT}{rel}" for key in ("path", "new_path")
-                 if (rel := _path_under(args.get(key), own)) is not None}
-        if room is None or not meant:
+        named = {key: rel for key in ("path", "new_path") if (rel := _path_under(args.get(key), own)) is not None}
+        if room is None or not named:
+            return args
+        meant = {key: f"{CLIENT_ROOT}{rel}" for key, rel in named.items()
+                 if rel == "" or rel.endswith("/") or not await self._store.list(call.user_id, f"{own}{rel}")}
+        if not meant:
             return args
         try:
             await pages.listing(call.user_id, room, "")

@@ -624,7 +624,8 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
 A read-only top-level root served by `WorkspaceService` through its `read_roots` callable (§5.7), the second root
 beside `playbook/` (`src/services/workspace_service.py:346-350`). It is gated to the run's project, refuses every
 changing command, and is not searched by a grep of the project folder; the project block's folder line names it beside
-the folder. A path that puts it inside the run's own folder (`projects/<slug>/client/…`) is read as `client/…`.
+the folder. A path that puts it inside the run's own folder (`projects/<slug>/client/…`) is read as `client/…`,
+unless a live file of the project stands at that very path: then it is the file, for every command.
 - **Kernel pages:** `index.md` (what each page holds, attribute names and forms, the exact grep forms), `now.md` (the
   uncut summary), `for-client.md` (plain words, for "what do you know about me": the client's givens, goals, situations and what
   they can do now; never engagement, notes, standings or the agenda), `about.md` (givens and direction), `programme.md`
