@@ -317,6 +317,9 @@ def line_by_hand(line: str) -> str:
     return f" The lesson was closed before, so this moves nothing: to take {line} next, open that lesson with its line."
 
 
+CALL_COURSE_WENT_ON: Final[str] = (
+    " The course has gone on since this call, so the next_line you named was left out: a call reviewed late does not set "
+    "the course back.")
 NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new was given, so nothing changed."
 
 # ----------------------------------------------------------------------------- a phrase or a sheet beside the lesson
@@ -353,6 +356,13 @@ CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, s
 CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is over, and it changes no lesson's plan."
 CALL_OPENS_NONE: Final[str] = ("a call that was sent is over, so no lesson is opened for it: send close, with line_ran, and "
                                "the call's lesson is written whole")
+
+
+def call_held_already(count: int) -> str:
+    """Pieces of evidence an earlier review of the same call wrote before it failed."""
+    many = count > 1
+    return (f"{count} piece{'s' if many else ''} of it {'are' if many else 'is'} on record already from an earlier review of "
+            f"this call, and {'are' if many else 'is'} not written again: that judgement stands.\n")
 
 
 def call_other_day(day: str) -> str:

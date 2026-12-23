@@ -8,7 +8,10 @@ The tutor call's handoff (`TutorCallHandoff`) is built by `main()` over its one 
 and serves the call page's button and Lelik's `send_call_to_project` alike, through the inbox's single send.
 
 The review of a call the project got (`TutorCallReviewTask`, the worker's `tutor_call_review`) asks the course for the hour
-its day ends at once a coaching type is registered (`tutor_review_cutoff`); without one it asks nothing."""
+its day ends at once a coaching type is registered (`tutor_review_cutoff`); without one it asks nothing.
+What it keeps and asks of the call in the course's record goes through the engine's store and the kernel's one write
+(`tutor_call_record`); a review that failed queues its next try through the task dispatch (`review_again`)."""
+from functools import partial
 from typing import Any, Awaitable, Callable, Optional
 
 from ..infrastructure.notification_sla import dispatch_deadline_s
@@ -18,8 +21,10 @@ from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
-from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND
-from ..services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
+from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord
+from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
+from ..services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService, queue_review_again
+from ..services.task_dispatch_service import TaskDispatchService
 from ..services.user_notification_service import UserNotificationService
 from .coaching_engine_setup import CoachingEngine
 from .coaching_setup import learning_call_course, learning_course_cutoff
@@ -41,6 +46,14 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
 
 def tutor_review_cutoff(coaching: Optional[CoachingEngine]) -> Optional[Callable[[str, str], Awaitable[Optional[int]]]]:
     return learning_course_cutoff(coaching.registry, coaching.store) if coaching is not None else None
+
+
+def tutor_call_record(coaching: Optional[CoachingEngine]) -> Optional[TutorCallRecord]:
+    return TutorCallRecord(coaching.store.evidence_since, coaching.write) if coaching is not None else None
+
+
+def review_again(dispatch: Optional[TaskDispatchService]) -> Optional[ReviewAgain]:
+    return partial(queue_review_again, dispatch, dispatch_deadline_s(CALL_REVIEW_KIND)) if dispatch is not None else None
 
 
 def build_tutor_call_handoff(*, store: EphemeralStore, digest_key: bytes,

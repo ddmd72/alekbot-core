@@ -557,7 +557,17 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   (`src/domain/coaching_types/learning/tutor_call_review_texts.py`); it records the call's results with `learner_record`
   (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16). For a coaching programme (none until
   the type is registered) the run also gets the learner's own lines as the one file it may quote and a turn id of the
-  file's name; a programme record that cannot be read raises, so Cloud Tasks retries.
+  file's name; a programme record that cannot be read raises, so Cloud Tasks retries. There a review that failed is
+  tried again also when it had started: `MAX_REVIEW_TRIES` (3) tries, a turn stalled at its cap not once. The failed one
+  answers 200 `again_later` and queues the next as a task of its own, `RETRY_DELAYS_S` later (2 minutes after the first
+  failure, 13 after the second, by the task's schedule time; body with `attempt`, dedup key `<user_id>:<path>:<attempt>`);
+  when that enqueue fails twice in a row it answers 503, the queue's own retry (the second asking finds by its name a
+  task whose create landed and answered an error). A try whose deliveries broke off `MAX_TRY_DELIVERIES` (3)
+  times runs nothing more and hands over to the next one, also when the store still cannot be read, whatever project
+  the call is of: the queue uses up its own retries within seconds. The next run is given what the earlier one recorded, so no
+  judgement is written twice. After the last try the runner marks the call in the course (`learning:call_unread`) and
+  answers 200 `unread`; a mark that could not be written raises
+  (`docs/05_building_blocks/coaching_learning/ENGINEERING.md`, "How a call of a course goes").
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload
   to the Slack adapter's turn runner, which re-authorizes the user and runs the turn: 400 on a missing key or another

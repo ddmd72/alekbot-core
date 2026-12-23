@@ -12,6 +12,7 @@ the kernel sets among its strands:
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | an ordinary day's message | what came of the homework set last |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
+| `learning:call_unread` | the chat | a sent call whose review failed for good (`call_unread.py`) |
 
 The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
 them there; and on the way back or in a pause none but the first stands, since what waits is no part of that one small
@@ -36,6 +37,7 @@ from typing import Callable, Final, Iterable, Tuple
 
 from ...coaching.api import DayRow, Facts, RunKind, StateView, SummarySection, Views
 from . import strands
+from .call_unread import UNREAD_CALL
 from .pages import pages
 from .typical_mistakes import Cover, prompt_view
 from .vocabulary import LEVEL, RETURN_PACE, STAGE
@@ -95,5 +97,5 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = ()) -> Views:
-    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill", state=StateView(reads=strands.READS),
+    return Views(pages=pages(layers), sections=(*SECTIONS, UNREAD_CALL), page_by="skill", state=StateView(reads=strands.READS),
                  prompt=prompt_view(covers))

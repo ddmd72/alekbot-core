@@ -39,6 +39,7 @@ Public interface:
         course(user_id, slug, zone) -> Optional[CallCourse]      None: the project is no programme
     call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
+    queue_review_again(queue, deadline_s, user_id, slug, path, attempt, delay_s)       a later try of a review that failed
 """
 from __future__ import annotations
 
@@ -71,6 +72,7 @@ from ....ports.workspace_store_port import WorkspaceStorePort
 from ....utils.logger import logger
 
 if TYPE_CHECKING:
+    from ...task_dispatch_service import TaskDispatchService
     from ...user_notification_service import UserNotificationService
     from ...workspace_service import WorkspaceService
 
@@ -110,6 +112,15 @@ class CallDelivery:
     queue: TaskQueue
     review_deadline_s: int
     alerts: Optional[AlertSinkPort] = None
+
+
+async def queue_review_again(queue: "TaskDispatchService", deadline_s: int, user_id: str, slug: str, path: str,
+                             attempt: int, delay_s: int) -> None:
+    """The review of a course's call once more, `delay_s` seconds from now (`TutorCallReviewTask`, which counts the tries).
+    Named by the call and the try, so a repeated enqueue makes no second one. An enqueue that failed raises."""
+    await queue.enqueue_worker_task(
+        "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt},
+        delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=f"{user_id}:{path}:{attempt}")
 
 
 class TutorCallService:
@@ -203,7 +214,8 @@ class TutorCallService:
                              must_say=course_must_say(words, words_text, today))
         profile = {"language": course.language, "first_language": course.first_language,
                    "how_to_talk": course.how_to_talk}
-        block = render_course_block(profile, self._mode(project), lists, course.task.text if course.task else "")
+        block = render_course_block(profile, self._mode(project), lists, course.task.text if course.task else "",
+                                    course.task.measure if course.task else None)
         return TutorCallContext(
             project.slug, block, lists.must_say, task=course.task,
             course_tools=course_tools(words, words_text, blocks, blocks_text, today, lists.must_say, course))

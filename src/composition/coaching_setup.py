@@ -49,6 +49,7 @@ from ..domain.coaching.run import CoachingRun
 from ..domain.coaching.sitting_interface import SittingInterface
 from ..domain.coaching.type_data import TypeData
 from ..domain.coaching.validation import TypeAssets, page_ledgers, services_problems
+from ..domain.coaching.write_call import WriteAnswer
 from ..domain.coaching_hooks import (
     CLIENT_ROOT,
     ClientPages,
@@ -70,6 +71,7 @@ from ..domain.coaching_hooks import (
 )
 from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
+from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE, tutor_binding_line)
@@ -248,13 +250,14 @@ def build_coaching_store(db_client: Any, env_config: EnvironmentConfig,
 @dataclass(frozen=True)
 class CoachingKernel:
     """The kernel's run parts, built once and shared by hook 1 and the day task: the hooks, `settle` (the one sitting
-    service's), the sittings a type's own tools open and close through, and the status mirror (None without the host's
-    Passport writer)."""
+    service's), the sittings a type's own tools open and close through, the status mirror (None without the host's
+    Passport writer), and the one write service's `write`, for what code itself records."""
 
     hooks: ProjectRunHooks
     sittings: SittingInterface
     settle: Callable[[CoachingRun], Awaitable[Any]]
     mirror: Optional[StatusMirror]
+    write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]
 
 
 def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
@@ -289,7 +292,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
     hooks = KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
                            make_coaching_handler, read, writes.recorded, contact=contact.record,
                            mirror=mirror.mirror if mirror else None, state=sittings.keep_state, **timed).hooks()
-    return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror)
+    return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror, write=writes.write)
 
 
 def _mirror_after_spans(mirror: StatusMirror,
@@ -425,7 +428,8 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort) -
         named = now.coming is not None and now.coming.fields.get("items")
         phrases = await reader.part(user_id, slug, now.facts, PHRASES_PART) if named else ()
         today, coming = ((line.at, line.fields) if line is not None else None for line in (now.today, now.coming))
-        return call_course(now.facts, now.active, today, coming, now.had_today, phrases)
+        spent = (now.spent.entry, now.spent.outline) if now.spent is not None else None
+        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent)
 
     return course
 
@@ -482,17 +486,19 @@ def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> 
 
 def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,
                  run: ProjectRun) -> LessonDesk:
-    """The run's lesson desk: a sent call's review keeps the call's own lesson (`CallDesk`), with the lines and the task
-    the review task gave the run; any other run keeps the chat's, whose plan may work on what the packs teach and on the
-    learner's words."""
+    """The run's lesson desk: a sent call's review keeps the call's own lesson (`CallDesk`), with the lines, the task and
+    what an earlier review left, as the review task gave them to the run; any other run keeps the chat's, whose plan may
+    work on what the packs teach and on the learner's words."""
     if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
         async def known() -> Tuple[str, ...]:
             return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
 
         return LessonDesk(lessons.sittings, programme, run.owner_present, known)
     file = run_file_of(run.context.get(RUN_FILE_KEY))
-    return CallDesk(lessons.sittings, programme, file.text if file is not None else "",
-                    CallTask.from_record(file.about.get(TASK_FIELD)) if file is not None else None)
+    if file is None:
+        return CallDesk(lessons.sittings, programme, "", None)
+    return CallDesk(lessons.sittings, programme, file.text, CallTask.from_record(file.about.get(TASK_FIELD)),
+                    held_pieces(file.about.get(RECORDED_FIELD)))
 
 
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],

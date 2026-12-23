@@ -148,6 +148,7 @@ record_kind value
 span_kind end
 span_kind pause
 evidence_kind learning:call_result
+evidence_kind learning:call_unread
 evidence_kind learning:can_do_attempt
 evidence_kind learning:check_task
 evidence_kind learning:error

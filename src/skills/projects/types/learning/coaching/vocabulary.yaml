@@ -173,6 +173,10 @@ evidence_kinds:
     fields:
       - {name: task}
     sources: [file_quote]
+  # Code's mark that a sent call was not read to its end: its review failed for good (`call_unread.py`).
+  - id: "learning:call_unread"
+    fields: []
+    sources: [file_quote]
 
 plan_fields:
   unit_kinds: [book, task]

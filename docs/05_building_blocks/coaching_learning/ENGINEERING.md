@@ -43,7 +43,8 @@ except for their import paths, but for the first group (P16a):
   `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
-  the part with the call's task). The service half is `call_desk.py`, below.
+  the part with the call's task), `call_measure.py` (a call that measures), `call_evidence.py` (what is on record of a
+  call read again) and `call_unread.py` (the coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
@@ -148,8 +149,11 @@ the project has a programme; before that a call, its file and its review are wha
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
 - **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
   the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
-  (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them) and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
-  the day taught; on a day with no lesson, of the line that comes next; and none in a pause. The block is then
+  (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them)
+  and the task: the `call` part of the line of today's lesson, open or closed, so that an evening's call practises what
+  the day taught; on a day with no lesson, of the line that comes next; in the intake a first sample of their speech, in
+  code's words; after the unit's last line, until its result is written, the unit's final task as the course's map words
+  it; and none in a pause (`call_course.py`'s table). The block is then
   `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
@@ -157,6 +161,23 @@ the project has a programme; before that a call, its file and its review are wha
   ends a hold: `call_word_lists.py`'s docstring is the table.
 - **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under
   `**The call's task**`, before the must-say part, with the plan line it belongs to (plan, version, unit, attempt).
+- **A call may measure** (`call_measure.py`'s table): the intake's, one whose line names `check_tasks`, and the one after
+  the last line. The mark (`CallTask.measure`, with the ids of the check tasks) travels with the task. In the block it is a
+  field `measure` beside `task`, the task opens with the words that this call is to hear how the learner speaks, and the
+  framing says why no help is given and that the lists wait for another call; the block of any other call is as it was.
+  The review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
+  `coach-unit-end`), for its scale alone: the step's decision stays with the coach.
+- **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
+  (`tutor_call_review_task.py`'s table), so it may come while a lesson runs or after one. What it writes is dated by the
+  call's day and belongs to the line, plan version and attempt the kept file names; a lesson open in the chat stays open,
+  and `call_desk.py` leaves out a next line it names once the course no longer stands on the call's line. The kernel
+  drops a quote it holds word for word; `call_evidence.py` drops what a second model run judged or quoted otherwise, and
+  only against what stood when the run began. It guards `learner_record`'s op `lesson`; evidence sent through the
+  `coaching` tool in a review has the kernel's rule alone. When the last one fails, code writes `learning:call_unread`
+  through `tutor_call_record.py` (`Actor.CODE`, so no step counts as at work), and the chat's summary says in one line
+  that the call of that day was not read, for the coach to tell the learner and to offer reading its text with them. The
+  line stands for 14 days, or until a call of a later day is read after the mark: one read before it does not count,
+  since a call may be sent days after it was held.
 - **Whose words they are.** The review's run gets `RUN_FILE_KEY` with the learner's lines alone (`learner_lines`), so the
   kernel's quote check cannot find what the voice partner said, and `span` counts within those lines. A partner's reply
   that begins with `>` is written with a backslash before it in every call file, so it never reads as the learner's.

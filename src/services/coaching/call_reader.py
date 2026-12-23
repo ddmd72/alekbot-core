@@ -3,7 +3,8 @@ person waits for the call to connect and the summary's read (`ProgrammeReader`) 
 
 What it reads: the root, whose absence says that the project is no programme; the projection documents of the attributes
 the type names, with those of the pauses, the frame and the unit; the day's sittings; the versions of the unit, while one
-is in progress; and the plan of today's sitting when it is not the plan in force. A pack part is one more step
+is in progress; the plan of today's sitting when it is not the plan in force; and, for a unit in progress with no line
+left, its plan once more and the programme's, for what they say of the unit. A pack part is one more step
 (`part`), taken only when the type asks for it: the copies' records and one document.
 
 The day is the client's, by the type's cutoff. A failed read raises: the caller decides what a call without it is.
@@ -12,10 +13,13 @@ This module holds the reader and the shapes it answers, waiving the one-public-c
 
 Public interface:
     PlannedLine(at, fields)                              a plan line, stamped, with its fields
-    ProgrammeNow(facts, active, today, coming, had_today)
+    SpentUnit(entry, outline)                            a unit whose lines have all run: its entry in the programme plan
+                                                         (empty without one), and the lines of its own plan
+    ProgrammeNow(facts, active, today, coming, had_today, spent)
         today     the line of the box's sitting of today, the open one or else the last; None when it runs no plan's line
         coming    the line the pointer names, None when none is left or no unit is in progress
         had_today whether the box has a sitting today, open or closed
+        spent     the unit in progress when none of its lines is left; None in a pause, in which nobody asks
     CallReader(store, registry, clock)
         .read(user_id, slug, package, zone, box, attributes) -> Optional[ProgrammeNow]      None: no programme
         .part(user_id, slug, facts, name) -> the records of the part of the pack copy in force
@@ -23,14 +27,15 @@ Public interface:
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import FRAME, PAUSES, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT
-from ...domain.coaching.records import SittingLine, SittingRecord, SittingStatus
+from ...domain.coaching.names import FRAME, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind
+from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, SittingStatus, ValueRecord
+from ...domain.coaching.references import outline_unit
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.status import ProgrammeStatus, programme_status
 from ...domain.coaching.write_rules import line_ids
@@ -53,6 +58,12 @@ class PlannedLine:
 
 
 @dataclass(frozen=True)
+class SpentUnit:
+    entry: Mapping[str, Any]
+    outline: Tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
 class ProgrammeNow:
     """See the module docstring."""
 
@@ -61,6 +72,7 @@ class ProgrammeNow:
     today: Optional[PlannedLine] = None
     coming: Optional[PlannedLine] = None
     had_today: bool = False
+    spent: Optional[SpentUnit] = None
 
 
 class CallReader:
@@ -85,9 +97,11 @@ class CallReader:
         facts = Facts(day=day, values=values, anchors=read.anchors(), latest_evidence=read.latest_evidence, spans=spans)
         ran = [s for s in sittings.records if s.box == box and s.performed_on == day]
         held = next((s for s in ran if s.status is SittingStatus.OPEN), ran[-1] if ran else None)
-        coming = await self._coming(user_id, slug, facts, read.pointer)
-        return ProgrammeNow(facts, programme_status(spans, day) is ProgrammeStatus.ACTIVE,
-                            await self._line_of(user_id, slug, held, coming), coming, held is not None)
+        active = programme_status(spans, day) is ProgrammeStatus.ACTIVE
+        coming, running = await self._coming(user_id, slug, facts, read.pointer)
+        spent = await self._spent(user_id, slug, facts) if active and running and coming is None else None
+        return ProgrammeNow(facts, active, await self._line_of(user_id, slug, held, coming), coming, held is not None,
+                            spent)
 
     async def part(self, user_id: str, slug: str, facts: Facts, name: str) -> Tuple[Mapping[str, Any], ...]:
         frame = facts.value(FRAME)
@@ -96,14 +110,43 @@ class CallReader:
                                       lambda held: (name,) if name in held else ())
         return parts.get(name, ())
 
-    async def _coming(self, user_id: str, slug: str, facts: Facts, pointer: Optional[str]) -> Optional[PlannedLine]:
-        found, _ = await next_line(self._store, user_id, slug, facts, pointer)
+    async def _coming(self, user_id: str, slug: str, facts: Facts,
+                      pointer: Optional[str]) -> Tuple[Optional[PlannedLine], bool]:
+        """The next line, and whether a unit is in progress."""
+        found, running = await next_line(self._store, user_id, slug, facts, pointer)
         plan, unit = facts.value(UNIT_PLAN_ATTR), facts.value(UNIT)
         if found is None or plan is None or unit is None:
-            return None
+            return None, running
         line, fields = found
         return PlannedLine(SittingLine(plan=plan.fields["plan"], version=plan.fields["version"], unit=unit.fields["id"],
-                                       attempt=unit.fields["attempt"], line=line), fields)
+                                       attempt=unit.fields["attempt"], line=line), fields), running
+
+    async def _spent(self, user_id: str, slug: str, facts: Facts) -> Optional[SpentUnit]:
+        unit = facts.value(UNIT)
+        if unit is None:
+            return None
+        unit_id = str(unit.fields.get("id"))
+        own, programme = await asyncio.gather(
+            self._saved(user_id, slug, facts.value(UNIT_PLAN_ATTR), PlanKind.UNIT_PLAN, unit_id),
+            self._programme_plan(user_id, slug, facts))
+        return SpentUnit(outline_unit(programme, unit_id), own.outline if own is not None else ())
+
+    async def _programme_plan(self, user_id: str, slug: str, facts: Facts) -> Optional[PlanRecord]:
+        """The programme plan in force; which one it is, is asked here alone, since no other call needs it."""
+        frame = facts.value(FRAME)
+        if frame is None:
+            return None
+        read = await self._store.read_projection(user_id, slug, (PROGRAMME_PLAN,))
+        held = next((v for doc in read.docs.values() for v in doc.values), None)
+        return await self._saved(user_id, slug, held, PlanKind.PROGRAMME_PLAN, str(frame.fields.get("value")))
+
+    async def _saved(self, user_id: str, slug: str, in_force: Optional[ValueRecord], kind: PlanKind,
+                     for_: str) -> Optional[PlanRecord]:
+        """The plan version an attribute has in force."""
+        if in_force is None:
+            return None
+        saved: Iterable[PlanRecord] = (await self._store.plans(user_id, slug, kind, for_)).records
+        return next((p for p in saved if p.envelope.id == in_force.fields.get("plan")), None)
 
     async def _line_of(self, user_id: str, slug: str, held: Optional[SittingRecord],
                        coming: Optional[PlannedLine]) -> Optional[PlannedLine]:
