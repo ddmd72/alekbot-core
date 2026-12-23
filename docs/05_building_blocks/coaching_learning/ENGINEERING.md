@@ -37,7 +37,7 @@ except for their import paths, but for the first group (P16a):
   Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
   (P19–P22).
 - **The lesson** (P16f): `lesson_rule.py` (what a close decides about the line, and the line after it: its docstring is
-  the table), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
+  the table; Learning's own rule, not yet the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
   `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
 - **The call** (P16g): `call_course.py` (what a call takes from its course), `call_word_lists.py` (the words a call is
   judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
@@ -51,7 +51,8 @@ except for their import paths, but for the first group (P16a):
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
   usual for the learner's first language up to their level, from the course's pack copy, grouped by how to correct them
-  (its docstring says which records and why), and where the ids a plan names are explained.
+  (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
+  `descriptor.py` puts on the lesson's box, beside the pages they are looked up in (`NamedThings`).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
   phrase corrected in a lesson comes back at least every 25 days until it is said right in a call), `word_leech.py`

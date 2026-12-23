@@ -41,7 +41,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring; what the type shows in the project block: `PromptView`, `PromptSection`), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring; what the type shows in the project block: `PromptView`, `PromptSection`), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`) |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
@@ -52,6 +52,8 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
+| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). Used by the toy alone: Learning keeps its own rule (`lesson_rule.py`) until it declares |
+| `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
 | `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
@@ -218,8 +220,8 @@ the same condition.
 
 **In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
 holds `unit_plan`, then a key per section of the type's. The kernel owns the first for every type and reads no meaning in
-the second: a type gives a section's text, the state it is in and the line that says it has moved on, and the words for
-where a plan's ids are explained. The block is frozen for a generation, so the summary ends with what is newer than the
+the second: a type gives a section's text, the state it is in and the line that says it has moved on. Where a plan's
+ids are explained is the box's own declaration (`NamedThings.where`), the one the strands look an id up by. The block is frozen for a generation, so the summary ends with what is newer than the
 block that is sent (`RunStart.summary_for`, asked by Smart with the stored prefix's own `block_holds`): a plan version or
 another unit with its page (the summary gives its next line already), or, when the block holds a unit's plan and no
 unit is under way, that this unit has ended; then each section's own line. A new generation's block is built from what is
@@ -244,7 +246,8 @@ programme (the next line whole with its answers, and until a sitting opens a lin
 box that makes sittings is), the last sittings, the type's sections with `outside`, life, how. With one open: its line, the type's
 sections with `inside`, how. All but the type's sections are the kernel's, on declarations alone; a type's section stands
 among them and can take the place of none. What it takes for a type to say more: `Box.named` on the box that makes
-sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages) and its `ending_field` (the
+sittings (the fields of a plan line that hold ids, the evidence that answers one, its pages; the closing rule goes by the
+same declaration) and its `ending_field` (the
 record field that repeats how a sitting ended), `SummarySection`, and
 `Views.state` (what its sections read beside the facts). Startup refuses a name in any of them that the type does not
 declare (`validation.py`).
@@ -258,9 +261,12 @@ read brings them. On the store kit's three-year toy (two sittings and eight evid
 unit of 40 days adds 44 sittings and 120 evidence to a read of 70; the cost follows the unit and never the programme's
 age. A failed type read is logged and named in `PageExtra.unread`: its strand says "not computed", the others stand.
 
-*The closing rule counts otherwise.* A strand finds a line's earlier sittings by its words over the plan's versions;
-`sittings.counted`, which the close and the tool's own note use, by its id in one version. So after a revision the
-summary may show a thing right that the close still asks for.
+*The closing rule counts the same evenings.* `sittings.counted` finds a line's earlier sittings by `line_versions.py`
+for the strands and for a close under the kernel's rule, so a revision that keeps a line's words loses none of its
+evenings; a close then reads the sittings back to the first version that held the line. Two differences are left. A rule
+a type wrote itself (`SittingRule.by_line` None: Learning's, until it declares) still counts within the line's own
+version. And the rule goes by what an earlier sitting's record holds, which is the things its line named then: a thing
+the revision added to the line, answered in passing before it, is shown as answered and asked for by the close.
 
 **The pages** (`client/`, generated per read; every physical line starts with its record's id and kind; free text
 on one line, backticks and angle brackets escaped, wrapped at 1,000 characters): `index.md` (pages, attribute forms,

@@ -540,11 +540,12 @@ the type's services by composition; its protocol `SittingInterface` is in `src/d
   what the box's rule says that one's line takes; or in the turn that opened, closed or amended it), what was reported,
   the closer, and the **earlier sittings of the same line**;
 - **a line may be finished over several evenings**: the earlier sittings handed to the rule are the closed `partial`
-  ones of the same box, plan, version, unit, attempt and line, within the look-back, back to the line's last `done` (a
+  ones of the same box, unit, attempt and line, within the look-back, back to the line's last `done` (a
   line run again starts anew) or to a gap of `return.line_only_below` days (PP-2, 29) or more between two sittings of
   the box. A shorter break changes nothing, the evening a pause closed included: a lesson in progress is taken up as it
-  was left. After one that long, declared a pause or not, the line is gone over again. What the sittings add up to is
-  the box's rule's. The intake's trial has none and never adds up;
+  was left. After one that long, declared a pause or not, the line is gone over again. A line of an older version of the
+  plan is the same line when its words are (§5.3.4, "A line is known by its words"); a rule a type wrote itself is
+  handed the sittings of the line's own version alone. What the sittings add up to is the box's rule's. The intake's trial has none and never adds up;
 - a pause span starting today closes the day's open sittings in the span's transaction: each is judged over what it
   holds, so nothing recorded is lost, its outcome is `partial` and the pointer stays;
 - **`settle(day)`**, one of the two writers run before a read (with the inbound contact, §5.4.5): closes every sitting
@@ -641,8 +642,9 @@ record names and no evidence shows is said to be answered with its result not re
 moves every id after it: so are the lines done, the days a line was begun and the line a past sitting ran. Words that two lines
 of a version share tell neither: such a sitting is told by the words alone, and no line is called passed over that may be
 the one done. In a unit
-longer than the look-back, what was done before it was not read, so no line is called passed over there. (The rule that
-closes a sitting, §5.5.5, still counts the earlier sittings of the same id and version alone.)
+longer than the look-back, what was done before it was not read, so no line is called passed over there. The kernel's
+rule of a line (§5.5.5) tells a line the same way, by the same code, so it does not ask again after a revision for what
+the summary shows as answered in an evening of that line.
 
 **What a chat reads for them, beside the facts** (`Facts.standing`; no other run's start reads it): the sittings of the
 running unit back to its first plan, at most the 140 days of the look-back (§5.4.2), in the one sittings query; the
@@ -1000,14 +1002,25 @@ flags)` and `advance(view, verdict) -> line or None`, over the `SittingView` of 
 -> bool`, whether a closed sitting's line keeps an evidence from a later sitting of the day (by default everything;
 Learning's: what names an id of the line, or none). `compose(facts, row) -> lines` writes
 the content of the practice rows (the ladder's "smaller" and a span's practice included); `named` says what a plan line
-of the box names and which evidence answers it (§5.3.4, "What a line names").
+of the box names, which evidence answers it and where an id is looked up (§5.3.4, "What a line names").
+
+**As built: the kernel's rule of a line** (`line_rule.py`). When a sitting may end as `done` is one question for every
+type whose lines name things, so the kernel answers it and a type only declares (`LineRule`, over the box's `named`):
+its openers, the closers that themselves say that the line was run, and what counts for a line that names nothing. A
+sitting is `done` on the coach's own word that the line was run (`ran: yes`) and an answer to everything the line names,
+in this sitting or an earlier one that counts, at least one of them in this one. "Not done" is an answer, so failing
+never holds a line; a thing with no answer leaves the sitting `partial`, and closing is never refused. A sitting that
+ends short keeps why it stopped when the coach says it: `stopped` (`too_much` · `stuck` · `outside`), `stopped_words`,
+or both; the day's end and a pause give no reason. The rule brings its record fields itself. The toy runs on it;
+Learning keeps its own rule until it declares.
 
 `Views`: page renderers under `client/` (`render(facts, extra)`, `extra` what the page declares it `reads`, §5.3.3), the summary's type sections with their byte budgets and where each stands (§5.3.4), `state` (what they read in a chat beside the facts, by the same rules as a page's reads), `page_by` (the field gate
 pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
 hook 6 (Learning: the voice call config).
 
 **As built: `Views.prompt`** (`PromptView`) is what a type puts into the project block beside the unit's plan, which is
-the kernel's. `addresses(facts)` says where the ids a plan names are explained; a `PromptSection` is a stable reference
+the kernel's. Where the ids a plan names are explained is on the box, with the pages the summary names
+(`NamedThings.pages`; `addresses(facts)` when the type has several sorts of id to tell apart). A `PromptSection` is a stable reference
 text under a key of its own, for any type: `parts` chooses from the programme's pack copy, `render` writes it, `holds`
 names the state it is in (what it depends on, never the day) and `newer` is the line the summary gives when that state
 has moved on since the block was built. Startup refuses a section whose key the block already uses.
@@ -1687,6 +1700,7 @@ quote), one due kind and one card, one page and a `page_by`; one check kind with
 that moves the frame without goals, one that exits to `goals`); one milestone of its own with a checker input, and one
 kernel milestone turned off; one break kind of its own with `practice: none`; two boxes with different `activity` and
 `presence` and one origin override; one opener through the sitting interface, and two sittings of one box in one day;
+the kernel's rule of a line, by declarations alone;
 a fact provider with one typed fact and a `return_sign`; one `after_write`; one client wait; one policy override.
 **The kernel suite runs on the toy only** (`tests/unit/coaching/`), uses a type only through its descriptor, and
 never names a Learning kind, so a Learning change can never fail a kernel test. **Learning has its own suite**
