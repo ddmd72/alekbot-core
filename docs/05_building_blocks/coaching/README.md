@@ -21,7 +21,8 @@ provider does not write twice. A sitting left open is closed once its day has en
 starts; opening and closing sittings comes with the first type, which is what opens them. Once a day, at the time the client chose, the kernel picks the day's one message (a welcome back after a pause, the one note of a long pause, a small practice the pause allows, a smaller practice after a quiet spell, one comeback line after a week of silence, or the day's practice) and starts it in the project's channel, never more messages a day than the client agreed across all their programmes; a project's reminder made before a pause waits until the pause is over, and the project's status line follows the programme's. A plan saved at a milestone is checked by a second reader that sees the plan and the programme's records but not the conversation, on the same model and thinking level the project is set to; the coach answers each finding before the plan counts, and when the check cannot be made it says so and may ask again. Only the tests run all this,
 on a toy type made for the tests; no project uses it until the switch that turns the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
-read-only pages the bot may look at; whether a project's reminder may fire; a project being opened, closed or reopened;
+read-only pages the bot may look at; what of the programme stands in the project's standing instructions; whether a
+project's reminder may fire; a project being opened, closed or reopened;
 and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own
 code (its record tool, the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a
 tutor call is given); the others answer exactly as the bot did before. The bot also knows a type that its
@@ -51,6 +52,17 @@ What it is not. It is not a second way of running projects: a coaching programme
 other long piece of work, and the project's files stay the working memory the fold keeps. It is not the general
 learning module that any project can attach for spaced review: that module stays as it is. And it is not a store of
 the client's life: it keeps the programme's own records, which are never erased.
+
+## What the coach always has in front of it
+
+Two things are too important to be left on a page the coach has to think of opening. The plan of the unit under way
+stands whole in the project's instructions: what its sittings add up to, and what every line still ahead will need, so
+that today's sitting is built towards them. And a type may add a reference text of its own there; Learning adds the
+mistakes people of the learner's first language usually make up to the learner's level, each group with how loudly to
+correct it. Instructions are paid for once a conversation stretch and reread cheaply, which is why whole texts can stand
+there, and why they change only when the conversation folds. If a new plan, another unit or another level comes into force
+before that, or the unit ends, the summary under the client's message says so and names the page to read instead. If these
+texts cannot be read for a moment, the client still gets an answer, and the next message tries again.
 
 ## Why the boundary is where it is
 

@@ -20,6 +20,7 @@ from ..adapters.firestore_project_store import FirestoreProjectStore
 from ..adapters.slack.channel_info_adapter import SlackChannelInfoAdapter
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.registry import CoachingRegistry
+from ..domain.coaching_hooks import PromptPartsHook
 from ..domain.llm import Message
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
@@ -49,7 +50,8 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
-from .coaching_setup import build_coaching_kernel, build_coaching_store, learning_lifecycle, learning_packs
+from .coaching_setup import (build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
+                             learning_packs)
 from .project_history_reader import ProjectHistoryReader
 
 FOLD_IDLE_ENV = "PROJECT_FOLD_IDLE_S"
@@ -89,6 +91,7 @@ class ProjectBasis:
     registry_guard: ProjectRegistryGuard
     coaching_store: FirestoreCoachingStore      # the coaching kernel's store (dark until P18; read by the export)
     coaching_registry: CoachingRegistry         # the registered coaching types (empty until P18): hooks 1 and 2
+    prompt_parts: PromptPartsHook               # hook 7, for the project prompt service (no-op until a type registers)
 
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
@@ -98,7 +101,8 @@ def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> Projec
     coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
     coaching_store = build_coaching_store(db_client, env_config, coaching)
     return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages),
-                        coaching_store=coaching_store, coaching_registry=coaching)
+                        coaching_store=coaching_store, coaching_registry=coaching,
+                        prompt_parts=coaching_prompt_parts(coaching, coaching_store))
 
 
 @dataclass(frozen=True)

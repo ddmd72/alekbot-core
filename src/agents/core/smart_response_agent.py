@@ -586,7 +586,8 @@ class SmartResponseAgent(BaseAgent):
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
-                       block_stamp: str = "", template_digest: str = "") -> RequestFrame:
+                       block_stamp: str = "", template_digest: str = "",
+                       block_holds: Tuple[str, ...] = ()) -> RequestFrame:
         """The parts of a project turn's request the fold and the cache keep-alive must send unchanged for their prefix
         to match the cache: the provider and model that ran, the thinking effort, the system prompt, the tools and the
         response schema, with the generation and its key (the key the system prompt carries), and the provider's
@@ -597,7 +598,7 @@ class SmartResponseAgent(BaseAgent):
             system_prompt=request.system_instruction or "", tools=copy.deepcopy(request.tools or []),
             response_schema=copy.deepcopy(request.response_schema), saved_at=datetime.now(timezone.utc),
             generation=generation, generation_key=request.turn_key or "", block_stamp=block_stamp,
-            template_digest=template_digest,
+            template_digest=template_digest, block_holds=block_holds,
             keepalive_s=eff.ctx.provider.cache_keepalive_s(request.model_name, eff.cache_lifetime))
 
     async def _project_context(self, history_session_id: Optional[str]):
@@ -983,11 +984,14 @@ class SmartResponseAgent(BaseAgent):
                 # The bot's own note on its latest reply: a hint from then, turn-local, never stored.
                 note_header, note_lines = render_turn_note(project.turn_note, self._user_timezone)
                 end_last_user_message(keyed_header(note_header, note_lines, turn_key))
+            # The summary's parts: said again once the prefix is known, beside the block it holds (below).
+            summary_slot: Optional[Tuple[int, int]] = None
             if run_start.summary and clean_history and clean_history[-1].role == "user":
                 # The type's summary part (hook 1; Learning: how the owner's words arrived): code's text in the system's
                 # voice, keyed, turn-local and never stored.
                 for line in run_start.summary:
                     end_last_user_message(wrap_system(line, turn_key))
+                summary_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - len(run_start.summary))
 
             # The project's inbox (PROJECT_INBOX_RFC §4.6): what other places handed to it, held for this owner turn by
             # the handler. Shown after the owner's own words as one more turn-local part, never stored; this turn's
@@ -1051,9 +1055,9 @@ class SmartResponseAgent(BaseAgent):
                                tools=tools, response_schema=response_schema, thinking=eff.thinking_effort,
                                turn_key=turn_key),
                     eff, project.generation, block_stamp=project.stamp,
-                    template_digest=text_digest("".join(template_parts)))
+                    template_digest=text_digest("".join(template_parts)), block_holds=project.block_holds)
                 prefix = await project.prefixes.prefix_for(prompt_user_id, project.slug, candidate,
-                                                           degraded=bool(failed_reads))
+                                                           degraded=bool(failed_reads) or project.incomplete)
                 system_prompt, tools, response_schema = prefix.system_prompt, prefix.tool_list(), prefix.schema()
                 local_tools = self._prefix_local_tools(tools, local_tools, skills, clean_history)
             if project is not None:
@@ -1071,6 +1075,17 @@ class SmartResponseAgent(BaseAgent):
                 holder = clean_history[message_at]
                 parts = list(holder.parts)
                 parts[part_at] = parts[part_at].model_copy(update={"text": render_asks(False)})
+                clean_history[message_at] = holder.model_copy(update={"parts": parts})
+
+            if summary_slot is not None and project is not None:
+                # The block this request sends is the prefix's, and may be behind the type's records: the summary says
+                # what is newer than it holds. After the asks part's own place was used, which this may move.
+                beside = run_start.summary_beside(prefix.frame.block_holds if prefix is not None else project.block_holds)
+                message_at, part_at = summary_slot
+                holder = clean_history[message_at]
+                parts = list(holder.parts)
+                parts[part_at:part_at + len(run_start.summary)] = [
+                    MessagePart(text=wrap_system(line, turn_key), turn_local=project_mode) for line in beside]
                 clean_history[message_at] = holder.model_copy(update={"parts": parts})
 
             pilot_hooks: Dict[str, Any] = {}
@@ -1256,7 +1271,8 @@ class SmartResponseAgent(BaseAgent):
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
                 # The prefix is the generation's, the anchor this turn's own.
                 frame = (prefix.frame if prefix is not None
-                         else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp))
+                         else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp,
+                                                   block_holds=project.block_holds))
                 metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={"turn_anchor": turn_anchor})
             if history_summary:
                 metadata["response_summary"] = history_summary

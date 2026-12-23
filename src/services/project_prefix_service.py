@@ -98,7 +98,8 @@ class ProjectPrefixService:
         """The prefix this request sends: the stored one when its key is the candidate's, else the candidate, stored
         unless another writer stored one of the same key first (then that one). `candidate` is the request Smart
         assembled, with its generation, key, block stamp and template digest; its version is set here.
-        `degraded`: an account read failed while it was assembled; the stored prefix of the same base key is sent, and
+        `degraded`: an account read, or the read of what the project's type puts into its block, failed while it was
+        assembled; the stored prefix of the same base key is sent, and
         the candidate is never stored."""
         candidate = candidate.model_copy(update={"prefix_version": PREFIX_VERSION})
         key = prefix_key(candidate)
@@ -107,9 +108,9 @@ class ProjectPrefixService:
             return _prefix(slug, stored, "stored")
         if degraded:
             if stored is not None and prefix_base_key(stored) == prefix_base_key(candidate):
-                logger.info("[ProjectPrefix] an account read failed; the stored prefix of %s is sent", slug)
+                logger.info("[ProjectPrefix] a read failed; the stored prefix of %s is sent", slug)
                 return _prefix(slug, stored, "stored")
-            logger.warning("[ProjectPrefix] an account read failed and no prefix of %s fits; this request sends its "
+            logger.warning("[ProjectPrefix] a read failed and no prefix of %s fits; this request sends its "
                            "own, unstored", slug)
             return _prefix(slug, candidate, "unstored")
         try:

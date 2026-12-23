@@ -26,6 +26,9 @@ return (P19, P21).
   reminder's. Its anchor lines read the skill names the host saw in this
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
+- **What the frozen project block is behind on** (`domain/coaching/prompt_block.py`) ends the summary's own text, from
+  the same read, in every run kind: the host asks for the summary beside its block (`RunStart.summary_for`) once it
+  knows which block the run sends.
 - **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
   history the run opened with nor what the run has loaded so far (`ProjectRun.skills_loaded`) is answered with a
   `Tool note:` naming the skill, once per step in a run; the write stands.
@@ -62,6 +65,7 @@ from ...domain.coaching.bound_programme import BoundProgramme
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
 from ...domain.coaching.names import COMMON_TEXT, Modality
+from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.summary import RunKind, Summary, SummaryInput, render_summary
@@ -207,8 +211,12 @@ class KernelRunHooks:
         async def finish(end: RunEnd) -> None:
             self._run_line(run, package, kind, summary, inp.skipped, tally, end)
 
+        def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
+            return ("\n".join((summary.text, *block_notice(inp, holds))),)
+
         return RunStart(summary=(summary.text,), handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
-                        finish=finish, programme=BoundProgramme(coaching, write))
+                        finish=finish, programme=BoundProgramme(coaching, write),
+                        summary_for=beside)
 
     def _unread_step(self, package: str, run: ProjectRun, step: str) -> str:
         """The note on a write by a step whose skill's text is not in this generation (§5.3.7 item 4): neither in the

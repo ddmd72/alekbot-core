@@ -41,6 +41,8 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     vocabulary = learning_vocabulary(data)
     packs = parse_packs(data.packs, data.load)
     _check_first_languages(vocabulary, packs)
+    covers = tuple((pack.code, language, layer.name) for pack in packs if isinstance(pack, Pack)
+                   for layer in pack.layers for language in layer.languages)
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(), boxes=BOXES,
-                          views=views(dict.fromkeys(layer.name for pack in packs if isinstance(pack, Pack) for layer in pack.layers)), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
+                          views=views(dict.fromkeys(layer for _, _, layer in covers), covers), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES)

@@ -30,7 +30,8 @@ Public interface:
     UnitAttempt(unit, attempt, since, until, conclusion), unit_attempts(units, results) -> tuple
     gate_windows(attempt, evidence, page_by) -> Dict[str, str]   path under `evidence/` -> page text
     gate_window_ids(attempt, evidence, page_by, descriptor) -> Dict[str, tuple]   path -> the window's ids
-    plan_page_name(plan) -> str, plan_page(plan, in_force, findings, answers, descriptor) -> str
+    versioned_page_name(kind, for_, version) -> str, plan_page_name(plan) -> str
+    plan_page(plan, in_force, findings, answers, descriptor) -> str
 """
 from __future__ import annotations
 
@@ -330,9 +331,13 @@ def gate_windows(attempt: UnitAttempt, evidence: Sequence[EvidenceRecord], page_
 # ----------------------------------------------------------------------------- the plan pages (P14)
 
 
-def plan_page_name(plan: PlanRecord) -> str:
+def versioned_page_name(kind: str, for_: str, version: Any) -> str:
     """A plan version's page under `plans/`: its kind, what it is for and its version."""
-    return f"{plan.plan_kind}-{_plain(plan.for_)}-v{plan.version}.md"
+    return f"{kind}-{_plain(for_)}-v{version}.md"
+
+
+def plan_page_name(plan: PlanRecord) -> str:
+    return versioned_page_name(plan.plan_kind, plan.for_, plan.version)
 
 
 def plan_page(plan: PlanRecord, in_force: Optional[ValueRecord], findings: Sequence[PlanFinding],

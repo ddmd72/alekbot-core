@@ -331,7 +331,15 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
 `common/SKILL.md`, then each module's `AGENT.md`, from `project_skill_source`; a function of the loaded texts, so the
 block is the same text on every rebuild), the owner's `rules.md`, and the generation's state snapshot in the untrusted
 wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
-`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
+`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). Between the rules and the snapshot stand the keys
+the project's type gives from its records (hook 7, § 17: today a coaching programme's unit plan in force and its type's
+own sections; none for any other project, whose block is byte for byte as without the hook, pinned by
+`tests/unit/services/test_project_prompt_parts.py`). They are read when the block is built, like the files. A failed
+read of the files raises; a failed hook does not: the block is built without its keys, is not held, and is marked
+`incomplete`, so Smart passes `degraded` to `prefix_for`, which sends the generation's stored prefix or this one,
+unstored, and the next turn asks again. What they show is named by
+`PromptParts.holds`, which goes into the generation's prefix as `RequestFrame.block_holds`: the request's own frame, not
+the process's block, says what the model was shown. The fold is the log's only writer and ends by
 starting a new generation. The block's stamp is the generation alone (owner rule: a project session's prefix never
 changes mid-session, every change reaches it at the fold), so the block is built once per generation, from the files
 as they are then (at the fold's cut or `$new`): one record read per turn, the files read only when a generation's
@@ -1750,16 +1758,17 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 The host knows the coaching kernel only through `src/domain/coaching_hooks.py` (wall rule 6: outside composition, the
 kernel, the types and the tests, no file imports anything else of the kernel). Each hook is a callable injected alone
 into the one host service that calls it, with a no-op default that answers as the host did before. Every hook has its
-host call site since P8:
+host call site (the first six since P8):
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
+| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
@@ -1777,6 +1786,9 @@ host call site since P8:
   tool list per generation; Learning's part gives none without the words ledger's writer), each answered by hook 1's
   handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a
   workspace text write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
+  once the prefix is known, Smart puts `RunStart.summary_beside(block_holds)` of the frame it sends in their place, so a
+  type whose keys stand in the project block (hook 7) can say in its summary what is newer than that block; none of it is
+  stored or cached.
   `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
