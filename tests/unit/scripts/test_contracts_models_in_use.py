@@ -139,7 +139,7 @@ def test_real_repo_lists_decisions_ranker_and_claude_knob() -> None:
     assert "logfire" in services["src/utils/telemetry.py"]["sdks"]
     assert "src/utils/safe_regex.py" not in services and "src/utils/age_stream.py" not in services
     assert any(r["where"][0].startswith("Makefile:") for r in report["rollback_targets"])
-    assert "gemini-decision-1" in {m["id"] for m in prov[miu.DECISIONS]["models"]}
+    assert "gemini-decision-2" in {m["id"] for m in prov[miu.DECISIONS]["models"]}
     assert "CLAUDE_SMALL_MODEL" in {k["name"] for k in report["env_knobs"]}
 
 
