@@ -52,7 +52,7 @@ of the plan. Neither a letting go nor a check day hides it: a line planned later
 **How far back it reads**: as a chat does (`facts.LOOKBACK_DAYS`), so the read stays bounded. An attempt that began before that
 was not read whole, and nothing is said of it: it is named as left out (`Points.left_out`), with its plan. Only what a line
 ahead needs is still told of it. A thing that such an attempt names as well may have been taught or answered there: its point says no more than
-that there was no answer, or no success, since the day the read begins (`unsure`).
+that there was no answer, or no success, since the day the read begins, or that nothing before it was read (`unsure`).
 
 This module holds the shapes and the reckoning of one concept, waiving the one-public-class rule (RFC §4.1).
 
@@ -430,8 +430,10 @@ def _carried_words(point: OpenPoint) -> str:
 
 
 def _mark_words(point: OpenPoint, since: date) -> str:
-    if not point.unsure or point.mark in (PointMark.OUTSIDE, PointMark.MISSED_SINCE):
+    if not point.unsure or point.mark is PointMark.MISSED_SINCE:
         return point.mark.value
+    if point.mark is PointMark.OUTSIDE:         # a sitting before `since` may have had an answer too
+        return f"answered outside a sitting; not read before {since.isoformat()}"
     return f"no {'success' if point.mark is PointMark.NO_SUCCESS else 'answer'} since {since.isoformat()}, not read further back"
 
 

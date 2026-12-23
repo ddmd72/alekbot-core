@@ -88,6 +88,13 @@ async def test_a_success_outside_a_sitting_after_a_miss_in_one_is_said_and_a_mis
     assert await here(world, 2) == (("left", "tried without success", 1), ("right", "answered outside a sitting only", 1))
 
 
+async def test_a_success_outside_a_sitting_before_a_miss_in_one_does_not_change_the_mark(world):
+    await world.shows("right")
+    await world.evening("right", missed=["right"], days=1)
+    await world.planned(HOP, days=1)
+    assert ("right", "tried without success", 1) in await here(world, 1)
+
+
 async def test_an_answer_that_only_the_record_of_the_sitting_still_shows_settles(world):
     await world.evening("left", "right", hit=["left", "right"], ran="yes")
     await world.planned(HOP, days=1)
@@ -185,6 +192,13 @@ async def test_two_sittings_of_one_day_carry_it_once(world):
     assert await here(world) == (("left", "never taught", 1), ("right", "never taught", 1))
 
 
+async def test_a_sitting_without_a_plan_is_not_said_to_have_passed_a_thing_by(world):
+    assert not isinstance(await world.begin(None, line=world.at(), origin="toy:phone", turn=world.turn()), str)
+    await world.shuts()
+    await world.planned(HOP)
+    assert [(p.thing, p.carried, p.in_plan) for p in (await world.points()).here] == [("left", 1, True), ("right", 1, True)]
+
+
 async def test_a_thing_in_the_line_and_in_no_plan_is_told_apart(world):
     await world.evening("left")
     await world.planned(HOP, days=1)
@@ -265,7 +279,32 @@ async def test_an_attempt_that_began_before_the_look_back_is_left_out_and_named(
         " · this unit none · not read whole, begun before 2027-03-09: 1 unit, told only of what a line ahead needs")
     assert (await world.page(141)).endswith("each with its plan\nu1 unit begun on 2027-03-08 → client/plans/unit_plan-u1-v1.md\n")
     assert [o.unit for o in (await world.points(170)).left_out] == ["u1", "u2"]
-    assert "this unit" not in await world.strand(170) and "2 units" in await world.strand(170)
+    assert (await world.strand(170)).endswith(
+        " · this unit began before 2027-04-07: what it left open is not listed, look in its plan → "
+        "client/plans/unit_plan-u2-v1.md · not read whole, begun before 2027-04-07: 1 unit, told only of what a line ahead needs")
+
+
+async def test_the_unit_in_progress_that_began_before_the_look_back_is_said_with_what_a_line_ahead_needs_of_it(kit_db):
+    world = PointsWorld(kit_db, named_type("a1", "b1", rests={"b1": ("a1",)}))
+    await world.root()
+    await world.planned(line("toy stand", "a1"), line("toy leap", "b1"))
+    await world.planned(line("toy leap", "b1"), days=1)
+    text = await world.strand(141)
+    assert (" · this unit began before 2027-03-09: of what it left open only what a line ahead needs is listed, look in its "
+            "plan → client/plans/unit_plan-u1-v2.md\n  a1: no answer since 2027-03-09") in text and "1 unit" not in text
+
+
+async def test_an_answer_outside_a_sitting_is_not_called_the_only_one_when_an_attempt_left_out_names_the_thing(kit_db):
+    world = PointsWorld(kit_db, named_type("a1", "b1"))
+    await world.root()
+    await world.planned(line("toy stand", "a1"))
+    await world.evening("a1", hit=["a1"], ran="yes")
+    await world.ended(days=20)
+    await world.planned(line("toy lift", "a1"), line("toy leap", "b1"), unit="u2", days=21)
+    await world.planned(line("toy leap", "b1"), unit="u2", days=22)
+    await world.shows("a1", days=100)
+    found = await world.points(141)
+    assert [point_words(p, found.since)[0] for p in found.here] == ["answered outside a sitting; not read before 2027-03-09"]
 
 
 async def test_what_an_attempt_left_out_names_too_is_never_called_never_taught(kit_db):
@@ -281,6 +320,19 @@ async def test_what_an_attempt_left_out_names_too_is_never_called_never_taught(k
                      for f in [await world.points(141)] for p in (*f.here, *f.earlier)), reverse=True)
     assert a1 == ("a1", "no answer since 2027-03-09, not read further back", ())
     assert a2 == ("a2", "no answer since 2027-03-09, not read further back", ("u2:l1",))    # needed, though its unit is left out
+
+
+async def test_a_miss_of_what_an_attempt_left_out_names_too_is_no_success_since_the_first_day_read(kit_db):
+    world = PointsWorld(kit_db, named_type("a1", "b1"))
+    await world.root()
+    await world.planned(line("toy stand", "a1"))
+    await world.ended(days=20)
+    await world.planned(line("toy lift", "a1"), line("toy leap", "b1"), unit="u2", days=21)
+    await world.evening("a1", missed=["a1"], days=21)
+    await world.planned(line("toy leap", "b1"), unit="u2", days=22)
+    found = await world.points(141)
+    assert [point_words(p, found.since)[:2] for p in found.here] == [
+        ("no success since 2027-03-09, not read further back", "carried once")]
 
 
 # ----------------------------------------------------------------------------- the other ways of settling
@@ -417,6 +469,15 @@ async def test_a_letting_go_does_not_hide_what_a_line_planned_later_needs(kit_db
     [right, _] = (await world.points(2)).here
     assert (right.thing, right.needed_by) == ("right", ("u1:l2",))
     assert "though let go on 2027-03-09" in point_words(right, DAY) and (await world.points(2)).let_go == ()
+
+
+async def test_a_letting_go_that_no_longer_holds_is_not_said_of_a_point_a_line_needs(kit_db):
+    world = await _needed(kit_db)
+    await world.let_go("right", 1)
+    await world.evening("hop", "right", days=2, missed=["right"])
+    await world.planned(HOP, REST, days=2)
+    [right, *_] = (await world.points(2)).here
+    assert (right.thing, right.carried, right.needed_by, right.let_go) == ("right", 1, ("u1:l2",), None)
 
 
 @pytest.mark.parametrize("again", ["2027-06-08", "2027-02-26"], ids=["months-away", "overdue"])
