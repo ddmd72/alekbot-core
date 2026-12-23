@@ -23,7 +23,7 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
 - a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
   of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
-  lines name things in, and no record field the rule brings itself;
+  lines name things in, with a thing in each, and no record field the rule brings itself; no record field stands twice;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
   are the kernel's two, and it is chosen by attributes that keep one document each;
 - no type name collides with a kernel name in its namespace, so the kernel's two break kinds are never re-declared.
@@ -43,13 +43,14 @@ from dataclasses import dataclass
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from .descriptor import TypeDescriptor
-from .extension.boxes import Box
+from .extension.boxes import Box, listed
 from .extension.services import TypeServices
 from .extension.steps import ChecklistItem, ChecklistKind
 from .extension.views import PageRead, PageSource
 from .extension.vocabulary import Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
 from .facts import LOOKBACK_DAYS
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
+from .line_rule import RECORD_FIELDS
 from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
                     PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser,
@@ -129,8 +130,8 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
     for box in d.boxes:
         if box.ending_field and box.ending_field not in {f.name for f in box.record_fields}:
             problems.append(f"box {box.id}: ending field {box.ending_field!r} is no field of its record")
-        problems += [f"box {box.id}: named: {name!r} is no field of a plan line" for name in box.named.line_fields
-                     if name not in {f.name for f in v.plan_fields.line_fields}]
+        strange = [name for name in box.named.line_fields if name not in {f.name for f in v.plan_fields.line_fields}]
+        problems += [f"box {box.id}: named: {name!r} is no field of a plan line" for name in strange]
         kinds = [v.evidence_kind(a.kind) for a in box.named.answers]
         shown = {f.name for kind in kinds if kind is not None for f in kind.fields}
         problems += [f"box {box.id}: named: {name!r} is no field of an evidence kind that answers"
@@ -145,24 +146,28 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
                                 f"{', '.join(answer.right)}")
         problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
                      if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
-        problems += _line_rule_problems(box)
+        problems += _line_rule_problems(box, not strange)
+        brought = ({*box.named.line_fields, *(f.name for f in RECORD_FIELDS)}
+                   if box.rule is not None and box.rule.by_line is not None else set())
+        problems += [f"box {box.id}: record field {name!r} is " + ("the line rule's own" if name in brought else
+                     "declared twice") for name in _repeated(tuple(f.name for f in box.record_fields))]
     return problems
 
 
-def _line_rule_problems(box: Box) -> Iterable[str]:
-    """What a box under the kernel's rule of a line declares that the rule cannot go by."""
+def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:
+    """What a box under the kernel's rule of a line declares that the rule cannot go by; when the fields its lines name
+    things in are themselves wrong (not `fields_known`), that is said already, and nothing is held against them."""
     declared = box.rule.by_line if box.rule is not None else None
     if declared is None:
         return
     for closer in declared.run_by:
         if closer not in box.closers:
             yield f"box {box.id}: line rule: {closer!r} is no closer of the box"
-    fields = tuple(f.name for f in box.record_fields)
-    for name in declared.nameless.things:
-        if name not in fields:
+    for name, ids in declared.nameless.things.items():
+        if fields_known and name not in box.named.line_fields:
             yield f"box {box.id}: line rule: {name!r} is no field a line names things in"
-    for name in _repeated(fields):
-        yield f"box {box.id}: record field {name!r} is the line rule's own"
+        elif not listed(ids):
+            yield f"box {box.id}: line rule: a line that names nothing is given no {name!r} to work on"
 
 
 def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
