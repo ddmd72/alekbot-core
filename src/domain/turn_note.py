@@ -7,7 +7,8 @@ comes next from it (`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`; 
 holds the same text, and a guard test checks that the token names the three keys and keeps its structure). The descriptions are generic: a type's own text (the
 Learning type's) adds what the note means in its work. Code keeps only the latest note, on the project's record
 (`Project.turn_note`), and shows it to the bot at its next run, so a piece of work that spans several of the owner's
-messages keeps its reason and its next step across turns and folds. The note never enters the stored history.
+messages keeps its reason and its next step across turns and folds. The turn's plain-text history (own words, answer)
+goes without it; a turn's native items hold the model's answer as sent, the note in it (NATIVE_TURN_HISTORY_RFC).
 
 - `ReplyNote`: the three strings as one reply carried them; `note_from_answer` reads them from a parsed answer object
   (None when any is missing, not a string or blank after trimming: the reply carried no note).

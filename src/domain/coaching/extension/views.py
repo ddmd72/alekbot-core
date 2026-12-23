@@ -26,6 +26,13 @@ among the kernel's strands and can take the place of none. What the sections nee
 turn**, so each has a window of days, a small limit, or is one file. Each fails alone: its name is in `unread`, what it
 would have shown is said to be not computed, and the turn goes on.
 
+**What the type shows in the project block** (`Views.prompt`, hook 7): the block is part of the cached prompt and frozen
+for a generation of the conversation, so it holds what the coach needs on every turn and what changes rarely. The
+kernel puts the unit's plan in force there, whole; the type says where the ids such a plan names are explained
+(`PromptView.addresses`) and gives sections of its own (`PromptSection`), from the facts it names and the parts of the
+programme's pack copy it chooses. Each section names its state (`holds`): when the records' state is another one later in
+the generation, the coach is told by `newer`, under the message. Nothing here may depend on the day.
+
 This module holds the frozen shapes of one extension point, waiving the one-public-class rule (RFC §4.1).
 """
 from __future__ import annotations
@@ -35,6 +42,7 @@ from enum import Enum
 from typing import Any, Callable, Mapping, Optional, Tuple
 
 from ..facts import Facts
+from .pack import PackRecords
 from ..records import EvidenceRecord, ValueRecord
 
 
@@ -108,6 +116,33 @@ class FeedRender:
     render: Callable[[Facts], str]
 
 
+def _no_addresses(facts: Facts) -> str:
+    return ""
+
+
+@dataclass(frozen=True)
+class PromptSection:
+    """One key of the project block (module docstring). `holds` names the state the section is in (empty: the type has
+    nothing to show for these facts), `parts` chooses from the names of the parts the copy in force holds, and an empty
+    `render` leaves the key out."""
+
+    id: str                                                 # the block's key
+    about: str                                              # the block's comment on it
+    holds: Callable[[Facts], str]
+    parts: Callable[[Facts, Tuple[str, ...]], Tuple[str, ...]]
+    render: Callable[[Facts, PackRecords], str]
+    newer: Callable[[Facts], str]                           # one line: what is newer, and where it is read
+
+
+@dataclass(frozen=True)
+class PromptView:
+    """The type's half of the project block (module docstring); `attributes` are the ones its callables read."""
+
+    attributes: Tuple[str, ...] = ()
+    addresses: Callable[[Facts], str] = _no_addresses
+    sections: Tuple[PromptSection, ...] = ()
+
+
 @dataclass(frozen=True)
 class Views:
     pages: Tuple[Page, ...] = ()
@@ -116,3 +151,4 @@ class Views:
     artefacts: Tuple[str, ...] = ()
     feeds: Tuple[FeedRender, ...] = ()
     state: StateView = StateView()
+    prompt: PromptView = PromptView()

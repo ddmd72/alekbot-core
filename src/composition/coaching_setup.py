@@ -23,6 +23,7 @@ that calls it is built.
 | `build_coaching_services` | each registered type's I/O half (`TypeServices`) by package id, built once from the host ports a type may use (`ServicesDeps`); empty until the switch. The one mapping every consumer holds | `coaching_engine_setup.build_coaching_reads` |
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13), and the sittings for a type's own tools (P16f) | `coaching_engine_setup` |
 | `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None until Learning is registered | `learning_run_hooks` |
+| `coaching_prompt_parts` | hook 7: the unit's plan in force and the type's own sections in the project block (`PromptPartsReader`); the no-op until a type registers | `ProjectPromptService` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -59,10 +60,12 @@ from ..domain.coaching_hooks import (
     ProjectRun,
     ProjectRunHooks,
     ProjectView,
+    PromptPartsHook,
     RunStart,
     ToolHandler,
     no_feed,
     no_lifecycle,
+    no_prompt_parts,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
@@ -96,6 +99,7 @@ from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.programme_reader import ProgrammeReader
+from ..services.coaching.prompt_parts import PromptPartsReader
 from ..services.coaching.sitting_service import SittingService
 from ..services.coaching.status_mirror import PassportWriter, StatusMirror
 from ..services.coaching.write_service import CoachingWriteService, OnCheck
@@ -304,6 +308,11 @@ def coaching_client_root(registry: CoachingRegistry, store: CoachingStorePort,
     pages = ClientPagesService(reader or ProgrammeReader(store, registry, services), store)
     return ReadRoot(CLIENT_ROOT, pages=ClientPages(
         read=pages.read, texts=pages.texts, listing=pages.listing, history=pages.history))
+
+
+def coaching_prompt_parts(registry: CoachingRegistry, store: CoachingStorePort) -> PromptPartsHook:
+    """Hook 7 (RFC §5.7): what a programme puts into the project block; the no-op while no type is registered."""
+    return PromptPartsReader(store, registry).parts if registry.descriptors() else no_prompt_parts
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,

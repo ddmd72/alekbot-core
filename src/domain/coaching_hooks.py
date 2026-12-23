@@ -14,11 +14,14 @@ so a host service built without the kernel behaves as it always has.
 | 4 | `reminder_fire(note, now)` (`ReminderFireHook`) | `ExecuteReminderTask`, before `notify` | `GateAnswer` |
 | 5 | `lifecycle(event, project)` (`LifecycleHook`) | `ProjectCommandService`: a create after the files and before the record (the record about to be stored), a close after its writes, a reopen before its write | `LifecycleRefusal` or None |
 | 6 | `feed(project, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built, for the open project the voice binding names | `Feed` or None |
+| 7 | `prompt_parts(user_id, project)` (`PromptPartsHook`) | `ProjectPromptService.load`, when a generation's project block is built, never on a turn that finds it built | `PromptParts` |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
-no-op defaults. A run the kernel's day task starts (the client's daily message, §5.4.1) carries the run origin
-`COACHING_DAY_RUN_ORIGIN`: the host stamps it from the notification's origin, and the kernel reads it to know the run.
+no-op defaults. The pair also carries the keys a type adds to the answer object (`answer_fields`,
+`domain/answer_field.py`), whose values `RunStart.finish` is told. A run the kernel's day task starts (the client's
+daily message, §5.4.1) carries the run origin `COACHING_DAY_RUN_ORIGIN`: the host stamps it from the notification's
+origin, and the kernel reads it to know the run.
 
 This module holds the seam's shapes on purpose (one concept: the host seam), waiving the one-public-class rule (RFC
 §4.1).
@@ -29,9 +32,10 @@ Public interface:
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
                skills_loaded, programme)
                                                   the run hook 1 starts (hook 1)
-    RunStart(summary, cards, return_gap_days, handlers, finish, programme)        hook 1's answer
-    RunEnd(skills_loaded)                         what the host tells `RunStart.finish` when the run ends
-    ProjectRunHooks(run_start, project_tools)     the pair Smart carries (hooks 1 and 2)
+    RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for)        hook 1's answer
+    RunEnd(skills_loaded, answers)                what the host tells `RunStart.finish` when the run ends
+    ProjectRunHooks(run_start, project_tools, answer_fields)
+                                                  the pair Smart carries (hooks 1 and 2) and the types' answer keys
     joined_run_hooks(first, second)               one pair answering as both (the kernel's part, a type's own)
     ReadRoot(folder, tree, pages)                 one read-only root of the workspace (hook 3)
     ClientPages(read, texts, listing, history)    a root whose pages are rendered per read for the run's project
@@ -39,9 +43,11 @@ Public interface:
     LifecycleEvent                                CREATED | CLOSED | REOPENED (hook 5)
     LifecycleRefusal(reason)                      hook 5's refusal: a reopen it refuses is not made (None: allowed)
     Feed(block, opening, tools)                   hook 6's answer
+    PromptPart(name, about, text), PromptParts(parts, holds)
+                                                  hook 7's answer: the keys the project block gets, and what they show
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
-    LifecycleHook, FeedHook                       the signatures
-    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed
+    LifecycleHook, FeedHook, PromptPartsHook      the signatures
+    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts
                                                   the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
@@ -53,6 +59,7 @@ from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from .agent_note import AgentNote
+from .answer_field import AnswerField, AnswerOutcome, FieldAnswer, check_answer_fields
 from .call_local_tool import CallLocalTool
 from .code_signal import CodeSignal
 from .playbook import Playbook
@@ -120,13 +127,22 @@ class ProjectRun:
 
 @dataclass(frozen=True)
 class RunEnd:
-    """What the host tells hook 1's `finish` when the run it started ends: the skills the run loaded (`use_skill`
-    calls that brought a body), so the kernel's run line can say whether a named text was loaded."""
+    """What the host tells hook 1's `finish` when the run it started ends: the skills the run loaded (`use_skill` calls
+    that brought a body), so the kernel's run line can say whether a named text was loaded, and what came of each
+    answer key the project's type declares (`ProjectRunHooks.answer_fields`), read through `answer`. `finish` is told
+    before the reply is stored or sent: a value belongs to a reply the run gave, not one the owner is known to have."""
 
     skills_loaded: Tuple[str, ...] = ()
+    answers: Mapping[str, FieldAnswer] = field(default_factory=dict)
+
+    def answer(self, name: str) -> FieldAnswer:
+        """What came of the key `name`; a key this run's type does not declare was not asked for."""
+        return self.answers.get(name, FieldAnswer(AnswerOutcome.NOT_ASKED))
 
 
 RunFinish = Callable[[RunEnd], Awaitable[None]]
+# (what the project block this run sends holds, `PromptParts.holds`) -> the summary's lines beside such a block
+SummaryFor = Callable[[Tuple[str, ...]], Tuple[str, ...]]
 
 
 async def _no_finish(end: RunEnd) -> None:
@@ -141,7 +157,10 @@ class RunStart:
     name (a name the run's tools do not declare is never called), and `finish`, which the host awaits once when the
     run ends, with what it ran (`RunEnd`); a failure there is logged by the host and changes nothing. `programme` is the
     coaching programme the kernel bound to the run (`domain/coaching/bound_programme.py`), None when the project has none
-    or its record could not be read; the host reads nothing in it."""
+    or its record could not be read; the host reads nothing in it. `summary_for` gives the summary's lines beside the
+    project block the run sends: that block is frozen for a generation and may be behind the records, which the summary
+    then says. The host asks `summary_beside` once the run's prefix is known, with what that prefix's block holds, and
+    the answer takes the place of `summary` (None: the summary is the same beside any block)."""
 
     summary: Tuple[str, ...] = ()
     cards: Tuple[CodeSignal, ...] = ()
@@ -149,6 +168,10 @@ class RunStart:
     handlers: Mapping[str, ToolHandler] = field(default_factory=dict)
     finish: RunFinish = _no_finish
     programme: Optional[Any] = None
+    summary_for: Optional[SummaryFor] = None
+
+    def summary_beside(self, holds: Tuple[str, ...]) -> Tuple[str, ...]:
+        return self.summary if self.summary_for is None else self.summary_for(holds)
 
 
 RunStartHook = Callable[[ProjectView, ProjectRun], Awaitable[RunStart]]
@@ -168,19 +191,28 @@ def no_project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
 
 @dataclass(frozen=True)
 class ProjectRunHooks:
-    """Hooks 1 and 2, the pair Smart carries (RFC §5.7)."""
+    """Hooks 1 and 2, the pair Smart carries (RFC §5.7), and `answer_fields`: by project type, the keys its runs'
+    answers carry besides the reply and the turn note (`domain/answer_field.py`). A table and not a callable, so that a
+    key can come from nothing but the type, and a name declared twice refuses startup, where the pair is built. The
+    kernel's part and a type's own may each fill it (`joined_run_hooks`), the kernel for its registry's types."""
 
     run_start: RunStartHook = no_run_start
     project_tools: ProjectToolsHook = no_project_tools
+    answer_fields: Mapping[str, Tuple[AnswerField, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for fields in self.answer_fields.values():
+            check_answer_fields(fields)
 
 
 def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> ProjectRunHooks:
     """One pair answering as both (the kernel's part and a type's own, each answering only for its projects): the
-    declarations of `first`, then of `second`; hook 1 asks both, in that order, and joins their answers: the summary
-    lines and the cards in order, the first return gap given, the handlers of both (`first`'s for a tool both
-    bind), the programme `first` bound (`second` is told of it as `ProjectRun.programme`), and a `finish` that awaits
-    both, in that order: a raising first one does not skip the second, and its error reaches the host (which logs it)
-    after the second ran."""
+    declarations of `first`, then of `second`, and so each type's answer keys (a name both declare for one type is
+    refused); hook 1 asks both, in that order, and joins their answers: the summary lines and the cards in order, the
+    first return gap given, the handlers of both (`first`'s for a tool both bind), the programme `first` bound
+    (`second` is told of it as `ProjectRun.programme`), the summaries of both beside the run's block, and a `finish`
+    that awaits both, in that order: a raising first one does not skip the second, and its error reaches the host (which
+    logs it) after the second ran."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         return tuple(first.project_tools(project)) + tuple(second.project_tools(project))
@@ -197,9 +229,12 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
 
         return RunStart(summary=a.summary + b.summary, cards=a.cards + b.cards,
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
-                        handlers={**b.handlers, **a.handlers}, finish=finish, programme=a.programme)
+                        handlers={**b.handlers, **a.handlers}, finish=finish, programme=a.programme,
+                        summary_for=lambda holds: a.summary_beside(holds) + b.summary_beside(holds))
 
-    return ProjectRunHooks(run_start=run_start, project_tools=project_tools)
+    types = dict.fromkeys((*first.answer_fields, *second.answer_fields))
+    fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}
+    return ProjectRunHooks(run_start=run_start, project_tools=project_tools, answer_fields=fields)
 
 
 CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)
@@ -274,12 +309,34 @@ class Feed:
     tools: Tuple[CallLocalTool, ...] = ()
 
 
+@dataclass(frozen=True)
+class PromptPart:
+    """One key of the project block given by the project's type: its name, the block's comment on it (one line: what it
+    is for the reader) and its text, code's rendering of the project's records."""
+
+    name: str
+    about: str
+    text: str
+
+
+@dataclass(frozen=True)
+class PromptParts:
+    """Hook 7's answer: the block's keys, in order, and `holds`, one opaque name for each state of the records they
+    show. The host keeps `holds` beside the block's bytes, in the generation's stored prefix, reads nothing in it, and
+    hands it back to `RunStart.summary_beside`: that is how code knows on a later turn what a frozen block holds."""
+
+    parts: Tuple[PromptPart, ...] = ()
+    holds: Tuple[str, ...] = ()
+
+
 ReadRootsHook = Callable[[], Tuple[ReadRoot, ...]]
 ReminderFireHook = Callable[[AgentNote, datetime], Awaitable[GateAnswer]]
 # (event, the project: at a create the record about to be stored) -> a refusal, or None (allowed)
 LifecycleHook = Callable[[LifecycleEvent, Project], Awaitable[Optional[LifecycleRefusal]]]
 # (the open project the user's voice binding names, the call's name: its mode)
 FeedHook = Callable[[Project, str], Awaitable[Optional[Feed]]]
+# (user id, the project's record); a failed read raises; the host then builds a block without the parts, for one turn
+PromptPartsHook = Callable[[str, Project], Awaitable[PromptParts]]
 
 
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
@@ -290,6 +347,11 @@ async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[Life
 async def no_feed(project: Project, name: str) -> Optional[Feed]:
     """Hook 6 without the kernel and without a type's part: the call gets nothing."""
     return None
+
+
+async def no_prompt_parts(user_id: str, project: Project) -> PromptParts:
+    """Hook 7 without the kernel: the block holds nothing of the type's records."""
+    return PromptParts()
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:

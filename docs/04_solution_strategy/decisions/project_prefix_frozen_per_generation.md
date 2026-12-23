@@ -121,6 +121,9 @@ prefix never changes mid-session; every change reaches it at the fold.
   other's prefix until those caches refresh. The main service runs one instance, so that is a deploy's overlap.
 - Neither frame outlives a closed project: the close deletes the prefix, and the closing fold's cut deletes the owner
   frame it re-sent.
+- What a project's type shows of its own records in the block (hook 7) is frozen the same way, and the frame names it
+  (`RequestFrame.block_holds`), so a later turn can say what is newer. The names are no part of the key: a newer plan
+  must not rebuild the prefix (`coaching_parts_in_the_project_block.md`).
 - One more document per project, about the size of the owner-turn frame, rewritten once per stamp. Like that frame, it
   stays out of the data export because it holds the generation key.
 - A new path into a project session must be classified in `tests/unit/test_project_run_kinds.py`, an AST scan that fails

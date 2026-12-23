@@ -67,7 +67,7 @@ and phrase is invented. Code paths are alekbot-core at `0483c37`.
  │ ENGINE  the day · dues · agenda · waits · the reminders gate    │
  │ SWITCHES one list, with defaults                                │
  └───────────────────────────────┬─────────────────────────────────┘
-                                 │ CoachingHooks: six host-called hooks, each injected alone
+                                 │ CoachingHooks: seven host-called hooks, each injected alone
                                  ▼
           THE HOST: project channels, clock, reminders, skills, fold, tools, voice
 ```
@@ -164,7 +164,7 @@ A type brings no engine, no store and no step order.
 language pack, its texts and its own services (§5.6).
 
 **The host** is the bot: project channels, the workspace, Smart, the clock and worker queue, reminders, skills, the
-fold, the voice companion. The host knows the kernel only through `src/domain/coaching_hooks.py`: six hooks, each
+fold, the voice companion. The host knows the kernel only through `src/domain/coaching_hooks.py`: seven hooks, each
 injected alone into the one host service that calls it (§5.7). It never imports a type.
 
 ### 4.1 Where every piece lives
@@ -181,6 +181,7 @@ injected alone into the one host service that calls it (§5.7). It never imports
 | Facts, due kinds, agenda, return entry, gate decision | `src/domain/coaching/{facts,due_kinds,coaching_agenda,return_entry,gate}.py` | domain |
 | Switches (defaults, a type's overrides) | `src/domain/coaching/switches.py` (a frozen `Switches` dataclass) | domain |
 | Pages and the summary (kernel sections, the strands of §5.3.4) | `src/domain/coaching/pages/*.py`, `summary.py`, `strands.py`, `standing.py` | domain |
+| What the kernel puts into the project block (hook 7), and what the summary says of an older block | `src/domain/coaching/prompt_block.py`; the reads `src/services/coaching/prompt_parts.py` | domain, services |
 | The store port | `src/ports/coaching_store_port.py` (`CoachingStorePort`) | ports |
 | The Firestore store | `src/adapters/firestore_coaching_store.py` (`FirestoreCoachingStore`) | adapters |
 | Writes (the five ops), sittings, root, inbound contact, engine reader, day tick and task, gate, return, plan check task, after-write dispatch, the hook implementations | `src/services/coaching/{write_service,sitting_service,root_service,contact_service,engine_reader,day_tick_task,day_task,reminder_gate,return_service,plan_check_task,after_write,kernel_hooks}.py` | services |
@@ -652,6 +653,14 @@ stands on (`line_keys`) is of those keys instead: nothing due on the line is los
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
 fails alone: "not computed" stands in its place and the rest of the summary is whole.
 
+**As built: what stands in the cached prompt instead, and how the summary keeps it true.** The unit's plan in force is
+whole in the project block (hook 7, §5.7), for any type: its unit and version, its page, its prose, every line with
+every field, and where the ids are explained (the type's words). The strands still give the next line whole and name the
+one after it: which line is next moves within a generation, and the block does not say it. The block is frozen for a generation, so a plan version,
+another unit or a type's section that came later is told by the summary, in every run kind: its last lines name what is
+in force and its page, or say that the unit whose plan the block holds has ended. These lines come on top of the summary's bound, only
+between the change and the next fold. A block that holds what the records hold gets none.
+
 #### 5.3.5 Notes
 
 A topic word, text, optional `about`, written once; one page, newest last, a heading per month (PP-35). Never a value
@@ -997,6 +1006,12 @@ of the box names and which evidence answers it (§5.3.4, "What a line names").
 pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
 hook 6 (Learning: the voice call config).
 
+**As built: `Views.prompt`** (`PromptView`) is what a type puts into the project block beside the unit's plan, which is
+the kernel's. `addresses(facts)` says where the ids a plan names are explained; a `PromptSection` is a stable reference
+text under a key of its own, for any type: `parts` chooses from the programme's pack copy, `render` writes it, `holds`
+names the state it is in (what it depends on, never the day) and `newer` is the line the summary gives when that state
+has moved on since the block was built. Startup refuses a section whose key the block already uses.
+
 #### 5.5.6 `policies` (6) and the texts
 
 The kernel's switches are fields of a frozen `Switches` dataclass with their defaults (`src/domain/coaching/switches.py`),
@@ -1098,6 +1113,7 @@ subscribes to known attributes.
 | `…/item_clock.py` | the clock's rule as one table: the ladder of `word_schedule.py` (`STEP_DAYS` 1, 4, 10, 25, 60, 150) with the corrected-phrase hold, as functions (P16e: no `ItemClock` protocol while the ladder is the one implementation); beside it `…/ledger_rules.py` (from P5b2): the words line's fields, code fields, a new line's values and the clock check, named by `template.yaml`'s `rules: words` and resolved by the template loader (§6.2 row 11) | `word_schedule.py`, `project_template.py`'s WORDS rows |
 | `…/learner_record_write.py`, `…/topic_map.py` | the words ledger's pure rules (code-owned fields, word origin, the lesson cap) and the topic blocks | the same files (moved in P6, after P5b1's and P5b2's cuts) |
 | `…/tutor_lesson_opening.py`, `…/tutor_call_review_texts.py`, `…/voice_learnt_phrases.py`, `…/voice_lesson_note.py`, `…/lesson_call.py` | the call opening (task and line), the review header, learnt phrases, the lesson note; each its own module, since the relay reads one of them and must not grow by the rest | the same files (moved in P6) |
+| `…/typical_mistakes.py` | `Views.prompt`: where a plan's ids are explained, and the section `typical_mistakes`, the mistakes usual for the learner's first language up to their level (the higher of writing and speaking, else the frame), from the first-language layer of the programme's own pack copy, grouped by how to correct them; what shows only in speech and records that only sum up others are left out by the records' own fields | new |
 | `src/services/coaching_types/learning/words_ledger_service.py` | `words.md` and `topics.md` through `WorkspaceStorePort`; the `learner_record` ops (word add and result, park, drop, reset, block add and update, `due_today`, `topic_map`, `send_sheet`) and the lesson ops (`lesson open line=<line|trial>`, `lesson close line_ran=…`) | the learner cases of `WorkspaceService` (`:1085-1176`, `:1291`, `:1322-1378`) |
 | `…/fact_provider.py`, `type_services.py` | `content_due` = words due today; `smaller`; typed facts; the words ledger's rows; `after_write` of `unit_plan` | new |
 | `…/call_review_task.py`, `…/call_handoff_service.py`, `…/tutor_binding_service.py`, `…/call_service.py`, `…/lesson_call_item_type.py` | the voice tutor's flow, unchanged in value except the call-day write (P5a); the call review opens the day's lesson sitting through the sitting interface (P16) | `tutor_*`, `lesson_call_item_type.py` |
@@ -1171,7 +1187,7 @@ manifest. A course reads the records its copy stores (below), never the files, s
 | `course_map.md` | the grammar (G), sound (S produce, H recognise) and phrase-block (F) items with their full lines, in the half-level order | `- G30 · <text> · <field>: <value> · …` (today's) |
 | `levels/{a1,a1plus,a2,a2plus,b1,b1plus,b2}.md` | per half-level: can-dos per skill (§1), placements of items by id (§2, §3, §8), checklists (functions, areas, notions, spelling, genres), the order inside the level | CD: `- CD012 · <plain words> · skill: speaking · half: A1 · cells: FG5.A1 · genres: TG001 · prompts: p1 …; p2 … · uses: F14, G03 · life: everyday · source: …`; placement: `- G30 · <short name>`; checklist: `- FN001: …` (a colon, never ` · `) |
 | `registers.md` | function groups and cells (FG), functions (FN), areas (NE), notions (NG), spelling (OR), genres (TG) | checklist shape |
-| `l1/uk_ru.md` | typical transfer errors (XL) with their correct-from and counts-from | item shape |
+| `l1/uk_ru.md` | typical transfer errors (XL) with their correct-from and counts-from; `shows in: speech`, optional and with no other value, marks one that comes out only when the learner reads or speaks aloud (accent, letters read by another alphabet), where the item is not a sound that says so already | item shape |
 | `checks.md` | check tasks (CHK) and what each covers (from `dele_alignment.md`) | item shape |
 
 `pack.parse(files)` (`src/domain/coaching_types/learning/pack.py`) (**as built, P16b:** the records in `pack.py`, the parse in `pack_parse.py`; a cell is its tag, with no class of its own)
@@ -1184,7 +1200,7 @@ the item sections, so a checklist line is never a stateful item; it keeps unknow
 (through validation, §5.5.10): a reused or renumbered id against the previous version's id list kept in the package
 (`ids.lock`, add-only); a CD with fewer than two prompt kinds, a listening or speaking CD without cells, a reading or
 writing CD without genres; an XL record whose levels differ from its item's line (the pack's landing load check: its
-`correct from` and `counts from` when they give a level; what it `appears` at is the error's own). **As built (P16b):**
+`correct from` and `counts from` when they give a level; what it `appears` at is the error's own) or whose `shows in` is not `speech`. **As built (P16b):**
 `ids.lock` holds ids alone, so it refuses an id that vanished, a new one not yet added and one used twice; an id given
 to another record in place is a review's to see. The full list, each naming its file and line, is `pack_parse.py`'s
 docstring; an item is taught at one half-level, and a check task may cover no can-do. A folder is read as one layout or
@@ -1230,12 +1246,13 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 
 | # | Hook | Host call site | Carrier | Kernel answer |
 |---|---|---|---|---|
-| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
-| 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares) |
+| 1 | `run_start(project, run)` | Smart, before the prompt is built (`src/agents/core/smart_response_agent.py:657-668`), outside the pilot | Smart's `tutor_binding` parameter is replaced one for one by a `ProjectRunHooks(run_start, project_tools)` pair (`UserAgentFactory` does not grow) | `RunStart(summary, cards, return_gap_days, handlers)` (**as built:** also `finish`, `programme` and `summary_for`, the summary beside the block the run sends) from `run_start(project, run)`, where `run` carries the skill names visible in this generation: the summary part (with the anchor lines and the progress section, §5.3.7), the ranked cards for the code-signal seam, the return gap for `owner_returns`, the type's handlers bound to this run; it writes `contact_in` and runs `settle` first |
+| 2 | `project_tools(project)` | Smart, where the project's tool list is assembled for the generation's prefix (`src/services/project_prefix_service.py`, the candidate Smart hands in) | the same pair | the coaching tool's and the type's declarations, from the type and template only: identical for every run kind of a generation (a test sends two run kinds and compares); **as built:** the pair also carries `answer_fields`, the required answer keys by project type, told to `finish` (`decisions/project_type_answer_key.md`) |
 | 3 | `read_roots()` | `WorkspaceService._dispatch` (`src/services/workspace_service.py:346-350`) | replaces the `playbook` parameter one for one | the `playbook/` root and, with the kernel, the `client/` root |
 | 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
 | 5 | `lifecycle` (`created`, `closed`, `reopened`) | `_create_project` after the files and before the record (`src/services/project_command_service.py:730-737`); `close_project` (`:383`); the reopen in `bind_here` (`:607-609`) | `ProjectCommandQueues` (`:178-185`): its `tutor_binding` field is replaced by `lifecycle` (`ProjectCommandService` stays at 12) | created: the root written create-only and the type's seed; a crash between leaves a root under no record, completed by the same command repeated. closed/reopened: the day run stops or resumes; the type's close handling (the tutor binding cleared); a reopen of a coaching project without a root is refused. **As built (P8):** `lifecycle(event, project) -> Optional[LifecycleRefusal]`, None allowing; created with the record about to be stored (`ProjectSessionService.new_project`, stored after the hook), closed after the close's writes, reopened before the reopen's write, so a refusal there stops the reopen with `PROJECT_REOPEN_REFUSED` and its reason and writes nothing; this row names no refusal at a create or a close, so one there is logged and ignored; a raise propagates |
 | 6 | `feed(project, name)` | the voice call setup (`src/services/voice_call_setup_service.py:149-153`) | replaces its `tutor_calls` parameter | the type's named render (the call block, the opening to keep, the call-local tools and their data). **As built (P8):** `feed(project, name) -> Optional[Feed]`, `name` the call's mode; the host resolves the project: `VoiceBoundProject` (`src/services/voice_bound_project.py`) reads the voice binding (`UserProfile.tutor_project`) and the project store, open projects only, no type named, injected into the call setup as one callable beside `feed`; with no binding or no feed the hook is not asked (with no feed nothing is read); a failed read runs the call unfed |
+| 7 | `prompt_parts(user_id, project)` | `ProjectPromptService.load`, when a generation's project block is built and at no other time | a new optional parameter of that service | `PromptParts(parts, holds)`: the keys the block gets (name, comment, text) and one opaque name for each state of the records they show. **As built:** `PromptPartsReader` (`src/services/coaching/prompt_parts.py`) gives the unit's plan in force whole, for any type, then the type's own sections (`Views.prompt`, §5.5.5); the host stores `holds` in the generation's prefix (`RequestFrame.block_holds`) and hands it back to `RunStart.summary_beside`, so the summary says what is newer than the block; a failed read never costs the turn: the host builds the block without the parts for that turn, neither held nor stored; a project of no registered type costs no read and its block is byte for byte as before (`decisions/coaching_parts_in_the_project_block.md`) |
 
 The hooks replace the six Learning parameters of `WorkspaceService` (`round_cap`, `course_pack`, `learning_sessions`,
 `journal_writer`, `stage_level`, `project_mode`, `src/services/workspace_service.py:277-283`): five leave with the code
@@ -1899,7 +1916,7 @@ each here: listed and justified, or removed (ruling 25).
 |---|---|---|
 | the day tick on the existing clock job (CK §10.2) | a new job `alek-bot-dev-coaching-day` | the old name is Learning's and deploy never deletes; a rename would leave the old job firing |
 | the hooks contract inside the kernel package | `src/domain/coaching_hooks.py`, outside it | host files must not import the kernel package; wall rule 6 |
-| one bundle of seven hooks | six host-called hooks, each injected alone; the day tasks registered in composition | interface segregation; the cap (AR F14, F18) |
+| one bundle of seven hooks | seven host-called hooks (the seventh, `prompt_parts`, came later), each injected alone; the day tasks registered in composition | interface segregation; the cap (AR F14, F18) |
 | the run-start hook answers the summary and cards | also the return gap and the run's handlers; the declarations come from `project_tools` once per generation | Smart has no other path for a type's tools; the prefix is frozen per generation (ruling 23) |
 | nine extension points | eight: `texts` folded into `steps` and `boxes` | its content was resource ids those points already carry (ruling 20) |
 | switches with text substitution (CK §7, §8.7) | policy overrides as a Python mapping; texts name the policy, the summary carries its value | ruling 20 |

@@ -45,7 +45,9 @@ and what that will show (`expected_answer`), and what comes next from it (`next_
   to tell the two apart (the pending switch, or a new stored flag), and the race guard would need a second flag for the
   same reason. The command knows what it is.
 - **Show the note as part of the history (a stored turn).** It would enter the consolidator's reading of the owner's
-  messages and the stored bytes of the prefix; a turn-local hint changes neither.
+  messages and the stored bytes of the prefix; a turn-local hint changes neither. (This is about the plain-text history.
+  Where a turn keeps its native items, they hold the model's answer as it was sent, the three strings in it; so does the
+  tool activity of a reply held back for a refused record. Neither is rewritten: `project_type_answer_key.md`.)
 - **A note only for Learning.** The same loss of the next step happens in any project after a fold.
 - **Optional keys.** A model leaves an optional string out; required, non-empty keys make a miss visible and countable.
 - **Calling the shown note "previous reply".** Under a miss the note is not on the previous reply, so the header names

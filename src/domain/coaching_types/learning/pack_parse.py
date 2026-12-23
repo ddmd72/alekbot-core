@@ -34,7 +34,8 @@ the list has no order, and an id the pack does not hold is left out (a test hold
 - a can-do of another half-level's file, of no skill, with fewer than two kinds of prompt, for listening or speaking
   without a function cell, for reading or writing without a genre; a check task of no known kind;
 - a transfer error whose item the pack does not hold, one with neither an item nor a level it appears at, and one whose
-  `correct from` or `counts from` differs from its item's (where both lines write a level);
+  `correct from` or `counts from` differs from its item's (where both lines write a level), and one whose optional
+  `shows in` says anything but `speech` (a mistake that comes out only when the learner reads or speaks aloud);
 - an id of `ids.lock` the pack no longer has (a record is retired, never removed or renumbered), and an id of the pack
   the lock does not list (its later removal would go unseen).
 A retired record is held to its shape and its place only.
@@ -51,8 +52,8 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tup
 
 from ...project_template import TemplateError
 from .course_map import COURSE_MAP_FILE
-from .pack import (GRAMMAR, HALVES, PACK_ID, PHRASE, SOUND_PRODUCE, SOUND_RECOGNISE, CanDo, CheckTask, L1Error, Layer,
-                   ListEntry, OrderStep, Pack, PackItem, half_slug)
+from .pack import (GRAMMAR, HALVES, PACK_ID, PHRASE, SHOWS_IN, SOUND_PRODUCE, SOUND_RECOGNISE, SPEECH, CanDo, CheckTask,
+                   L1Error, Layer, ListEntry, OrderStep, Pack, PackItem, half_slug)
 
 PACK_FILE: Final[str] = "pack.yaml"
 REGISTERS, CHECKS, IDS_LOCK = "registers.md", "checks.md", "ids.lock"
@@ -308,6 +309,8 @@ def _error(line: _Line, layer: Layer, items: Mapping[str, PackItem], full: Mappi
         half = appears
     if half is None:
         raise line.refuse("names neither an item of the course nor a level of the course it appears at")
+    if line.get(SHOWS_IN) not in ("", SPEECH) and not line.get("retired"):
+        raise line.refuse(f"{SHOWS_IN}: {SPEECH}, or no such field, not {line.get(SHOWS_IN)!r}")
     languages = tuple(p.strip() for p in line.get("l1").split(",") if p.strip()) or layer.languages
     return L1Error(line.id, layer.name, languages, half, line.text, item, line.level("correct from"),
                    line.level("counts from"), line.get("retired"), line.rest("l1", "item", "retired"))

@@ -92,6 +92,7 @@ covers:
   src/domain/run_inputs.py
   src/domain/code_signal.py
   src/domain/voice_binding.py
+  src/domain/answer_field.py
   src/domain/coaching_hooks.py
   src/domain/call_opening.py
   src/domain/call_file_source.py
@@ -134,7 +135,9 @@ widened to every project). The latest note on the bot's own reply
 run_started_at)`, `note_after_reply`): a later-started run's note or miss is never replaced by an earlier run's, and a
 reply without a note, or with one that does not validate, marks the stored one missed (`missed_at`: the latest miss);
 an unanswered owner turn stored no reply and leaves the note as it is. The note never fails a turn and
-never enters the stored history; it names no turn, so which turns a fold keeps stays the fold model's choice.
+never enters the turn's plain-text history (own words, `answer`); the native items of a turn (§ 2) hold the model's
+answer as sent, the note in it, and so does the tool activity of a reply held back for a refused record. It names no
+turn, so which turns a fold keeps stays the fold model's choice.
 Every Smart project run asks for the three keys (`_PROJECT_RESPONSE_SCHEMA`; Claude gets them only from the token
 `OUTPUT_FORMAT_JSON_PROJECT`, which both project profiles list in place of `OUTPUT_FORMAT_JSON`) and reads them out of
 the one parsed answer object (`extract_note`). Smart scrubs each part with the turn's key and returns the `ReplyNote`
@@ -147,7 +150,8 @@ turn-local hint part after the turn note
 `NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. Only the owner's `$new` command
 clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_project_fold` before the fold is queued;
 it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
-a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`.
+a model switch's `new` fold included. Decision: `decisions/project_turn_note.md`. A project type may add required keys
+of its own beside the three (§ 17, the answer keys of a type).
 
 **The mode** (`Project.modes`, `src/domain/project_mode.py`; decision `decisions/project_mode_history.md`). Every goal
 or area project has a mode (`goal-dispatcher`, `goal-engineer`, `goal-shaping`, `goal-mapping`, `area-standard`,
@@ -306,7 +310,8 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
   (`_EffectiveExecution.rotated`) or a fallback answered a call (`served_by_fallback`); the OpenAI adapter returns the
   run's output items as the SDK sent them (`model_dump(mode="json", exclude_unset=True)`) and the outputs as converted,
   or None (another provider's message in the run, a tool result with a file, a call without its output, a model without
-  the channel). The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
+  the channel). The answer is stored as sent, the turn note and a type's answer keys (§ 17) in it.
+  The handler stores them as the owner turn's `native` (`NativeItems`: provider, model, items) in the
   turn's content document; a turn over `MAX_CONTENT_BYTES` with them is stored as text alone (logged), never refused.
 - *Replay.* `turns_to_history` puts a turn's `native` on its model message (`Message.native`, never dumped). The OpenAI
   adapter sends the items in place of the text when `native.model` is the request's model and the model has the
@@ -326,7 +331,15 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
 `common/SKILL.md`, then each module's `AGENT.md`, from `project_skill_source`; a function of the loaded texts, so the
 block is the same text on every rebuild), the owner's `rules.md`, and the generation's state snapshot in the untrusted
 wrapper, then the newest part of `log.md` (`recent_log`, `recent_log_tail`: whole `## Session` blocks, newest kept, up to
-`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). The fold is the log's only writer and ends by
+`LOG_TAIL_MAX_CHARS` = 3000 characters; absent or empty log: no key). Between the rules and the snapshot stand the keys
+the project's type gives from its records (hook 7, § 17: today a coaching programme's unit plan in force and its type's
+own sections; none for any other project, whose block is byte for byte as without the hook, pinned by
+`tests/unit/services/test_project_prompt_parts.py`). They are read when the block is built, like the files. A failed
+read of the files raises; a failed hook does not: the block is built without its keys, is not held, and is marked
+`incomplete`, so Smart passes `degraded` to `prefix_for`, which sends the generation's stored prefix or this one,
+unstored, and the next turn asks again. What they show is named by
+`PromptParts.holds`, which goes into the generation's prefix as `RequestFrame.block_holds`: the request's own frame, not
+the process's block, says what the model was shown. The fold is the log's only writer and ends by
 starting a new generation. The block's stamp is the generation alone (owner rule: a project session's prefix never
 changes mid-session, every change reaches it at the fold), so the block is built once per generation, from the files
 as they are then (at the fold's cut or `$new`): one record read per turn, the files read only when a generation's
@@ -1745,16 +1758,17 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 The host knows the coaching kernel only through `src/domain/coaching_hooks.py` (wall rule 6: outside composition, the
 kernel, the types and the tests, no file imports anything else of the kernel). Each hook is a callable injected alone
 into the one host service that calls it, with a no-op default that answers as the host did before. Every hook has its
-host call site since P8:
+host call site (the first six since P8):
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
+| 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
@@ -1772,9 +1786,32 @@ host call site since P8:
   tool list per generation; Learning's part gives none without the words ledger's writer), each answered by hook 1's
   handler of its name (none: the engine answers an unknown tool), and they join the record tools that refuse a
   workspace text write to their registries. `RunStart.summary` lines end the owner's words, each keyed with `wrap_system`;
+  once the prefix is known, Smart puts `RunStart.summary_beside(block_holds)` of the frame it sends in their place, so a
+  type whose keys stand in the project block (hook 7) can say in its summary what is newer than that block; none of it is
+  stored or cached.
   `cards` are the run's code signals and `return_gap_days` the owner-return gap the pilot's `begin` reads (None: the
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
-  showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised); a failure there is logged.
+  showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
+  failure there is logged.
+- **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; no type
+  declares one yet). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
+  kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
+  object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
+  required and never empty, in the response schema after the note's keys, and in a system-prompt block after the
+  project block (`render_answer_fields`; Claude's only carrier); both are in the prefix, so a new or reworded key
+  rebuilds a running generation's prefix once, through the schema's digest, while a change of the block's own wording
+  needs a raise of `PREFIX_VERSION`. With no keys the schema, the prompt and `prefix_key` are what they are without the
+  seam. `RunEnd.answer(name)` says what came of a key: `GIVEN` with the value (scrubbed with the turn's key), `MISSING`
+  (a reply without it), `NO_REPLY` (silent, failed, only work dispatched, or an attempt another provider took over), or
+  `NOT_ASKED` when the schema the run sent does not require it (a stored prefix from before the key, sent when the
+  account reads failed). A missing or wrong-typed key costs neither the reply nor the turn note; a value that breaks
+  the answer's JSON (an unescaped quote, a cut) costs all three: the raw text goes out, as for any answer that cannot
+  be read. In every project run an answer that is one object of the note's and the type's keys alone is an empty reply
+  (`extract_note(silent_keys=)`, logged `outcome=keys_only`): silence where it is allowed, the empty-answer failure
+  elsewhere. The value is the model's text of any length; the hook cuts and checks it. The core stores the value
+  nowhere of its own, and the stored `answer` is the reply alone; the native items, and a held reply's call in the tool
+  activity, keep the model's answer as sent, key included, as they do for the turn note. The fold and the keep-alive
+  resend the frame, key included, and read nothing of it.
 - **A type's own record tools are data.** A type's `template.yaml` names its tools and the registry roles each writes
   (`tools:`); the loader carries it as `TypePackage.tool_roles`, `ProjectPackages.type_tool_roles` merges the loaded
   types' and refuses at startup a tool that takes a general tool's name or role, or a role two tools claim, and `compose`

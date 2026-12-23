@@ -114,7 +114,7 @@ That keeps the args a dict whatever the model sends, and the text and deliver pa
 6. **Sync sibling** co-emitted with `deliver_response`: a named WARN log only, no behaviour change (as on
    Grok, `terminal_tool_co_emitted_calls.md`).
 7. **One structured log line per deliver parse:** `parsed` / `first_object` / `repaired` /
-   `unparseable` / `truncated`.
+   `unparseable` / `truncated` / `keys_only` (a project answer without a reply, `project_type_answer_key.md`).
 8. **Preserved thinking:** the tools list must not change mid-conversation. Anthropic's documentation
    says it validates that system, tools and earlier messages are unchanged since a thinking block was
    produced (this comes from Anthropic's docs, not our code). The engine's wrap-up turn copies
@@ -188,7 +188,7 @@ What the build settled beyond the requirements above.
   shown, as on the old text path.
 - **One parser.** The adapter returns the string unparsed; `extract_structured_response` parses it with
   `parse_llm_response`. Each parse logs one `llm_response_parse` event (`parsed` / `first_object` /
-  `repaired` / `unparseable` / `truncated`).
+  `repaired` / `unparseable` / `truncated` / `keys_only`).
 - **Sync sibling.** A SYNC call co-emitted with `deliver_response` is logged as `terminal_sync_sibling`; the
   behaviour of `terminal_tool_co_emitted_calls.md` is unchanged.
 - **Quick** passes `terminal_tool="deliver_response"` and reads its answer through

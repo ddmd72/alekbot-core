@@ -94,11 +94,15 @@ class CheckTask:
     fields: Mapping[str, str] = field(default_factory=dict)
 
 
+SHOWS_IN, SPEECH = "shows in", "speech"
+
+
 @dataclass(frozen=True)
 class L1Error:
     """One typical transfer error of a first-language layer. `languages` are those that make it (the layer's own when
     the line names none), `item` the course item it belongs to, `half` that item's half-level, or without an item the
-    level its line says it appears at."""
+    level its line says it appears at. Its field `SHOWS_IN`, when the line has it, says `SPEECH`: the mistake comes out only
+    when the learner reads or speaks aloud (an error whose item is a sound says it by its item)."""
 
     id: str
     layer: str

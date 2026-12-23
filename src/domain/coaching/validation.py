@@ -17,6 +17,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - the intake-complete fact is a declared type fact;
 - every page's extra read is of something declared: an attribute of open keys, an evidence kind with a window of 1 to
   the facts' look-back in days, a part of the pack or one that fits its shape, a ledger; none is read twice;
+- what the project block shows reads attributes of one document each, and every section of the type's is a free key of
+  the block, declared once, with one line on what it is for;
 - every named predicate has a function;
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
 - a pack that is copied names the parts of a copy, each once and with no `/` (a part is a document id); its copy points
@@ -48,11 +50,16 @@ from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
                     PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser,
                     Modality, RecordKind)
+from .prompt_block import UNIT_PLAN_PART
 from .strands import state_reads
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
 _KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
+_BLOCK_KEY = re.compile(r"[a-z][a-z_]*")
+# The project block's own keys (`domain/project_prompt.py`) and the kernel's: no section of a type takes one.
+_BLOCK_KEYS = frozenset({"name", "title", "also_called", "mode", "project_skill", "rules", "state_snapshot",
+                         "subprojects", "recent_log", "folder", UNIT_PLAN_PART})
 
 
 @dataclass(frozen=True)
@@ -154,6 +161,21 @@ def _page_read_problem(read: PageRead, d: TypeDescriptor) -> Optional[str]:
     if read.source is PageSource.PACK_PART:
         return None if _fits(read.name, d.pack.parts) else f"the pack has no part {read.name!r}"
     return None                         # a ledger is the services' (`services_problems`)
+
+
+def _prompt_problems(d: TypeDescriptor) -> Iterable[str]:
+    view = d.views.prompt
+    for name in view.attributes:
+        if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(d.vocabulary)):
+            yield f"reads {name!r}, no attribute with one document"
+    ids = tuple(section.id for section in view.sections)
+    for section in view.sections:
+        if not _BLOCK_KEY.fullmatch(section.id) or section.id in _BLOCK_KEYS:
+            yield f"section {section.id!r} is no free key of the project block"
+        if "\n" in section.about or not section.about.strip():
+            yield f"section {section.id!r}: what it is for is one line"
+    for name in _repeated(ids):
+        yield f"section {name!r} is declared twice"
 
 
 def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
@@ -292,6 +314,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             say(f"{where}: reads: {name!r} is read twice")
     for problem in _named_problems(d):
         say(problem)
+    for problem in _prompt_problems(d):
+        say(f"prompt: {problem}")
     for wait in s.client_waits:
         if wait.step not in steps:
             say(f"client wait: unknown step {wait.step!r}")

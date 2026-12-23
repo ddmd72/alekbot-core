@@ -189,6 +189,9 @@ it when a fold has condensed the conversation or a reminder, not you, started th
 is marked, and the next run knows the hint it sees is older. Starting the project afresh erases the note;
 switching the model keeps it.
 
+A kind of project can also ask for one more such line of its own in every reply, for example where the shared work now
+stands. You never see it; the program reads it. No kind of project asks for one yet.
+
 ## Handing something to a project from elsewhere
 
 Something for a project often comes up outside its channel: in the main chat, on a call. The owner hands it over ("pass

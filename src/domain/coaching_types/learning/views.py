@@ -13,12 +13,17 @@ the kernel sets among its strands:
 
 The daily message has none: its event already carries the day's words and the phrases of the last two lessons, and a
 second list beside a small round would say how much waits. What the chat reads for them beside the facts, on every turn
-(`strands.READS`): the words file, the forms' labels written in six weeks and the evidence of two weeks; a call's review
+(`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items, and the evidence
+of two weeks; a call's review
 reads nothing more. The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says
 so. Text that a learner or the tutor wrote is quoted as data.
 
+What the course shows in the project block, with the unit's plan, is `typical_mistakes.py`'s.
+
 Public interface:
-    SECTIONS, views(layers) -> Views                 layers: the names of the packs' first-language layers
+    SECTIONS
+    views(layers, covers) -> Views                   layers: the names of the packs' first-language layers;
+                                                     covers: `typical_mistakes.Cover` of each language they serve
 """
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ from typing import Callable, Final, Iterable, Tuple
 from ...coaching.api import Facts, StateView, SummarySection, Views
 from . import strands
 from .pages import pages
+from .typical_mistakes import Cover, prompt_view
 from .vocabulary import LEVEL, RETURN_PACE, STAGE
 
 WORDS_BUDGET: Final[int] = 1300
@@ -77,5 +83,6 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 )
 
 
-def views(layers: Iterable[str]) -> Views:
-    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill", state=StateView(reads=strands.READS))
+def views(layers: Iterable[str], covers: Iterable[Cover] = ()) -> Views:
+    return Views(pages=pages(layers), sections=SECTIONS, page_by="skill", state=StateView(reads=strands.READS),
+                 prompt=prompt_view(covers))

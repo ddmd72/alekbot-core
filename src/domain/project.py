@@ -598,6 +598,11 @@ class RequestFrame(BaseModel):
     # from the first input item on and read nothing from the cache. So they send it exactly when the turn did. Per
     # turn, never part of the prefix key; True on a frame stored before the field (every turn then sent it).
     turn_anchor: bool = True
+    # What the project block in `system_prompt` holds of the type's records (`coaching_hooks.PromptParts.holds`), so a
+    # later turn of the generation knows what the frozen block shows without reading its text. Never part of the
+    # prefix key: a record that moved on is told under the message and reaches the block at the next generation. Empty:
+    # a frame stored before the field, a project with no such records; its block holds none.
+    block_holds: Tuple[str, ...] = ()
 
 
 def text_digest(text: str) -> str:

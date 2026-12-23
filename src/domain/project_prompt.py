@@ -17,6 +17,7 @@ Public interface:
 import re
 from typing import List, Optional, Sequence
 
+from .coaching_hooks import PromptPart
 from .moment_vocabulary import MODES
 from .subproject import StructureEvent, Subproject, queued_for, subproject_state_path
 from .untrusted_text import neutralize_system_tag, wrap_untrusted
@@ -152,7 +153,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
                          generation: int, recent_log: str = "", title: Optional[str] = None,
                          aliases: Sequence[str] = (), mode: Optional[str] = None,
                          subprojects: Sequence[Subproject] = (), structure: Sequence[StructureEvent] = (),
-                         structure_logged: int = 0) -> str:
+                         structure_logged: int = 0, parts: Sequence[PromptPart] = ()) -> str:
     """The project block. It is one cached unit: its bodies change only when the rules file, the template or the
     generation changes, so the provider's cache stays warm for every turn in between. The comment names only the keys
     that are rendered. `nonce` marks the state snapshot (the one body that is data, not the project's own text); the
@@ -169,7 +170,10 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     and counts the closed ones a fold has written (`subprojects_index`, which marks a part opened since the last fold
     by `structure` past `structure_logged`), as the generation began, like the mode. No
     index to show (no children, or only closed ones no fold has written): no comment and no key, byte for byte as before
-    subprojects."""
+    subprojects.
+    `parts` are the keys the project's type gives from its records (`coaching_hooks.PromptPart`), after the rules and
+    before the state, which every fold rewrites; their text goes through `own_text`. None: no comment and no key, byte
+    for byte as before them."""
     has_skill, has_rules, has_state = bool(skill_text.strip()), bool(rules_text.strip()), bool(state_snapshot.strip())
     has_log = bool(recent_log.strip())
     index = subprojects_index(slug, subprojects, structure, structure_logged)
@@ -190,6 +194,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append("    // project_skill: the procedure shipped with this kind of project.")
     if has_rules:
         lines.append("    // rules: the owner's standing lines for this project; only the owner can change them.")
+    lines += [f"    // {part.name}: {part.about}" for part in parts]
     if has_state:
         lines.append("    // state_snapshot: where the work stood when this stretch of the conversation began; "
                      f"the live {state_path} may be newer.")
@@ -225,6 +230,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append(f"    project_skill: '''\n{_indented(own_text(skill_text))}\n    '''")
     if has_rules:
         lines.append(f"    rules: '''\n{_indented(own_text(rules_text))}\n    '''")
+    lines += [f"    {part.name}: '''\n{_indented(own_text(part.text))}\n    '''" for part in parts]
     if has_state:
         lines.append(f"    state_snapshot:\n{_file_body(state_path, state_snapshot, nonce)}")
     if index:
