@@ -459,6 +459,17 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    pending fold gains no field. A hook that raises is logged as an ERROR and the fold runs without it
    (such a type is in `FoldSideServices.handoff_anew`: the owner is not told that its Handoff shrank)
    (`tests/unit/services/test_project_fold_task_records.py`).
+   **A type may let the fold write to its records** (hook 9, § 17; `decisions/fold_writes_type_records.md`;
+   `FoldSideServices.writes`, `.writes_at_fold`). Its hook 8 is told the folded turns (`FoldMoment.turns`,
+   `project_fold_inputs.fold_turns`: a message with a line quoted from another is not told as typed), and the answer may carry the optional key `type_writes`, a list of flat objects
+   `{turn, kind, quote, why, …}` (`project_fold.parse_type_writes`: the first 20, a quote of at most 300 characters, every
+   other key the type's to read; an item of another shape is dropped and logged, never an error of the fold). The items go
+   to the hook after `log.md` and the awaiting-answers list and before the archive and the cut
+   (`_Applier._write_records`), so a delivery that ends in between hands the same items over again, at the moment the fold
+   was stored. A hook that raises or takes longer than 30 s is logged; the cut follows and nothing is tried again.
+   `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and leaves the request and the stored answer as they are. In every
+   other project the key leaves the answer before it is stored (`without_type_writes`), and the turns carry nothing new
+   (`tests/unit/services/test_project_fold_task_writes.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished). The heavy call is asked again only from the cache
@@ -1876,10 +1887,15 @@ host call site (the first six since P8):
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools, pace)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed); a `pace` is the speed Lelik's voice starts at and goes back to (`decisions/lelik_voice_modes.md` § The speed of his voice) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
 | 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 | 8 | `fold_records(user_id, Project, FoldMoment(now, since, zone)) -> FoldRecords(text, handoff)` | `ProjectFoldTask` (`FoldSideServices.records`), before the fold's call (§ 4) | the kernel's part (`coaching_setup.coaching_fold_records`, over the graph's one programme reader): the no-op while no type is registered |
+| 9 | `fold_writes(user_id, Project, FoldMoment, (FoldWrite, ...)) -> FoldWritten(written, already, refused)` | `ProjectFoldTask` (`FoldSideServices.writes`), between the files and the cut (§ 4), for the types of `writes_at_fold` alone; never raises | the kernel's part (`coaching_setup.coaching_fold_writes`, over the kernel's one write and the types' halves): the no-op while no registered type brings a half |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). It also carries `hints_stay`, the types whose hints stay in the talk (§ 2): the kernel fills it from
-  its registry (`CoachingRegistry.hints_stay`), and `build_projects` gives the session service the same set. `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
+  its registry (`CoachingRegistry.hints_stay`), and `build_projects` gives the session service the same set. `writes_at_fold` rides with it, the types whose
+  fold writes to their records: in a project of one, Smart says how the owner's words of the turn came
+  (`TURN_SPOKEN_METADATA_KEY`) and the handler stores it (`ProjectTurnDraft.spoken`: True a voice note's transcript, False
+  typed, and only when the stored text is those words and nothing beside them; absent when not known, and the field is
+  then not written, so every other project's turns are the documents they were). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
   whether the owner is in it, its context (read, never written), the skill names (the skills whose body the run's history
   shows in this generation, `visible_skill_names` over the neutralised history, which Smart now reads before hook 1), `hints_given` (the hint cards
   whose text that history still shows, each with the instant of the newest turn it came with, `turn_hints.hints_given`;

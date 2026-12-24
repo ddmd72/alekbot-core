@@ -62,4 +62,4 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
-                          hints_stay=True, unit_plan_rule=scene_problems)
+                          hints_stay=True, writes_at_fold=True, unit_plan_rule=scene_problems)

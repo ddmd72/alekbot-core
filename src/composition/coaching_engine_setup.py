@@ -16,6 +16,7 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `settle`, `mirror` | the kernel's one `settle` and status mirror, shared with hook 1 (`coaching_setup.coaching_kernel`) |
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
 | `write` | the kernel's one write, for what code itself records (a sent call's mark) |
+| `folds` | the halves of the types that write their records at the fold (`coaching_setup.coaching_folds`) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 | `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
 
@@ -26,9 +27,11 @@ the checker's calls (`coaching_checker_setup`).
 Dark while no type is registered: the tick answers at once and reads nothing, the day task posts nothing and the gate
 reads and holds nothing (no project is a registered type's).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional
 
+from ..domain.coaching.extension.fold import TypeFold
 from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
@@ -48,7 +51,7 @@ from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
 from ..services.project_command_service import ProjectCommandService
-from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_kernel,
+from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_folds, coaching_kernel,
                              learning_lessons, learning_run_hooks)
 from .project_setup import ProjectBasis, Projects
 
@@ -64,20 +67,25 @@ class CoachingEngine:
     deadline_seconds: int
     write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]      # what code itself records
     plan_runs: Optional[PlanRunQueue] = None
+    folds: Mapping[str, TypeFold] = field(default_factory=dict)
 
 
 class CoachingReads(NamedTuple):
-    """The types' services by package id and the one programme reader over them, shared by `client/` and hook 1."""
+    """The types' services by package id and the one programme reader over them, shared by `client/` and hook 1, and the
+    types' halves of the fold."""
 
     services: Mapping[str, TypeServices]
     reader: ProgrammeReader
+    folds: Mapping[str, TypeFold] = MappingProxyType({})
 
 
 def build_coaching_reads(basis: ProjectBasis, workspace_store: Optional[WorkspaceStorePort]) -> CoachingReads:
     """The types' services from the host ports, then the reader (module docstring); nothing is read."""
-    services = build_coaching_services(ServicesDeps(basis.store, workspace_store, basis.registry_guard,
-                                                    ModeMirror(basis.store, basis.coaching_store).mirror))
-    return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services))
+    deps = ServicesDeps(basis.store, workspace_store, basis.registry_guard,
+                        ModeMirror(basis.store, basis.coaching_store).mirror)
+    services = build_coaching_services(deps)
+    return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services),
+                         coaching_folds(basis.coaching_registry, deps))
 
 
 class CoachingWiring(NamedTuple):
@@ -105,5 +113,5 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,
-                            deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs)
+                            deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs, folds=reads.folds)
     return CoachingWiring(hooks, engine)

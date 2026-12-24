@@ -12,6 +12,7 @@ Public interface:
     CoachingRegistry.build(registrations) -> CoachingRegistry
     registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
     registry.hints_stay() -> frozenset[str]    the packages whose hints stay in the talk
+    registry.writes_at_fold() -> frozenset[str]    the packages whose fold may write to their records
 """
 from __future__ import annotations
 
@@ -67,6 +68,10 @@ class CoachingRegistry:
     def hints_stay(self) -> FrozenSet[str]:
         """The packages that declare it (`TypeDescriptor.hints_stay`)."""
         return frozenset(package for package, entry in self._entries.items() if entry.descriptor.hints_stay)
+
+    def writes_at_fold(self) -> FrozenSet[str]:
+        """The packages that declare it (`TypeDescriptor.writes_at_fold`)."""
+        return frozenset(package for package, entry in self._entries.items() if entry.descriptor.writes_at_fold)
 
     def problems(self) -> Tuple[str, ...]:
         return self._problems

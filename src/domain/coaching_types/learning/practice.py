@@ -15,9 +15,11 @@ The kernel chooses the row and says what each means; these lines say what it hol
 | pause note | nothing: the note a long open pause gets comes with the return's own part |
 
 A word goes by its id, as the ledger is written, its text, quoted as data, and the way it is asked (`WAYS`), from the
-rows the facts were made of; by its id alone when they hold no rows. The phrases of a lesson go as text, from its record,
-quoted as data. A pause, a welcome, a comeback and the lighter round name no count, so nothing in them says how much
-waited; each names the page that holds the words' meanings, as the ordinary day's does. No line says how long the words will take, nor how many a day were agreed: no record holds either.
+rows the facts were made of; by its id alone when they hold no rows. The phrases of a lesson go as text, from its
+record, quoted as data, with those the learner is only to understand named after them, since nobody asks to have these
+said. A pause, a welcome, a comeback and the lighter round name no count, so nothing in them says how much waited; each
+names the page that holds the words' meanings, as the ordinary day's does. No line says how long the words will take,
+nor how many a day were agreed: no record holds either.
 
 `last_lessons` is what "the last two lessons" means everywhere in this package: the lessons closed in the recent
 sittings (two weeks back), the newest first.
@@ -37,7 +39,7 @@ from ...coaching.api import DayPlan, DayRow, Facts, SittingRecord
 from .learner_record_write import USE_FIELD, WORD_FIELD
 from .pages import WORDS_LEDGER, WORDS_PAGE
 from .word_lists import PAUSE_ROUND, word_records, words_going
-from .word_schedule import Direction, DueWord, clock_from_fields, direction_for
+from .word_schedule import USE_RECOGNISE, Direction, DueWord, clock_from_fields, direction_for
 
 LESSON: Final[str] = "learning:lesson"        # the lesson box's id
 LESSONS_SHOWN: Final[int] = 2
@@ -58,6 +60,7 @@ PAUSE_LINE: Final[str] = ("pause round: these few words are all of it, the most 
 NONE_DUE_LINE: Final[str] = ("no words due: today's practice is recalling a few of the phrases below; one recalled keeps "
                              "its day, one missed comes back tomorrow")
 LESSON_LINE: Final[str] = "phrases of the lesson of {day}: {phrases}"
+LESSON_HEARD: Final[str] = "; of these the learner is to understand, shown and not asked for: {phrases}"
 DAY_LINES_ONLY: Final[str] = ("no practice today: no words are due and no recent lesson has phrases; the lines below "
                               "are the message")
 SMALL_START_WORD: Final[str] = ("one small start: the word {id} and nothing else; its meaning is in client/"
@@ -78,13 +81,22 @@ def _quoted(text: str, cap: int) -> str:
     return signal_value(cut_at_word(text, cap), cap)
 
 
+def _heard(facts: Facts, lesson: SittingRecord) -> str:
+    """Which of the lesson's phrases are kept to be recognised: its record holds them as text, all alike."""
+    ids = set(lesson.record.get("words") or ())
+    heard = [_quoted(r.fields.get(WORD_FIELD, ""), _WORD_CAP)
+             for r in word_records(facts.type_facts.ledgers.get(WORDS_LEDGER, ()))
+             if r.record_id in ids and r.fields and r.fields.get(USE_FIELD, "").strip().lower() == USE_RECOGNISE]
+    return LESSON_HEARD.format(phrases=", ".join(heard)) if heard else ""
+
+
 def _lesson_lines(facts: Facts, count: int = LESSONS_SHOWN) -> List[str]:
     lines = []
     for lesson in last_lessons(facts, count):
         phrases = str(lesson.record.get("phrases") or "").strip()
         if phrases:
             lines.append(LESSON_LINE.format(day=lesson.performed_on.isoformat(),
-                                            phrases=_quoted(phrases, _PHRASES_CAP)))
+                                            phrases=_quoted(phrases, _PHRASES_CAP)) + _heard(facts, lesson))
     return lines
 
 

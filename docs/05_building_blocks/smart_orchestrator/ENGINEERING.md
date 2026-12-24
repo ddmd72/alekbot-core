@@ -336,6 +336,8 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   (`turn_note_render.kept_note`) and every hint the request held (`pilot.turn_hints`), under `TURN_HINTS_METADATA_KEY`, to be
   stored beside the turn (`project_channels/ENGINEERING.md` § 2). The latest note is then no part of the current message
   when the history shows it already (`note_stands_in`).
+- In a project whose type writes to its records at the fold (`ProjectRunHooks.writes_at_fold`), the answer to a turn with
+  words of the owner's says how they came, as a voice note or typed (`TURN_SPOKEN_METADATA_KEY`), for the stored turn.
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

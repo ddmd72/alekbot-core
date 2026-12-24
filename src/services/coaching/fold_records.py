@@ -10,37 +10,38 @@ section still gets its day, and a status that stands there is kept, since nobody
 that could not be counted is named, so that the list never passes for whole. A project of no registered coaching
 type, or with no programme, gets nothing, and the first costs no read.
 
+A type that writes its records at the fold (`extension/fold.py`) is also asked for the places to look in the talk, when a
+message of the client's lies in it; a failure there leaves them out and nothing else.
+
 Public interface:
-    FoldRecordsReader(store, registry, read)
+    FoldRecordsReader(store, registry, read, folds={})
         .records(user_id, project, moment) -> FoldRecords         the hook (`FoldRecordsHook`)
 """
 from dataclasses import replace
-from datetime import date
-from typing import Awaitable, Protocol
+from typing import Mapping, Optional
 
 from ...domain.coaching.client_day import client_day
+from ...domain.coaching.extension.fold import TypeFold
+from ...domain.coaching.extension.services import ProgrammeRef
+from ...domain.coaching.facts import Facts
 from ...domain.coaching.fold_view import fold_text, handoff, held_since, sitting_word, unread_text
 from ...domain.coaching.registry import CoachingRegistry
-from ...domain.coaching.summary import SummaryInput
 from ...domain.coaching_hooks import FoldMoment, FoldRecords
 from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .card_count import CARD_SECONDS, count_cards
-
-
-class ReadProgramme(Protocol):
-    """`ProgrammeReader.read`."""
-
-    def __call__(self, user_id: str, slug: str, package: str, day: date, floor: date,
-                 state: bool = False) -> Awaitable[SummaryInput]: ...
+from .fold_writes import read_talk
+from .programme_reader import ReadProgramme
 
 
 class FoldRecordsReader:
-    def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, read: ReadProgramme) -> None:
+    def __init__(self, store: CoachingStorePort, registry: CoachingRegistry, read: ReadProgramme,
+                 folds: Optional[Mapping[str, TypeFold]] = None) -> None:
         self._store = store
         self._registry = registry
         self._read = read
+        self._folds = folds if folds is not None else {}
 
     async def records(self, user_id: str, project: Project, moment: FoldMoment) -> FoldRecords:
         package = project.template
@@ -56,9 +57,23 @@ class FoldRecordsReader:
             read = await self._read(user_id, project.slug, package, day, root.start_on, state=True)
             found, failed = await count_cards(entry.descriptor.dues.cards, read.facts, user_id, CARD_SECONDS)
             held = held_since(read, moment.since)
-            text = fold_text(replace(read, zone=moment.zone), day, held, found, word, failed)
+            places = await self._places(ProgrammeRef(user_id, project.slug), package, read.facts, moment)
+            text = fold_text(replace(read, zone=moment.zone), day, held, found, word, failed, places)
         except Exception as e:      # the fold goes on: the talk and the files are there without the record
             logger.error("[CoachingFold] %s:%s records not read: %s: %s", user_id[:8], project.slug, type(e).__name__, e,
                          exc_info=True)
             return FoldRecords(unread_text(day, word), handoff(day, None, word))
         return FoldRecords(text, handoff(day, held, word))
+
+    async def _places(self, programme: ProgrammeRef, package: str, facts: Facts, moment: FoldMoment) -> str:
+        half = self._folds.get(package)
+        if half is None or not any(turn.words for turn in moment.turns):
+            return ""
+        try:
+            talk = await read_talk(self._store, programme, facts, moment,
+                                   self._registry.entry(package).switches.day_cutoff_hour)
+            return await half.places(talk)
+        except Exception as e:
+            logger.error("[CoachingFold] %s:%s the places to look not found out: %s: %s", programme.user_id[:8],
+                         programme.slug, type(e).__name__, e, exc_info=True)
+            return ""

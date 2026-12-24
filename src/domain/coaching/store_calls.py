@@ -19,8 +19,8 @@ Public interface:
     CoachingRecord                                    every record kind the store keeps (a Union)
     MirrorMark(mode, generation, day)                 `_mirror`: the stage mirror's last write
     PointerMark(line, plan, version, attempt)         `_pointer`: the next line (None: none is left) and its plan
-    CommitNames(docs, counters, open_sittings, pointer, mirror, sittings_on)
-    CommitReads(docs, counters, open_sittings, pointer, mirror, day_sittings) with .doc(name) and .allocate(counter)
+    CommitNames(docs, counters, open_sittings, pointer, mirror, sittings_on, evidence_on)
+    CommitReads(docs, counters, open_sittings, pointer, mirror, day_sittings, day_evidence) with .doc(name) and .allocate(counter)
     CommitWrites(records, sittings, pointer, mirror, answer, pack_parts)
     Committed(written, answer)
     ProjectionRead(docs, exits, latest_evidence, pointer, mirror, skipped)
@@ -81,8 +81,9 @@ class PointerMark:
 class CommitNames:
     """What a commit reads before `apply`: projection documents, id counters (a record kind's value, or a list
     attribute's key for its entry ids), and optionally the open sittings (a pause span closes them in its own
-    transaction, §5.3.2), the pointer, the mirror and every sitting performed on one client day (`sittings_on`: a
-    commit that writes a new sitting of that day takes its sequence number from them)."""
+    transaction, §5.3.2), the pointer, the mirror, every sitting performed on one client day (`sittings_on`: a
+    commit that writes a new sitting of that day takes its sequence number from them) and the evidence of one client day
+    (`evidence_on`: a commit for an earlier message writes nothing that stands there already)."""
 
     docs: Tuple[DocName, ...] = ()
     counters: Tuple[str, ...] = ()
@@ -90,22 +91,25 @@ class CommitNames:
     pointer: bool = False
     mirror: bool = False
     sittings_on: Optional[date] = None
+    evidence_on: Optional[date] = None
 
 
 class CommitReads:
-    """What `apply` sees: the named documents (an absent one is empty), the open sittings, the pointer, the mirror and
-    the day's sittings when named, and the named counters, through `allocate`, which hands out the next number of a
+    """What `apply` sees: the named documents (an absent one is empty), the open sittings, the pointer, the mirror,
+    the day's sittings and the day's evidence when named, and the named counters, through `allocate`, which hands out the next number of a
     counter in this attempt (counted from 1)."""
 
     def __init__(self, docs: Mapping[DocName, ProjectionDoc], counters: Mapping[str, int],
                  open_sittings: Tuple[SittingRecord, ...] = (), pointer: Optional[PointerMark] = None,
-                 mirror: Optional[MirrorMark] = None, day_sittings: Tuple[SittingRecord, ...] = ()) -> None:
+                 mirror: Optional[MirrorMark] = None, day_sittings: Tuple[SittingRecord, ...] = (),
+                 day_evidence: Tuple[EvidenceRecord, ...] = ()) -> None:
         self._docs = dict(docs)
         self._next = dict(counters)
         self.open_sittings = open_sittings
         self.pointer = pointer
         self.mirror = mirror
         self.day_sittings = day_sittings
+        self.day_evidence = day_evidence
 
     def doc(self, name: DocName) -> ProjectionDoc:
         """The named document as read; ValueError for a document the commit did not name."""

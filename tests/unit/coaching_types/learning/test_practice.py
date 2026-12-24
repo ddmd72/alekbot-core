@@ -100,3 +100,33 @@ def test_no_word_is_cut_in_two_on_the_days_lines():
                        {"id": r.record_id, **r.fields} for r in read_registry(words_file(word("W1", text=long)), WORDS))}))
     round_ = composed(LEARNING, held, DayPlan(DayRow.PRACTICE))[-1]
     assert round_.split('"')[1] == " ".join(f"toyword{n}" for n in range(6))
+
+
+def _kept(line, use):
+    """The words.md line with its `use` filled in."""
+    fields = line.split(" · ")
+    fields[1 + [f.name for f in WORDS.fields].index("use")] = use
+    return " · ".join(fields)
+
+
+def _after_a_lesson_of(*lines, words, row=DayRow.PRACTICE, due=()):
+    held = facts(sittings=(lesson(_ago(1), phrases="toy said; toy heard", words=words),), word_ids_due=due,
+                 words_due=len(due), content_due=bool(due))
+    rows = tuple({"id": r.record_id, **(r.fields or {})} for r in read_registry(words_file(*lines), WORDS))
+    held = replace(held, type_facts=replace(held.type_facts, ledgers={"words": rows}))
+    return composed(LEARNING, held, DayPlan(row))[-1]
+
+
+SAID, HEARD = _kept(word("W1", text="toy said"), "say"), _kept(word("W2", text="toy heard"), "recognise")
+BOTH_LINE = f'phrases of the lesson of {_ago(1).isoformat()}: "toy said; toy heard"'
+
+
+@pytest.mark.parametrize("row, due", [(DayRow.PRACTICE, ()), (DayRow.PRACTICE, ("W1",)), (DayRow.WELCOME, ())])
+def test_a_phrase_the_learner_is_only_to_understand_is_named_as_one_wherever_the_lessons_phrases_stand(row, due):
+    assert _after_a_lesson_of(SAID, HEARD, words=("W1", "W2"), row=row, due=due) == (
+        BOTH_LINE + practice.LESSON_HEARD.format(phrases='"toy heard"'))
+
+
+def test_a_lesson_with_phrases_to_say_alone_reads_as_it_did():
+    other = _kept(word("W3", text="toy other"), "recognise")                       # kept, but of another lesson
+    assert _after_a_lesson_of(SAID, word("W2", text="toy heard"), other, words=("W1", "W2")) == BOTH_LINE

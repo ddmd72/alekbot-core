@@ -11,6 +11,10 @@ sitting interface are bound to it, so a write never takes its owner, project, ti
   coach's words before them, when the host gives them;
 - `file_id` and `file_text` are the file the run quotes the client from (a call's text), when the host gives one: the
   run's evidence is then quoted from it alone (`write_ops.py`). The text is in no record, no log and no `repr`;
+- `as_of` is the instant of the message the run speaks for, when that is not now: the fold writes what a talk of hours
+  ago showed (§5.7, hook 9). The records of such a run carry that instant and that client day, so each stands in the
+  sitting its message was of, whatever has been closed since; and an observation of that message already on record is not
+  written again;
 - `planning` is the plan run (§5.4.8): it opens no sitting, and while the client has one open it brings no unit plan into
   force.
 
@@ -45,7 +49,8 @@ class CoachingRun:
     actor: str = Actor.COACH_TURN.value
     record_day: Optional[date] = None
     planning: bool = False
+    as_of: Optional[datetime] = None
 
     def day(self, cutoff_hour: int) -> date:
         """The client day this run writes on (module docstring)."""
-        return self.record_day if self.record_day is not None else client_day(self.now, self.zone, cutoff_hour)
+        return self.record_day if self.record_day is not None else client_day(self.as_of or self.now, self.zone, cutoff_hour)

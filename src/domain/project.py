@@ -22,6 +22,7 @@ under `HISTORY_SESSION_ID_KEY`; `message.context["session_id"]` keeps naming the
 import hashlib
 import json
 import re
+import pydantic
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -506,6 +507,18 @@ class ProjectTurnDraft(BaseModel):
     # native items (`LLMPort.native_items`). The history replays it to that model (`turns_to_history`); every other
     # reader and request reads the text. None: text only (every other turn, and every turn stored before this field).
     native: Optional[NativeItems] = None
+    # Whether the owner's words of the turn came as a voice note (a machine's transcript) or were typed: kept only in a
+    # project whose type writes to its records at the fold, which may take only typed words for how the owner writes.
+    # False only when `text` is what was typed and nothing else (no file's text, no geo note). None: not known, and then
+    # the field is not written at all, so every other project's turns stay readable by a revision that has no such field.
+    spoken: Optional[bool] = None
+
+    @pydantic.model_serializer(mode="wrap")
+    def _without_an_unknown_spoken(self, handler: pydantic.SerializerFunctionWrapHandler) -> Dict[str, Any]:
+        data: Dict[str, Any] = handler(self)
+        if data.get("spoken") is None:
+            data.pop("spoken", None)
+        return data
 
     @model_validator(mode="after")
     def _by_kind(self) -> "ProjectTurnDraft":
@@ -523,6 +536,8 @@ class ProjectTurnDraft(BaseModel):
             raise ValueError("only a background turn keeps the text its run sent apart from its text")
         if self.native is not None and (self.kind is not TurnKind.OWNER or self.unanswered is not None):
             raise ValueError("only an answered owner turn keeps its native items")
+        if self.spoken is not None and self.kind is not TurnKind.OWNER:
+            raise ValueError("only an owner turn says how its words came")
         return self
 
 

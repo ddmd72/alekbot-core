@@ -33,6 +33,12 @@ can hold for a whole sitting without the coach or the fold knowing of it.
   same, and the line above the new words says that it is not known whether a sitting was held.
 - **The answer is changed before it is stored.** The head lines are in the pending fold's own `sections`, so a re-apply
   writes the same bytes and an older revision, which refuses a field it does not know, finds none.
+- **The fold is the evening's analyst** (2026-12-24). It alone reads the evening whole and has no reply to give, so its
+  text asks what the answers show together, not only where the lesson stands. What comes of it stands in the same
+  Handoff: a few findings with the learner's words, guesses called guesses, and errands for the tutor (homework named
+  and never set, a question put off). A separate run after the lesson was weighed and set aside: it costs a run a lesson
+  and brings a second reading to keep in step. A reminder of its own to wake the tutor was not built: the daily message
+  is made by the tutor with Handoff in view.
 - **The rules explain first.** The text starts from the reader and what they lack, gives the questions to sort the talk by,
   and holds no example. It is long; it is read once a fold.
 

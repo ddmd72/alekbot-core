@@ -174,7 +174,7 @@ def _fields():
     return {f"{owner}.{spec.name}": spec for owner, specs in owners for spec in specs}
 
 
-def test_each_typed_field_keeps_its_kind_and_only_three_have_bounds():
+def test_each_typed_field_keeps_its_kind_and_only_these_have_bounds():
     assert not any(a.part_fields for a in V.attributes)
     kinds = {name: spec.kind for name, spec in _fields().items()} | {f"fact.{f.name}": f.kind for f in V.type_facts}
     plain = (FieldKind.TEXT, FieldKind.ENUM)
@@ -182,7 +182,7 @@ def test_each_typed_field_keeps_its_kind_and_only_three_have_bounds():
     bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
         "learning:lesson_length.minutes": (10, 240), "line.call": (None, 800), "line.call_gives": (None, 300),
-        "line.practice": (None, 800), "line.talk": (None, 300)}
+        "line.practice": (None, 800), "line.talk": (None, 300), "line.to_understand": (None, 600)}
 
 
 def test_what_the_anchors_keep_and_that_only_the_level_has_a_standing():

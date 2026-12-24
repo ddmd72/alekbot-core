@@ -216,7 +216,8 @@ class KernelRunHooks:
 
     def hooks(self) -> ProjectRunHooks:
         return ProjectRunHooks(run_start=self.run_start, project_tools=self.project_tools,
-                               answer_fields=self._answer_fields, hints_stay=self._registry.hints_stay())
+                               answer_fields=self._answer_fields, hints_stay=self._registry.hints_stay(),
+                               writes_at_fold=self._registry.writes_at_fold())
 
     def project_tools(self, project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         declaration = self._declarations.get(project.project_type)

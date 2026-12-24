@@ -63,6 +63,22 @@ except for their import paths, but for the first group (P16a):
   usual for the learner's first language up to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to correct them
   (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
   `descriptor.py` puts on the lesson's box, beside the pages they are looked up in (`NamedThings`).
+- **What the fold may write** (the kernel's `TypeFold`, `extension/fold.py`): `fold_writes.py` says for each kind of item
+  (`result`, `heard`, `verdict`, `sample`, `error`) what it means, what must hold and why it is refused. Nobody sees these
+  writes, so where code cannot tell, it refuses: what the learner had been sent that day, or in the answer they replied to,
+  proves nothing; a miss counts only when the phrase is named afterwards; what an earlier fold took away, or was said in a call earlier that day, is not known, and after a phrase sheet any kept phrase may
+  have been read; a phrase the tutor took out of the rounds takes no result, which would put it back; at most
+  three phrases of the other side are added a day. `said_words.py` finds words in what was said: exactly where a pass rests
+  on the find, widely where the find forbids one, and in both without the marks of italics and bold. `fold_places.py` lists for the fold's request the places where the record
+  may lack something, by the numbers of the turns: due phrases in the learner's own words, messages with no evidence, mistakes
+  kept without an id, the phrases added and how many are to recognise, the phrases of `to_understand` not kept, and the
+  homework a lesson's line names and its record lacks, however the lesson ended. `to_understand` is a declared field of a plan's
+  line (`vocabulary.yaml`); a line may lack it. The service half is `services/coaching_types/learning/fold_writes.py`
+  (`LearningFold`): a phrase goes by `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins
+  no lesson, sheet or call; evidence by the run of its message. words.md is read anew for each item, so a fold applied again
+  writes nothing twice. The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold`
+  of its `TypeEntry` at the switch. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
+  `test_fold_text_type_writes.py` holds the table in `FOLD.md` to the kinds and keys the code takes.
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
   phrase corrected in a lesson comes back at least every 25 days until it is said right in a call), `word_leech.py`
@@ -154,6 +170,9 @@ desk per run; its docstring is the table of every action in every state of the e
 - **A phrase sheet is headed by its block's topic and name.** An `update` of the block renames both. A
   course's `learner_record` says when, and which phrases are only to `recognise` (`lesson_texts.OP_WITH_LESSON`); the
   tool of a project without a course is unchanged.
+- **A phrase to recognise in the day's message.** In a round it is asked from the word to its meaning
+  (`word_schedule.direction_for`). A lesson's record holds its phrases as one text, so the line of a lesson's phrases names
+  after them those kept to `recognise` (`practice.LESSON_HEARD`): they are shown, and not asked for.
 - **Every phrase added while a lesson is open is that lesson's**, on its record, in the summary's list and on its sheet,
   with a block or without: one that mends a mistake carries none. Only a phrase of a block opens a lesson or joins one
   already closed, since nothing says of the other that it was taught. The hint `new-words-begin` ends with a phrase of a
@@ -406,10 +425,19 @@ skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-
 kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), which of
 the projects' standing rules do not hold in a course (what is taught is not proposed, explained or waited on; no reminder but one the learner asks for; a placed
 hint is weighed), what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
-is written from its reader, the tutor of the next talk who comes in from nothing with the learner waiting: what they have
-without the fold (the record, shown anew under every message), what only the fold can see (the whole talk with its hints,
-beside `type_records`), the questions to sort it by, how to tell what happened from what was meant, and what then goes into
-Handoff: enough to go on with the lesson and nothing else. It stands in the fold's request alone, so its length is paid for
+makes the fold the evening's analyst first and its clerk second. It starts from what only the fold can do (read the
+evening whole, with the hints and the kept notes beside their turns, against `type_records`) and from its reader, the
+tutor who comes in from nothing at the next message or at the next daily message, acts on Handoff and cannot check it.
+Then come the questions to sort the talk by, of the lesson's place and of what the answers mean together, and how a
+finding (it quotes the learner; "in common" needs two different messages) is kept apart from a guess (it says what would
+settle it; what the learner went round is always one). Handoff then holds where the talk stopped, three findings and
+guesses at most, the errands and what else it takes to go on, and nothing else; in a lesson cut in the middle the open
+scene comes before the analysis. **An errand** is what the learner has still to be told or asked, homework named by the
+line and never set above all. Nothing carries it but Handoff: the daily message's run has `state.md` in its prompt as every
+run of the project does (`ProjectPromptService.load`), and its event does not mention errands, so the errand's own sentence
+says when it is due. Its last part says what the fold may write to the
+records, by the key `type_writes` of its one answer: the text explains when an answer proves something and when to leave it
+alone, code checks each entry and drops what does not hold. The text stands in the fold's request alone, so its length is paid for
 once a fold; it holds no example. How `thread` and Handoff share the last exchange is said there too. The two box skills left are `lang-word-review` (how a first answer to a word is
 judged) and `lang-call-review` (how a call is, beside its event header). `lang-local-contacts` belongs to no box: it
 says what a talk with a real person is worth and how it is noted (`situations`, `events`, `requests`). The older ones are

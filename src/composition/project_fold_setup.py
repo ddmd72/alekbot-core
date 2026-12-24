@@ -6,10 +6,11 @@ from typing import Any, FrozenSet, Mapping, Optional, Sequence
 
 from ..agents.project_fold_agent import fold_message
 from ..domain.agent import AgentResponse
-from ..domain.coaching_hooks import FoldRecordsHook, no_fold_records
+from ..domain.coaching_hooks import FoldRecordsHook, FoldWritesHook, no_fold_records, no_fold_writes
 from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PROJECT_FOLD
+from ..infrastructure.project_flags import fold_type_writes_enabled
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.project_fold_files import ProjectFoldFiles
@@ -48,17 +49,19 @@ class ProjectFold:
     run_fold: RunFold
     agent_budget_s: float
     side: FoldSideServices = FoldSideServices()   # the texts it drafts, the open entries it settles, the type's records it
-                                                  # is given (hook 8), the hints it deletes
+                                                  # is given (hook 8) and may write to (hook 9), the hints it deletes
 
 
 def build_project_fold(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
                        factory: Any, texts: Optional[ProjectTextService] = None,
                        awaiting_answers: Optional[ProjectAwaitingAnswersService] = None,
                        records: FoldRecordsHook = no_fold_records,
-                       handoff_anew: FrozenSet[str] = frozenset()) -> ProjectFold:
+                       handoff_anew: FrozenSet[str] = frozenset(),
+                       writes: FoldWritesHook = no_fold_writes, writes_at_fold: FrozenSet[str] = frozenset()) -> ProjectFold:
     """The fold runner's own parts over the graph's project store, the workspace and the agent factory."""
     return ProjectFold(store=projects.store, files=ProjectFoldFiles(workspace, workspace_store),
                        packages=projects.packages, run_fold=make_run_fold(factory, projects),
                        agent_budget_s=PROJECT_FOLD.timeout_ms / 1000, side=FoldSideServices(
                            texts=texts, awaiting_answers=awaiting_answers, records=records, handoff_anew=handoff_anew,
-                           hints_stay=projects.sessions.hints_stay))
+                           hints_stay=projects.sessions.hints_stay, writes=writes, writes_at_fold=writes_at_fold,
+                           writes_on=fold_type_writes_enabled))

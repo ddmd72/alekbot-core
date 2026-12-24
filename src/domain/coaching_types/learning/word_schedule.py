@@ -100,6 +100,7 @@ ROUND_CAP: Final[int] = 20
 # `ORIGIN_CALL` for the voice tutor's call review; a line without it reads as a lesson's.
 ORIGIN_LESSON, ORIGIN_CALL = "lesson", "call"
 USE_SAY: Final[str] = "say"
+USE_RECOGNISE: Final[str] = "recognise"
 
 
 class Direction(str, Enum):

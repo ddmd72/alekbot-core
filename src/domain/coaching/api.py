@@ -14,6 +14,7 @@ from .descriptor import TypeDescriptor
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
+from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, TypeFold, result_of
 from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepsSpec, StepUse,
@@ -47,7 +48,7 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CardsFound", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayLine", "DayMessage", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",
@@ -55,7 +56,7 @@ __all__ = [
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec",
-    "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
+    "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "silence", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "silence", "span_end", "type_page", "with_line_rule",
 ]

@@ -37,6 +37,7 @@ Public interface:
     session_heading(session_start, fold_date, seqs) -> str
     render_log_append(heading, lines) -> str
     archive_turns(turns) -> List[ArchiveTurn]
+    fold_turns(turns) -> Tuple[FoldTurn, ...]
     session_seqs_for(state, active_from_seq) -> List[int]
     extra_log_lines(base, recomputed) -> List[str]
     violation_file(violation, template) -> str
@@ -48,6 +49,7 @@ import re
 from datetime import date
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from .coaching_hooks import FoldTurn
 from .project import ProjectSessionState, ProjectTurn, TurnKind, history_order
 from .project_archive import AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, ArchiveTurn
 from .project_awaiting_answers import AskEntry, entry_line
@@ -82,6 +84,7 @@ _ALIASES_FIELD = "aliases"
 _ALIAS_SEPARATOR = "; "      # project_registry.ALIAS_SEPARATOR, the separator code writes when it merges aliases
 _INDENT = "    "
 _ITEM_WORD = re.compile(r"[A-Z]{1,3}\d+")
+_QUOTED_LINE = re.compile(r"^[ \t]*(?:>|&gt;)", re.MULTILINE)      # as a messenger marks one; Slack sends the sign escaped
 _TURN_AUTHOR_SYSTEM = "system note"
 _ASSISTANT = "assistant"
 _OWNER = "owner"
@@ -438,6 +441,17 @@ def archive_turns(turns: Sequence[ProjectTurn]) -> List[ArchiveTurn]:
             body = "\n\n".join(part for part in (turn.tool_activity.strip(), turn.answer.strip()) if part)
             out.append(ArchiveTurn(turn.seq, turn.created_at, AUTHOR_ASSISTANT, _ASSISTANT, body))
     return out
+
+
+def fold_turns(turns: Sequence[ProjectTurn]) -> Tuple[FoldTurn, ...]:
+    """The folded turns as the type's half is told of them (`FoldTurn`), in the order given: only an owner turn has words,
+    and only words known to have been typed are, with no line quoted from another message among them; another member's
+    message is left out."""
+    return tuple(FoldTurn(number=turn.seq, id=turn.turn_id, at=turn.message_at or turn.created_at,
+                          typed=turn.kind is TurnKind.OWNER and turn.spoken is False and not _QUOTED_LINE.search(turn.text),
+                          words=turn.text if turn.kind is TurnKind.OWNER else "", answer=turn.answer,
+                          tools=turn.tool_activity)
+                 for turn in turns if turn.kind is not TurnKind.MEMBER)
 
 
 def session_seqs_for(state: ProjectSessionState, active_from_seq: int) -> List[int]:

@@ -136,7 +136,7 @@ class WriteReads:
             found["windows"] = await self._windows(run, descriptor, units, results)
         if item.op is Op.OBSERVE:
             observes = str(args.get("kind") or "").strip()
-            if run.file_text and observes:
+            if (run.file_text or run.as_of is not None) and observes:
                 found["filed"] = (await self._store.evidence_since(run.user_id, run.slug, day, (observes,))).records
             observed = descriptor.vocabulary.evidence_kind(observes)
             if observed is not None and names_version(observed):

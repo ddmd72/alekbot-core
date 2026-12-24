@@ -597,8 +597,14 @@ class FirestoreCoachingStore(CoachingStorePort):
                     filter=FieldFilter("performed_on", "==", names.sittings_on.isoformat()))
                 found, _ = self._decoded(await self._query(query, transaction))
                 that_day = tuple(r for r in found if isinstance(r, SittingRecord))
+            told: Tuple[EvidenceRecord, ...] = ()
+            if names.evidence_on is not None:
+                query = self._log(base, RecordKind.EVIDENCE).where(
+                    filter=FieldFilter("on", "==", names.evidence_on.isoformat()))
+                found, _ = self._decoded(await self._query(query, transaction))
+                told = tuple(r for r in found if isinstance(r, EvidenceRecord))
             reads = CommitReads(docs, {c: int((counters.get(c) or {}).get("next", 1)) for c in names.counters},
-                                open_now, _pointer(small.get(POINTER)), _mirror(small.get(MIRROR)), that_day)
+                                open_now, _pointer(small.get(POINTER)), _mirror(small.get(MIRROR)), that_day, told)
             writes = apply(reads)
             values = self._checked(writes.records, writes.sittings, open_now, names.sittings_on, that_day)
             copy_id = self._copy_of(writes)

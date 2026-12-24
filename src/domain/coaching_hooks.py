@@ -16,6 +16,7 @@ so a host service built without the kernel behaves as it always has.
 | 6 | `feed(project, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built, for the open project the voice binding names | `Feed` or None |
 | 7 | `prompt_parts(user_id, project)` (`PromptPartsHook`) | `ProjectPromptService.load`, when a generation's project block is built, never on a turn that finds it built | `PromptParts` |
 | 8 | `fold_records(user_id, project, moment)` (`FoldRecordsHook`) | `ProjectFoldTask`, before the fold's one call | `FoldRecords` |
+| 9 | `fold_writes(user_id, project, moment, writes)` (`FoldWritesHook`) | `ProjectFoldTask`, once the fold's files landed and before the archive and the cut, for a type that writes its records at the fold | `FoldWritten` |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
@@ -48,12 +49,17 @@ Public interface:
     Feed(block, opening, tools, pace)              hook 6's answer
     PromptPart(name, about, text), PromptParts(parts, holds)
                                                   hook 7's answer: the keys the project block gets, and what they show
-    FoldMoment(now, since, zone)                  the fold hook 8 is asked at
+    FoldTurn(number, id, at, typed, words, answer)
+                                                  one folded turn, as hooks 8 and 9 are told of it
+    FoldMoment(now, since, zone, turns)           the fold hooks 8 and 9 are asked at
     FoldRecords(text, handoff)                    hook 8's answer: the fold request's `type_records`, and Handoff as stored
+    FoldWrite(place, turn, kind, quote, why, fields)
+                                                  one record the fold's answer asks for (an item of `type_writes`)
+    FoldWritten(written, already, refused)        hook 9's answer: how many items came to what
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
-    LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook      the signatures
-    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts, no_fold_records
-                                                  the no-op defaults
+    LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook, FoldWritesHook      the signatures
+    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts, no_fold_records,
+    no_fold_writes                                the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
 from __future__ import annotations
@@ -69,6 +75,7 @@ from .call_local_tool import CallLocalTool
 from .code_signal import CodeSignal
 from .playbook import Playbook, PlaybookEvent
 from .project import Project
+from .project_fold import FoldWrite as FoldWrite
 from .project_template import LedgerFile
 from .voice_pace import VoicePace
 
@@ -209,12 +216,14 @@ class ProjectRunHooks:
     answers carry besides the reply and the turn note (`domain/answer_field.py`). A table and not a callable, so that a
     key can come from nothing but the type, and a name declared twice refuses startup, where the pair is built. The
     kernel's part and a type's own may each fill it (`joined_run_hooks`), the kernel for its registry's types.
-    `hints_stay`: the project types whose runs' hints stay in the talk (`domain/turn_hints.py`)."""
+    `hints_stay`: the project types whose runs' hints stay in the talk (`domain/turn_hints.py`). `writes_at_fold`: those
+    whose fold may write to their records (hook 9), and whose turns therefore keep how the owner's words came."""
 
     run_start: RunStartHook = no_run_start
     project_tools: ProjectToolsHook = no_project_tools
     answer_fields: Mapping[str, Tuple[AnswerField, ...]] = field(default_factory=dict)
     hints_stay: FrozenSet[str] = frozenset()
+    writes_at_fold: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
         for fields in self.answer_fields.values():
@@ -252,7 +261,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
     types = dict.fromkeys((*first.answer_fields, *second.answer_fields))
     fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools, answer_fields=fields,
-                           hints_stay=first.hints_stay | second.hints_stay)
+                           hints_stay=first.hints_stay | second.hints_stay,
+                           writes_at_fold=first.writes_at_fold | second.writes_at_fold)
 
 
 CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)
@@ -353,13 +363,43 @@ class PromptParts:
 
 
 @dataclass(frozen=True)
+class FoldTurn:
+    """One folded turn, as the type's half is told of it: its `number` as the fold's request shows it, the caller's turn
+    `id` its records are kept under, the instant of the message (`at`; of the answer, for a turn stored without the
+    other), the owner's own `words`, the `answer` that was sent and the turn's tool calls with their results (`tools`),
+    since a file sent with an answer is named there alone. `typed` is True only for words known to have been typed, all
+    of them: a voice note's transcript is a machine's spelling, a quoted line is somebody else's, and of a turn stored
+    before that was kept nobody knows, so these are False and prove nothing. A turn nobody wrote (a reminder, the day's message) has no words and is not typed;
+    another member's message is no turn here."""
+
+    number: int
+    id: str
+    at: datetime
+    typed: bool = False
+    words: str = ""
+    answer: str = ""
+    tools: str = ""
+
+
+@dataclass(frozen=True)
 class FoldMoment:
-    """The fold hook 8 is asked at: `now`, `since`, when the fold before it was made (None: there was none, so the folded
-    session is the project's first), and the owner's time zone."""
+    """The fold hooks 8 and 9 are asked at: `now`, when it was made, `since`, when the fold before it was made (None:
+    there was none, so the folded session is the project's first), the owner's time zone, and the folded `turns` in order,
+    the ones the fold before kept among them (none for a type that writes nothing at the fold)."""
 
     now: datetime
     since: Optional[datetime] = None
     zone: str = "UTC"
+    turns: Tuple[FoldTurn, ...] = ()
+
+
+@dataclass(frozen=True)
+class FoldWritten:
+    """Hook 9's answer: how many items were written, how many stood on record already, how many were refused."""
+
+    written: int = 0
+    already: int = 0
+    refused: int = 0
 
 
 # (the Handoff section as state.md holds it, the one the fold wrote) -> the one that is stored
@@ -388,6 +428,9 @@ FeedHook = Callable[[Project, str], Awaitable[Optional[Feed]]]
 PromptPartsHook = Callable[[str, Project], Awaitable[PromptParts]]
 # (user id, the project's record, the fold); one that raises is logged, and the fold goes on as without the hook
 FoldRecordsHook = Callable[[str, Project, FoldMoment], Awaitable[FoldRecords]]
+# (user id, the project's record, the fold, its items); never raises: an item that does not hold is refused and logged,
+# and the fold goes on. The same items may come again (a fold applied again): what stands on record is not written twice
+FoldWritesHook = Callable[[str, Project, FoldMoment, Tuple[FoldWrite, ...]], Awaitable[FoldWritten]]
 
 
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
@@ -420,6 +463,12 @@ async def no_prompt_parts(user_id: str, project: Project) -> PromptParts:
 async def no_fold_records(user_id: str, project: Project, moment: FoldMoment) -> FoldRecords:
     """Hook 8 without the kernel: the fold reads the session and the files alone."""
     return FoldRecords()
+
+
+async def no_fold_writes(user_id: str, project: Project, moment: FoldMoment,
+                         writes: Tuple[FoldWrite, ...]) -> FoldWritten:
+    """Hook 9 without the kernel: nothing is written."""
+    return FoldWritten()
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:

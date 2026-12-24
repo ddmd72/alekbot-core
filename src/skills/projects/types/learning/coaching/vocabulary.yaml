@@ -214,6 +214,9 @@ plan_fields:
     - {name: practice, maximum: 800}
     - {name: talk, maximum: 300}
     - {name: pace, kind: enum, values: [very_slow, slow, unhurried, natural]}
+    # What the other side says on the line and the learner is to understand, the phrases parted by ";". Code reads it, to
+    # say which of them are not kept (`fold_places.py`); a line may lack it.
+    - {name: to_understand, maximum: 600}
   line_needs:
     call: [talk, pace]
     practice: [talk, pace]

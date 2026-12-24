@@ -124,6 +124,7 @@ from ..domain.project_turn_keys import (
     PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
     TURN_HINTS_METADATA_KEY,
     TURN_NOTE_METADATA_KEY,
+    TURN_SPOKEN_METADATA_KEY,
     USER_MESSAGE_AT_METADATA_KEY,
 )
 from ..utils.telemetry import get_trace_ids
@@ -1435,7 +1436,12 @@ class ConversationHandler(ConversationHandlerPort):
         note = meta.get(TURN_NOTE_METADATA_KEY)
         # The hints the turn's request carried, in a project whose type keeps them in the talk (`domain/turn_hints.py`).
         hints = meta.get(TURN_HINTS_METADATA_KEY)
-        kept = {"hints": hints} if isinstance(hints, str) and hints else {}
+        kept: dict = {"hints": hints} if isinstance(hints, str) and hints else {}
+        # How the owner's words came, in a project whose type writes to its records at the fold (`ProjectTurnDraft.spoken`).
+        # "Typed" is said only when the stored text is those words and nothing beside them (a file's text, a geo note).
+        spoken = meta.get(TURN_SPOKEN_METADATA_KEY)
+        if spoken is True or (spoken is False and text.strip() == (context.text or "").strip()):
+            kept["spoken"] = spoken
         try:
             turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
