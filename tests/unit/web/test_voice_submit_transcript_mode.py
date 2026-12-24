@@ -276,6 +276,23 @@ async def test_only_a_wish_in_an_ordinary_tutor_call_is_kept_for_the_next_one(ki
 
 
 @pytest.mark.asyncio
+async def test_a_pace_that_cannot_be_kept_does_not_lose_the_call(caplog):
+    pace_service = AsyncMock()
+    pace_service.remember.side_effect = RuntimeError("the store is down")
+    store = _Store({"call_kind": "web", "mode": "tutor", "pace_remembered": True})
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_control_plane_blueprint(
+        ephemeral_store=store, quota_service=AsyncMock(), prompt_content_store=AsyncMock(),
+        summary_consumer=AsyncMock(), oidc_verifier=AsyncMock(return_value=True), alert_sink=AsyncMock(),
+        digest_key=DIGEST_KEY, tutor_pace=pace_service))
+
+    response = await _submit_tutor(app, [], pace=_ASKED_SLOWER)
+
+    assert response.status_code == 200 and "voice_one_call:u1" not in store.data
+    assert "the tutor's pace was not kept for u1" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_a_bound_calls_pace_is_kept_with_the_call():
     from tests.support.lesson_call_world import LessonCallWorld, turns
     world = LessonCallWorld()
