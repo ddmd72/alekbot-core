@@ -4,9 +4,10 @@ button, Lelik's `send_call_to_project`, or Send on its Cabinet card). Pure: stdl
 
 The item's payload is the call as the relay reported it at its end: its `turns` (`VoiceTurnSegment` as
 `submit_transcript` sends them), the `opening` it began with (`LessonOpening.to_record`: the project's slug and the
-must-say words), when it `started` (ISO 8601 UTC) and how long it ran (`duration_s`), plus the `title` the type's
-prepare writes afterwards (the tutor summarizer's; absent until then, or when it failed). `pace` is what the voice side
-reported of how fast Lelik spoke (None: nothing was reported); `request` puts it into words for the coach. Only a bound call becomes an
+must-say words), when it `started` (ISO 8601 UTC) and how long it ran (`duration_s`), the `pace` Lelik spoke at with
+every change the learner asked for (`CallPace.to_record`; absent when the relay reported none; `request` puts it into words
+for the coach), plus the `title` the type's prepare writes afterwards (the tutor summarizer's; absent until then, or when
+it failed). Only a bound call becomes an
 item: an unbound call has no project to go to.
 
 `lesson_call_payload` builds the payload a receipt stores and refuses a call above `MAX_LESSON_CALL_BYTES`
@@ -22,7 +23,7 @@ Public interface:
     LESSON_CALL_TYPE_ID, LESSON_CALL_KEEP, LESSON_CALL_POLICY, MAX_LESSON_CALL_BYTES
     LessonCallTooLarge
     call_span(turns, now) -> (started, duration_s)
-    lesson_call_payload(turns, opening, started, duration_s) -> dict
+    lesson_call_payload(turns, opening, started, duration_s, pace=None) -> dict
     payload_hash(payload) -> str
     LessonCall.from_payload(payload) -> LessonCall
     LessonCall.request() -> CallTextRequest;  LessonCall.lines() -> tuple of InboxCardLine
@@ -36,8 +37,9 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from ...call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
 from ...owner_inbox_cabinet_view import InboxCardLine, Speaker
 from ...owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
-from .call_pace import ReportedPace, pace_told
+from .call_pace import pace_told
 from .tutor_lesson_opening import LessonOpening
+from ...voice_call_pace import CallPace
 from ...voice_mode import VoiceMode
 
 LESSON_CALL_TYPE_ID = "lesson_call"
@@ -50,6 +52,7 @@ LESSON_CALL_POLICY = InboxTypePolicy(
                                pending_keep=LESSON_CALL_KEEP, purge_after_final=timedelta(days=1), run_max_items=1))
 
 _TURNS, _OPENING, _STARTED, _DURATION, _TITLE = "turns", "opening", "started", "duration_s", "title"
+_PACE = "pace"
 
 
 class LessonCallTooLarge(ValueError):
@@ -82,12 +85,13 @@ def _size(payload: Mapping[str, Any]) -> int:
 
 
 def lesson_call_payload(turns: Sequence[Any], opening: LessonOpening, started: datetime,
-                        duration_s: float) -> Dict[str, Any]:
+                        duration_s: float, pace: Optional[CallPace] = None) -> Dict[str, Any]:
     """The payload a receipt stores. `LessonCallTooLarge` above the cap; a malformed report raises `ValueError` (the
     turns are read as `entries_from_turns` reads them)."""
     entries_from_turns(turns)
     payload = {_TURNS: list(turns), _OPENING: opening.to_record(),
-               _STARTED: started.astimezone(timezone.utc).isoformat(), _DURATION: float(duration_s)}
+               _STARTED: started.astimezone(timezone.utc).isoformat(), _DURATION: float(duration_s),
+               **({_PACE: pace.to_record()} if pace is not None else {})}
     size = _size(payload)
     if size > MAX_LESSON_CALL_BYTES:
         raise LessonCallTooLarge(f"{size} bytes")
@@ -117,7 +121,7 @@ class LessonCall:
     started: datetime
     duration_s: float
     title: Optional[str] = None
-    pace: Optional[ReportedPace] = None
+    pace: Optional[CallPace] = None
 
     @staticmethod
     def from_payload(payload: Mapping[str, Any]) -> "LessonCall":
@@ -135,7 +139,8 @@ class LessonCall:
             raise ValueError("started and duration_s are required")
         title = payload.get(_TITLE)
         return LessonCall(tuple(turns), opening, started, float(duration),
-                          title.strip() if isinstance(title, str) and title.strip() else None)
+                          title.strip() if isinstance(title, str) and title.strip() else None,
+                          CallPace.from_record(payload.get(_PACE)))
 
     def request(self) -> CallTextRequest:
         """The project request this call is sent as: its turns verbatim, its opening with what is to be told of

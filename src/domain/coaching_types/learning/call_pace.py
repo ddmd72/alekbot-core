@@ -46,7 +46,7 @@ class ReportedChange(Protocol):
     @property
     def at(self) -> datetime: ...
     @property
-    def wish(self) -> Enum: ...             # slower, much_slower, faster, usual
+    def wish(self) -> Enum: ...             # slower, much_slower, faster, full_speed, usual
     @property
     def after(self) -> VoicePace: ...
     @property
@@ -75,7 +75,8 @@ PACE_IN_REVIEW: Final[str] = (
     "easier pace is no mistake and no help. ")
 _RULE = "\n---\n"
 _NOW = "now"
-_WISHED = {"slower": "a slower pace", "much_slower": "a much slower pace", "faster": "a faster pace", "usual": "the usual pace"}
+_WISHED = {"slower": "a slower pace", "much_slower": "a much slower pace", "faster": "a faster pace",
+           "full_speed": "full speed", "usual": "the usual pace"}
 _NOT_MET = {"at_limit": "could not be met: he was at the end of his range", "not_possible": "could not be met in the call",
             "next_call": "could not be met in this call, only in a new one"}
 _FROM_SLOWEST = tuple(VoicePace)

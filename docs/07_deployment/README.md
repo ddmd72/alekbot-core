@@ -846,6 +846,10 @@ picks a write folder in the Cabinet.
 roll back with `gcloud run services update-traffic alek-bot-dev --region=us-central1 --project=<PROJECT_ID> --to-revisions=<prev>=100`.
 A release that changes stored data, indexes or prompts has its own rollback order in its rollout notes (ops).
 
+**Roll back the voice relay alone.** The same two commands on `alek-voice-relay-dev`; the main service stays new. An earlier
+relay holds a whole call against it as long as `decisions/lelik_voice_modes.md` § Rolling the relay back alone holds. Later
+deploys do not move the pinned traffic; `--to-latest` does. A call in progress stays on the revision it began on.
+
 **Roll back the drive specialist.** Revert the merge, and restore `PROTOCOL_AGENT_SELECTION` right before the revert's
 release, never earlier: a protocol restored first runs the new code with the old text. The order is standing text in
 `DRIVE_SPECIALIST_RFC.md` §13 (summarised in `decisions/drive_specialist.md` § Rollback); the one-off commands with the

@@ -110,7 +110,7 @@ def test_the_kinds_of_work_name_the_last_day_of_each_skill_and_those_left_out():
     assert strands.kinds_of_work(first) == ""                                       # no lesson was held yet
     begun = replace(held, anchors={"sitting": Anchors(by_step={"sitting": Anchor("s-1", _ago(1), at(_ago(1)))})})
     assert strands.kinds_of_work(begun) == ("KINDS OF WORK · last: writing Sat 2027-03-06, reading Wed 2027-03-03 · "
-                                            "nothing in 14 days: speaking · no call reviewed yet")
+                                            "nothing in 14 days: speaking")
     far = replace(begun, standing=_facts(evidence=(_evidence("learning:verdict", 20, "writing"),)).standing)
     assert "writing Tue" not in strands.kinds_of_work(far)                          # read for its line, not for this
 

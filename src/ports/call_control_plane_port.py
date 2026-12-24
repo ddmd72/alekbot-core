@@ -3,6 +3,8 @@ from abc import ABC, abstractmethod
 
 from src.domain.voice_call_buffer import VoiceCallBuffer
 from src.domain.voice_manner import Manner, MannerSlots, MannerTexts, MannerTurn
+from src.domain.voice_call_pace import CallPace
+from src.domain.voice_pause import WaitingPause
 
 
 class CallControlPlanePort(ABC):
@@ -18,7 +20,8 @@ class CallControlPlanePort(ABC):
     async def submit_transcript(self, call_id: str, user_id: str, account_id: str, buffer: VoiceCallBuffer,
                                 resume_handle: Optional[str] = None, resume_provider: Optional[str] = None,
                                 provider: Optional[str] = None, call_place: Optional[str] = None,
-                                send_to_project: bool = False) -> None:
+                                send_to_project: bool = False, pace: Optional[CallPace] = None,
+                                pause: Optional[WaitingPause] = None) -> None:
         """Flush the call-scoped buffer at call end. No retry on failure
         (RFC §4.7 corner-case table: transport failure fails loudly, does
         not re-run).
@@ -35,6 +38,9 @@ class CallControlPlanePort(ABC):
         the main service sends it with a kept call note to the owner's memory inbox (decisions/lelik_call_summary_keep.md).
         `send_to_project`: the learner asked Lelik during a tutor call to send it to their Learning project
         (`domain/voice_call_to_project.py`); the main service builds the call's file from `buffer.turns` and sends it.
+        `pace`: how fast Lelik spoke and every change asked for (`domain/voice_call_pace.py`); None: the usual pace, and
+        nobody asked for another.
+        `pause`: how long Lelik waited at the call's end, for a re-dial that continues it; None: as usual.
         """
 
     @abstractmethod

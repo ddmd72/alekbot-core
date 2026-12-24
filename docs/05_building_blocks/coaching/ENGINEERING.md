@@ -189,8 +189,8 @@ the open sittings, and the rest only when one of today is open. A run's path is 
 sitting open.
 
 **What a type's own tool gets of the kernel (P16f).** Hook 1's kernel part hands the type's part, which runs after it, the
-programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun` and the same counted write
-the `coaching` tool uses), None when the project has none. Composition gives the type the `SittingInterface`
+programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun`, the same counted write
+the `coaching` tool uses, and the facts the run's start read, so that a type's own line costs no second read), None when the project has none. Composition gives the type the `SittingInterface`
 (`CoachingKernel.sittings`). `standing` says where a box stands (status, `bound_for`, the last weeks' sittings, the
 pointer and the unit plan's lines with their fields and the day the plan was saved, stamped by the kernel, so a type
 never makes a stamp); a `report` with `of_line` is of its line alone, beside the day's sittings of other lines; `look` is the view an open
@@ -289,6 +289,9 @@ P12's (below).
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and, at `RunStart.finish`, keeps the state of the sitting's plan and logs the run line |
 | `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
 | `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
+| `src/domain/coaching/fold_view.py` | hook 8's texts, pure: `fold_text`, what the fold is shown of the records; `held_since`, whether a sitting was held in the folded session; `handoff`, how the Handoff section is stored under its day |
+| `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised |
+| `src/services/coaching/card_count.py` | `count_cards`: the kinds of a type counted off the event loop within `CARD_SECONDS`, each failing alone; shared by hook 1 and hook 8 |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only`; `projects/<own slug>/client/…` is read as `client/…` in a project that has the pages, unless a live file of the project stands at that very path |
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
@@ -296,8 +299,8 @@ The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills 
 `ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
-adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7, a no-op on
-the same condition.
+adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7 and
+`coaching_fold_records` hook 8, no-ops on the same condition.
 
 **In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
 holds `unit_plan`, then a key per section of the type's, and its folder line names `client/` beside the project's folder
@@ -309,6 +312,28 @@ another unit with its page (the summary gives its next line already), or, when t
 unit is under way, that this unit has ended; then each section's own line. A new generation's block is built from what is
 in force then. When a read of these parts fails, the turn runs on the stored prefix, or on a block without them that is
 neither held nor stored (`ProjectPromptContext.incomplete`).
+
+**At the fold** (hook 8; `decisions/coaching_status_at_the_fold.md`). The coach of the next generation comes in with none
+of the talk; its own word on how the sitting went is the section Handoff of `state.md`, which stands in every turn's state
+block. `ProjectFoldTask` asks the hook once, before the call, and shows its text as the last block, `type_records`:
+whether a sitting was held in the session, the sitting held last with its plan and marks, `client/now.md`'s strands uncut,
+and every fact of the type's `dues.cards` that holds now, of every kind of run (a run is handed the few that began last,
+`cards.foremost`, so a fact can hold for weeks unseen). The type's `FOLD.md` says what the fold makes of it.
+
+- **Held in the session**: a sitting not yet closed by code alone (`KernelCloser`) whose opening, plan change, word on its
+  parts or close falls after `ProjectSession.folded_at`; with no fold before, any sitting. The day's end closing an old sitting is
+  no sitting held. Code goes by the record alone: a talk that ran as a sitting whose opening was refused is none, and
+  the head lines claim no more.
+- **The day is code's.** `fold_view.handoff` puts the head line: held, `Status of the {sitting} as of {day}` and the
+  fold's text in place of all that stood there; not held, the earlier status word for word under its own day, then
+  `Since then, with no {sitting} on record, as of {day}` with what this fold wrote in place of what the last such fold did; with
+  no status yet, `As of {day}`. The parts the fold copied back are taken out first. The day is the client's, by the same
+  cut-off hour as everywhere in the kernel.
+- **Failures.** Records that do not read or do not render: the block says so, and a status that stands is kept, the new
+  words beneath it under a head that says it is not known whether a sitting was held. A fact that could not be counted is
+  named above the list. An answer with nothing in the section gets no head line, so the host's check for an empty section
+  refuses it and the fold is asked again. A fold that fails leaves `state.md` and the conversation as they were.
+- **Length.** The head lines count towards `state_max_chars`; nothing is cut, an answer over it is asked for again.
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
 history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an open

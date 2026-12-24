@@ -8,6 +8,8 @@ import json
 import logging
 from typing import Any, AsyncIterator, List, Optional
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from src.domain.voice_audio_frame import AudioFrame
@@ -264,6 +266,25 @@ async def test_provider_barge_in_keeps_the_played_phrases_and_drops_the_rest():
 
     assert _text_of(call.page, "l1") == LELIK_FIRST + LELIK_SECOND
     assert [f["status"] for f in _lines(call.page) if f["op"] == "end"] == ["interrupted"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pace, shown", [("very_slow", LELIK_FIRST), ("natural", LELIK_FIRST + LELIK_SECOND)])
+async def test_the_cut_of_a_slowed_reply_keeps_no_words_whose_audio_had_not_come(pace, shown):
+    """The second phrase's offset says byte 400, its audio began at 800: a slowed voice may leave the offsets behind."""
+    call = _Call("tutor", extra={"voice_pace": {"start": pace, "usual": pace, "remembered": False}})
+    call.provider.takes_pace = True
+    call.provider.open = AsyncMock()
+    await call.start()
+    await call.says("response_created")
+    await call.delta(LELIK_FIRST, 0)               # a phrase comes with or before its own audio
+    await call.audio(800)
+    await call.delta(LELIK_SECOND, 50)
+    await call.audio(800)
+    await call.play(500)
+    await call.says("speech_started", item_id="item-u9")
+    await call.end()
+    assert _text_of(call.page, "l1") == shown
 
 
 @pytest.mark.asyncio

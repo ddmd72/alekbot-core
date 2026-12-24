@@ -4,6 +4,8 @@ from typing import Any, AsyncIterator, ClassVar, Dict, FrozenSet, List, Optional
 
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.voice_audio_frame import AudioFrame
+from src.domain.voice_pace import VoicePace
+from src.domain.voice_pause import WaitingPause
 from src.domain.voice_turn_ownership import TurnOwnership
 
 
@@ -33,10 +35,17 @@ class RealtimeSessionPort(ABC):
     # provider drops such a function_call_output silently (spike 0.1, OpenAI). True: it goes in as the call's
     # function_call_output, because the provider ignores a late system note and speaks the tool result (xAI probe).
     late_tool_result_after_caller_turn: ClassVar[bool] = False
+    # Whether the speed of the voice can be set: at open(), and in mid-call by update_session(). The caller passes a
+    # `pace` only to such an adapter.
+    takes_pace: ClassVar[bool] = False
+    # Whether the wait before a reply can be changed in mid-call: by update_session() where the provider owns the turns;
+    # where the relay does, the relay waits by itself and sends nothing. open() never takes one: a call starts as ever.
+    takes_pause: ClassVar[bool] = False
 
     @abstractmethod
     async def open(self, instructions: str, reasoning_effort: str, tools: List[Any],
-                   resume_handle: Optional[str] = None, mcp_servers: Sequence[RemoteToolServer] = ()) -> None:
+                   resume_handle: Optional[str] = None, mcp_servers: Sequence[RemoteToolServer] = (),
+                   pace: Optional[VoicePace] = None) -> None:
         """Connect and send the initial session.update. `instructions` must
         already have PROMPT_CACHE_BOUNDARY stripped by the caller.
 
@@ -47,6 +56,8 @@ class RealtimeSessionPort(ABC):
         bearer token. They are sent in the session.update of every open, a resumed one included (the session.update
         follows the replay). An adapter whose provider does not take them refuses a non-empty list (ValueError).
         Neither the servers nor their tokens are ever logged.
+
+        `pace` (`takes_pace` only): how fast the voice speaks from the first word; None leaves the provider's own speed.
 
         Speech events carry `item_id` (see receive_events): the caller's turn the speech becomes, which the "Ask
         Lelik" latch marks (VOICE_CALL_CONTROL_CHANNEL_RFC §5.4)."""
@@ -85,6 +96,10 @@ class RealtimeSessionPort(ABC):
         audio_offset_ms - where that phrase starts in its item's audio, in ms; None when the provider gives no offset),
         model_transcript (payload: text - final
         transcript of the model's spoken response), error (payload: message, already redacted for a log line),
+        pace_changed (payload: pace - the VoicePace the provider confirmed after update_session(pace=...)),
+        pace_refused (payload: message, already redacted: the provider answered that update with an error; the voice is
+        as it was and the session goes on, so this is never an `error`),
+        pause_changed (payload: pause - the WaitingPause) and pause_refused: the same for update_session(pause=...),
         remote_tools_failed (payload: label - one of the session's `mcp_servers` labels or "unknown", reason - the
         provider's error text redacted for a log line: the provider could not list that server's tools, so the session
         runs without them; the session itself goes on)."""
@@ -103,15 +118,23 @@ class RealtimeSessionPort(ABC):
 
     @abstractmethod
     async def update_session(self, instructions: Optional[str] = None,
-                             tools: Optional[Sequence[Dict[str, Any]]] = None) -> None:
-        """Replace the session's instructions and/or its FUNCTION tools mid-call, in one update; what is None stays
-        as it is. `instructions` must already have PROMPT_CACHE_BOUNDARY stripped by the caller (an adapter strips it
+                             tools: Optional[Sequence[Dict[str, Any]]] = None,
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
+        """Replace the session's instructions, its FUNCTION tools and/or its pace mid-call, in one update; what is None
+        stays as it is. `instructions` must already have PROMPT_CACHE_BOUNDARY stripped by the caller (an adapter strips it
         again). `tools` are function tools in the neutral shape open() takes; `tools=[]` removes all function tools,
         while what the provider runs itself (built-in tools, remote MCP servers from open()) stays.
 
-        Used by the interpreter's language pair (decisions/lelik_voice_modes.md) and Lelik's manner
-        (decisions/lelik_manner.md). An adapter whose provider never runs
-        either raises NotImplementedError; the call then goes on without them."""
+        `pace` (`takes_pace` only): sent while no response is active, since a provider may take it between replies only,
+        and one at a time. The provider's answer comes as an event, `pace_changed` or `pace_refused`; when neither
+        comes, the change is not known to have been made.
+
+        `pause` (`takes_pause` and provider-owned turns only): in the same way, never together with a pace; answered by
+        `pause_changed` or `pause_refused`.
+
+        Instructions are used by the interpreter's language pair (decisions/lelik_voice_modes.md) and by Lelik's manner
+        (decisions/lelik_manner.md), tools by the interpreter. An adapter whose provider never runs either raises
+        NotImplementedError for them; the call then goes on without them."""
 
     @abstractmethod
     async def request_response(self) -> None:
@@ -128,7 +151,8 @@ class RealtimeSessionPort(ABC):
     async def truncate(self, item_id: str, audio_end_ms: int) -> None:
         """Cut the assistant item down to the audio the caller actually heard, so
         the model's context holds what was said, not what was generated. Must not
-        exceed the item's generated audio (the provider errors)."""
+        exceed the item's generated audio (the provider errors). `audio_end_ms` is time as heard; an adapter whose
+        provider stretches a slowed voice after generating it answers for the difference."""
 
     @abstractmethod
     async def close(self) -> None:

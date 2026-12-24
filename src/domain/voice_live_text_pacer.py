@@ -18,6 +18,9 @@ audio stream (the `PlaybackTracker` counters):
   `offset_ms x bytes_per_ms`; a delta without an item id uses the line's first item. A phrase that arrives before its
   item's first audio (xAI can send it first) is held, and anchored when that audio arrives;
 - without an offset: `sent_bytes` when the phrase arrived, so the text leads by at most the audio queued before it.
+In a reply spoken slower or faster than usual (`stretched`) the offset is held between two things that are certain, since
+nobody knows whether the provider's offsets are stretched with the voice: a phrase never starts before the audio that was
+sent when it arrived (it comes with or before its own), nor, once the reply has ended, after its last byte.
 `lag_ms` delays every release by that much audio (`LIVE_TEXT_LAG_MS`, the ear's lag behind the SFU).
 
 The cut. On barge-in the service calls `cut(played_bytes)` before the outbound audio is cleared: what was played is
@@ -109,10 +112,11 @@ class LiveTextPacer:
             line = self._allocate(WHO_CALLER, ask, item_id)
         line.out_set = text
 
-    def reply_started(self, *, ask: bool = False) -> None:
+    def reply_started(self, *, ask: bool = False, stretched: bool = False) -> None:
         """A reply started (`response_created`): allocate a new Lelik line. `ask`: the reply answers an "Ask Lelik"
-        question."""
+        question. `stretched`: it is spoken at another speed than the usual (§ Anchors)."""
         line = self._allocate(WHO_LELIK, ask, None)
+        line.stretched = stretched
         self._latest_lelik = line.number
         line.reading = self._reading
 
@@ -204,14 +208,19 @@ class LiveTextPacer:
             base = line.base(item_id)
             if base is not None:
                 phrase.anchor = base + offset_ms * self._bytes_per_ms
+                if line.stretched:
+                    phrase.anchor = max(phrase.anchor, sent_bytes)
         line.phrases.append(phrase)
 
-    def reply_done(self) -> None:
+    def reply_done(self, sent_bytes: Optional[int] = None) -> None:
         """The reply ended (`response_done`): the latest Lelik line ends `done` once all its text is released. A line
-        already closed is not touched."""
+        already closed is not touched. `sent_bytes`: the outbound counter now, where the reply's audio ends."""
         line = self._kept(self._latest_lelik)
         if line is not None and not line.closed:
             line.reply_done = True
+            for phrase in line.phrases:
+                if line.stretched and sent_bytes is not None and phrase.anchor is not None:
+                    phrase.anchor = min(phrase.anchor, sent_bytes)
             self._settle_reading(line, line.received, cut=False)
 
     def cut(self, played_bytes: int) -> None:
@@ -492,6 +501,7 @@ class _Line:
     item_starts: Dict[str, int] = field(default_factory=dict)
     first_start: Optional[int] = None
     reply_done: bool = False
+    stretched: bool = False  # spoken at another speed than the usual
     closed: bool = False     # takes no more deltas (cut, or ended)
     released: bool = False   # some text was released (sent or queued)
     received: str = ""       # everything the provider sent for the reply, played or not

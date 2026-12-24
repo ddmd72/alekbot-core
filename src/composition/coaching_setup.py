@@ -25,6 +25,7 @@ that calls it is built.
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13), and the sittings for a type's own tools (P16f) | `coaching_engine_setup` |
 | `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None until Learning is registered | `learning_run_hooks` |
 | `coaching_prompt_parts` | hook 7: the unit's plan in force and the type's own sections in the project block (`PromptPartsReader`); the no-op until a type registers | `ProjectPromptService` |
+| `coaching_fold_records` | hook 8: what the programme's records hold at a fold, and the day code puts on the Handoff section (`FoldRecordsReader`); the no-op until a type registers | `ProjectFoldTask` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ from ..domain.coaching_hooks import (
     ReadRoot,
     Feed,
     FeedHook,
+    FoldRecordsHook,
     LifecycleEvent,
     LifecycleHook,
     LifecycleRefusal,
@@ -66,6 +68,7 @@ from ..domain.coaching_hooks import (
     RunStart,
     ToolHandler,
     no_feed,
+    no_fold_records,
     no_lifecycle,
     no_prompt_parts,
 )
@@ -78,6 +81,7 @@ from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECOR
 from ..domain.coaching_types.learning.lesson_rule import CourseThings
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
+from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
@@ -104,6 +108,7 @@ from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
+from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
@@ -334,6 +339,12 @@ def coaching_prompt_parts(registry: CoachingRegistry, store: CoachingStorePort) 
     return PromptPartsReader(store, registry).parts if registry.descriptors() else no_prompt_parts
 
 
+def coaching_fold_records(registry: CoachingRegistry, store: CoachingStorePort,
+                          reader: ProgrammeReader) -> FoldRecordsHook:
+    """Hook 8 (RFC §5.7) over the graph's one programme reader; the no-op while no type is registered."""
+    return FoldRecordsReader(store, registry, reader.read).records if registry.descriptors() else no_fold_records
+
+
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,
                      services: Optional[Mapping[str, TypeServices]] = None,
                      reader: Optional[ProgrammeReader] = None) -> Optional[WorkspaceService]:
@@ -518,7 +529,7 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it (a sent
     call's review by the call's own rules, `CallDesk`), and a
     spoken turn's note says what a spoken answer of a lesson is worth; the learner's turn is told whether the voice tutor is
-    bound to the project; and the cap of three new phrases of a block a day is
+    bound to the project, with what the records say of calls (`strands.voice_tutor`); and the cap of three new phrases of a block a day is
     lifted, since each lesson's plan says how much it holds. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
@@ -544,7 +555,9 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
                 run.record(partial(words.learner_record, desk=desk, capped=lessons is None)), bind, spoken=results_refused)
         bound = (await binding.holds(run.user_id, project.slug)
                  if desk is not None and run.owner_present and binding is not None else None)
-        lines = (*((note,) if spoken else ()), *((tutor_binding_line(bound),) if bound is not None else ()))
+        tutor = ((tutor_binding_line(bound, *voice_tutor(programme.facts)),)
+                 if bound is not None and programme is not None else ())
+        lines = (*((note,) if spoken else ()), *tutor)
         return RunStart(summary=lines, handlers=handlers)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)

@@ -252,9 +252,10 @@ def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
     return "\n".join([head, *lines])
 
 
-def tutor_binding_line(bound: bool) -> str:
-    """The summary's line of a course: whether the voice tutor's calls reach it."""
-    return f"Lelik, the voice tutor: {'bound' if bound else 'not bound'} to this project"
+def tutor_binding_line(bound: bool, *known: str) -> str:
+    """The summary's line of a course: whether the voice tutor's calls reach it, and what is known beside that
+    (`strands.voice_tutor`)."""
+    return "; ".join([f"Lelik, the voice tutor: {'bound' if bound else 'not bound'} to this project", *known])
 
 
 def tutor_bound(slug: str, previous: Optional[str]) -> str:

@@ -10,12 +10,18 @@ instruction, and names the page that holds more.
 |---|---|
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and the next one |
-| `kinds_of_work` | the last day each skill was worked at, those of `ASKED_SKILLS` left out for long, and the last call |
+| `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
 | `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
 lesson's plan (`NamedThings.own_ledger`), and this section does.
+
+`voice_tutor` is no section: the line that says whether the voice tutor is bound to the project takes its parts from here
+(`learner_record_texts.tutor_binding_line`). It stands under every message, so it holds facts alone, each only while it
+is true: the last call reviewed, or that none was, with the number of lessons held (left out in a course older than the
+look-back, whose first ones are not read); and the day of the nearest situation. A call that was made and not reviewed
+leaves no record, so it says "reviewed". Before the first lesson is closed it says nothing.
 
 `Tasks` stands beside the plan of the open lesson: the pack's own words of each can-do and check task that a part not yet
 finished names, once each. The plan carries bare ids, and an answer is judged by what the task asks. The words are those
@@ -34,6 +40,10 @@ Public interface:
     READS                                                   what these read beside the facts, each with its window
     WORKED                                                  the kinds of evidence among them
     last_call(facts, evidence) -> Optional[EvidenceRecord]  the newest evidence of the call reviewed last
+    call_reviewed(facts) -> str                             its day, or that there was none; "" when that was not read
+    voice_tutor(facts) -> Tuple[str, ...]                   what the summary's line on the voice tutor says beside the binding
+    waiting_homework(facts) -> Optional[SittingRecord]      the lesson whose homework has nothing recorded of it
+    homework_words(lesson) -> str                           the homework it set, quoted, cut at a word
     words, forms, kinds_of_work, homework, lesson(facts) -> str       a section's text, "" for none
     Tasks(things)(facts) -> str                                       the same
 """
@@ -45,7 +55,8 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
-                              SittingLine, ValueRecord)
+                              SittingLine, SittingRecord, ValueRecord)
+from .card_facts import away, held, times, undecided, whole
 from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
@@ -84,6 +95,7 @@ _CAME: Final[Mapping[str, str]] = {"not": "not done", "": "how it went was not s
 _DUE_NAMED, _FAILING_NAMED, _CHECKS_NAMED = 10, 5, 8
 _PAGE: Final[str] = " → client/"
 _NOT_READ: Final[str] = "not computed"
+_NO_CALL: Final[str] = "no call reviewed yet"
 
 
 def _day(day: date) -> str:
@@ -206,6 +218,27 @@ def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[Evid
     return max((e for e in (*own, *evidence) if e is not None and e.source.file), key=lambda e: e.envelope.at, default=None)
 
 
+def call_reviewed(facts: Facts) -> str:
+    extra = _extra(facts, *WORKED)
+    if extra is None:
+        return ""
+    call = last_call(facts, (e for kind in WORKED for e in extra.evidence.get(kind, ())))
+    return f"last call reviewed {_day(call.envelope.on)}" if call is not None else _NO_CALL
+
+
+def voice_tutor(facts: Facts) -> Tuple[str, ...]:
+    points = facts.standing.points if facts.standing is not None else None
+    lessons = sum(1 for s in held(points.sittings if points is not None else facts.recent_sittings) if s.closed_at is not None)
+    if facts.last_sitting_on is None or not lessons and whole(facts):
+        return ()
+    call = call_reviewed(facts)
+    if call == _NO_CALL and whole(facts):
+        call += f", {times(lessons, 'lesson')} held"
+    ahead = next((on for on, _ in undecided(facts, "situations") if on >= facts.day), None)
+    return tuple(p for p in (
+        call, f"the nearest dated situation is on {_day(ahead)}, {away(facts, ahead)}" if ahead is not None else "") if p)
+
+
 def kinds_of_work(facts: Facts) -> str:
     standing = facts.standing
     if standing is None or facts.last_sitting_on is None:
@@ -219,11 +252,29 @@ def kinds_of_work(facts: Facts) -> str:
     worked = [f"{skill} {_day(last[skill])}" for skill in sorted(set(SKILLS) & set(last), key=lambda s: last[s],
                                                                 reverse=True)]
     absent = [skill for skill in ASKED_SKILLS if skill not in last]
-    call = last_call(facts, found)
     return _block("KINDS OF WORK", [
         f"last: {', '.join(worked)}" if worked else "",
-        f"nothing in {EVIDENCE_DAYS} days: {', '.join(absent)}" if absent else "",
-        f"last call reviewed {_day(call.envelope.on)}" if call is not None else "no call reviewed yet"])
+        f"nothing in {EVIDENCE_DAYS} days: {', '.join(absent)}" if absent else ""])
+
+
+def _homework(facts: Facts) -> Tuple[Optional[SittingRecord], Optional[EvidenceRecord], bool]:
+    """The lesson whose homework is the last one set, what is recorded of it, and whether nothing is (`homework`)."""
+    asked = next((s for s in last_lessons(facts) if homework_set(s.record)), None)
+    done = facts.latest_evidence.get(HOMEWORK_DONE)
+    if asked is None or done is None:
+        return asked, None, asked is not None
+    if asked.envelope.id in done.about:
+        return asked, done, False
+    return asked, None, done.envelope.at <= (asked.closed_at or asked.envelope.at)
+
+
+def waiting_homework(facts: Facts) -> Optional[SittingRecord]:
+    asked, _, waits = _homework(facts)
+    return asked if waits else None
+
+
+def homework_words(lesson: SittingRecord) -> str:
+    return signal_value(cut_at_word(homework_set(lesson.record), _HOMEWORK_CAP), _HOMEWORK_CAP)
 
 
 def homework(facts: Facts) -> str:
@@ -231,18 +282,17 @@ def homework(facts: Facts) -> str:
     another lesson and written after this one closed, what is recorded of this one is not known, and nothing is said; the
     answer to the last homework in the lesson that sets the next is the common case, and hides nothing. In an open lesson
     it stands until something is recorded of it."""
-    asked = next((s for s in last_lessons(facts) if homework_set(s.record)), None)
+    asked, done, waits = _homework(facts)
     if asked is None:
         return ""
-    done, title = facts.latest_evidence.get(HOMEWORK_DONE), f"set on {_day(asked.performed_on)}"
+    title = f"set on {_day(asked.performed_on)}"
     in_lesson = facts.standing is not None and facts.standing.open_sitting is not None
-    if done is not None and asked.envelope.id in done.about:
+    if done is not None:
         outcome = str(done.fields.get("outcome") or "")
         return "" if in_lesson else _block("HOMEWORK", [
             f"{title}: {_CAME.get(outcome, outcome)}, recorded on {_day(done.envelope.on)}"])
-    since = done is not None and done.envelope.at > (asked.closed_at or asked.envelope.at)
-    words = f", {signal_value(cut_at_word(homework_set(asked.record), _HOMEWORK_CAP), _HOMEWORK_CAP)}" if in_lesson else ""
-    return "" if since else _block("HOMEWORK", [f"{title}{words}: nothing recorded of it yet"])
+    words = f", {homework_words(asked)}" if in_lesson else ""
+    return _block("HOMEWORK", [f"{title}{words}: nothing recorded of it yet"]) if waits else ""
 
 
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:

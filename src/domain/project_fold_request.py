@@ -18,6 +18,9 @@ Blocks, in this order (`FOLD_BLOCK_ORDER`); a block with no body is left out:
   child its header, template, live state file and views; the fold answers with `subprojects` (one part per child).
 - `awaiting_answers`: rendered by the fold task: the open entries of the agent's awaiting-answers list in the untrusted wrapper; absent when no
   entry is open.
+- `type_records`: what the records of a type that keeps its own (a coaching programme) hold at the moment of the fold,
+  rendered by that type's half (`coaching_hooks.FoldRecords`); the last block. The token does not name it: the type's
+  `FOLD.md`, in `fold_rules`, says what it is for. Absent for every other project.
 - `rules`: rendered by the fold task: the project's current `rules.md`, in the untrusted wrapper; left out when there
   is none. The fold proposes the whole new `rules.md` (`owner_drafts`), so it must see the lines that stay.
 
@@ -57,7 +60,8 @@ from .untrusted_text import wrap_untrusted
 # the violations, empty when the fold applies.
 FoldAnswerCheck = Callable[[FoldOutput], Sequence[FoldViolation]]
 
-FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "subprojects", "rules", "awaiting_answers", "registry_lines", "views")
+FOLD_BLOCK_ORDER = ("fold_rules", "template", "session", "turns", "state", "subprojects", "rules", "awaiting_answers", "registry_lines", "views",
+                    "type_records")
 TURN_KIND_LABELS = {TurnKind.OWNER: "owner", TurnKind.MEMBER: "member", TurnKind.BACKGROUND: "system note"}
 CODE_BLOCKS = frozenset({"turns", "state"})   # built by the fold agent itself, never given
 
@@ -126,8 +130,8 @@ def _block(name: str, body: str) -> str:
 
 def render_fold_message(instruction: str, blocks: Mapping[str, Optional[str]], key: str) -> str:
     """The fold's final message text: the instruction, then each block of `FOLD_BLOCK_ORDER` that has a non-empty
-    body, all inside one note keyed with `key`. A block name outside the order raises ValueError (a name the token
-    does not know would reach the model unexplained)."""
+    body, all inside one note keyed with `key`. A block name outside the order raises ValueError (a name neither the
+    token nor a type's rules know would reach the model unexplained)."""
     unknown = sorted(set(blocks) - set(FOLD_BLOCK_ORDER))
     if unknown:
         raise ValueError(f"unknown fold blocks: {unknown}")

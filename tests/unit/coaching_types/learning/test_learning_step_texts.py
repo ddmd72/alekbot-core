@@ -169,13 +169,13 @@ def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
 
 # Read beside the step texts: the page and the fold rules of the type, the texts of its two boxes without a lesson, and
 # the one on talks with real people.
-# The most each may weigh, in characters; the page is in the prompt of every run.
-OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 2_600, "lang-word-review": 2_300, "lang-call-review": 2_800,
+# The most each may weigh, in characters; the page is in the prompt of every run, the fold rules in one request a fold.
+OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 10_500, "lang-word-review": 2_300, "lang-call-review": 2_800,
             "lang-local-contacts": 1_800}
 _PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
 OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,
              **{skill.name: skill.body for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in OWN_SIZE}}
-HOST_NAMES = {AWAITING_ANSWERS_TOOL, "status", "keep"}      # the host's: a tool, two keys of the fold's answer
+HOST_NAMES = {AWAITING_ANSWERS_TOOL, "status", "keep", "thread", "type_records"}   # the host's: a tool, keys of the fold's answer, a block
 
 
 @pytest.mark.parametrize("name", sorted(OWN_SIZE))

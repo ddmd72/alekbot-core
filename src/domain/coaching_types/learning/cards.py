@@ -17,11 +17,13 @@ row says holds, which is within one day.
 | `unit-opens` | the chat | a unit is open for the first time and no lesson of it was closed | lesson days | its first lesson is closed |
 | `lesson-ends` | the chat | of the open lesson's plan, two parts or more, at most one is not finished | tonight | the lesson is closed, or a part is added |
 | `lesson-begins` | the chat | a lesson is open with no part finished, or agreed for today and none was held; the last one, of today or of the last four weeks, left a part or worked on a line; that one did not break off on this line | tonight | a part is finished, or the lesson is closed |
+| `homework-waits` | the chat | a lesson is open, or agreed for today and none was held; nothing is recorded of the homework an earlier one of the last two lessons set | tonight | something is recorded of it, or the lesson is closed |
 | `new-form-begins` | the chat | the open lesson's line names grammar with neither an answer nor a label, which in a course older than the look-back no other unit's plan named | tonight | an answer on it is recorded, or in this lesson a typical mistake that belongs to it, or the parts that work on it are finished |
 | `new-words-begin` | the chat | the same of a phrase block | tonight | a phrase of a block is added, an answer on it is recorded, or the parts that work on it are finished |
 | `rhythm-not-agreed` | the chat | the course has its plan, and neither a rhythm nor lesson days are recorded | three days, then in the first three lessons | either is recorded |
 | `no-gain-for-weeks` | the chat | the last check showed no gain and sent the course to `plateau` | lesson days | the course is bound elsewhere |
 | `check-came-out-worse` | the chat | a check task gave clearly less than the time before; or three things right the time before were missed today; with no break between | lesson days; today | the task is done again, or the days are over |
+| `real-talk-ahead` | the chat | a situation told of on an earlier day, with no outcome recorded, is two weeks off or less; again in its last week, and then alone when less than four days are left before that week; never in a pause, after which its time begins | each of the two times: the lesson days until a lesson is held, or, with none agreed before that time ends, its first three days | a lesson was held since that time began, its day comes, or an outcome is recorded |
 | `day-passed-no-word` | the chat; an ordinary day's message | the day of a situation or an event told of before it is over, with no outcome recorded | three days | its outcome is recorded |
 | `word-keeps-failing` | the chat; an ordinary day's message | a word in the rounds crosses the leech rule and fails now, those missed last first (`learning_signal_finders.failing_now`) | as long as it holds | a measure is recorded on it, it is parked or dropped, or its last `NOW_WINDOW` answers are right |
 | `right-on-paper-not-in-speech`, `form-does-not-come`, `now-right-now-wrong`, `mistake-only-in-the-transcript` | the chat | one thing's answers show the pattern (`answer_cards.py`) | lesson days, from the last miss or turn | its answers show it no more (of one now right, now wrong: it was right twice running), or it is let go |
@@ -128,6 +130,7 @@ _COUNTED: Final[Mapping[SignalKind, Tuple[Callable[[Facts], CardsFound], Tuple[R
                             "unit {unit} opened on {on}, and none of its lessons has been held to the end yet"),
     SignalKind.LESSON_ENDS: (course.lesson_ends, _CHAT, "{done} of the {parts} parts of the open lesson's plan are finished; {left}"),
     SignalKind.LESSON_BEGINS: (course.lesson_begins, _CHAT, "{now}; the last lesson, on {on}, {left}"),
+    SignalKind.HOMEWORK_WAITS: (course.homework_waits, _CHAT, "homework set on {on}, {words}: nothing recorded of it yet"),
     SignalKind.NEW_FORM: (course.new_form, _CHAT,
                           "the open lesson's line names grammar with no recorded answer of the learner's yet: {items}"),
     SignalKind.NEW_WORDS: (course.new_words, _CHAT,
@@ -137,6 +140,7 @@ _COUNTED: Final[Mapping[SignalKind, Tuple[Callable[[Facts], CardsFound], Tuple[R
     SignalKind.NO_GAIN: (course.no_gain, _CHAT,
                          "the check closed on {on} showed no gain, the second in a row by the tutor's own count"),
     SignalKind.CAME_OUT_WORSE: (answers.came_out_worse, _CHAT, "{what}"),
+    SignalKind.REAL_TALK_AHEAD: (course.talk_ahead, _CHAT, "{what} is on {when}"),
     SignalKind.DAY_PASSED: (course.day_passed, _BOTH, "{what} was dated {on}, and no outcome of it is recorded"),
     SignalKind.WORD_LEECH: (_failing_words, _BOTH, "{word}"),
     SignalKind.RIGHT_ON_PAPER: (answers.right_on_paper, _CHAT,

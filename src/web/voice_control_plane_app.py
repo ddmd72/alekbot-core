@@ -73,8 +73,10 @@ from src.domain.exceptions import RankingUnavailable
 from src.domain.llm import LLMRequest, LLMResponse, Message, MessagePart
 from src.domain.request_context import RequestContext
 from src.domain.voice_amd import is_voicemail
+from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD, PACE_REPORT_FIELD, CallPace
 from src.domain.secret_digest import fingerprint
 from src.domain.voice_manner import Manner, MannerSlots, MannerTurn
+from src.domain.voice_pause import PAUSE_FIELD, pause_of
 from src.domain.voice_mode import VOICE_MODES_WITH_CALL_SUMMARY, VoiceMode
 from src.domain.voice_delegation_outcome import VoiceDelegationOutcome
 from src.domain.voice_mcp_servers import VOICE_MCP_TOKENS_FIELD
@@ -144,6 +146,7 @@ if TYPE_CHECKING:  # type-only: web/ must not import agents/ at runtime (REQ-ARC
     from src.agents.lelik_agent import LelikAgent
     from src.services.inactive_user_check import InactiveUserCheck
     from src.services.lelik_manner_service import LelikMannerService
+    from src.services.tutor_pace_service import TutorPaceService
     from src.services.voice_mcp_token_service import VoiceMcpTokenService
     from src.services.voice_resume_service import VoiceResumeService
 
@@ -167,6 +170,7 @@ def create_voice_control_plane_blueprint(
     inactive_users: Optional["InactiveUserCheck"] = None,
     tutor_handoff: Optional[CallHandoff] = None,
     manner_service: Optional["LelikMannerService"] = None,
+    tutor_pace: Optional["TutorPaceService"] = None,
 ) -> Blueprint:
     """`late_answer_sink(user_id=, account_id=, request=, output=, failed=)` posts an answer the
     relay stopped waiting for to the user's chat; `failed` means the delegation failed and `output`
@@ -187,7 +191,9 @@ def create_voice_control_plane_blueprint(
     `tutor_handoff`: where `/voice/submit-transcript` hands a tutor call's turns (`CallHandoff`: kept for its project, or
     sent there when the report carries `send_to_project`); None keeps nothing.
 
-    `manner_service`: ranks Lelik's next tone and role for `/voice/manner`; None answers 503."""
+    `manner_service`: ranks Lelik's next tone and role for `/voice/manner`; None answers 503.
+
+    `tutor_pace`: where a pace the caller asked for in an ordinary tutor call is kept for the next one; None keeps none."""
     bp = Blueprint("voice_control_plane", __name__)
 
     async def _voice_mcp_tokens_for(ticket: str, config: dict) -> Optional[dict]:
@@ -217,8 +223,31 @@ def create_voice_control_plane_blueprint(
                          f"call opens fresh", exc_info=True)
             return None
 
-    async def _keep_resume_handle(call_id: str, user_id: str, call_mode: VoiceMode, mode_known: bool, body: dict) -> None:
-        """Keep the handle of an ended call for a re-dial, unless the caller hung up with the button."""
+    async def _voice_of_dropped_call(config: dict) -> dict:
+        """What the call that is about to resume adds to the config: the pace and the pause the caller had asked for."""
+        try:
+            pace, pause = await resume_service.kept_voice(config["user_id"]) if resume_service is not None else (None, None)
+        except Exception:
+            logger.warning(f"voice session-config: the dropped call's pace is unreadable for {config.get('user_id')}",
+                           exc_info=True)
+            return {}
+        return {**({PACE_CONFIG_FIELD: {**(config.get(PACE_CONFIG_FIELD) or {"remembered": False}), "start": pace.value}}
+                   if pace else {}),
+                **({PAUSE_FIELD: pause.value} if pause else {})}
+
+    async def _remember_pace(user_id: str, kind_record: Optional[dict], pace: Optional[CallPace]) -> None:
+        """An ordinary tutor call in which the caller changed the pace: the next one starts there. Never raises."""
+        if tutor_pace is None or pace is None or not pace.changes or not (kind_record or {}).get(PACE_REMEMBERED_FIELD):
+            return
+        try:
+            await tutor_pace.remember(user_id, pace.last)
+        except Exception:
+            logger.error(f"voice: the tutor's pace was not kept for {user_id}", exc_info=True)
+
+    async def _keep_resume_handle(call_id: str, user_id: str, call_mode: VoiceMode, mode_known: bool, body: dict,
+                                  pace: Optional[CallPace]) -> None:
+        """Keep the handle of an ended call for a re-dial, unless the caller hung up with the button; with it the pace
+        and the pause the call ended with, since the re-dial is the same call going on."""
         handle = body.get("resume_handle")
         if resume_service is None or not isinstance(handle, str) or not handle:
             return
@@ -229,7 +258,9 @@ def create_voice_control_plane_blueprint(
             if await ephemeral_store.get(button_end_key(digest_key, call_id)) is not None:
                 logger.info(f"voice call {fingerprint(call_id)}: ended by the button, no resume handle kept")
                 return
-            await resume_service.keep(user_id, handle, call_mode.value, provider)
+            await resume_service.keep(user_id, handle, call_mode.value, provider,
+                                      **({"pace": pace.last} if pace is not None else {}),
+                                      **({"pause": pause} if (pause := pause_of(body.get(PAUSE_FIELD))) else {}))
             logger.info(f"voice call {fingerprint(call_id)}: resume handle kept")
         except Exception:
             logger.error(f"voice call {fingerprint(call_id)}: keeping the resume handle failed", exc_info=True)
@@ -314,9 +345,10 @@ def create_voice_control_plane_blueprint(
             config = {**config, VOICE_MCP_TOKENS_FIELD: mcp_tokens}
         # Read here, at redemption (not at prepare): the stored ticket never holds a handle, and a ticket that is never
         # redeemed does not burn it. A failure only means a fresh call.
+        dropped_voice = await _voice_of_dropped_call(config)      # before the handle's record is consumed
         resume_handle = await _resume_handle_for(config)
         if resume_handle is not None:
-            config = {**config, RESUME_CONFIG_FIELD: {"handle": resume_handle}}
+            config = {**config, RESUME_CONFIG_FIELD: {"handle": resume_handle}, **dropped_voice}
         # The one-call-per-user marker was written at the short setup-window TTL
         # (`VoiceCallSetupService.claim`, e.g. 300s) so a caller who never gets this far never
         # locks themselves out for an hour. The call is *actually* live only once the relay
@@ -386,8 +418,11 @@ def create_voice_control_plane_blueprint(
                 mode_known = kind_record is not None
             except Exception:
                 logger.warning(f"voice call {fingerprint(call_id)}: call mode lookup failed, treated as lelik", exc_info=True)
+            pace = CallPace.from_record(body.get(PACE_REPORT_FIELD))
             if not voicemail:
-                await _keep_resume_handle(call_id, user_id, call_mode, mode_known, body)
+                await _keep_resume_handle(call_id, user_id, call_mode, mode_known, body, pace)
+            # Before the marker goes: the next call may be dialled at once.
+            await _remember_pace(user_id, kind_record, pace)
             # The call is over: release the one-call marker before the summary's LLM call, so a caller who rings
             # straight back is not refused while the summary is written. The `finally` below retries a failed release.
             try:
@@ -522,9 +557,11 @@ def create_voice_control_plane_blueprint(
                                 body: dict) -> None:
         """`call_ended`; a failure is alerted (the learner's call would otherwise never reach the project, with nothing
         said) and never raised."""
+        pace = CallPace.from_record(body.get(PACE_REPORT_FIELD))
         try:
             await tutor_handoff.call_ended(user_id, account_id, call_id, kind_record, body.get("turns", []),
-                                           body.get("send_to_project") is True)
+                                           body.get("send_to_project") is True,
+                                           **({"pace": pace} if pace is not None else {}))
         except Exception as exc:
             logger.error(f"voice call {fingerprint(call_id)}: the tutor call's handoff failed", exc_info=True)
             try:

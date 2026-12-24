@@ -17,9 +17,11 @@ from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
 from src.domain.coaching_hooks import Feed, FeedHook, no_feed
 from src.domain.project import Project
 from src.domain.secret_digest import fingerprint
+from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
+from src.domain.voice_pace import VoicePace
 from src.domain.voice_ticket_keys import call_kind_key, one_call_owner, ticket_key
 from src.ports.alert_sink import AlertSinkPort
 from src.ports.ephemeral_store import EphemeralStore
@@ -68,6 +70,11 @@ async def _no_bound_project(user_id: str) -> Optional[Project]:
     return None
 
 
+async def _no_remembered_pace(user_id: str) -> Optional[VoicePace]:
+    """No pace is remembered: a tutor call opens at the usual speed (a setup built without the reader)."""
+    return None
+
+
 class VoiceCallSetupError(Exception):
     """Lelik's session could not be prepared; ticket and marker are already released."""
 
@@ -83,10 +90,13 @@ class VoiceCallSetupService:
                  lelik_agent_provider: Callable[[str], Awaitable[Optional["LelikAgent"]]],
                  *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600,
                  feed: FeedHook = no_feed,
-                 bound_project: Callable[[str], Awaitable[Optional[Project]]] = _no_bound_project) -> None:
+                 bound_project: Callable[[str], Awaitable[Optional[Project]]] = _no_bound_project,
+                 remembered_pace: Callable[[str], Awaitable[Optional[VoicePace]]] = _no_remembered_pace) -> None:
         # Hook 6 and what it is asked about: the open project the user's voice binding names (`VoiceBoundProject`).
         self._feed = feed
         self._bound_project = bound_project
+        # How fast an ordinary tutor call starts (`TutorPaceService.remembered`); never raises.
+        self._remembered_pace = remembered_pace
         self._store = ephemeral_store
         self._digest_key = digest_key
         self._alerts = alert_sink
@@ -135,6 +145,18 @@ class VoiceCallSetupService:
             return None
         return await self._feed(project, mode.value) if project is not None else None
 
+    async def _pace(self, user_id: str, mode: VoiceMode, feed: Optional[Feed]) -> Optional[dict]:
+        """How fast the call starts and whether a change in it is kept for the next one (`PACE_CONFIG_FIELD`); None when
+        there is neither. A call whose type names its pace starts there, never at the remembered one, goes back there
+        when the caller wants it as before, and keeps nothing: whoever plans the course decides the next one, from the
+        call's record. Every other tutor call goes by what the caller last asked for."""
+        if feed is not None and feed.pace is not None:
+            return {"start": feed.pace.value, "usual": feed.pace.value, "remembered": False}
+        if mode is not VoiceMode.TUTOR or self._remembered_pace is _no_remembered_pace:
+            return None
+        start = await self._remembered_pace(user_id)
+        return {"start": start.value if start is not None else None, "remembered": True}
+
     async def prepare(self, ticket: str, user_id: str, account_id: str, call_kind: str,
                       mode: VoiceMode = VoiceMode.LELIK, *, control_token_sha256: Optional[str] = None,
                       location_at_start: bool = False, interpreter_languages: Optional[dict] = None) -> None:
@@ -164,6 +186,12 @@ class VoiceCallSetupService:
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
                                                  lesson=feed is not None)
             kind_record = {"call_kind": call_kind, "mode": mode.value}
+            pace = await self._pace(user_id, mode, feed)
+            if pace is not None:
+                control[PACE_CONFIG_FIELD] = pace
+                if pace["remembered"]:
+                    # The end-of-call report remembers a changed pace only for such a call.
+                    kind_record[PACE_REMEMBERED_FIELD] = True
             if feed is not None:
                 session = {**session, "instructions": f"{session['instructions']}\n\n{feed.block}"}
                 kind_record.update(feed.opening)

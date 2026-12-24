@@ -4,7 +4,7 @@ Public interface:
     ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, side, ..., alert_sink)
         __call__(payload, headers) -> (body, status)        # a WorkerTask
     FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
-    FoldSideServices(texts, awaiting_answers)               # the optional project services the fold's output reaches
+    FoldSideServices(texts, awaiting_answers, records, handoff_anew, hints_stay)      # the optional services beside the files a fold reads or reaches
     RunFold = (user_id, account_id, slug, seqs, blocks, live_state, check) -> AgentResponse
 
 What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
@@ -91,6 +91,16 @@ After `log.md` landed and before the cut, the applier hands them to `settle` (a 
 open); `settle` is idempotent, so a re-applied stored fold settles again as a no-op. A `settle` that raises is a retry
 (503): the next delivery re-applies from the stored output. Nothing of the list is written into the project's files.
 
+What the type's records hold. A type that keeps records of its own beside the files (a coaching programme) is asked once,
+after the session is read, what they hold now (`records`, hook 8 of `domain/coaching_hooks.py`; the default gives
+nothing). Its text is the request's `type_records` block, and its `handoff` says how the Handoff section is stored: the
+type dates by code what the section says, which no wording can hold. That is applied to every answer before the checks,
+so the size check counts what is written, and to the output before it is stored, so a re-apply by any revision writes the
+same bytes and nothing new is stored. A hook that raises is logged as an ERROR and the fold goes on without it.
+Such a type has Handoff written anew at every fold by design (`handoff_anew`, its packages), so a Handoff much shorter
+than the last is no loss there and the owner gets no notice of it; every other section, and every other type, is
+watched as before. It goes by the package and not by the hook's answer, so a re-apply says the same.
+
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
 `subprojects/<id lowercased>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
@@ -145,9 +155,11 @@ from ..domain.project import (
     SessionCut,
     TurnKind,
 )
+from ..domain.coaching_hooks import FoldMoment, FoldRecords, FoldRecordsHook, no_fold_records
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_awaiting_answers import AskEntry
-from ..domain.project_checks import FoldViolation
+from ..domain.project_checks import FoldCheck, FoldViolation
+from ..domain.project_composition import HANDOFF_HEADING
 from ..domain.project_draft import DraftOrigin
 from ..domain.project_draft_receipt import draft_data, render_model
 from ..domain.project_fold import (
@@ -160,6 +172,8 @@ from ..domain.project_fold import (
     code_views,
     parse_fold_output,
     parse_thread,
+    section_body,
+    with_section,
 )
 from ..domain.project_fold_inputs import (
     archive_turns,
@@ -255,12 +269,16 @@ class FoldAgentUnavailable(Exception):
 
 @dataclass(frozen=True)
 class FoldSideServices:
-    """The project services a fold's output reaches beyond the files, each optional: the drafter of the owner texts it
-    proposes (`texts`) and the awaiting-answers list it reads and settles (`awaiting_answers`). `hints_stay`: the
-    project types whose turns have hints beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for
-    any other type nothing looks for them."""
+    """What a fold reads or reaches beside the files, each optional: the drafter of the owner texts it proposes
+    (`texts`), the awaiting-answers list it reads and settles (`awaiting_answers`), and what the records of the project's
+    type hold (`records`, module docstring). `handoff_anew`: the project types that have Handoff written anew at every
+    fold, where its shrinking is not told to the owner. `hints_stay`: those whose turns have hints
+    beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for any other type nothing
+    looks for them."""
     texts: Optional["ProjectTextService"] = None
     awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
+    records: FoldRecordsHook = no_fold_records
+    handoff_anew: FrozenSet[str] = frozenset()
     hints_stay: FrozenSet[str] = frozenset()
 
 
@@ -446,6 +464,16 @@ def _note_text(lines: Sequence[str], current: str) -> str:
     return prefix + "".join(f"{line}\n" for line in lines)
 
 
+def _handoff_as_stored(fold: FoldOutput, output: Mapping[str, Any], records: FoldRecords,
+                       former: str) -> Tuple[FoldOutput, Dict[str, Any]]:
+    """The fold and its output with the Handoff section as the type stores it (`FoldRecords.handoff`); as they are for a
+    type that says nothing of it, or an answer without the section, which the checks refuse."""
+    written = fold.sections.get(HANDOFF_HEADING)
+    if records.handoff is None or written is None:
+        return fold, dict(output)
+    return with_section(fold, output, HANDOFF_HEADING, records.handoff(former, written))
+
+
 class ProjectFoldTask:
     """Runs one delivery of `project_fold`; a `WorkerTask`. See the module docstring.
 
@@ -468,6 +496,8 @@ class ProjectFoldTask:
         self._notifications = notifications
         self._texts = side.texts
         self._awaiting_answers = side.awaiting_answers
+        self._records = side.records
+        self._handoff_anew = side.handoff_anew
         self._hints_stay = side.hints_stay
         self._agent_budget_s = agent_budget_s
         self._clock = clock
@@ -571,14 +601,22 @@ class ProjectFoldTask:
                               before=before)
         live_state = shown[fold_ctx.path(STATE_FILE)]
         closing = project.archived.outcome if project.archived is not None else None
+        records = await self._type_records(run, project, FoldMoment(now, state.folded_at, profile.config.timezone))
+        if records.text.strip():
+            blocks["type_records"] = records.text
+        former = section_body(live_state, template, HANDOFF_HEADING) or ""
 
         def check(fold: FoldOutput) -> Sequence[FoldViolation]:
-            """The checks below, run by the agent on every answer: the same inputs, the closing outcome applied."""
+            """The checks below, run by the agent on every answer: the same inputs, Handoff as it is stored, the closing
+            outcome applied."""
+            fold = _handoff_as_stored(fold, {}, records, former)[0]
             if closing is not None:
                 fold = as_closing(fold, {}, closing)[0]
             return fold_ctx.compute(fold, live.texts).violations
 
-        result = self._closing(run, await self._call(run, seqs, blocks, live_state, check), closing)
+        result = await self._call(run, seqs, blocks, live_state, check)
+        fold, output = _handoff_as_stored(result.fold, result.output, records, former)
+        result = self._closing(run, replace(result, fold=fold, output=output), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
             logger.error("[ProjectFold] %s: the answer failed %d checks (%s); nothing written", run.slug,
@@ -715,6 +753,16 @@ class ProjectFoldTask:
             logger.warning("[ProjectFold] %s: awaiting-answers list not read, folding without it: %s: %s", run.slug,
                            type(e).__name__, e)
             return []
+
+    async def _type_records(self, run: _Run, project: Project, moment: FoldMoment) -> FoldRecords:
+        """What the records of the project's type hold (module docstring); nothing when the hook raises: a fold never fails
+        over it."""
+        try:
+            return await self._records(run.user_id, project, moment)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the type's records not read, folding without them: %s: %s", run.slug,
+                         type(e).__name__, e, exc_info=True)
+            return FoldRecords()
 
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
                 rules_text: str, ask_entries: Sequence[AskEntry] = (), *, before: Sequence[str] = ()) -> Dict[str, str]:
@@ -1466,6 +1514,9 @@ class _Applier:
         notifications, user_id = self.t._notifications, self.user_id
         out: List[Optional[str]] = []
         for w in self.base.warnings:
+            if (self.project.template in self.t._handoff_anew and w.check is FoldCheck.REGENERATED_SECTION_SHRANK
+                    and ("heading", HANDOFF_HEADING) in w.notice_fields):
+                continue        # that type's Handoff is written anew by design (module docstring)
             if w.notice is None:
                 logger.error("[ProjectFold] %s: warning %s carries no owner notice", self.project.slug, w.check.value)
                 continue

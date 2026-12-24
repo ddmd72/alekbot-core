@@ -3,9 +3,12 @@ through its own run's tools, and the learner's next turns show it, over the real
 (`lesson_world.py`). Every line of a call is a marker."""
 import re
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
+from src.composition.coaching_setup import learning_lessons, learning_run_hooks
+from src.domain.coaching_hooks import joined_run_hooks
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.call_found import CALL_FOUND
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
@@ -13,11 +16,13 @@ from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CAL
 from src.domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from src.services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, item
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_desk import line, said, sample
+from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
 SAID = "Line marker one\nLine marker number two\nLine marker one"
 TITLE = "THE LAST CALL REVIEWED"
@@ -222,12 +227,19 @@ async def test_what_was_not_read_is_said_and_the_rest_stands(world, monkeypatch,
         failing == "ledger", failing == "evidence")
 
 
-async def test_a_mistake_of_no_item_goes_by_its_own_id_and_the_kinds_of_work_know_the_call(world):
+async def test_a_mistake_of_no_item_goes_by_its_own_id_and_the_line_on_the_voice_partner_knows_the_call(world):
     """A sound belongs to no item, and a call may leave no sample of speech."""
     await lesson(world)
     await world.wrote((await review(world, task=None)).lesson("record", evidence=[
         {"kind": "error", "quote": "marker number two", "fields": {"mistake": "XL048", "skill": "speaking"}}]))
     assert (await shown(world)).endswith(f'went wrong → {EVIDENCE}: XL048 "marker number two"')
+
+    async def get_user(user_id):
+        return SimpleNamespace(tutor_project=SLUG)
+
+    world.hooks = joined_run_hooks(world.kernel.hooks, learning_run_hooks(
+        world.words, TutorBindingService(SimpleNamespace(get_user=get_user)),
+        learning_lessons(REGISTRY, world.kernel.sittings)))
     note = (await world.turn()).note
     assert "last call reviewed Mon 2027-03-08" in note and "no call reviewed yet" not in note
 

@@ -15,6 +15,7 @@ so a host service built without the kernel behaves as it always has.
 | 5 | `lifecycle(event, project)` (`LifecycleHook`) | `ProjectCommandService`: a create after the files and before the record (the record about to be stored), a close after its writes, a reopen before its write | `LifecycleRefusal` or None |
 | 6 | `feed(project, name)` (`FeedHook`) | `VoiceCallSetupService.prepare`, before the session is built, for the open project the voice binding names | `Feed` or None |
 | 7 | `prompt_parts(user_id, project)` (`PromptPartsHook`) | `ProjectPromptService.load`, when a generation's project block is built, never on a turn that finds it built | `PromptParts` |
+| 8 | `fold_records(user_id, project, moment)` (`FoldRecordsHook`) | `ProjectFoldTask`, before the fold's one call | `FoldRecords` |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
@@ -47,9 +48,11 @@ Public interface:
     Feed(block, opening, tools, pace)              hook 6's answer
     PromptPart(name, about, text), PromptParts(parts, holds)
                                                   hook 7's answer: the keys the project block gets, and what they show
+    FoldMoment(now, since, zone)                  the fold hook 8 is asked at
+    FoldRecords(text, handoff)                    hook 8's answer: the fold request's `type_records`, and Handoff as stored
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
-    LifecycleHook, FeedHook, PromptPartsHook      the signatures
-    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts
+    LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook      the signatures
+    no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts, no_fold_records
                                                   the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
@@ -346,6 +349,32 @@ class PromptParts:
     read_root: str = ""
 
 
+@dataclass(frozen=True)
+class FoldMoment:
+    """The fold hook 8 is asked at: `now`, `since`, when the fold before it was made (None: there was none, so the folded
+    session is the project's first), and the owner's time zone."""
+
+    now: datetime
+    since: Optional[datetime] = None
+    zone: str = "UTC"
+
+
+# (the Handoff section as state.md holds it, the one the fold wrote) -> the one that is stored
+HandoffAsStored = Callable[[str, str], str]
+
+
+@dataclass(frozen=True)
+class FoldRecords:
+    """Hook 8's answer. `text`: what the type's records hold at the fold, code's rendering, which the request shows as the
+    block `type_records` ("": no block); what the fold is to make of it stands in the type's `FOLD.md`. `handoff`: how the
+    section that says what was in flight is stored, for a type that dates it by code; the host applies it to the fold's
+    answer before the checks and before the answer is stored, so a fold applied again writes the same bytes, and so does a
+    revision that has no such hook (None: as the fold wrote it)."""
+
+    text: str = ""
+    handoff: Optional[HandoffAsStored] = None
+
+
 ReadRootsHook = Callable[[], Tuple[ReadRoot, ...]]
 ReminderFireHook = Callable[[AgentNote, datetime], Awaitable[GateAnswer]]
 # (event, the project: at a create the record about to be stored) -> a refusal, or None (allowed)
@@ -354,6 +383,8 @@ LifecycleHook = Callable[[LifecycleEvent, Project], Awaitable[Optional[Lifecycle
 FeedHook = Callable[[Project, str], Awaitable[Optional[Feed]]]
 # (user id, the project's record); a failed read raises; the host then builds a block without the parts, for one turn
 PromptPartsHook = Callable[[str, Project], Awaitable[PromptParts]]
+# (user id, the project's record, the fold); one that raises is logged, and the fold goes on as without the hook
+FoldRecordsHook = Callable[[str, Project, FoldMoment], Awaitable[FoldRecords]]
 
 
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
@@ -381,6 +412,11 @@ async def no_feed(project: Project, name: str) -> Optional[Feed]:
 async def no_prompt_parts(user_id: str, project: Project) -> PromptParts:
     """Hook 7 without the kernel: the block holds nothing of the type's records."""
     return PromptParts()
+
+
+async def no_fold_records(user_id: str, project: Project, moment: FoldMoment) -> FoldRecords:
+    """Hook 8 without the kernel: the fold reads the session and the files alone."""
+    return FoldRecords()
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:

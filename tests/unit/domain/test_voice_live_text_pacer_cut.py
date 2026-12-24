@@ -43,6 +43,40 @@ def test_a_cut_keeps_what_was_played_drops_the_rest_and_ends_interrupted():
     assert pacer.stats["dropped"] == 1
 
 
+def test_a_slowed_reply_records_no_phrase_whose_audio_had_not_come_when_the_offsets_are_not_stretched_with_the_voice():
+    """At 0.7 the second phrase, at 1000 ms by its offset, is heard from 1429 ms on; the caller speaks up at 1200 ms."""
+    pacer = LiveTextPacer(BPM)
+    pacer.reply_started(stretched=True)
+    pacer.reply_audio("item-a8", 0)
+    pacer.reply_delta("item-a8", _P1, 0, sent_bytes=0)
+    pacer.reply_delta("item-a8", _P2, 1000, sent_bytes=1429 * BPM)     # a phrase comes with or before its own audio
+
+    pacer.cut(1200 * BPM)
+
+    assert _ops(pacer.tick(1200 * BPM)) == [("l1", "append", _P1), ("l1", "end", "interrupted")]
+
+
+def test_a_slowed_reply_whose_offsets_are_stretched_with_the_voice_goes_by_them():
+    pacer = LiveTextPacer(BPM)
+    pacer.reply_started(stretched=True)
+    pacer.reply_audio("item-a8", 0)
+    pacer.reply_delta("item-a8", _P1, 0, sent_bytes=0)
+    pacer.reply_delta("item-a8", _P2, 1429, sent_bytes=900 * BPM)
+    assert _ops(pacer.tick(1428 * BPM)) == [("l1", "append", _P1)]
+    assert _ops(pacer.tick(1429 * BPM)) == [("l1", "append", _P2)]
+
+
+def test_the_last_words_of_a_quickened_reply_are_out_by_the_end_of_its_audio():
+    """At 1.15 the audio ends at 1739 ms, before the place the last offset names."""
+    pacer = LiveTextPacer(BPM)
+    pacer.reply_started(stretched=True)
+    pacer.reply_audio("item-a8", 0)
+    pacer.reply_delta("item-a8", _P1, 0, sent_bytes=0)
+    pacer.reply_delta("item-a8", _P2, 1900, sent_bytes=1600 * BPM)
+    pacer.reply_done(1739 * BPM)
+    assert _ops(pacer.tick(1739 * BPM)) == [("l1", "append", _P1 + _P2), ("l1", "end", "done")]
+
+
 def test_later_deltas_of_a_cut_reply_are_dropped():
     pacer = LiveTextPacer(BPM)
     _three_phrase_reply(pacer)

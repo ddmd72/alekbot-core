@@ -205,8 +205,7 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["project_fold"] = ProjectFoldTask(
             store=project_fold.store, files=project_fold.files, packages=project_fold.packages,
             run_fold=project_fold.run_fold, user_repo=user_repo, notifications=notification_service,
-            agent_budget_s=project_fold.agent_budget_s,
-            side=project_fold.side,
+            agent_budget_s=project_fold.agent_budget_s, side=project_fold.side,
             alert_sink=alert_sink)
     if project_store is None or draft_event_marks is None:
         tasks["project_draft_event"] = DisabledTask(
