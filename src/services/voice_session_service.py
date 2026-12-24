@@ -196,8 +196,10 @@ class _CallManner:
     turns: List[MannerTurn] = field(default_factory=list)
     task: Optional[asyncio.Task] = None  # the ranking after the latest turn
     waiting: Optional[_MannerChange] = None  # the newest one not sent yet
-    # The one sent, until the provider answers it: kept when it did not in time, since it may hold all the same.
-    asked: Optional[_MannerChange] = None
+    # What the session is known to hold: None from the moment a change is sent until one is confirmed. A refusal does not
+    # settle it: an error may answer something else, or an earlier change, so the next choice is always sent.
+    held: Optional[Manner] = DEFAULT_MANNER
+    asked: Optional[_MannerChange] = None  # the one sent last, until the provider answers it, however late
     deadline: Optional[asyncio.Task] = None  # set while the answer is waited for: no other change goes out
 
 
@@ -1172,8 +1174,8 @@ class VoiceSessionService:
         except Exception as exc:
             logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: {redact_exception(exc)}")
             return
-        # What the session holds once the change that is out is answered; not known after one that never was.
-        held = manner.current if manner.asked is None else manner.asked.manner if manner.deadline is not None else None
+        # A choice of the one that is out, and not answered yet, is on its way already.
+        held = manner.asked.manner if manner.asked is not None and manner.deadline is not None else manner.held
         manner.waiting = (None if chosen == held else
                           _MannerChange(chosen, apply_manner(manner.base, manner.slots, texts)))
         await self._send_manner(session, state)
@@ -1185,7 +1187,7 @@ class VoiceSessionService:
         if (manner is None or manner.waiting is None or manner.deadline is not None or state.response_active
                 or state.voice_asked is not None or state.voice_wishes):
             return
-        manner.asked, manner.waiting = manner.waiting, None
+        manner.asked, manner.waiting, manner.held = manner.waiting, None, None
         manner.deadline = asyncio.ensure_future(self._await_manner(session, state, manner))
         try:
             await session.update_session(instructions=manner.asked.instructions, answered=True)
@@ -1216,8 +1218,8 @@ class VoiceSessionService:
         if refused is not None:
             logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: {refused}")
         else:
-            held, manner.current = manner.current, chosen
-            self._debug(state, f"manner changed: ({held.tone}; {held.role}) -> ({chosen.tone}; {chosen.role})")
+            before, manner.current, manner.held = manner.current, chosen, chosen
+            self._debug(state, f"manner changed: ({before.tone}; {before.role}) -> ({chosen.tone}; {chosen.role})")
         await self._ask_next_change(session, state)
         await self._send_manner(session, state)
 

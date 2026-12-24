@@ -32,6 +32,8 @@ finished turn that has words of the caller, and holds from the next reply.
   one round trip at most, no reply waits for it, and it is in force, and labels the replies, once the provider confirmed it.
 - **The live audio never waits.** A newer turn replaces an unfinished ask, and the end of the call cancels it. Any failure
   is one warning, and the manner in force stays.
+- **After a refusal or no answer the next choice is always sent,** also when it is the manner in force: the provider's error may
+  have been about something else, so what the session holds is not known until it confirms a change.
 
 The texts and the lines that say when each fits are in `src/domain/voice_manner_texts.py`, the rules of choosing and
 swapping in `src/domain/voice_manner.py`.
