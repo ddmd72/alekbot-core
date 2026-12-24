@@ -114,7 +114,7 @@ class NewProjectPayload(BaseModel):
     origin: str
     type_reason: str
     modules_reason: str
-    model_reason: str
+    model_reason: str                      # "": code put the project on its type's own setting (the receipt says so)
     cost_class: Optional[str] = None
     ratio: Optional[float] = None
     title: Optional[str] = None            # what the owner calls it (`domain.project_names`); None: shown by its slug
@@ -127,11 +127,13 @@ class NewProjectPayload(BaseModel):
 
 class BindPayload(BaseModel):
     """What a `bind` draft writes: the channel `ProjectDraft.slug` is bound to; the place (the same channel); whether
-    the project was closed when proposed (`reopens`: the save reopens it, and the owner is shown a reopen)."""
+    the project was closed when proposed (`reopens`: the save reopens it, and the owner is shown a reopen); whether its
+    type is led by a programme (`programme`, for the turn after the save)."""
     model_config = ConfigDict(extra="forbid")
     channel: ProposalChannel
     origin: str
     reopens: bool = False
+    programme: bool = False
 
 
 class ModulePayload(BaseModel):

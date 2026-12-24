@@ -221,7 +221,7 @@ together. Missed occurrences are skipped, not replayed.
 
 `coaching_day_tick` (job `alek-bot-dev-coaching-day`, hourly at `:22`, attempt deadline 180 s) and `coaching_day`, the
 coaching kernel's day run (COACHING_PLATFORM_RFC §5.4.1; the engine's map: `docs/05_building_blocks/coaching/ENGINEERING.md`).
-Dark until a coaching type is registered: the tick then answers `{"skipped": "no_coaching_type"}` and reads nothing,
+With no coaching type registered the tick answers `{"skipped": "no_coaching_type"}` and reads nothing,
 and the day task posts nothing.
 
 - **The tick** (`src/services/coaching/day_tick_task.py`) walks every active user with an account (read fresh: the
@@ -260,7 +260,7 @@ deletes one, so the old job was deleted by hand (`gcloud scheduler jobs delete a
 programme's plan check. `src/services/coaching/plan_check_queue.py` enqueues it after the coach's write that saved the
 record, under the dedup key `coaching_plan_check:<user>:<slug>:<record>`; what the task does is decided by the stored
 log, never by the name. A failed enqueue is logged and the write stands; the coach may queue the check again from the
-next client day. Dark until a coaching type is registered: nothing is enqueued, and a task answers
+next client day. With no coaching type registered nothing is enqueued, and a task answers
 `{"skipped": "no_coaching_type"}`.
 
 Answers (`src/services/coaching/plan_check_task.py`): 200 `skipped` with `no_coaching_type`, `user_inactive`,
@@ -574,8 +574,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   run goes through `notify` (kind `EXTERNAL_TASK`, run origin `background:tutor_call`, Smart, `project_slug`) with the
   file's whole text as the `TurnEvent` lines under a header naming the `lang-call-review` skill
   (`src/domain/coaching_types/learning/tutor_call_review_texts.py`); it records the call's results with `learner_record`
-  (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16). For a coaching programme (none until
-  the type is registered) the run also gets the learner's own lines as the one file it may quote and a turn id of the
+  (`docs/05_building_blocks/project_channels/ENGINEERING.md` § 16). For a coaching programme
+  the run also gets the learner's own lines as the one file it may quote and a turn id of the
   file's name; a programme record that cannot be read raises, so Cloud Tasks retries. There a review that failed is
   tried again also when it had started: `MAX_REVIEW_TRIES` (3) tries, a turn stalled at its cap not once. The failed one
   answers 200 `again_later` and queues the next as a task of its own, `RETRY_DELAYS_S` later (2 minutes after the first

@@ -5,7 +5,7 @@ table: `notify`, `notify_document_link`). `resolve` reads the channel's binding 
 project, §5.8) and `holds` re-checks that channel just before the post;
 `append_background` stores the pair as a background turn of the project session, which is not owner activity.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
@@ -25,7 +25,8 @@ class ProjectTarget:
     owner_id: str
     slug: str
     channel_id: Optional[str] = None                      # set by `workroom`: the project's bound channel
-    execution: Optional[ProjectExecutionSetting] = None   # set by `workroom`: the project's pinned setting
+    execution: Optional[ProjectExecutionSetting] = None   # set by `workroom`: the project's setting
+    project_type: str = ""                                # set with `execution`: the type may have a model of its own
 
     @property
     def session_id(self) -> str:
@@ -90,14 +91,17 @@ class ProjectSessionTarget:
             logger.info("[ProjectTarget] project %s names channel %s, whose binding is not the project's; no workroom",
                         slug, channel_id)
             return None
-        return ProjectTarget(owner_id=user_id, slug=slug, channel_id=channel_id, execution=project.execution)
+        return ProjectTarget(owner_id=user_id, slug=slug, channel_id=channel_id, execution=project.execution,
+                             project_type=project.template)
 
-    async def execution_of(self, target: ProjectTarget) -> Optional[ProjectExecutionSetting]:
-        """The project's pinned execution setting as stored now; None when the project record is gone. A background
+    async def with_execution(self, target: ProjectTarget) -> Optional[ProjectTarget]:
+        """The target with the project's execution setting as stored now, and its type; None when the project record is gone. A background
         run delivered into the project's workroom runs on it, as the project's own run does. Read errors propagate:
         the caller runs no model rather than an unpinned one."""
         project = await self._sessions.get_project(target.owner_id, target.slug)
-        return None if project is None else project.execution
+        if project is None:
+            return None
+        return replace(target, execution=project.execution, project_type=project.template)
 
     async def holds(self, target: ProjectTarget) -> bool:
         """True while the target's channel is still bound to the same owner and project (the binding read uncached).

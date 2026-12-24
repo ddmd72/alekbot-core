@@ -36,6 +36,7 @@ from src.domain.system_fingerprint import scrub, wrap_system
 from src.domain.user import PerformanceTier
 from src.infrastructure.agent_config import PROJECT_FOLD
 from src.ports.llm_port import AgentExecutionContext, ProviderCapabilities
+from src.services.agent_context_builder import no_type_model
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
 from tests.support.firestore_eval import EvalDb
@@ -88,7 +89,7 @@ class Resolver:
                 capabilities=capabilities or ProviderCapabilities(), resilience_port=InMemoryProviderResilience(),
                 provider_name=provider, cache_lifetime=cache_lifetime)
 
-        self.context_builder = SimpleNamespace(resolve_for_task=resolve_for_task)
+        self.context_builder = SimpleNamespace(resolve_for_task=resolve_for_task, type_model=no_type_model)
 
     def resolve(self, *a, **kw):
         return None

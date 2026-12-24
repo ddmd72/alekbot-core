@@ -264,16 +264,15 @@ def test_the_block_renders_every_list_and_each_empty_one_as_empty():
         assert f"    {name}: [\n    ]" in empty
 
 
-def test_the_framing_reads_the_new_lists_and_the_tool_under_every_value():
+def test_the_framing_reads_the_new_lists_under_every_value_and_names_no_list_to_ask_for():
     for sentence in ("at most three, the longest due first",
                      "new_phrases lists the phrases of the learner's latest lesson in their project's chat",
                      "an empty new_phrases means the latest lesson's phrases are already in must_say_today or there was "
                      "no lesson",
                      "an empty topics means none is open",
-                     "A phrase appears in one list only: must_say_today first, then new_phrases, then practise_today",
-                     "learnt_phrases returns, on the learner's request, phrases they have learnt and answered at least "
-                     "once, the weakest first"):
+                     "A phrase appears in one list only: must_say_today first, then new_phrases, then practise_today"):
         assert sentence in TUTOR_BLOCK_FRAMING
+    assert "learnt_phrases" not in TUTOR_BLOCK_FRAMING          # a project that is no course serves no such tool
 
 
 # --- the call's three phrase lists together hold at most CALL_PHRASES_CAP phrases ----------------------------------

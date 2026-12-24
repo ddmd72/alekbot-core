@@ -16,6 +16,7 @@ src/agents/web_search_agent.py::WebSearchAgent::execution_context  # composition
 src/agents/web_search_light_agent.py::WebSearchLightAgent::execution_context  # composition-root refactor (assessment S1: stored, never read)
 src/composition/service_container.py::ServiceContainer::alert_webhook  # composition-root refactor (assessment S1: stored, never read)
 src/composition/user_agent_factory.py::UserAgentFactory::task_queue  # composition-root refactor (assessment S1: stored, never read)
+src/services/agent_context_builder.py::AgentContextBuilder::type_model  # public attribute read by a collaborator (task_execution_resolver.project_execution_override asks it at each run)
 src/services/call_control_hub.py::CallControlLink::digest  # public attribute read by a collaborator (CallControlHub drops the link by it)
 src/services/consolidation_service.py::ConsolidationService::_indexed_email_repo  # composition-root refactor (assessment S1: stored, never read)
 src/services/drive_indexing_service.py::_TickHost::write_folder_id  # public attribute read by a collaborator (the transcript stage reads host.write_folder_id)

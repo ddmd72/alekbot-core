@@ -5,7 +5,7 @@ The owner describes the work; the specialist proposes a type and modules with a 
 what is built, and it must not invent a module's purpose or parameters, so code writes the catalogue from the loaded
 packages: each type with its purpose (the `description` of its `SKILL.md` front matter), the heading of its owner-only
 section and how that section starts in the skeleton (the Brief the specialist drafts fills it), the model setting its
-new projects start on when the type has one of its own, the modules a new
+new projects start on when the type has one of its own, what a coaching type is proposed with, the modules a new
 project of it is created with (never proposed again) and the catalogue kinds it suggests; each module with its purpose
 (the first paragraph of its `AGENT.md`) and its parameters (`module.yaml`). A type of the vocabulary with no package
 (Work, Case) is named as not built, so the specialist says so and proposes the nearest built one instead of a type that
@@ -14,6 +14,7 @@ cannot be created.
 Public interface:
     package_purpose(text) -> str                 a package text's purpose line
     section_text(text, heading) -> str?          the body of a `## heading` section of a markdown text
+    programme_subject(packages, type) -> str?    the Brief field a coaching type is proposed by (None: not one)
     render_catalogue(packages) -> str            the catalogue as the specialist reads it
 """
 from __future__ import annotations
@@ -90,17 +91,37 @@ _MODE_TESTS: Mapping[str, str] = {
         "Choose by one test read against the owner's words: does he keep a standard here, concrete enough to check "
         "(area-standard), or does he follow a topic with no standard to keep (area-topic)? When his words leave it "
         "open, area-topic: a standard is proposed later as a move to standard mode."),
-    # Learning PoC: no stage logic in code; the learner names the stage (build plan §2.3).
-    "learning": (
-        "The mode is the learner's stage: what they can already join together in a sentence, read from their speech. It "
-        "sets how the tutor teaches - what comes first, how much is modelled before a task, which part of the work "
-        "takes the larger share - and nothing judges it for the learner yet, so it comes from the learner. Match their "
-        "own description of how they speak to the modes below; when their words leave it open, ask them which "
-        "description fits before proposing the project."),
 }
 
 
-def _type_lines(name: str, package: TypePackage, execution: Optional[ProjectExecutionSetting] = None) -> List[str]:
+# What a coaching type is proposed with. Its programme opens the project with a talk of its own; a
+# proposal that settled everything would ask the owner twice and bind the project by a guess of the specialist's.
+_PROGRAMME = (
+    "A project of this type is led by a programme that begins with an acquaintance in the project's own channel: there "
+    "it asks the owner, step by step, for his reasons, his level, his days and his goals, and judges for itself what "
+    "it can. So the proposal needs one thing from him, the {subject}: when his words do not name it, your note asks "
+    "for that alone, and nothing else is asked before the project exists. The {heading} binds every later session, and "
+    "here a guess of yours would stand in the place of an answer he has not given yet, so the rule to fill the other "
+    "fields with your proposal does not hold for this type: a field he said nothing about is '-'. What he did say "
+    "besides the {subject} (why, how much he can already do, when he has time) goes under the field it fits best, in "
+    "his own words and nothing added, and the acquaintance starts from it.")
+_PROGRAMME_MODE = (
+    "Its mode is set by the programme once it knows him: leave mode and mode_reason out.")
+
+
+def programme_subject(packages: ProjectPackages, project_type: str) -> Optional[str]:
+    """The first field of a coaching type's owner-only section, what a project of it is about (Learning's: the
+    language); None for any other type, and for one whose section has no fields."""
+    if not packages.is_coaching(project_type):
+        return None
+    package = packages.type_package(project_type)
+    start = section_text(package.skeleton.get(_STATE_FILE, ""), package.pack.brief_heading) or ""
+    name, sep, _ = start.partition(":")
+    return name.strip() if sep and "\n" not in name else None
+
+
+def _type_lines(name: str, package: TypePackage, execution: Optional[ProjectExecutionSetting] = None,
+                subject: Optional[str] = None) -> List[str]:
     pack = package.pack
     purpose = package_purpose(package.skill_text) or "no purpose stated"
     lines = [f"- type {name}: {purpose}"]
@@ -112,6 +133,8 @@ def _type_lines(name: str, package: TypePackage, execution: Optional[ProjectExec
         lines.append(f"  ' | ' only separates the fields here. In the {pack.brief_heading} each field starts its own "
                      f"line with its name, in this order, and its content may run over several lines, several "
                      f"items listed one per line.")
+    if subject is not None:
+        lines.append("  " + _PROGRAMME.format(subject=subject.lower(), heading=pack.brief_heading))
     started = {params.get(_KIND_PARAM) for _, params in pack.start_modules}
     if execution is not None:
         effort = f", thinking effort {execution.thinking_effort}" if execution.thinking_effort else ""
@@ -127,7 +150,9 @@ def _type_lines(name: str, package: TypePackage, execution: Optional[ProjectExec
         lines.append(f"  When the work needs a catalogue of one of these kinds, give the catalogue module that kind; its "
                      f"ids then take the fixed prefix: {kinds}.")
     own = modes_of(name)
-    if own:
+    if own and pack.mode_owner is not None:
+        lines.append(f"  {_PROGRAMME_MODE}")
+    elif own:
         lines.append(f"  {_MODES_EXPLAINED} {_MODE_TESTS[name]} Its modes:")
         lines.extend(f"  mode {value}: {MODES[value].meaning}" for value in own)
     return lines
@@ -153,7 +178,8 @@ def render_catalogue(packages: ProjectPackages) -> str:
     lines = ["Project types:"]
     for project_type in sorted(packages.types, key=lambda t: t.value):
         lines.extend(_type_lines(project_type.value, packages.types[project_type],
-                                 packages.default_execution(project_type)))
+                                 packages.default_execution(project_type),
+                                 programme_subject(packages, project_type.value)))
     lines.append("Modules (any number, attached to any type):")
     for name in sorted(packages.modules):
         package = packages.modules[name]

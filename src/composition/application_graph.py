@@ -25,6 +25,7 @@ from src.adapters.grok_image_adapter import GrokImageAdapter
 from src.adapters.grok_video_adapter import GrokVideoAdapter
 from src.adapters.slack.http_adapter import HTTPModeAdapter
 from src.adapters.slack.webhook_adapter import SlackWebhookAdapter
+from src.adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from src.adapters.telegram.media_adapter import TelegramMediaAdapter
 from src.adapters.telegram.response_channel import TelegramResponseChannel
 from src.adapters.telegram.webhook_adapter import TelegramWebhookAdapter
@@ -281,7 +282,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     pilot = install_playbook_pilot(container, sessions=projects.sessions, gemini_api_key=config["GEMINI_API_KEY"], fallback_llm=container.claude_service if config.get("ANTHROPIC_API_KEY") else None, signal_cards=coaching_signal_cards(project_basis.coaching_registry))   # PROJECT_PLAYBOOK_PILOT, read once; off (None): every path as without it
     if container.workspace_store is not None:   # a project's rules live in the workspace
         container.project_prompts = ProjectPromptService(projects.store, container.workspace_store,  # §5.3: keyed
-            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages), prompt_parts=project_basis.prompt_parts)
+            playbook_skill_source(pilot, projects.packages), nonce_key=boot.digest_key, prefixes=projects.prefixes, registries=project_registries_source(projects.packages), prompt_parts=project_basis.prompt_parts, keeps_mode=projects.packages.keeps_mode)
     coordinator = _build_coordinator(container, ops, billing_agent)
     job_registry, image_registry, video_registry = _build_generation_registries(config, boot.deploy_topology, ops.task_queue)
     delivery = build_file_delivery(config, db_client, env_config, token_secret=boot.auth_config.oauth_session_secret,
@@ -301,7 +302,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=main_setting, basis=project_basis, catalogue=container.config_service.built_in.catalogue)
-    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, container.workspace_store, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
+    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -336,11 +337,13 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
+    inbox_store = FirestoreOwnerInboxRepository(db_client, env_config)      # the inbox's, and the tutor calls' kept ones
     companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
                                   quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
-                                  projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink)
+                                  projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink,
+                                  inbox=inbox_store)
     owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys, inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo,
-                                    workspace_service=container.workspace_service, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user, skills=container.skill_service, digest_key=boot.digest_key, language_service=languages.resolver, call_text_files=companions.call_text_files)
+                                    workspace_service=container.workspace_service, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user, skills=container.skill_service, digest_key=boot.digest_key, language_service=languages.resolver, call_text_files=companions.call_text_files, store=inbox_store)
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
     drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)
     integrations = build_integrations(db_client, env_config, container=container, boot=boot, ops=ops,

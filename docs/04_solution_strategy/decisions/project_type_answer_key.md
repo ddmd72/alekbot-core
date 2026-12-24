@@ -31,7 +31,7 @@ same purpose is a call it may leave out.
   declares one therefore also names it in its own per-turn text, and the misses on that provider are measured before
   anything relies on the value.
 - **The first one** is the coaching kernel's `sitting_state` (`src/domain/coaching/sitting_state.py`), for every type whose
-  sittings have a plan; no such type is registered yet. Its misses are counted by the run line's `state`
+  sittings have a plan (Learning). Its misses are counted by the run line's `state`
   (`docs/07_deployment/LOGGING.md`).
 - **Without a key nothing changes.** The schema is the same constant, no block is added, `prefix_key` is the same.
 - **Told at the run's end.** `RunEnd.answer(name)` gives an outcome and, when given, the value: `GIVEN`, `MISSING` (a

@@ -58,6 +58,7 @@ around the model on both ends:
   a refused send leaves no copy. `withdraw_inbox_item` drops an item still waiting, on the owner's request. Nothing
   runs in the project.
 """
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -66,7 +67,7 @@ from ..domain.billing import output_price
 from ..domain.exceptions import InboxSendRefused, ProjectDraftRefused, ProjectDraftRejected, WorkspaceRefused
 from ..domain.file_ref import FileRefKind, classify_ref
 from ..domain.project import AttachedModule, ModeChange, NamesChange, Project, ProjectExecutionSetting, children_digest
-from ..domain.project_catalogue import render_catalogue, section_text
+from ..domain.project_catalogue import programme_subject, render_catalogue, section_text
 from ..domain.project_command import ModuleArg, ProjectApplied, ProjectReply, module_params
 from ..domain.project_composition import NEXT_STEP_HEADING, PASSPORT_HEADING
 from ..domain.project_cost_table import CostTable, build_cost_table, render_ratio
@@ -306,7 +307,8 @@ class ProjectManagementService:
                 if row is not None and row.cost_class is not None and row.ratio is not None else "cost unknown")
         view = render_project(project, state_sections=sections, model_cost=cost,
                               show_channel=place.kind is ProjectPlaceKind.PRIMARY, here=place.channel_id,
-                              files=self._files(project), spend=await self._spend(user_id, slug))
+                              files=self._files(project), spend=await self._spend(user_id, slug),
+                              programme_mode=self._packages.keeps_mode(project.template))
         return view + "\n" + self._closed_view(project) if closed_subprojects else view
 
     @staticmethod
@@ -421,17 +423,22 @@ class ProjectManagementService:
                                   model_reason: str, title: Optional[str] = None,
                                   aliases: Sequence[str] = (),
                                   description: Optional[str] = None, mode: Optional[str] = None,
-                                  mode_reason: Optional[str] = None) -> Tuple[ProjectDraftStored, str]:
+                                  mode_reason: Optional[str] = None,
+                                  owner_named_model: bool = False) -> Tuple[ProjectDraftStored, str]:
         """Check and store a new project's proposal (module docstring): the stored draft and the type's Brief
         heading. `title` and `aliases` are what the owner will call it (`domain.project_names`: well formed, and no
         name of another of his projects, closed ones included); `description` the sentence on what it is about (well
         formed, stored stripped). The tool requires both a title and a description; the service does not, since
         `$project` creates a project with neither. `mode` is the mode the project starts in, required for a type with
-        modes (`mode_reason` says why it fits). `ProjectDraftRejected` with the one-line reason otherwise."""
+        modes (`mode_reason` says why it fits); for a type whose programme keeps the mode it is left out of the
+        proposal, whatever was passed. A type with a model setting of its own is proposed on it unless the owner named
+        another (`owner_named_model`, `_for_type`); the draft then has no `model_reason` when the model changed. `ProjectDraftRejected` with the one-line reason otherwise."""
         if place.kind is ProjectPlaceKind.PROJECT:
             raise ProjectDraftRejected("this channel already holds a project; a new project starts in a new channel "
                                        "or in the owner's main chat")
         reasons = {"type_reason": type_reason, "modules_reason": modules_reason, "model_reason": model_reason}
+        if self._packages.keeps_mode(project_type):
+            mode = None
         if mode is not None:
             reasons["mode_reason"] = mode_reason or ""
         problem = (new_project_problem(slug, brief, reasons) or self._names_problem(title, aliases)
@@ -441,10 +448,15 @@ class ProjectManagementService:
         description = clean_description(description) if description is not None else None
         attached = self._modules(modules)
         self._compose(slug, project_type, attached, brief)
-        problem = mode_problem(project_type, mode)      # after the type is known built, so its refusal names the type
+        # After the type is known built, so a refusal names the type.
+        problem = (self._packages.starting_mode_problem(project_type, mode)
+                   or self._unnamed_subject(project_type, brief))
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        setting = self._setting(project_type, provider, tier, thinking_effort)
+        asked = self._setting(provider, tier, thinking_effort)
+        setting = self._for_type(project_type, asked, owner_named_model)
+        if (setting.provider, setting.tier) != (asked.provider, asked.tier):
+            model_reason = ""       # it argues for the other model; the owner is shown code's words for the type's own
         existing = await self._store.get_project(user_id, slug)
         if existing is not None:
             closed = existing.archived is not None
@@ -498,7 +510,8 @@ class ProjectManagementService:
         reopens = project.archived is not None
         draft = ProjectDraft(user_id=user_id, slug=slug, kind=ProjectDraftKind.BIND, origin=DraftOrigin.MODEL,
                              reason=reason, generation=0, title=project.title,
-                             payload=BindPayload(channel=channel, origin=place.origin, reopens=reopens))
+                             payload=BindPayload(channel=channel, origin=place.origin, reopens=reopens,
+                                                 programme=self._packages.is_coaching(project.template)))
         return await self._store_proposal(draft, place, {"slug": slug, **({"reopens": True} if reopens else {})})
 
     async def propose_module_attach(self, user_id: str, place: ProjectPlace, *, module: Mapping[str, Any],
@@ -554,7 +567,7 @@ class ProjectManagementService:
         problem = _text_problem("trade_off", trade_off)
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        setting = self._setting(project.template, provider, tier, thinking_effort)
+        setting = self._setting(provider, tier, thinking_effort)
         if setting == project.execution:
             raise ProjectDraftRejected("the project already runs on this model")
         await self.check(user_id, {"reason": reason, "trade_off": trade_off}, ProjectDraftRejected)
@@ -973,10 +986,10 @@ class ProjectManagementService:
                                                      draft.slug, reopen=payload.reopens)
             return self._done(applied, draft)
         reasons = {"type_reason": payload.type_reason, "modules_reason": payload.modules_reason,
-                   "model_reason": payload.model_reason}
+                   **({"model_reason": payload.model_reason} if payload.model_reason else {})}   # "": the type's own
         if payload.mode is not None:
             reasons["mode_reason"] = payload.mode_reason or ""
-        problem = (mode_problem(payload.project_type, payload.mode)   # a draft stored before modes has none
+        problem = (self._packages.starting_mode_problem(payload.project_type, payload.mode)   # none: before modes
                    or new_project_problem(draft.slug, payload.brief, reasons)
                    or self._execution_problem(payload.execution)
                    or self._names_problem(payload.title, payload.aliases)
@@ -1262,10 +1275,35 @@ class ProjectManagementService:
         except TemplateError as e:
             raise ProjectDraftRejected(str(e)) from None
 
-    def _setting(self, project_type: str, provider: str, tier: str,
-                 thinking_effort: Optional[str]) -> ProjectExecutionSetting:
-        """The proposed setting, checked; on the provider and tier of the type's own default it runs that default's
-        model (`ProjectPackages.execution_on`)."""
+    def _unnamed_subject(self, project_type: str, brief: str) -> Optional[str]:
+        """Why a coaching type's proposal waits: the first field of its Brief, the one thing its acquaintance does not
+        ask (`programme_subject`), is not there or has no word in it, on its line or the lines up to the next field.
+        List and bold marks around a field's name are not a reason to ask again."""
+        subject = programme_subject(self._packages, project_type)
+        if subject is None:
+            return None
+        said = re.search(rf"(?mis)^[ \t*_-]*{re.escape(subject)}[ \t*_]*:(.*?)(?=^[ \t*_-]*[^\W\d_][^\n:]*:|\Z)", brief)
+        if said is None:
+            return f"the Brief has no '{subject}:' line; each of its fields starts its own line with its name"
+        if re.search(r"[^\W_]", said.group(1)):
+            return None
+        return (f"the owner has not said the {subject}, the one thing a {project_type} project needs before it is "
+                "proposed: ask him for it in your note, and for nothing else")
+
+    def _for_type(self, project_type: str, asked: ProjectExecutionSetting,
+                  owner_named: bool) -> ProjectExecutionSetting:
+        """The setting a new project of the type is proposed on: `asked` for a type with none of its own (or one that
+        does not run here), else the type's, unless the owner named another. The general default never counts as named,
+        whatever the caller says: the specialist's prompt calls it the owner's choice for all project work."""
+        own = self._packages.default_execution(project_type)
+        if own is None or self._execution_problem(own) is not None:
+            return asked
+        general = self._packages.general_execution
+        unnamed = general is not None and (asked.provider, asked.tier) == (general.provider, general.tier) and (
+            asked.thinking_effort in (None, general.thinking_effort))
+        return asked if owner_named and not unnamed else own
+
+    def _setting(self, provider: str, tier: str, thinking_effort: Optional[str]) -> ProjectExecutionSetting:
         try:
             setting = ProjectExecutionSetting(provider=provider, tier=PerformanceTier(tier),
                                               thinking_effort=thinking_effort or None)
@@ -1274,7 +1312,7 @@ class ProjectManagementService:
         problem = self._execution_problem(setting)
         if problem is not None:
             raise ProjectDraftRejected(problem)
-        return self._packages.execution_on(project_type, setting)
+        return setting
 
     async def check(self, user_id: str, texts: Dict[str, str], rejected: Optional[type],
                      draft: Optional[ProjectDraft] = None) -> None:

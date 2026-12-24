@@ -430,7 +430,8 @@ record sends the built frame and stores nothing (logged; the cost is the cache, 
 tool handlers follow the prefix's declarations (`SmartResponseAgent._prefix_local_tools`). `PREFIX_VERSION` is
 raised with any change to how Smart builds the frame, so a deploy never reuses a prefix the old build made. A project
 frame always carries `EXTERNAL_REMINDER` as a second static block after the project block: members' turns arrive
-wrapped as outside content, and a turn-local block would break the stored prefix (version 2).
+wrapped as outside content, and a turn-local block would break the stored prefix (version 2; version 3: the
+coaching types a project prompt is built with, Learning first).
 Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
 disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
 other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.
@@ -807,7 +808,10 @@ sent, the frame is re-sent by every later request of the generation: the model r
 prefix changing; the consolidation rule names the continuation as part of the same discarded event. What
 the model reads besides is a `TurnEvent` (`src/domain/turn_event.py`): the keyed header of
 `project_draft_event_texts.render_event_header`, then the change lines and the owner's reply in English outside the key,
-appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. The owner has already read code's
+appended by `SmartResponseAgent._with_turn_event` to the request only, never stored. A done create or bind of a project led by a
+programme (`ProjectDraftEvent.programme`) gets a header of its own: the run is not the owner's, so the programme gives
+it no step (it reads as a reminder, `KernelRunHooks`), and it is told to open the door in a sentence or two and to ask
+nothing, because his first message starts the step and its questions. The owner has already read code's
 receipt of the save or the command (or its refusal) by the time the run answers, so the header makes the answer a
 follow-up to it: it opens with a short marker in the conversation's language (the equivalent of "Update:"), does not
 repeat the receipt, and says what the change or the refusal means for the project's work; a refused save's header
@@ -853,7 +857,23 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
   exact count or list from the live file; the `manage_project` description says so), `propose_new_project` in `UNBOUND` and `PRIMARY`, `propose_bind` in `UNBOUND`, and in `PROJECT` the changes of
   that project: `propose_module_attach`, `propose_module_detach`, `propose_model`, `propose_unbind`; `propose_close` in
   `PROJECT` and, naming the project, in `PRIMARY` (§ 9).
-- **Modes in proposals.** `propose_new_project` requires `mode` (an enum of the built types' modes) and `mode_reason`; the
+- **A coaching type in proposals** (`coaching: true`). Its programme opens with an acquaintance that asks the owner
+  everything it needs, so nothing before it asks or guesses: the catalogue says that the proposal needs only the first
+  field of the type's Brief (`programme_subject`, Learning's language), that what else he said goes in as said and the
+  rest is `-`, and, for a type whose programme keeps the mode, that `mode` is left out. In code: a proposal whose first
+  field is empty, or whose Brief has no line for it, is refused (`_unnamed_subject`; a value on the next line and bold
+  marks around the name count); a given mode is dropped, and the project is created with none
+  (`ProjectPackages.starting_mode_problem`; `$project <slug> <type>` too), which the programme's mirror sets later; the
+  receipt adds that the acquaintance begins with his first message in the channel (`PROJECT_PROGRAMME_BEGINS_HERE`,
+  `_THERE`).
+- **A type's own model in proposals** (`ProjectManagementService._for_type`). The specialist's prompt calls the general
+  default the owner's choice for all project work, so a proposal on it names no choice of his: a type with a setting of
+  its own (`ProjectPackages.default_execution`) is proposed on that, unless the tool's `owner_named_model` is true and
+  the setting is not the general default. When code changed the model, the specialist's reason is dropped (`model_reason`
+  `""`), the owner is shown code's words for it and the tool's answer tells the specialist. The flag is the model's word:
+  code cannot tell an owner who did name the general default for a course; he switches in its channel.
+- **Modes in proposals.** `propose_new_project` takes `mode` (an enum of the built types' modes) and `mode_reason`,
+  refused without them by the service for a type whose modes the owner keeps; the
   catalogue gives the tests that choose one (`_MODE_TESTS`: a goal whose result cannot yet be stated as something to
   check starts in `goal-shaping`, or `goal-mapping` when the way is unknown too; an area is `area-standard` when a
   standard is kept, else `area-topic`). `propose_mode` (`PROJECT` place only; owner's turn only: the tool is declared
@@ -1632,7 +1652,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   parser cannot read fails startup. Nothing seeds a
   project from a pack or selects one by the learner's language: the seed on a profile
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
-  (COACHING_PLATFORM_RFC §6.3 P5b2); the parse is only the startup check until the type is registered.
+  (COACHING_PLATFORM_RFC §6.3 P5b2); a course takes its copies from the parsed
+  packs.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run (Learning's rule,
   `learner_tool.spoken_learning_turn`, asked by Learning's hook 1, which hands the note back as its run summary) Smart
@@ -1725,25 +1746,17 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   module. A lesson
   declares `send_call_to_project` in place of `send_to_chat` (`LelikAgent._tool_declarations`): the lesson reaches the
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
-  `send_to_chat`. No summary is made when a tutor call ends. A lesson also carries `learnt_phrases`
-  (`domain/coaching_types/learning/voice_learnt_phrases.py`): `prepare` asks hook 6 (`feed(project, mode)` for the open project
-  the voice binding names, read by the host's `VoiceBoundProject`; Learning's part `coaching_setup.learning_feed`, P8), whose `Feed` brings the block, the opening and the tool with its data,
-  the learnt list (`TutorCallContext.learnt`: every word not dropped with at least one
-  result and not on the call's must_say_today (the call is judged on those, so the tool never hands one to Lelik), with
-  its meaning, its block's topic (texts cut to 80 characters), its added and last-result days, step, lapses and whether
-  its last result failed, the weakest first, at most 300), so a call has the tool exactly when it has the list; an
-  unbound call has neither, and its ticket is unchanged. The ticket carries the tool only as the neutral call-local tool
-  under `call_local_tools` (`learnt_phrases_tool`, a `serve_list` of `domain/call_local_tool.py`: the declaration, the
-  items in serving order, a `folded` filter on `topic`, a `days_back` filter on `days`, the cap and every answer text;
-  COACHING_PLATFORM_RFC §6.6). The older keys (the declaration in `tools`, the list under `tutor_learnt`) are no longer
-  written (P8), and the relay reads `call_local_tools` alone (`call_local_tool_legacy` is deleted); a config with only
-  the older keys has no call-local tool. It imports no Learning module. The relay answers the tool itself,
-  at once and without a round trip (`VoiceSessionService._answer_list`, `call_local_tool.serve`, beside
-  `send_call_to_project`): at most twelve phrases, the weakest first,
-  filtered by `topic` (any area the project names, not only the open ones in `topics`) and `days` (first learnt, that
-  is added, within that many days of the call's day), each phrase given once per call so asking again brings the next
-  ones; a `Tool note:` for each empty case (nothing learnt; an area no phrase is in, naming the areas the list holds;
-  a time no phrase was first learnt in; everything already given); it records nothing and logs only counts.
+  `send_to_chat`. No summary is made when a tutor call ends. `prepare` asks hook 6 (`feed(project, mode)`, for the open
+  project the voice binding names, read by the host's `VoiceBoundProject`; Learning's part `coaching_setup.learning_feed`,
+  P8), whose `Feed` brings the block, the opening and, for a course, the three lists the learner can ask for
+  (`learnt_phrases`, `phrases_under_review`, `next_phrases`; `domain/coaching_types/learning/call_word_lists.py`, the
+  [Learning map](../coaching_learning/ENGINEERING.md)). A bound project that is no course has no list; an unbound call
+  has nothing of this, and its ticket is unchanged. The ticket carries the lists only as neutral call-local tools under
+  `call_local_tools` (each a `serve_list` of `domain/call_local_tool.py`: the declaration, the items in serving order, the
+  filters, the cap and every answer text; COACHING_PLATFORM_RFC §6.6). The relay imports no Learning module and answers
+  a list itself, at once and without a round trip (`VoiceSessionService._answer_list`, `call_local_tool.serve`, beside
+  `send_call_to_project`): at most twelve phrases, filtered by the call's arguments, each phrase given once per call so
+  asking again brings the next ones, and a `Tool note:` for each empty case; it records nothing and logs only counts.
 - **The call sent to the project.** A tutor call bound to a project is kept in the owner inbox as a `lesson_call` item
   (`decisions/lesson_calls_in_owner_inbox.md`, `domain/coaching_types/learning/lesson_call`, `services/coaching_types/learning/lesson_call_item_type.py`) and sent to
   its project only on the owner's press, by one path, `OwnerInboxService.send_one`, from three places: Lelik's flag
@@ -1806,8 +1819,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   the run context (`project_turn_keys.RECORD_DAY_KEY`, general; `tutor_call_review_texts` re-exports it), and Smart dates the run's record writes by it; a name without a day leaves the
   run's own day. A second key beside it, `RUN_FILE_KEY` (the learner's own lines a coaching run quotes from), is read by the coaching
   kernel and set for a call of a coaching programme alone. What such a call and its review get beyond this section is
-  Learning's map, "How a call of a course goes" ([coaching_learning](../coaching_learning/ENGINEERING.md)); no project is
-  one until the type is registered. Nothing on this path writes `words.md` but that run.
+  Learning's map, "How a call of a course goes" ([coaching_learning](../coaching_learning/ENGINEERING.md)). Nothing on this path writes `words.md` but that run.
 - **Skills of the type.** A system skill carrying `project_types` in its frontmatter (`utils/skill_md`) is listed
   only in a run of a project of those types (`SkillService.list_skills(project_type=)`, the system skill loader keeps
   the field); the Learning method skills use it (`lang-word-review`, `lang-call-review`,
@@ -1816,7 +1828,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Learning's hints.** What experienced tutors know about a moment of a course, as ranked cards on the learner's
-  message (`_by_owner-message_for_learning`, 162 of them). Dark until a Learning project can be created (§ 17). They use
+  message (`_by_owner-message_for_learning`, 162 of them). They use
   the channel of § 13 as it is: one ranking call, full text. What is their own:
   - **They stay in the talk** beside their turn until the fold (§ 2). So the block of the current turn is told from the
     earlier ones by its heading: `CURRENT_HEADING` names the current turn, `CURRENT_RULE` under it says that these are
@@ -1879,11 +1891,11 @@ host call site (the first six since P8):
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12; dark: no type is registered) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |
-| 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
+| 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED` · `BOUND`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write, and before an open project that exists already is given this channel (`BOUND`; not when it holds it already); a refusal stops a reopen or such a bind (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools, pace)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed); a `pace` is the speed Lelik's voice starts at and goes back to (`decisions/lelik_voice_modes.md` § The speed of his voice) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
 | 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 | 8 | `fold_records(user_id, Project, FoldMoment(now, since, zone)) -> FoldRecords(text, handoff)` | `ProjectFoldTask` (`FoldSideServices.records`), before the fold's call (§ 4) | the kernel's part (`coaching_setup.coaching_fold_records`, over the graph's one programme reader): the no-op while no type is registered |
@@ -1920,7 +1932,7 @@ host call site (the first six since P8):
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
   failure there is logged.
 - **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; the
-  coaching kernel declares one, `sitting_state`, for a type whose sittings have a plan, and none is registered yet). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
+  coaching kernel declares one, `sitting_state`, for a type whose sittings have a plan: Learning). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
   kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
   object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
   required and never empty, in the response schema after the note's keys, and in a system-prompt block after the
@@ -1951,11 +1963,11 @@ sets any of them. Each flag is read on the path below.
 | Flag (in `template.yaml`) | Parsed onto | Read by |
 |---|---|---|
 | `coaching: true` (the pack) | `TypePack.coaching` | `compose_child_template` refuses the type as a subproject's (a `TemplateError`, so a proposal opening such a part is rejected), as `REFUSED_MODULES` refuses a module; `ProjectPackages.coaching_refusal`, below; the skill filter's coaching class, below |
-| `mode_owner: coaching` (the pack; only with `coaching: true`) | `TypePack.mode_owner` | `ProjectPackages.mode_refusal`: `$project mode` (`PROJECT_MODE_REFUSED`), the specialist's mode proposal (`propose_mode`, `ProjectDraftRejected`) and its save refuse to change the mode; creation still sets the first entry |
+| `mode_owner: coaching` (the pack; only with `coaching: true`) | `TypePack.mode_owner` | `ProjectPackages.mode_refusal`: `$project mode` (`PROJECT_MODE_REFUSED`), the specialist's mode proposal (`propose_mode`, `ProjectDraftRejected`) and its save refuse to change the mode; creation needs none (`starting_mode_problem`), a mode typed in the command is the first entry; the project block says the programme sets it (`render_project_block(programme_mode=)`) |
 | `writer: tool` (a registry with fields) | `LedgerFile.writer` (`tool_written`), kept through composition by `ledger_mapping` | `WorkspaceService._refuse_tool_registry`: create, str_replace and insert on the registry are refused in every run, whatever record tools the run declares (`project_catalogue_texts.tool_registry_write_refused`); the fold and the record tools are not text writes and keep their rules |
 
 - **Registered or refused.** `ProjectPackages.registered_coaching_types` is the set composition puts on the packages
-  (`project_setup.REGISTERED_COACHING_TYPES`, empty until the first type registers). A project of a coaching type
+  (`project_setup.REGISTERED_COACHING_TYPES`: Learning). A project of a coaching type
   outside it is refused at creation (`_create_project`: `PROJECT_CREATE_REFUSED`, for the command and for a proposal's
   save alike) and at reopen (`bind_here(reopen=True)`: `PROJECT_REOPEN_REFUSED`, the project stays closed and unbound),
   before anything is written and with no store read.
@@ -1964,8 +1976,8 @@ sets any of them. Each flag is read on the path below.
   `coaching: true` (`coaching_types`, from the packages through `ProjectRegistryGuard.coaching_types` in the service
   container), and nowhere else. A text of a coaching type's programme says `programme: true` in its frontmatter (only
   beside `project_types`): `SkillService` drops it at startup unless a type it is scoped to is registered
-  (`registered_coaching_types`, from the same guard), so an open Learning project is not offered the course's step texts
-  before the course exists.
+  (`registered_coaching_types`, from the same guard), so no
+  project is offered step texts that name a tool it does not have.
 - **`status_owner: coaching`** (COACHING_PLATFORM_RFC §5.4.5, P13; `project_template.ProjectTemplate.status_owner`,
   composed from a pack's `status_owner` on a pack that says `coaching: true`, Learning's): the Passport's `status:`
   line is the coaching programme's mirror. The fold carries the line the Passport already says through
@@ -1981,12 +1993,18 @@ sets any of them. Each flag is read on the path below.
 
 ## Invariants and traps
 
-- **An exact model comes only from a type's own default.** `ProjectExecutionSetting.model` pins a model of the setting's
-  provider in the tier's place; `project_execution_override`, the one resolution Smart's turn, the fold, the keep-alive
-  and the coaching plan checker share, applies it, and the tier still sets the clock, the cost row, the fallback and a
-  rotation. Nobody types a model name: a proposal or a switch on the type default's provider and tier takes its model
-  (`ProjectPackages.execution_on`), any other choice runs the tier's. A setting without a pin is stored without the
-  field; code that does not know the field reads a pinned project as its tier.
+- **An exact model comes only from a project's type, and is never stored.** The record keeps the provider, the tier and
+  the effort. `project_execution_override`, the one resolution Smart's turn, the fold, the keep-alive and the coaching
+  plan checker share, asks the type for its model at every run (`AgentContextBuilder.type_model`, composition's
+  `coaching_setup.type_model`; the type travels beside the setting as `PROJECT_TYPE_KEY`), so a deploy or the type's
+  environment knob moves all its projects at once. It applies while the project is on the provider and tier the type
+  starts on; any other choice of the owner runs the tier's model. The tier still sets the clock, the cost row, the
+  fallback and a rotation.
+- **A type's model the provider does not know never locks a project.** A 404 about a model, or a 400 that
+  says it does not exist (`names_unknown_model`; a missing file or a limit of the model is neither), sends the same call to the tier's model of the same provider (`tier_model_name` of the
+  context, `BaseAgent._call_llm`), with an ERROR line `llm_model_unknown` and the client-error alert every time. The
+  fold and the keep-alive step the same way, so they read the cache of the model that answers. A turn answered so keeps
+  no native items, and its log lines and metadata name the model that answered (`SmartResponseAgent._answered_by`).
 
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late

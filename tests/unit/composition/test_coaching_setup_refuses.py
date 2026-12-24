@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from src.adapters.filesystem_project_template_loader import PROJECT_PACKAGES_ROOT, load_project_packages
 from src.composition import coaching_setup
 from src.composition.coaching_setup import COACHING_TYPES, TypeEntry, build_coaching_kernel
 from src.composition.project_setup import build_project_basis
@@ -31,9 +32,17 @@ def _entry(descriptor=None):
     return TypeEntry(toy.PACKAGE, lambda data: made)
 
 
-def test_no_type_is_registered_before_the_switch():
-    assert COACHING_TYPES == ()
-    registry = build_coaching_kernel(NO_PACKAGES)
+def test_learning_is_the_one_registered_type_and_registers_clean(monkeypatch):
+    # COACHING_PLATFORM_RFC §6.3 P18: over the shipped packages and skills, not the toy's assets.
+    monkeypatch.undo()
+    assert [entry.package for entry in COACHING_TYPES] == ["learning"]
+    registry = build_coaching_kernel(load_project_packages(PROJECT_PACKAGES_ROOT))
+    assert registry.problems() == () and registry.is_coaching("learning")
+    assert [d.package for d in registry.descriptors()] == ["learning"]
+
+
+def test_with_the_registration_taken_back_nothing_is_a_coaching_type_and_startup_has_no_problem():
+    registry = build_coaching_kernel(NO_PACKAGES, ())
     assert registry.problems() == () and not registry.is_coaching("learning")
 
 

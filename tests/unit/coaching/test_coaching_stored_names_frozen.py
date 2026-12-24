@@ -27,6 +27,7 @@ from src.domain.coaching.sitting_state import PartState, SittingState
 from tests.support.shipped_coaching_types import shipped_descriptors, stored_name_lines
 
 GOLDEN = Path(__file__).with_name("stored_names.golden")
+FROZEN = GOLDEN.with_suffix(".frozen")      # the names as they stood at the switch; never edited
 SHIPPED_VOCABULARIES: Tuple[Vocabulary, ...] = (KERNEL_VOCABULARY,) + tuple(
     d.vocabulary for d in shipped_descriptors())
 NAMESPACE_ORDER = ("collection", "document", "step", "attribute", "attribute_part", "record_kind", "span_kind",
@@ -149,6 +150,15 @@ def test_every_stored_name_has_its_line_and_every_line_is_still_stored():
     missing = sorted(made - set(names), key=_order)
     assert not gone, "a stored name was changed or removed (a migration from P18, never an edit):\n" + "\n".join(gone)
     assert not missing, "stored names with no line in stored_names.golden; add them:\n" + "\n".join(missing)
+
+
+def test_every_name_of_the_switch_is_still_stored():
+    # The golden test compares the file with the code, so a rename that edits both passes it: the frozen list is what
+    # the records on disk were written with.
+    frozen = {line for line in FROZEN.read_text().splitlines() if line and not line.startswith("#")}
+    assert len(frozen) > 600
+    gone = sorted(frozen - generated())
+    assert not gone, "names records are stored under (a rename is a migration, never an edit):\n" + "\n".join(gone)
 
 
 def test_the_generator_reaches_every_record_kind_and_every_enumeration():

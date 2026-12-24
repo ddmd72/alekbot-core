@@ -3,6 +3,7 @@ over a scripted model and the world of `tests/support/project_management_world.p
 the state block the model reads, the tools a place offers, the stored proposal and its delivery item, and the answer
 composed from the tool record."""
 import asyncio
+from dataclasses import replace
 from typing import Any, Dict, Iterator, Optional
 
 import pytest
@@ -12,10 +13,12 @@ from src.agents.projects_agent import ProjectsAgent, compose_answer, refusal_rea
 from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
 from src.domain.delegation_timestamp import strip_delegation_timestamp
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, MessagePart
-from src.domain.project import AttachedModule, ProjectArchive
+from src.domain.project import AttachedModule, ProjectArchive, ProjectExecutionSetting
 from src.domain.project_inbox import MAX_OPEN_ITEMS, OWNER_TEXT_KEY, inbox_item_id
 from src.domain.project_inbox_sending import QUOTED_OWNER_WORDS_FIELD
 from src.domain.project_proposal import ProjectPlaceKind
+from src.domain.project_template import ProjectType
+from src.domain.user import PerformanceTier
 from src.domain.voice_errand import CALL_OWNER_WORDS_KEY, call_owner_words
 from src.infrastructure.project_management_tools import declarations as project_management_declarations
 from tests.support.project_inbox_items import T0, inbox_item
@@ -393,8 +396,10 @@ async def test_every_field_of_a_bind_proposal_is_stored_in_its_draft(world):
 
 
 def test_the_scripted_calls_use_every_declared_field():
-    # NAMED_PROJECT_CALL (names, below) sends the optional title and aliases NEW_PROJECT_CALL leaves out.
-    assert unused("projects", "propose_new_project", [NEW_PROJECT_CALL, NAMED_PROJECT_CALL]) == []
+    # NAMED_PROJECT_CALL (names, below) sends the optional title and aliases NEW_PROJECT_CALL leaves out;
+    # owner_named_model has a test of its own, below (a type with a model of its own).
+    assert unused("projects", "propose_new_project",
+                  [NEW_PROJECT_CALL, NAMED_PROJECT_CALL, {"owner_named_model": True}]) == []
     assert unused("projects", "propose_bind", [BIND_CALL]) == []
 
 
@@ -1132,3 +1137,19 @@ async def test_get_project_reads_a_part_and_lists_the_closed_ones(oak):
     llm = ScriptedLLM([tools(("get_project", GET_PART_CALL)), text("Read.")])
     response = await structure_rig(llm, oak).execute(message())
     assert "Subproject S1 of project" in response.result and "Closed subprojects: none" not in response.result
+
+
+# ------------------------------------------------------------------------------------------------ a type with a model of its own
+
+@pytest.mark.parametrize("named, runs_on, reason", [
+    (True, ("openai", "eco", "low"), NEW_PROJECT_CALL["model_reason"]),
+    (False, ("claude", "performance", "high"), "")])
+async def test_the_owners_named_model_is_stored_and_any_other_gives_way_to_the_types_own(world, named, runs_on, reason):
+    own = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+    world.service._packages = replace(world.service._packages, default_executions={ProjectType.GOAL: own})
+    llm = ScriptedLLM([tools(("propose_new_project", {**NEW_PROJECT_CALL, "owner_named_model": named})),
+                       text("Proposed.")])
+    await rig(llm, world).execute(message())
+    payload = world.stored_drafts()["u1:ab12"]["payload"]
+    assert (tuple(payload["execution"][k] for k in ("provider", "tier", "thinking_effort")), payload["model_reason"]) == (
+        runs_on, reason)

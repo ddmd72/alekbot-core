@@ -1,10 +1,10 @@
 # Decision: a programme's plan and its type's reference texts stand in the project block, and the block says what it holds
 
-**Status:** Built, dark (no coaching type is registered)
+**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18)
 **Date:** 2026-12-23
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching/ENGINEERING.md ("In the cached prompt"), docs/05_building_blocks/project_channels/ENGINEERING.md (§ 3, § 17)
-User guide: none — no project uses a coaching type yet; the guide says nothing of how the coach is instructed
+User guide: none — the guide says nothing of how the coach is instructed
 **Scope:** `src/domain/coaching_hooks.py` (hook 7, `RunStart.summary_for`), `src/services/project_prompt_service.py`,
 `src/domain/project_prompt.py`, `src/domain/project.py` (`RequestFrame.block_holds`),
 `src/agents/core/smart_response_agent.py`, `src/domain/coaching/prompt_block.py`, `src/services/coaching/prompt_parts.py`,

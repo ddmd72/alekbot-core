@@ -151,6 +151,11 @@ class AgentExecutionContext(BaseModel):
     # the context so whoever holds the context can read it without looking through the provider wrappers.
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
 
+    # The model the provider serves at `tier`, when `model_name` is another one a project type names in its place
+    # (`project_execution_override`): BaseAgent._call_llm turns to it when the provider refuses `model_name` as a model
+    # it does not know. None: `model_name` has no such second.
+    tier_model_name: Optional[str] = None
+
     # Optional fallback used by BaseAgent._call_llm on FAILOVER_TRIGGER_TYPES.
     # Populated by AgentContextBuilder from AgentProviderStrategy.STRATEGIES["fallback"].
     fallback_provider: Optional[LLMPort] = None

@@ -74,6 +74,13 @@ def test_homework_the_line_names_and_no_record_holds_is_told_though_the_line_is_
     assert _place(_of_line(line, lesson(OLD)), "the lesson of") is None                      # an earlier fold told it
 
 
+@pytest.mark.parametrize("named, record", [
+    ("none", {}), ("None: a toy evening is long enough", {}), ("no homework", {}),
+    ("Write two toy lines.", {"homework": "none"}), ("Write two toy lines.", {"homework": "None wanted tonight"})])
+def test_a_line_that_names_none_and_a_record_that_says_none_was_wanted_lack_no_homework(named, record):
+    assert _place(_of_line({"homework": named}, lesson(DAY, **record)), "the lesson of") is None
+
+
 def test_a_talk_without_a_word_of_theirs_has_no_list_and_one_with_nothing_found_says_so():
     assert fold_places(talk(("", "Good morning."), rows=(SAY,))) == ""
     assert fold_places(talk(("hi", "Hello.", DAY, False))).endswith("Code found no such place; what stands in other words it cannot see.")

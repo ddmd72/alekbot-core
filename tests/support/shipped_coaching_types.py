@@ -6,16 +6,27 @@ switch registers it.
 Public interface:
     shipped_descriptors() -> tuple of TypeDescriptor, by package id
     stored_name_lines(descriptor) -> set of golden-file lines (`<namespace> <token>`)
+    take_registration_back(monkeypatch) -> None: what composition builds next has no registered type
 """
 import importlib
 from functools import lru_cache
 from typing import Iterable, Set, Tuple
 
+import pytest
+
 from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_ROOT, load_project_packages,
                                                              load_yaml_text)
+from src.composition import coaching_setup, project_setup
 from src.domain.coaching.descriptor import TypeDescriptor
 from src.domain.coaching.extension.vocabulary import FieldKind, FieldSpec
 from src.domain.coaching.type_data import TypeData
+
+
+def take_registration_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The state before the switch, and after its way back (COACHING_PLATFORM_RFC §8.2): no coaching type registered."""
+    monkeypatch.setattr(coaching_setup, "COACHING_TYPES", ())
+    monkeypatch.setattr(project_setup, "COACHING_TYPES", ())
+    monkeypatch.setattr(project_setup, "REGISTERED_COACHING_TYPES", frozenset())
 
 
 @lru_cache(maxsize=1)

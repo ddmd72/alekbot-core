@@ -1,6 +1,6 @@
 """Learning's descriptor (COACHING_PLATFORM_RFC §5.5.1, §5.6.1): the one value the kernel runs a Learning course by,
 built from the package's data (`vocabulary.py`) and its pure modules (`steps.py`, `boxes.py`, `views.py`). Composition registers it
-at the switch (P18); until then nothing calls it outside the tests.
+(`coaching_setup.COACHING_TYPES`).
 
 What is declared here and not filled yet: the due kinds; the cards are `cards.py`'s. `POLICY_OVERRIDES` is empty: every switch of the kernel
 has the value a course needs. The pack point is `pack_use.pack_spec` over the package's packs. The languages `learning:first_language` may take

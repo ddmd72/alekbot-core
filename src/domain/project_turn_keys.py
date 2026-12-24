@@ -1,7 +1,8 @@
 """Keys the project turn path shares between the chat handler and Smart (docs/10_rfcs/PROJECT_CHANNELS_RFC.md §5.2).
 
 `PROJECT_EXECUTION_KEY` rides the turn's context in a project channel: the project's execution setting (provider, tier,
-thinking effort as stored) as a plain dict, None when the project has none; Smart builds the pinned override from it.
+thinking effort as stored) as a plain dict, None when the project has none; Smart builds the pinned override from it,
+with the project's type beside it (`PROJECT_TYPE_KEY`), which may have a model of its own.
 The metadata keys are read by the handler from the agent response's metadata: the rendered tool activity of this turn
 (`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (every input leg, set by Smart from
 the delegation engine; None when that call reported no usage);
@@ -45,6 +46,7 @@ from datetime import date
 from typing import Any, Dict, Mapping, Optional
 
 PROJECT_EXECUTION_KEY = "project_execution"
+PROJECT_TYPE_KEY = "project_type"
 SPOKEN_TURN_KEY = "spoken_turn"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
 REQUEST_FRAME_METADATA_KEY = "request_frame"

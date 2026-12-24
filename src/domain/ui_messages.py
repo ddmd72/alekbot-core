@@ -259,6 +259,8 @@ class UIMessage(Enum):
     PROJECT_CREATE_REFUSED = "project_create_refused"
     PROJECT_FOLDER_TAKEN = "project_folder_taken"
     PROJECT_CREATED = "project_created"
+    PROJECT_PROGRAMME_BEGINS_HERE = "project_programme_begins_here"      # after PROJECT_CREATED, a coaching type's
+    PROJECT_PROGRAMME_BEGINS_THERE = "project_programme_begins_there"    # after PROJECT_CREATED_NO_CHANNEL
     PROJECT_BOUND = "project_bound"
     PROJECT_MOVED = "project_moved"
     PROJECT_ALREADY_BOUND = "project_already_bound"
@@ -296,6 +298,7 @@ class UIMessage(Enum):
     PROJECT_NEW_TYPE_LINE = "project_new_type_line"
     PROJECT_NEW_MODULES_LINE = "project_new_modules_line"
     PROJECT_NEW_MODULES_NONE = "project_new_modules_none"
+    PROJECT_NEW_MODEL_TYPE_REASON = "project_new_model_type_reason"    # in place of the reason: the type's own model
     PROJECT_NEW_MODEL_LINE = "project_new_model_line"
     PROJECT_COST_LOW = "project_cost_low"
     PROJECT_COST_MEDIUM = "project_cost_medium"

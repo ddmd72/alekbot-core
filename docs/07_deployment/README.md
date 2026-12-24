@@ -903,6 +903,11 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
   no owner turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
   while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
+- **The model of Learning projects.** `LEARNING_PROJECT_MODEL` (main service; empty by default;
+  `src/composition/coaching_setup.py::learning_model`, read at every run; no deploy key): the Claude model every Learning
+  project on its type's own setting runs on, in place of the one the code names. `CLAUDE_PERFORMANCE_MODEL` does not
+  move them. A hand-set value does not survive a deploy (`--set-env-vars`): a lasting change is a change of the code. A
+  model the provider does not know costs an ERROR line `llm_model_unknown` per call and the tier's model answers.
 - **Project playbook pilot.** `PROJECT_PLAYBOOK_PILOT` (main service; **off** unless `1`/`true`/`yes`/`on`;
   `src/infrastructure/project_flags.py::playbook_pilot_enabled`, read once when the graph is built by
   `src/composition/playbook_pilot_setup.py`, so a change needs a new revision): global for the service, on
@@ -945,7 +950,11 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
 - **What a fold writes to a type's records.** `PROJECT_FOLD_TYPE_WRITES=off` (main service; unset = on; read at each fold in
   `project_flags.fold_type_writes_enabled`, no deploy key) keeps the items of a fold's `type_writes` from being written; the fold,
   its request and its stored answer stay as they are, and each fold that asked for some says so in one line of the log. Only a
-  project type that writes to its records at the fold has any (`decisions/fold_writes_type_records.md`).
+  project type that writes to its records at the fold has any, and Learning, a registered type, is one
+  (`decisions/fold_writes_type_records.md`). So it is the lever to pull after the switch when a fold writes what it should not:
+  the courses go on, their lessons and records as they are, and only the fold's own additions stop, from the next fold on. What
+  a fold wrote before stays. No deploy key: a value set by hand is gone after the next `make deploy`, so a lasting off is a
+  change of the deploy or of the default.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

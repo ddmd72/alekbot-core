@@ -7,8 +7,6 @@
 
 # ---- off in production
 app.agent_factory.project_management._commands._channel_info  # off-in-prod PROJECT_CHANNEL_VISIBILITY_CHECK is unset: the $project channel-visibility check is built but off (project_setup.py build_project_commands); the walk now reaches the one ProjectCommandService first through the projects specialist's service, the same object both chat handlers hold (test_application_graph_chat_bundle.py)
-app.tutor_calls._course  # off-in-prod Learning is no registered coaching type until P18 (COACHING_TYPES is empty), so a tutor call asks no course (coaching_setup.py learning_call_course, COACHING_PLATFORM_RFC §5.6.2); the line goes at the switch
-app.worker_handler._tasks['tutor_call_review']._course_cutoff  # off-in-prod the same switch: the review of a sent call asks no course for the hour its day ends at (coaching_setup.py learning_course_cutoff); the line goes at the switch
 
 # ---- optional settings production leaves unset
 AuthConfig.firebase_service_account  # optional-knob GOOGLE_APPLICATION_CREDENTIALS is not in the deploy (config/auth.py:62, Cloud Run uses ADC)

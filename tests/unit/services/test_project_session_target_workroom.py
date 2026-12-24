@@ -41,7 +41,8 @@ async def test_a_bound_project_whose_binding_names_it_is_its_workroom(rig):
 
     found = await rig.target.workroom("u1", "demo-project")
 
-    assert found == ProjectTarget("u1", "demo-project", channel_id="C0PROJ1", execution=SETTING)
+    assert found == ProjectTarget("u1", "demo-project", channel_id="C0PROJ1", execution=SETTING,
+                                  project_type="demo-template")
     assert found.session_id == "project:u1:demo-project"
     assert await rig.target.holds(found) is True
 

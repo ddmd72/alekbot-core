@@ -1,6 +1,6 @@
 # Decision: the fold may write to the records of the project's type, through its one answer
 
-**Status:** Built, dark (no coaching type is registered)
+**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18)
 **Date:** 2026-12-24
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4, § 17), docs/05_building_blocks/coaching/ENGINEERING.md ("What the fold writes"), docs/05_building_blocks/coaching_learning/ENGINEERING.md

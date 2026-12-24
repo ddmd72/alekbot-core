@@ -8,17 +8,18 @@ Two moments:
   binding and asks hook 6 with the project, `voice_bound_project`; P8): the project's slug, the block the call's session config carries
   (`domain/coaching_types/learning/tutor_call_block`): the project's mode, the must-say words with their meanings, the
   latest lesson's phrases, the words already answered today and the open topics, read from the project's files and
-  drawn by code; the must-say words themselves (the call's opening list); and the learnt list the relay answers
-  `learnt_phrases` from (`domain/coaching_types/learning/voice_learnt_phrases`). The block's learner fields (language,
+  drawn by code; and the must-say words themselves (the call's opening list). The block's learner fields (language,
   minutes, how to talk)
   are empty: the profile they were read from went with the Learning PoC's old ledgers (COACHING_PLATFORM_RFC §6.3
   P5b2). A failure is logged and answers None: a call is never refused for a missing block.
   A course says itself which stage the block has (`CallCourse.mode`): it knows one before the project has a mode.
   When the project is a coaching programme (`course`, a reader composition gives) the call takes more
   (COACHING_PLATFORM_RFC §5.6.2, `call_course`): the learner's languages and wishes, the task the lesson plan has for a
-  call, what is known of the call itself, a must_say_today that takes in the phrases on hold and has those of the task's scene first, and three lists to ask for (`call_word_lists`) in place of
-  the learnt one. The reader's failure is logged, and the call then runs as a course's without what could not be read.
-  Without a reader, and for a project that is no programme, the call is built as before, byte for byte.
+  call, what is known of the call itself, a must_say_today that takes in the phrases on hold and has those of the task's
+  scene first, and three lists to ask for (`call_word_lists`). The reader's failure is logged, and the call then runs as
+  a course's without what could not be read.
+  Without a reader, and for a project that is no programme, the call has the block and its opening alone: no list to
+  ask for, since only a course says which of its phrases hold.
 - `send_call(...)`, when the learner sends a kept lesson call to its project (the call page's button, asking Lelik
   during the call, or Send on its Cabinet card; all through the owner inbox's `send_one`): the call goes to the project
   it opened with (`opening.slug`), never to whatever the tutor is bound to now, and only while that project is open and
@@ -77,7 +78,6 @@ from ....domain.coaching_types.learning.tutor_call_block import (MustSayWord, le
                                                                  render_tutor_block)
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ....domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
-from ....domain.coaching_types.learning.voice_learnt_phrases import LearntList, learnt_from_words
 from ....domain.voice_pace import VoicePace
 from ....domain.workspace import BackgroundWrite
 from ....ports.alert_sink import AlertSinkPort
@@ -109,13 +109,12 @@ def _utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class TutorCallContext:
-    """`learnt`: the learnt list of a project that is no course; a course has `course_tools` in its place, and `task`
-    when its line asks something of a call, and always `pace`, as its block says it."""
+    """`task`, `course_tools` and `pace` are a course's alone: what its line asks of a call, when it asks something, the
+    three lists the learner can ask for, and always the pace, as its block says it."""
 
     slug: str
     block: str
     words: Tuple[MustSayWord, ...] = ()
-    learnt: Optional[LearntList] = None
     task: Optional[CallTask] = None
     course_tools: Tuple[ServeList, ...] = ()
     pace: Optional[VoicePace] = None
@@ -206,11 +205,8 @@ class TutorCallService:
                 if course is not None:
                     return self._of_course(project, course, words, words_text, blocks, blocks_text, today)
             lists = lesson_lists(words, words_text, today, blocks, blocks_text)
-            # The must-say words are what the call is judged on: the learnt list never holds one (the tool would give it away).
-            learnt = LearntList(today, learnt_from_words(words, words_text, blocks, blocks_text,
-                                                         exclude={w.record_id for w in lists.must_say}))
             block = render_tutor_block({}, self._mode(project), lists.must_say, lists.practise, lists.new, lists.topics)
-            return TutorCallContext(project.slug, block, lists.must_say, learnt)
+            return TutorCallContext(project.slug, block, lists.must_say)
         except Exception:
             logger.error("[TutorCall] %s: the project block could not be built; call runs without it", user_id[:8],
                          exc_info=True)

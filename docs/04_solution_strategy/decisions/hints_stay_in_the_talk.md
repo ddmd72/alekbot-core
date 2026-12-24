@@ -71,9 +71,10 @@ which had been acted on.
 - A run that ends silent, and a message that got no answer, keep none. The note of a silent run is shown beside the next
   message, as in every project, and is gone once a reply is stored.
 - Nothing of a hint is in the stored turn, the archive, the export or anything the memory consolidation reads.
-- The standing rules every project shares say that earlier turns never show their hints. That holds for the others and not
-  for such a type, so the type's own text corrects it (`src/skills/projects/types/learning/SKILL.md`, "What of the
-  standing rules holds here"), as it does with their other points, and the shared token stays as it is.
+- The standing rules every project shares said that earlier turns never show their hints. They now say both: most projects
+  do not show them, and one that keeps them shows them under a heading that says what they are
+  (`PROTOCOL_PROJECT_STANDING_RULES`, `playbook`). The type's own text says it for a course too
+  (`src/skills/projects/types/learning/SKILL.md`, "What of the standing rules holds here"), beside their other points.
 - The documents are looked for only where a type keeps hints: the fold of any other project reads and deletes what it did.
   A turn that an older revision folds away after a rollback leaves its document behind for good. Nothing reads it.
 - A failed read of the documents sends one request without the earlier hints: its cached prefix is lost for that request,

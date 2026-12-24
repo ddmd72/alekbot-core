@@ -79,7 +79,7 @@ def test_with_no_type_registered_startup_reads_no_skill(monkeypatch):
     def read(root):
         raise AssertionError("no type is registered, so no skill is read")
     monkeypatch.setattr(coaching_setup, "load_system_skills", read)
-    registry = build_coaching_kernel(NO_PACKAGES)
+    registry = build_coaching_kernel(NO_PACKAGES, ())
     assert registry.descriptors() == () and registry.problems() == ()
 
 

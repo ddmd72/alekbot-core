@@ -416,6 +416,10 @@ class LLMResponse(BaseModel):
     # primary answered. A safety block the fallback returns as a response is then the fallback's verdict, not the
     # primary's (USER_DRIVE_INDEXING_RFC §25.4.6, review M2).
     served_by_fallback: Optional[str] = None
+    # The tier's model that answered because the provider does not know the one the request named
+    # (`BaseAgent._call_llm`, `AgentExecutionContext.tier_model_name`); None when the named model answered. The
+    # provider is the same, so its cache and its refusals are the turn's own.
+    served_by_tier_model: Optional[str] = None
 
 
 def build_tool_turn(response: "LLMResponse", tool_results: List[Any]) -> List[Message]:

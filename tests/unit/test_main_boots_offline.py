@@ -181,9 +181,10 @@ MATRIX: Dict[str, Expect] = {
                                      log="[Reconnect] sweep {'candidates': 0, 'notices': 0, 'errors': 0}"),
     "start_daily_email_review": Expect(200, {"failed": 0, "started": 0}),
     "start_drive_sync": Expect(200, {"alerts": 0, "candidates": 0, "continuing": 0, "enqueued": 0, "errors": 0, "notices": 0, "skipped": 0}),
-    # The coaching day tick (COACHING_PLATFORM_RFC §5.4.1, P13): no coaching type is registered, so it answers at once
-    # and reads nothing.
-    "coaching_day_tick": Expect(200, {"skipped": "no_coaching_type"}),
+    # The coaching day tick (COACHING_PLATFORM_RFC §5.4.1): Learning is registered, so it lists the open programmes; no
+    # project is stored, so it finds none and enqueues nothing.
+    "coaching_day_tick": Expect(200, {"programmes": 0, "enqueued": 0, "claimed_before": 0, "not_yet": 0, "no_window": 0,
+                                      "held": 0, "too_late": 0, "name_taken": 0, "failed": 0}),
     "start_email_indexing": Expect(200, {"skipped": 1, "started": 0},
                                    log="[EmailIndexing] start_indexing_for_eligible_users: started=0, skipped=1"),
     # Retired with the text tutor (PROJECT_CHANNELS_RFC §8): the live hourly job still posts it (RETIRED_SCHEDULER_BODIES);
@@ -250,12 +251,12 @@ MATRIX: Dict[str, Expect] = {
                                 log="[TutorCallReview] u1/demo-project: the project is gone or closed; nothing run"),
     # The owner inbox's steps on an empty inbox (VOICE_NOTES_RFC §9.5): no item to prepare; a run of a type that is not
     # registered is refused by the service (the run names the type in its errors), never a 501.
-    # The coaching day task (P13): no coaching type is registered, so it posts nothing and touches no claim.
-    "coaching_day": Expect(200, {"skipped": "no_coaching_type"}),
-    # The plan check (P15): with no coaching type registered it reads nothing of the programme and calls no model.
-    "coaching_plan_check": Expect(200, {"skipped": "no_coaching_type"}),
-    # The plan run (§5.4.8): with no coaching type registered it reads nothing and starts no run.
-    "coaching_plan_run": Expect(200, {"skipped": "no_coaching_type"}),
+    # The coaching day task (P13): no tick claimed this day, so it posts nothing.
+    "coaching_day": Expect(200, {"skipped": "claim_not_waiting"}),
+    # The plan check (P15): no such project is stored, so it calls no model.
+    "coaching_plan_check": Expect(200, {"skipped": "not_an_open_programme"}),
+    # The plan run (§5.4.8): no such project is stored, so it starts no run.
+    "coaching_plan_run": Expect(200, {"skipped": "not_a_running_programme"}),
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
     "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),

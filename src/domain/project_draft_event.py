@@ -132,7 +132,8 @@ class ProjectDraftEvent(BaseModel):
     the text saved and the heading of the section it replaced (the Brief's; "" for the rules), and for a done attach or
     detach whose module name enters or leaves the project the module (rendered) and its agent text; for the event of a
     `$project add` or `$project mode` command the command as it reads, else ""; for a done `mode` event the mode now in
-    force and the one before ("": none)."""
+    force and the one before ("": none); `programme` for a done creation or bind of a project led by a programme, whose
+    next step waits for the owner's own message."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     user_id: str
     code: str
@@ -152,6 +153,7 @@ class ProjectDraftEvent(BaseModel):
     mode: str = ""
     previous_mode: str = ""
     structure_note: str = ""
+    programme: bool = False
 
     @property
     def key(self) -> str:
@@ -196,7 +198,15 @@ def draft_event(draft: ProjectDraft, code: str, result: DraftEventResult, outcom
         mode=payload.mode if isinstance(payload, ModePayload) and done and not payload.subproject else "",
         previous_mode=((payload.previous or "") if isinstance(payload, ModePayload) and done
                        and not payload.subproject else ""),
-        structure_note=_note_of(draft, done))
+        structure_note=_note_of(draft, done), programme=done and _led_by_programme(draft, packages))
+
+
+def _led_by_programme(draft: ProjectDraft, packages: Optional[ProjectPackages]) -> bool:
+    payload = draft.payload
+    if isinstance(payload, BindPayload):
+        return payload.programme
+    return (isinstance(payload, NewProjectPayload) and packages is not None
+            and packages.is_coaching(payload.project_type))
 
 
 def command_event(user_id: str, code: str, slug: str, channel: str, module: AttachedModule,

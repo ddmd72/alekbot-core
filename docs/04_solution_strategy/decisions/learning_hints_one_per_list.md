@@ -1,6 +1,6 @@
 # Decision: Learning's hints come by the playbook pilot, for one run, the best one of each list
 
-**Status:** Accepted (owner); built, not reachable until a Learning project can be created (COACHING_PLATFORM_RFC §13, P18)
+**Status:** Accepted (owner); built
 **Date:** 2026-12-23
 **Changed by:** [hints_stay_in_the_talk.md](hints_stay_in_the_talk.md) (2026-12-23): a hint stays beside its turn until the fold, and the cards of what code counts have a list of their own
 Human docs: docs/05_building_blocks/coaching/README.md

@@ -345,7 +345,8 @@ class ProjectsAgent(BaseAgent):
                 thinking_effort=args.get("thinking_effort"), type_reason=args["type_reason"],
                 modules_reason=args["modules_reason"], model_reason=args["model_reason"],
                 title=args.get("title"), aliases=args.get("aliases") or (), description=args.get("description"),
-                mode=args["mode"], mode_reason=args["mode_reason"])
+                mode=args.get("mode") or None, mode_reason=args.get("mode_reason"),
+                owner_named_model=args.get("owner_named_model") is True)
 
         async def propose_bind(slug: str, reason: str) -> Any:
             return await service.propose_bind(user_id, place, slug=slug, reason=reason)

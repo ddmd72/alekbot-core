@@ -25,7 +25,7 @@ The `/worker` blueprint refuses an inactive user for a payload that names one; t
 
 Public interface:
     MAX_CHECK_DELIVERIES, STALE_ATTEMPTS, CheckerUnavailable
-    RunChecker(user_id, account_id, slug, setting, text) -> tuple of CheckFinding       raises for no answer
+    RunChecker(user_id, account_id, slug, setting, text, project_type) -> tuple of CheckFinding       raises for no answer
     ReadText(user_id, skill) -> str                                                     raises for no such text
     PlanChecker(run_checker, read_text)
     PlanCheckTask(users, projects, store, registry, reader, checker, clock, on_findings)
@@ -64,7 +64,7 @@ from .pack_reads import read_copy_parts
 MAX_CHECK_DELIVERIES = 3
 STALE_ATTEMPTS = 3
 Answer = Tuple[Dict[str, Any], int]
-RunChecker = Callable[[str, str, str, ProjectExecutionSetting, str], Awaitable[Tuple[CheckFinding, ...]]]
+RunChecker = Callable[[str, str, str, ProjectExecutionSetting, str, str], Awaitable[Tuple[CheckFinding, ...]]]
 ReadText = Callable[[str, str], Awaitable[str]]
 OnFindings = Callable[[str, str, str], Awaitable[Any]]                # (user, slug, the check's status record)
 
@@ -188,7 +188,8 @@ class PlanCheckTask:
 
     async def _found(self, check: _Check) -> Tuple[CheckFinding, ...]:
         text = render_checker_input(await self._read(check), check.descriptor)
-        found = await self._checker.run_checker(check.user_id, check.account_id, check.slug, check.project.execution, text)
+        found = await self._checker.run_checker(
+            check.user_id, check.account_id, check.slug, check.project.execution, text, check.project.template)
         logger.info("[CoachingPlanCheck] %s: %d findings on %s", check.who, len(found), check.plan.envelope.id)
         return found
 

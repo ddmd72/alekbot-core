@@ -16,6 +16,7 @@ from src.services.coaching.engine_reader import EngineReader
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.fixtures.coaching_types import toy
 from tests.support import graph_walk, prod_graph
+from tests.support.shipped_coaching_types import take_registration_back
 
 
 @dataclass
@@ -64,6 +65,7 @@ async def test_with_a_type_registered_every_holder_has_the_one_mapping(monkeypat
 
 @pytest.mark.slow
 async def test_with_no_type_registered_the_mapping_is_empty_and_there_are_no_client_pages(monkeypatch):
+    take_registration_back(monkeypatch)
     graph = await prod_graph.build(monkeypatch)
     try:
         held = _holders(graph.app)

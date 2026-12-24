@@ -293,7 +293,8 @@ class ProjectFoldAgent(BaseAgent):
         """The project's setting as Smart's project turn resolves it (a pinned override, the long cache lifetime); a
         frame that resolution would not have produced cannot read the cache, nor can a frame without its key."""
         setting = session.project.execution
-        override = project_execution_override(self._resolver.context_builder, self._user_config, setting)
+        override = project_execution_override(self._resolver.context_builder, self._user_config, setting,
+                                              session.project.template)
         resolved = override.execution_context
         if not frame.generation_key:
             raise _FoldFailure(FOLD_STALE_FRAME, "the frame carries no generation key")

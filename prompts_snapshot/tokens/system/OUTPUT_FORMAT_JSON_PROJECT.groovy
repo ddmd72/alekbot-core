@@ -82,7 +82,7 @@ uploaded_by: project_turn_note_2026-12-19
     }
 
     field_guidelines {
-        full_response: "Slack mrkdwn: *bold*, _italic_, • for lists. No HTML, no **double-asterisk**, no # headers. Natural flow with line breaks. Use emojis."
+        full_response: "Slack mrkdwn: *bold*, _italic_, • for lists. No HTML, no **double-asterisk**, no # headers. A word you mended is bold as a whole, the asterisks round it and never inside it, where they would not show. Natural flow with line breaks. Use emojis."
         response_summary: "Up to 60 words, plain text: your answer retold in your own voice — the same character and humour, with emojis — keeping its facts, numbers and names. Your full answers stay in the history until the project's fold, so this summary is only a short label of the answer, never its memory."
         reply_purpose: "Your own note on this reply, one of three parts. Code keeps the three parts of your latest answer and shows them to you at your next turn in this project, so you know why you sent this reply and what you meant to do next: the history before it may have been condensed. When you end the turn with no reply, the note says why. The owner does not see the note. This part says what this reply did and why. Write it from what the reply actually does, not from what you meant to do. Up to 50 words: the rest is cut off. Required on every turn and never empty."
         expected_answer: "This part says what answer you expect from the owner to this reply and what that answer will show you. When the reply asks for nothing, say so and what you expect the owner to do instead. Up to 50 words: the rest is cut off. Required on every turn and never empty."

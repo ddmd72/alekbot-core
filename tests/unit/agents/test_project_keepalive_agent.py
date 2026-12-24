@@ -44,6 +44,7 @@ from src.infrastructure.agent_config import PROJECT_KEEPALIVE
 from src.ports.llm_port import AgentExecutionContext, ProviderCapabilities
 from src.ports.prompt_content_store import PromptContentStore
 from src.ports.quota_service import QuotaService
+from src.services.agent_context_builder import no_type_model
 from src.services.caching_llm_proxy import CachingLLMProxy
 from src.services.project_prompt_service import ProjectPromptService
 from src.services.project_session_service import ProjectSessionService
@@ -93,7 +94,7 @@ class Resolver:
                 tier=PerformanceTier.PERFORMANCE, capabilities=capabilities,
                 resilience_port=InMemoryProviderResilience(), provider_name=provider, cache_lifetime=cache_lifetime)
 
-        self.context_builder = SimpleNamespace(resolve_for_task=resolve_for_task)
+        self.context_builder = SimpleNamespace(resolve_for_task=resolve_for_task, type_model=no_type_model)
 
     def resolve(self, *a, **kw):
         return None
@@ -543,6 +544,8 @@ class TestNativeTurnsOnGpt62:
         assert await SmartResponseAgent._native_items(straight, [], [answer]) is not None
         fallback = answer.model_copy(update={"served_by_fallback": "claude"})
         assert await SmartResponseAgent._native_items(straight, [], [fallback]) is None
+        tiers = answer.model_copy(update={"served_by_tier_model": "demo-tier-model"})
+        assert await SmartResponseAgent._native_items(straight, [], [answer, tiers]) is None
         rotated = _EffectiveExecution(ctx=ctx, thinking_effort="high", rotated=True)
         assert await SmartResponseAgent._native_items(rotated, [], [answer]) is None
 

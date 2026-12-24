@@ -45,8 +45,8 @@ from ..domain.project_close_reminders import CloseReminder, close_reminders_fram
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, RUN_FILE_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, RUN_FILE_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant
@@ -838,10 +838,10 @@ class UserNotificationService:
             if self._project_target is not None else None)
         # A background run delivered into a project's workroom runs on the project's pinned setting, as the project's
         # own run does. An unreadable record runs no model rather than an unpinned one (nothing started: retryable).
-        execution = workroom.execution if workroom is not None else None
+        running = workroom
         if workroom is None and project is not None and self._project_target is not None:
             try:
-                execution = await self._project_target.execution_of(project)
+                running = await self._project_target.with_execution(project)
             except Exception as exc:
                 logger.error(f"[Notification] project {project.slug} not read for {user_id[:8]}, nothing run: {exc}",
                              exc_info=True)
@@ -873,7 +873,9 @@ class UserNotificationService:
                 **({HISTORY_SESSION_ID_KEY: project.session_id, HISTORY_WINDOW_KEY: HISTORY_WINDOW_FULL}
                    if project is not None else {}),
                 # Any run into a project's workroom is pinned to the project's setting, as an owner turn there is.
-                **({PROJECT_EXECUTION_KEY: execution.model_dump(mode="json")} if execution is not None else {}),
+                **({PROJECT_EXECUTION_KEY: running.execution.model_dump(mode="json"),
+                    PROJECT_TYPE_KEY: running.project_type}
+                   if running is not None and running.execution is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),
                 **({"email_for_triage": email_for_triage} if email_for_triage else {}),

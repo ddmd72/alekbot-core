@@ -68,10 +68,13 @@ def test_a_type_with_modes_lists_each_of_them_with_its_meaning():
 
 def test_every_type_with_modes_gives_its_tests_for_choosing_one():
     """A mode-having type with no tests text would fail at render: the catalogue explains why a mode matters and how
-    to choose it for each type before listing the modes."""
+    to choose it for each type before listing the modes. A type whose programme keeps the mode has none to choose, so
+    it has no such text and its entry offers no mode."""
     from src.domain.moment_vocabulary import MODE_DIMENSION
     from src.domain.project_catalogue import _MODE_TESTS
-    assert set(_MODE_TESTS) == set(MODE_DIMENSION.groups)
+    kept = {t for t in MODE_DIMENSION.groups if PACKAGES.keeps_mode(t)}
+    assert kept == {"learning"} and set(_MODE_TESTS) == set(MODE_DIMENSION.groups) - kept
     text = render_catalogue(PACKAGES)
+    assert not any(f"  mode {mode}: " in text for t in kept for mode in MODE_DIMENSION.groups[t])
     for tests in _MODE_TESTS.values():
         assert f"{tests} Its modes:" in text

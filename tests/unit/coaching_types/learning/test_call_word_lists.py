@@ -8,8 +8,8 @@ import pytest
 from src.domain.call_local_tool import serve, tool_from_config
 from src.domain.coaching_types.learning import call_word_lists as lists
 from src.domain.coaching_types.learning.call_course import CallCourse
+from src.domain.coaching_types.learning.call_word_lists import LEARNT_PHRASES
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
-from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_PHRASES
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from tests.support.learning_kit import DAY, WORDS, word, words_file

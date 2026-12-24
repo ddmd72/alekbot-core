@@ -417,18 +417,3 @@ def test_a_projects_setting_resolves_through_smart_pinned_with_the_long_cache_li
     assert asked == [("smart", empty_user_config,
                       ComplexitySettings(tier=PerformanceTier.BALANCED, provider_override="grok"),
                       {"cache_lifetime": CacheLifetime.LONG, "apply_model_pin": False, "project": True})]
-
-
-def test_a_pinned_model_takes_the_place_of_the_tiers_model_and_nothing_else(empty_user_config):
-    ctx = _make_ctx("the-tiers-model")
-
-    class Builder:
-        def resolve_for_task(self, *_a, **_k):
-            return ctx
-
-    pinned = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, model="demo-large-b")
-
-    override = project_execution_override(Builder(), empty_user_config, pinned)
-
-    assert override.execution_context == ctx.model_copy(update={"model_name": "demo-large-b"})
-    assert ctx.model_name == "the-tiers-model"

@@ -372,6 +372,13 @@ PROJECT_AT_FOLD_KEY_NAMES = {
     "PROJECT_STRUCTURE_MOVES_AT_FOLD", "PROJECT_SUBPROJECT_BRIEF_AT_FOLD", "PROJECT_SUBPROJECT_MOVE_AT_FOLD",
 }
 
+# The three keys of a project whose type is led by a programme or has a model of its own (COACHING_PLATFORM_RFC §5.7):
+# the receipt's sentence that the acquaintance begins here or in the channel to come, and the model line's reason when
+# code put the proposal on the type's own model.
+PROJECT_PROGRAMME_KEY_NAMES = {
+    "PROJECT_PROGRAMME_BEGINS_HERE", "PROJECT_PROGRAMME_BEGINS_THERE", "PROJECT_NEW_MODEL_TYPE_REASON",
+}
+
 
 def test_the_new_keys_are_the_documented_ones():
     # 82 = the 62 below, less PROJECT_NOT_AVAILABLE_YET (replaced by PROJECT_TALK_INSTEAD: `$project model|brief|rules`
@@ -392,8 +399,9 @@ def test_the_new_keys_are_the_documented_ones():
     # PROJECT_MODEL_FROM_NOW (the model line is no longer posted: decisions/chat_carries_conversation_only.md); 167 =
     # those 166 plus PROJECT_REOPEN_REFUSED (a coaching type refused at reopen while its programme is not registered,
     # COACHING_PLATFORM_RFC §5.7), pinned with the close keys; 168 = those 167 plus PROJECT_SPEND_CHECKS (the spend line
-    # of a project whose plans were checked), pinned with the spend keys.
-    assert len(NEW_KEYS) == 168
+    # of a project whose plans were checked), pinned with the spend keys; 171 = those 168 plus the 3 keys of a project
+    # led by a programme, pinned by name.
+    assert len(NEW_KEYS) == 171
     assert "PROJECT_NOT_AVAILABLE_YET" not in UIMessage.__members__
     assert "PROJECT_TEXT_SAVED_NEXT_FOLD" not in UIMessage.__members__
     new_names = {m.name for m in NEW_KEYS}
@@ -425,10 +433,13 @@ def test_the_new_keys_are_the_documented_ones():
     assert not PROJECT_SUBPROJECT_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES)
     assert len(PROJECT_AT_FOLD_KEY_NAMES) == 3 and PROJECT_AT_FOLD_KEY_NAMES <= new_names
     assert not PROJECT_AT_FOLD_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES | PROJECT_SUBPROJECT_KEY_NAMES)
+    assert len(PROJECT_PROGRAMME_KEY_NAMES) == 3 and PROJECT_PROGRAMME_KEY_NAMES <= new_names
+    assert not PROJECT_PROGRAMME_KEY_NAMES & (earlier | PROJECT_STRUCTURE_KEY_NAMES | PROJECT_SUBPROJECT_KEY_NAMES
+                                              | PROJECT_AT_FOLD_KEY_NAMES)
     assert len(new_names - PROJECT_PROPOSAL_KEY_NAMES - PROJECT_CHANGE_KEY_NAMES - PROJECT_CLOSE_KEY_NAMES
                - PROJECT_NAME_KEY_NAMES - PROJECT_HELP_KEY_NAMES - PROJECT_SPEND_KEY_NAMES - PROJECT_INBOX_KEY_NAMES
                - PROJECT_MODE_KEY_NAMES - PROJECT_STRUCTURE_KEY_NAMES - PROJECT_SUBPROJECT_KEY_NAMES
-               - PROJECT_AT_FOLD_KEY_NAMES) == 61
+               - PROJECT_AT_FOLD_KEY_NAMES - PROJECT_PROGRAMME_KEY_NAMES) == 61
     # The 48th: the notice of an owner turn whose project record could not be read (no model runs). Each locale has its
     # own text, read from the locale module itself so a fallback to English cannot stand in for a missing one.
     from src.locales import en, es, fr, uk
@@ -445,11 +456,11 @@ def test_the_new_keys_are_the_documented_ones():
                for mod in (en, uk, fr, es))
     assert {m.name for m in PROPOSAL_KEYS} == PROJECT_PROPOSAL_KEY_NAMES
     # The 22 change keys, the 15 close keys, the 4 name keys, the 2 help keys, the 3 spend keys, the inbox key and the
-    # 10 mode keys and the 3 keys of what waits for the next fold: each present in every locale module itself, and
-    # each formats there with its documented fields (FIELDS) leaving no placeholder.
+    # 10 mode keys, the 3 keys of what waits for the next fold and the 3 of a project led by a programme: each present
+    # in every locale module itself, and each formats there with its documented fields (FIELDS) leaving no placeholder.
     for name in sorted(PROJECT_CHANGE_KEY_NAMES | PROJECT_CLOSE_KEY_NAMES | PROJECT_NAME_KEY_NAMES
                        | PROJECT_HELP_KEY_NAMES | PROJECT_SPEND_KEY_NAMES | PROJECT_INBOX_KEY_NAMES
-                       | PROJECT_MODE_KEY_NAMES | PROJECT_AT_FOLD_KEY_NAMES):
+                       | PROJECT_MODE_KEY_NAMES | PROJECT_AT_FOLD_KEY_NAMES | PROJECT_PROGRAMME_KEY_NAMES):
         for mod in (en, uk, fr, es):
             raw = mod.UI_STRINGS.get(UIMessage[name].value)
             assert raw, (name, mod.__name__)

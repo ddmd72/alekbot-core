@@ -154,7 +154,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
                          aliases: Sequence[str] = (), mode: Optional[str] = None,
                          subprojects: Sequence[Subproject] = (), structure: Sequence[StructureEvent] = (),
                          structure_logged: int = 0, parts: Sequence[PromptPart] = (),
-                         read_root: str = "") -> str:
+                         programme_mode: bool = False, read_root: str = "") -> str:
     """The project block. It is one cached unit: its bodies change only when the rules file, the template or the
     generation changes, so the provider's cache stays warm for every turn in between. The comment names only the keys
     that are rendered. `nonce` marks the state snapshot (the one body that is data, not the project's own text); the
@@ -163,6 +163,7 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
     `recent_log` is the newest part of the project's log (`recent_log_tail`), rendered after the snapshot in the same
     wrapper; empty means no key and no comment. `title` and `aliases` are what the owner calls the project
     (`domain.project_names`); a project without a title renders neither, byte for byte as before titles.
+    `programme_mode`: the type's programme keeps the mode, not the owner, and the mode's comment says so.
     `mode` is the project's mode as it stood when this block was built (`Project.mode`): the block is built once per
     generation, so a mode changed later in the same generation is not here; the draft-event frame that confirmed the
     change carries it and wins until the next fold. No mode (an unmigrated record, a type without modes): no comment and
@@ -185,7 +186,12 @@ def render_project_block(slug: str, skill_text: str, rules_text: str, state_snap
         lines.append("    // name is the project's fixed id (its folder and every link); title"
                      + (" and also_called are" if aliases else " is")
                      + " what the owner calls it, so his words may name it either way.")
-    if mode:
+    if mode and programme_mode:
+        lines.append("    // mode: how the work on this project is run now; the playbook entries you are pointed to are "
+                     "written for it. The project's programme sets it from its own records, and nobody else changes "
+                     "it: no command and no proposal of a mode is taken here. This key shows the mode as this stretch "
+                     "of the conversation began.")
+    elif mode:
         lines.append("    // mode: how the work on this project is run now; the playbook entries you are pointed to are "
                      "written for it. Only the owner changes it, by a press or a command. This key shows the mode as "
                      "this stretch of the conversation began: a change he made since is stated in the conversation, "

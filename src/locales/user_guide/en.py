@@ -689,7 +689,7 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Where things are kept a
         "If everything went fine, the bot writes nothing. It tells you only about what did not fix itself."),
 ))
 
-_PROJECTS_TYPES = GuideSubsection(id="types", title="Two types of project", blocks=(
+_PROJECTS_TYPES = GuideSubsection(id="types", title="Types of project", blocks=(
     Paragraph("The type is chosen by the shape of the work, not by its topic."),
     Table(
         headers=("Type", "What for", "What the bot keeps there", "Example"),
@@ -702,6 +702,9 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Two types of project", bloc
              "The standard (what “in order” means), regular checks with their period, notes by topic, ideas, goals "
              "that grew out of it",
              "The community garden with Kim and Jordan: the season plan, the north bed, roses in March"),
+            ("**Language course** (`learning`)", "A language you want to learn to speak",
+             "What you can already say, your words and their reviews, the plan of the lessons; the bot leads and teaches",
+             "Order a coffee and ask the way on the next trip"),
         ),
     ),
     Paragraph(

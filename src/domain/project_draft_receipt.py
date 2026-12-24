@@ -93,10 +93,8 @@ def render_module(module: AttachedModule) -> str:
 
 
 def render_model(setting: ProjectExecutionSetting) -> str:
-    """`provider · tier[ · pinned model][ · thinking]`."""
+    """`provider · tier[ · thinking]`."""
     parts = [setting.provider, setting.tier.value]
-    if setting.model:
-        parts.append(setting.model)
     if setting.thinking_effort:
         parts.append(setting.thinking_effort)
     return " · ".join(parts)
@@ -193,7 +191,7 @@ def _render_create(data: Mapping[str, Any], strings: Strings) -> LiteralNotice:
             cost=strings(_COSTS.get(str(data.get("cost_class")), UIMessage.PROJECT_COST_UNKNOWN)),
             ratio=(strings(UIMessage.PROJECT_RATIO_CLAUSE).format(ratio=render_ratio(float(ratio)))
                    if isinstance(ratio, (int, float)) else ""),     # an unknown ratio: no clause
-            reason=str(data.get("model_reason") or "")),
+            reason=str(data.get("model_reason") or strings(UIMessage.PROJECT_NEW_MODEL_TYPE_REASON))),
     ]
     if data.get("aliases"):
         lines.append(strings(UIMessage.PROJECT_NEW_ALIASES_LINE).format(

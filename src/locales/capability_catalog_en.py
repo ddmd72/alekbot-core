@@ -324,6 +324,7 @@ _PROJECTS = Feature(
         "A project is a private Slack channel for one long piece of work, a goal or an area: I propose it whole (name, "
         "type, modules, brief, and the model with its cost next to your usual one) and you create it with one button; "
         "in a project's channel every change is a proposal with a button. Slack only.",
+        "A language course is one kind of project: tell me which language you want to speak, and I teach you over weeks.",
         "`$project help` answers in any chat, Telegram included, with the short list of the `$project` commands and a "
         "link to the guide's Projects section.",
     ),
