@@ -10,7 +10,7 @@ pack, so a run's start costs the same in the first week and in the third year.
 | `words_stuck` | the words that keep failing although reviewed |
 | `intake_complete` | the intake's trial lesson was held (`steps.intake_complete`); left out when the facts do not tell |
 
-`smaller` is the lighter round for a learner who has been quiet. The facts are the same for the same records and day.
+`smaller` is the lighter round for a learner who has been quiet: one word (`word_lists.py`). The facts are the same for the same records and day.
 A course with no words file yet has no words due. A failed read raises: the kernel then says the facts were not
 computed, or keeps the day's message for a retry.
 
@@ -23,10 +23,10 @@ Public interface:
         .facts(programme, kernel_facts, day) -> TypeFacts
         .rows(programme, limit) -> rows of the words ledger
 """
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Dict, Final, List, Mapping, Optional, Sequence, Tuple
 
-from ....domain.coaching.api import Facts, ProgrammeRef, TypeFacts
+from ....domain.coaching.api import Facts, ProgrammeRef, TypeFacts, silence
 from ....domain.coaching_types.learning.steps import INTAKE_COMPLETE, intake_complete
 from ....domain.coaching_types.learning.pages import WORDS_LEDGER
 from ....domain.coaching_types.learning.word_lists import words_today
@@ -54,7 +54,8 @@ class LearningFacts:
 
     async def facts(self, programme: ProgrammeRef, kernel_facts: Facts, day: date) -> TypeFacts:
         records = await self._records(programme)
-        words = words_today(records, day)
+        quiet = silence(day, kernel_facts.contact_days, kernel_facts.spans, date.min)
+        words = words_today(records, day, day - timedelta(days=quiet.days) if quiet is not None else None)
         typed: Dict[str, Any] = {"content_due": words.due > 0, "words_due": words.due,
                                  "word_ids_due": words.round_ids, "words_stuck": words.stuck_ids}
         complete = intake_complete(kernel_facts)

@@ -34,7 +34,7 @@ async def test_the_days_facts_come_from_one_read_of_the_words_file():
     provider, store = _provider(words_file(*(word(f"W{n}", due=DAY - timedelta(days=n)) for n in range(1, 23))))
     got = await provider.facts(COURSE, facts(), DAY)
     assert store.calls == [("read", FILE)]
-    assert got.content_due and got.smaller == tuple(f"W{n}" for n in range(22, 7, -1))
+    assert got.content_due and got.smaller == ("W22",)
     assert got.typed == {"content_due": True, "words_due": 22, "words_stuck": (),
                          "word_ids_due": tuple(f"W{n}" for n in range(22, 2, -1))}
     assert type_facts_problems(VOCABULARY, got) == ()

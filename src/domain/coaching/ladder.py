@@ -3,7 +3,7 @@
 
 A client who goes quiet is neither buried in messages nor forgotten: the daily message gets smaller once the silence
 passes the ladder's first step, one comeback line comes on its second, then nothing until they are back. The type
-composes "smaller" from its provider's `smaller` items.
+composes "smaller" from its provider's `smaller` items, which are to be another every day.
 
 Silence counts client days with no inbound contact (any `contact_in`), from the latest of their last active day and
 the last span's first active day (`resumes_on` or `ended_on`), so a pause's days are never silent days; after a dated

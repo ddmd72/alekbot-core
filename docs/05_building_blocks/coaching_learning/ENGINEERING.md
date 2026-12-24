@@ -49,7 +49,7 @@ except for their import paths, but for the first group (P16a):
   call read again), `call_found.py` (what the last reviewed call left for the next lesson) and `call_unread.py` (the
   coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
-  next, each defined once; the words of a day: the round, the lighter round, the stuck ones; how the words go: due,
+  next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they

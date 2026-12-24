@@ -1042,7 +1042,7 @@ Nothing is stored; the agenda is recomputed on every run.
   (`learning_silence.project_last_active_day` counts any owner turn); days away count days since the last present day.
 - **The silence ladder** (`ladder.py`, moved from `src/domain/learning_silence.py`, neutralised): smaller after three
   silent days (the owner's decision of 2026-12-23; two before), one comeback line on day 7, then quiet (`day.ladder`);
-  the type composes "smaller". Silence is counted from the latest of their last active day and the last span's `resumes_on` or `ended_on`, so a pause's days are never
+  the type composes "smaller": one thing, and another each day (`word_lists.py` for Learning). Silence is counted from the latest of their last active day and the last span's `resumes_on` or `ended_on`, so a pause's days are never
   silent days, and **after a dated pause the ladder restarts from the welcome** (ruling 9, PP-12): the welcome day is
   ladder day 0; unanswered, practice continues, smaller on day 3, the comeback on day 7.
 
@@ -1052,7 +1052,8 @@ Nothing is stored; the agenda is recomputed on every run.
   sitting of today, open or closed: a second call on one evening is one too many, and what is due waits for the next day) ·
   `welcome` (the `resumes_on` day of a dated span, not active since) · `pause_note` (start + 30 days of an open span
   whose kind has `open_note` on, contact unsaid) · `pause_practice` (paused, the kind and their word allow
-  practice, and `contact` is not `do_not_write`) ·
+  practice, `contact` is not `do_not_write`, and it is every third day of the span, `pause.practice_every`, but its last, the eve
+  of the welcome; every day when they set `daily_message` to `on` with this pause or while it lasts, also after its dates changed) ·
   `nothing` (paused otherwise; past the ladder) · `comeback` (silence exactly day 7) · `practice`. On an agreed sitting
   day the practice row carries the **sitting offer** (the next line's `what`, no
   ids; without a theme when the line has none; with no line ahead, what the records say stands instead: the unit's end is

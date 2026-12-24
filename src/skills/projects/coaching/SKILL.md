@@ -55,7 +55,7 @@ not follow is answered with the reason.
 **A pause (`pause`).** They need to stop for a while, will be away, are ill, or have lost someone. "Stop for now" is a
 pause with no day set; only a clear word that it is over is an end. Silence, missed sittings and tiredness are no
 pause: you may offer one, they decide. Add the entry to `pauses`: `start`, `span_kind` pause, `resumes_on` if they
-named a day, `break_kind`, `practice` a_little unless they want none, and `contact`, unsaid unless they said whether
-you may write. Say that everything waits for them and nothing is lost, and ask at most one thing without waiting for
-the answer: whether they would like a little practice meanwhile, or have a day in mind. After an illness or a loss
-(`illness_or_loss`) `practice` is none: one sentence that takes it in, and no question.
+named a day, `break_kind`, `practice` a_little unless they want none, and `contact`, unsaid unless they said if
+you may write. Say that everything waits and nothing is lost, and ask at most one thing, without waiting: whether
+they want a little practice, every third day (daily: `daily_message` on), or have a day in mind. After an illness
+or a loss (`illness_or_loss`) `practice` is none: one sentence that takes it in, no question.

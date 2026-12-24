@@ -17,7 +17,8 @@ the user fresh too.
    while a run of the coach's own makes the course's next plan (`plan_first`, §5.4.8, which also starts one that was
    lost) and there is no line to offer without it, or it redraws the lines (`PlanDue.lines_move`), the claim goes to
    `released` too, as long as another tick comes before the day's latest hour (`NEXT_TICK`);
-4. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`) and composes the row
+4. plans the day (`plan_day`, with the sitting day, the client's `daily_message` and `limit`, and in a pause with the
+   daily message set to `on` the pause's first record, `_first_told`) and composes the row
    through the type's box (`day_message.composed`); `nothing`, or a row no box composes and no sitting offer
    rides on (`DayPlan.invites`), ends `sent` with nothing posted, logged;
 5. counts the day (`count_client_day`) under the lowest `availability:limit` among the client's open coaching
@@ -45,13 +46,14 @@ from ...domain.coaching.day_message_texts import DAY_FRAME
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.day_plan import DayPlan, DayRow, SittingDay, plan_day
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import AVAILABILITY, PAUSES, ClaimState
+from ...domain.coaching.names import AVAILABILITY, PAUSES, ClaimState, DailyMessage
 from ...domain.coaching.plan_due import plan_due
 from ...domain.coaching.projection import DocName
+from ...domain.coaching.records import ValueRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_day import sitting_day
-from ...domain.coaching.status import ProgrammeStatus, programme_status
+from ...domain.coaching.status import ProgrammeStatus, current_span, programme_status
 from ...domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN
 from ...domain.notification_kind import NotificationKind
 from ...domain.notify_result import NotifyResult, is_retryable_failure
@@ -188,7 +190,8 @@ class DayTask:
         sitting = sitting_day(facts, root.start_on, read.next_what, read.floor, read.instead)
         limit = _part(facts, LIMIT_PART)
         plan = plan_day(facts, entry.switches, registered_break_kinds(entry.descriptor.vocabulary), root.start_on,
-                        _part(facts, DAILY_MESSAGE_PART), sitting, limit if isinstance(limit, int) else None)
+                        _part(facts, DAILY_MESSAGE_PART), sitting, limit if isinstance(limit, int) else None,
+                        await self._first_told(run, facts))
         lines = composed(entry.descriptor, facts, plan) if plan.row is not DayRow.NOTHING else ()
         if not lines and not plan.invites:
             return self._nothing(run, f"row {plan.row.value}" + ("" if plan.row is DayRow.NOTHING else ", no box"))
@@ -206,6 +209,15 @@ class DayTask:
         if not counted:
             return self._nothing(run, f"row {plan.row.value} over the contact limit")
         return _Ready(plan, lines, sitting, run.account_id or user.account_id or "")
+
+    async def _first_told(self, run: _Day, facts: Facts) -> Optional[ValueRecord]:
+        """The record that first told of the pause under way, read only where the daily message is set to `on`: whether
+        that was meant for this pause is by which came first (`day_plan.py`)."""
+        span = current_span(facts.spans, run.day)
+        if span is None or _part(facts, DAILY_MESSAGE_PART) != DailyMessage.ON.value:
+            return None
+        records = (await self._store.history(run.user_id, run.slug, PAUSES, span.id)).records
+        return records[-1] if records else None
 
     async def _waits(self, run: _Day, until: datetime, quiet_minutes: int) -> Optional[_Answer]:
         """Why the message does not go now, looked up afresh: the project closed, the day's latest hour, or a talk."""

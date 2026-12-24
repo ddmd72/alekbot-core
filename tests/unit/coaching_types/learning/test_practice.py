@@ -26,7 +26,7 @@ def _ago(days):
 
 def _said(row, *lessons, due=(), smaller=False, lines=()):
     """The row's lines as the day task gets them: through the descriptor's own boxes."""
-    held = facts(sittings=lessons, smaller=due[:15], word_ids_due=due, words_due=len(due), content_due=bool(due))
+    held = facts(sittings=lessons, smaller=due[:1], word_ids_due=due, words_due=len(due), content_due=bool(due))
     return composed(LEARNING, held, DayPlan(row, lines=lines, smaller=smaller))
 
 
@@ -40,14 +40,14 @@ def test_an_ordinary_day_gives_the_round_and_the_phrases_of_the_last_two_lessons
     assert first.endswith(": " + ", ".join(IDS)) and phrases == [NEW_LINE, OLD_LINE]
 
 
-def test_after_silent_days_the_message_is_the_fifteen_most_overdue_words_alone():
+def test_after_silent_days_the_message_is_one_word_alone():
     [line] = _said(DayRow.PRACTICE, OLD, NEW, due=IDS, smaller=True)
-    assert line.startswith("smaller: ") and line.endswith(": " + ", ".join(IDS[:15]))
+    assert line.startswith("smaller: ") and line.endswith(": W0")
 
 
 def test_with_no_words_due_the_last_lessons_phrases_are_the_practice():
     assert _said(DayRow.PRACTICE, OLD, NEW, lesson(DAY)) == (practice.NONE_DUE_LINE, NEW_LINE)     # today's had none
-    assert _said(DayRow.PRACTICE, OLD, smaller=True) == (practice.NONE_DUE_LINE, OLD_LINE)
+    assert _said(DayRow.PRACTICE, OLD, smaller=True) == (practice.SMALLER_PHRASE_LINE, OLD_LINE)       # one of them
 
 
 def test_with_nothing_to_practise_the_day_is_silent_unless_it_has_a_line_of_its_own():
