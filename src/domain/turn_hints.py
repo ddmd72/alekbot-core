@@ -1,13 +1,14 @@
-"""The hints of a past project turn, as the talk keeps them beside it until the fold (PROJECT_CHANNELS_RFC §5.3; only a
-project whose type declares `TypeDescriptor.hints_stay`): code-written text, English, the model reads it, never the
-owner.
+"""The hints of a past project turn and the note the bot wrote with its reply, as the talk keeps them beside it until the
+fold (PROJECT_CHANNELS_RFC §5.3; only a project whose type declares `TypeDescriptor.hints_stay`): code-written text,
+English, the model reads it, never the owner.
 
 Why it exists. A run's behaviour hints ride its request alone, so the next turn's model sees what was answered and not
-what the answer rested on. For such a type they stand in the talk from then on, right after the turn's answer, so what
-was already tried and in which moment can be read there; nothing sorts, judges or removes them, the fold ends them.
+what the answer rested on, nor, but for the last reply, what the bot meant by it. For such a type they stand in the talk
+from then on, right after the turn's answer, so what was already tried and in which moment can be read there; nothing sorts, judges or removes them, the fold ends them.
 
 What holds beyond the words is held by code:
-- **the bytes never change.** The text is made once, when the run ended (`PlaybookPilot.turn_hints`), and stored as it
+- **the bytes never change.** The text is made once, when the run ended (the reply's note first,
+  `turn_note_render.kept_note`, then `PlaybookPilot.turn_hints`), and stored as it
   will be sent; the only thing put around it later is the system note of the generation's own key
   (`ProjectSession.project.current_key`), which stands still until the cut. The message carries no instant
   (`created_at` 0), so no time is stamped on it.

@@ -49,6 +49,11 @@ and each says its length: up to 50 words. The record keeps 400 characters of a p
   (`standing_silence`), so storing a reply writes nothing more than before. Each project run reads one small document
   more; one that cannot be read is no note, never a failed turn.
 
+- **A type whose hints stay in the talk keeps every note there** (owner, 2026-12-24). One note says what the last reply
+  meant; in a lesson the ones before it say what was tried and why, and the fold, which reads the talk, saw none of them.
+  Each stands beside its reply, before the hints that came with it, stored where they are, and the copy beside the current
+  message goes when the talk holds the same note: `hints_stay_in_the_talk.md`. Every other project is as above.
+
 ## Alternatives rejected
 
 - **The silent run's note in place of the turn note.** The owner has seen nothing of that run and may be about to answer

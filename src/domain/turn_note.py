@@ -6,7 +6,8 @@ Every reply of a project run carries three required, never-empty strings in its 
 comes next from it (`NOTE_KEYS`, described to the model by `NOTE_DESCRIPTIONS`; the answer token that carries the keys
 holds the same text, and a guard test checks that the token names the three keys and keeps its structure). The descriptions are generic: a type's own text (the
 Learning type's) adds what the note means in its work. Code keeps only the latest note, on the project's record
-(`Project.turn_note`), and shows it to the bot at its next run, so a piece of work that spans several of the owner's
+(`Project.turn_note`; a type whose hints stay in the talk keeps each one beside its turn too, `turn_note_render.kept_note`),
+and shows it to the bot at its next run, so a piece of work that spans several of the owner's
 messages keeps its reason and its next step across turns and folds. The turn's plain-text history (own words, answer)
 goes without it; a turn's native items hold the model's answer as sent, the note in it (NATIVE_TURN_HISTORY_RFC).
 

@@ -94,7 +94,7 @@ from ...domain.project_turn_keys import (
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_hints import hints_given
 from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
-from ...domain.turn_note_render import render_silent_note, render_turn_note
+from ...domain.turn_note_render import kept_note, note_stands_in, render_silent_note, render_turn_note
 from ...domain.tool_history import sanitize_tool_history
 from ...domain.project_tool_activity import guidance_fields, render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
@@ -987,8 +987,12 @@ class SmartResponseAgent(BaseAgent):
                 end_last_user_message(keyed_header(header, turn_parts, turn_key))
             if project is not None and clean_history and clean_history[-1].role == "user":
                 # The bot's own notes, on its latest reply and on a run since then that ended with none: hints from
-                # then, turn-local, never stored.
-                for own_note, render in ((project.turn_note, render_turn_note), (project.silent_note, render_silent_note)):
+                # then, turn-local, never stored. A type that keeps each reply's note in the talk has the latest one there
+                # already, beside its reply: it is not shown twice.
+                shown_note = project.turn_note
+                if shown_note is not None and note_stands_in(clean_history, shown_note):
+                    shown_note = None
+                for own_note, render in ((shown_note, render_turn_note), (project.silent_note, render_silent_note)):
                     if own_note is not None:
                         note_header, note_lines = render(own_note, self._user_timezone)
                         end_last_user_message(keyed_header(note_header, note_lines, turn_key))
@@ -1262,11 +1266,16 @@ class SmartResponseAgent(BaseAgent):
                 native = await self._native_items(eff, this_turn, responses)
                 if native is not None:
                     metadata[NATIVE_ITEMS_METADATA_KEY] = native
+                # What the talk keeps beside the turn, for a type that keeps it: the reply's note, then every hint this
+                # request carried.
+                beside: List[str] = []
+                if (reply_note is not None and project is not None
+                        and project.project_type in self._project_run_hooks.hints_stay):
+                    beside.append(kept_note(reply_note))
                 if pilot is not None and pilot_trace is not None:
-                    # Every hint this request carried, for the talk to keep beside the turn (a type that keeps them).
-                    turn_hints = pilot.turn_hints(pilot_trace, guidance_fields(this_turn))
-                    if turn_hints:
-                        metadata[TURN_HINTS_METADATA_KEY] = turn_hints
+                    beside.append(pilot.turn_hints(pilot_trace, guidance_fields(this_turn)))
+                if any(beside):
+                    metadata[TURN_HINTS_METADATA_KEY] = "\n\n".join(text for text in beside if text)
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).

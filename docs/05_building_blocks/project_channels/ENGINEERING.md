@@ -147,7 +147,9 @@ turn, late long-turn answer, unanswered turn) and `UserNotificationService` (bac
 start mark, taken before the run, to `ProjectSessionService`. At the next run of any project the stored note is one keyed
 turn-local hint part after the turn note
 (`turn_note_render.render_turn_note`: the three parts quoted with `signal_value`, each line within
-`NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. Only the owner's `$new` command
+`NOTE_PART_MAX_CHARS`, a fourth line when a later reply carried none), never stored. A type whose hints stay in the talk
+keeps every reply's note there too, beside that reply; the part is then left out when the talk already holds its note
+(`note_stands_in`; below, "The hints that stay in the talk"). Only the owner's `$new` command
 clears the note (`ProjectSessionService.clear_turn_note`, called by `_request_project_fold` before the fold is queued;
 it also sets `session.note_cleared_at`, and a run that started before it writes no note after it); a fold keeps it,
 a model switch's `new` fold included. A run that may end with no reply (a reminder, a programme's daily message) and does
@@ -340,6 +342,12 @@ Learning does); any other project's requests, documents and reads are byte for b
   `project_tool_activity.guidance_fields`; one cut at the turn's budget reached none). `PlaybookPilot.turn_hints` writes
   them once, word for word, under `KEPT_HEADING`; Smart returns the text under `TURN_HINTS_METADATA_KEY`, and the
   handler (owner turn) and `UserNotificationService` (a background run) give it to the append of the turn.
+- *The note of the reply* comes first in the same text (`turn_note_render.kept_note`: `KEPT_NOTE_HEADING` and three
+  lines, the bytes the record's note gives too), with or without hints, with or without the pilot. So the bot sees what it
+  meant by each reply of the talk, and so does the fold. The copy beside the current message goes when the talk holds that
+  very text, and stands as in any project when it does not: after a fold, or for a turn stored without it. A turn replayed
+  as native items (§ 2) holds the note once more, in the model's own answer, as in every project; that history is only
+  sent to the model that wrote it, and only OpenAI's adapter writes one. Tests: `test_smart_notes_in_talk.py`.
 - *Where.* A document of its own, `turn_hints/{seq:09d}`, written in the turn's transaction and deleted with the turn
   (`delete_turns(hints=True)`, which the fold passes for such a type alone, `FoldSideServices.hints_stay`).
   Never a field of the record or of the turn: `Project` and `ProjectTurn` refuse a field they do not know, so after a
@@ -355,11 +363,11 @@ Learning does); any other project's requests, documents and reads are byte for b
   sent the same until the fold, and the cached prefix grows (`tests/unit/agents/core/test_smart_hints_in_talk.py`, on
   both wires). The fold and the keep-alive read through the same call; the ping ends at its turn's own words, so it
   sends all hints but that turn's.
-- *Until the fold.* Only the generation's own turns show theirs. A turn the cut kept stands without them.
+- *Until the fold.* Only the generation's own turns show theirs, notes and hints. A turn the cut kept stands without them.
 - *Who does not see them.* Every reader of the stored turns: the archive, the export, the ranker's history, the fold's
   `turns` block; the note of what arrived while a long turn ran leaves them out by their time stamp. Nothing of a
   project's session reaches consolidation.
-- *Limits.* A run that ends silent and an owner turn without an answer keep none; nor does the selector mode. A failed
+- *Limits.* A run that ends silent and an owner turn without an answer keep neither; the selector mode keeps no hints. A failed
   read of the documents sends that one request without them (a warning, and a cache write), never fails the turn.
 
 ### 3. The project prompt

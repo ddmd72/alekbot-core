@@ -11,22 +11,49 @@ quoting included, with a system-tag look-alike neutralised.
 The note of a run that ended with no reply (`turn_note.standing_silence`) is a part of its own after it, under a header that
 says that the owner saw nothing of that run.
 
+In a type whose hints stay in the talk (`domain/turn_hints.py`) every reply's note stays there too, before the hints that
+came with the turn: `kept_note`, the same three lines under a heading of their own. It is written once, when the run
+ended, and read on every later turn, so it says nothing of when it is read. What the copy beside the message says of itself
+(whose it is, a hint and no order) its heading says too, since for the last reply it stands in the copy's place. The last note is then not shown a second time
+beside the current message (`note_stands_in`), unless the talk does not hold it: after a fold, or when its text could not
+be stored.
+
 Public interface:
+    KEPT_NOTE_HEADING
+    kept_note(note) -> str
+    note_stands_in(messages, note) -> bool
     render_turn_note(note, zone) -> (header, lines)
     render_silent_note(note, zone) -> (header, lines)
 """
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import Final, Iterable, List, Tuple
 
 from .code_signal import cut_at_word, signal_value
+from .llm import Message
 from .local_time import local_stamp
-from .turn_note import NOTE_PART_MAX_CHARS, TurnNote
+from .turn_note import NOTE_PART_MAX_CHARS, ReplyNote, TurnNote
 from .untrusted_text import neutralize_system_tag
 
 _LABELS: Tuple[Tuple[str, str], ...] = (
     ("purpose", "reply_purpose"), ("expected", "expected_answer"), ("next", "next_step"),
 )
+
+KEPT_NOTE_HEADING: Final[str] = ("## Your own note on the reply above, written with it and seen by you alone: a plan from "
+                                 "then, not an order, which the talk since may have overtaken")
+
+
+def kept_note(note: ReplyNote) -> str:
+    """The note of a past reply as the talk keeps it: the heading and its three lines. Cut as the record cuts it first
+    (`turn_note.NOTE_PART_MAX_CHARS`), so the note as the reply gave it and as the record holds it are the same text."""
+    lines = [_line(label, cut_at_word(getattr(note, key), NOTE_PART_MAX_CHARS)) for label, key in _LABELS]
+    return "\n".join([KEPT_NOTE_HEADING, *lines])
+
+
+def note_stands_in(messages: Iterable[Message], note: ReplyNote) -> bool:
+    """Whether the talk shows `note` beside its reply: only code's own notes are looked at."""
+    kept = kept_note(note)
+    return any(part.code_note and kept in (part.text or "") for message in messages for part in message.parts)
 
 
 def render_turn_note(note: TurnNote, zone: str) -> Tuple[str, List[str]]:
