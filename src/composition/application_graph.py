@@ -25,7 +25,6 @@ from src.adapters.grok_image_adapter import GrokImageAdapter
 from src.adapters.grok_video_adapter import GrokVideoAdapter
 from src.adapters.slack.http_adapter import HTTPModeAdapter
 from src.adapters.slack.webhook_adapter import SlackWebhookAdapter
-from src.adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from src.adapters.telegram.media_adapter import TelegramMediaAdapter
 from src.adapters.telegram.response_channel import TelegramResponseChannel
 from src.adapters.telegram.webhook_adapter import TelegramWebhookAdapter
@@ -39,7 +38,8 @@ from src.domain.project_draft_event import DRAFT_EVENT_MARK_TTL_S
 from src.domain.provider_catalogue import ProviderCatalogue
 from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
-from src.composition.companion_setup import Companions, build_companions
+from src.composition.companion_inbox_setup import build_companion_inbox
+from src.composition.companion_setup import Companions
 from src.services.coaching.plan_check_task import PlanChecker
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
@@ -54,7 +54,7 @@ from src.composition.identity_setup import Identity, build_device_auth, build_id
 from src.composition.integrations_setup import Integrations, build_integrations
 from src.composition.language_setup import Languages, build_languages
 from src.composition.memory_inbox_setup import MemoryInbox
-from src.composition.owner_inbox_setup import OwnerInbox, build_owner_inbox
+from src.composition.owner_inbox_setup import OwnerInbox
 from src.services.owner_inbox_chat import OwnerInboxChat
 from src.composition.memory_search_setup import build_memory_search
 from src.composition.memory_setup import Memory, build_memory
@@ -337,13 +337,11 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                           notification_service=notifications.service, languages=languages, memory_search=memory_search,
                           external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
-    inbox_store = FirestoreOwnerInboxRepository(db_client, env_config)      # the inbox's, and the tutor calls' kept ones
-    companions = build_companions(db_client, env_config, container=container, user_repo=identity.user_repo,
-                                  quota_service=container.quota_service, notification_service=notifications.service, languages=languages,
-                                  projects=projects, basis=project_basis, task_queue=ops.task_queue, alerts=ops.alert_sink,
-                                  inbox=inbox_store)
-    owner_inbox = build_owner_inbox(db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones, passkeys=device_auth.passkeys, inactive=identity.inactive_users, media=delivery.media_storage, transcriber=documents.transcriber, users=identity.user_repo,
-                                    workspace_service=container.workspace_service, key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user, skills=container.skill_service, digest_key=boot.digest_key, language_service=languages.resolver, call_text_files=companions.call_text_files, store=inbox_store)
+    calls = build_companion_inbox(db_client, env_config, container=container, boot=boot, identity=identity, ops=ops,
+                                  documents=documents, delivery=delivery, languages=languages, notifications=notifications,
+                                  device_auth=device_auth, agents=agents, projects=projects, basis=project_basis,
+                                  key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"))
+    companions, owner_inbox = calls.companions, calls.owner_inbox
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
     drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)
     integrations = build_integrations(db_client, env_config, container=container, boot=boot, ops=ops,

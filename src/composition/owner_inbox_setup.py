@@ -86,8 +86,8 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     service's account-lock check of a single send. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
     no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
-    `digest_key` there are no inbox keys. `store` is the inbox's one store when the caller has built it already, as the
-    graph has, whose tutor calls read it too."""
+    `digest_key` there are no inbox keys. `store` is the inbox's one store when the caller has built it already, as
+    `build_companion_inbox` has, whose tutor calls read it too."""
     if ops.task_queue is None:
         return None
     store = store or FirestoreOwnerInboxRepository(db_client, env_config)

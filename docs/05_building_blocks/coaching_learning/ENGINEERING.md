@@ -416,7 +416,7 @@ service is built (its docstring's table): the packs, hook 5 (a close releases th
 words-ledger service and hook 6 (a tutor call's block, opening and lists, for the open project the host's
 voice-binding read hands over). Gathering them and the files below in one place waits for a second coaching type
 (COACHING_PLATFORM_RFC §6.2 ratchet note). The other composition files that
-build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `owner_inbox_types`, `worker_setup`,
+build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `companion_inbox_setup`, `owner_inbox_types`, `worker_setup`,
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
