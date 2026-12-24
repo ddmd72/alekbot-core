@@ -23,6 +23,7 @@ from .course_pack import AnyPack, parse_packs
 from .lesson_rule import KNOWN, CourseThings, LabelOf
 from .pack import PACK_PARTS, Pack
 from .pack_use import pack_spec
+from .plan_scenes import scene_problems
 from .steps import PREDICATES, STEPS
 from .typical_mistakes import TYPICAL_MISTAKES, addresses
 from .views import views
@@ -61,4 +62,4 @@ def descriptor(data: TypeData) -> TypeDescriptor:
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
-                          hints_stay=True)
+                          hints_stay=True, unit_plan_rule=scene_problems)

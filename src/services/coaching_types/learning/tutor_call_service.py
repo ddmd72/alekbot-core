@@ -16,7 +16,7 @@ Two moments:
   A course says itself which stage the block has (`CallCourse.mode`): it knows one before the project has a mode.
   When the project is a coaching programme (`course`, a reader composition gives) the call takes more
   (COACHING_PLATFORM_RFC §5.6.2, `call_course`): the learner's languages and wishes, the task the lesson plan has for a
-  call, a must_say_today that takes in the phrases on hold, and three lists to ask for (`call_word_lists`) in place of
+  call, what is known of the call itself, a must_say_today that takes in the phrases on hold and has those of the task's scene first, and three lists to ask for (`call_word_lists`) in place of
   the learnt one. The reader's failure is logged, and the call then runs as a course's without what could not be read.
   Without a reader, and for a project that is no programme, the call is built as before, byte for byte.
 - `send_call(...)`, when the learner sends a kept lesson call to its project (the call page's button, asking Lelik
@@ -28,27 +28,37 @@ Two moments:
   project's Slack channel without the task and what is told of the pace (the learner reads that copy, and a scene that was
   broken off is played again), and one `tutor_call_review` worker task is queued for the project's own run "call review"
   (`TutorCallReviewTask`, which reads the kept file). Kept first, so a send is idempotent: a file this call already
-  kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again; a post that
+  kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again, but for a call
+  of a course that is still unread because its review failed: that one gets a new try (`send_call_again`); a post that
   failed takes the kept file back, so the next press posts it. The send answers in seconds: the run takes minutes, and
   Cloud Run throttles the CPU once a response is sent, so it never runs in the request. The run records the results
   with `learner_record`; nothing here writes `words.md`.
+
+- `send_call_again(...)`, when the learner sends a call that already went (the owner inbox answers such a press without
+  `send_call`, `OwnerInboxService.send_one`): a call whose review failed and that is still unread (`marked`, which
+  composition gives for a course, answers the call's newest mark; `domain/coaching_types/learning/call_unread`) gets a try at
+  once, one for all the presses of `ONE_PRESS_S` seconds. Any other call stays as it is: one that was read, and one whose
+  review is still going on.
 
 The module also holds the two small value objects of the service's moments (`TutorCallContext`, `CallDelivery`): the
 one-public-class rule is waived on purpose, they are the service's own arguments and answers.
 
 Public interface:
-    TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None)
+    TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None, marked=none_marked)
         course(user_id, slug, zone) -> Optional[CallCourse]      None: the project is no programme
+        marked(user_id, slug, path) -> Optional[CallMark]        how a sent call stands whose review failed; None: none did
     call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
-    queue_review_again(queue, deadline_s, user_id, slug, path, attempt, delay_s)       a later try of a review that failed
+    send_call_again(user_id, name, opening) -> bool      never raises; False: a new try was due and could not be started
+    queue_review_again(queue, deadline_s, user_id, slug, path, attempt, delay_s, name="")       a later try of a review that
+                                                         failed; `name`: what names the task, when it is not the try's number
 """
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple, Union
 
 from ....domain.call_local_tool import ServeList
 from ....domain.call_opening import CallOpening
@@ -58,7 +68,9 @@ from ....domain.project_awaiting_answers import local_today
 from ....domain.project_fold_inputs import project_file_path
 from ....domain.project_template import LedgerFile, ProjectTemplate, RegistryRole
 from ....domain.coaching_types.learning.call_course import CallCourse
-from ....domain.coaching_types.learning.call_pace import with_pace
+from ....domain.coaching_types.learning.call_pace import with_pace, with_paces
+from ....domain.coaching_types.learning.call_tries import MAX_REVIEW_TRIES
+from ....domain.coaching_types.learning.call_unread import CallMark
 from ....domain.coaching_types.learning.call_word_lists import course_must_say, course_tools
 from ....domain.coaching_types.learning.kept_call import CallTask, with_task
 from ....domain.coaching_types.learning.tutor_call_block import (MustSayWord, lesson_lists, render_course_block,
@@ -82,6 +94,13 @@ if TYPE_CHECKING:
 
 
 CourseOf = Callable[[str, str, str], Awaitable[Optional[CallCourse]]]
+MarkOf = Callable[[str, str, str], Awaitable[Optional[CallMark]]]
+ONE_PRESS_S = 300           # presses that close together are one: the queue refuses a second task of one name
+
+
+async def none_marked(user_id: str, slug: str, path: str) -> Optional[CallMark]:
+    """Where no project is a course: no call's failed review is marked, so a call sent again stays as it is."""
+    return None
 
 
 def _utcnow() -> datetime:
@@ -119,13 +138,13 @@ class CallDelivery:
     alerts: Optional[AlertSinkPort] = None
 
 
-async def queue_review_again(queue: "TaskDispatchService", deadline_s: int, user_id: str, slug: str, path: str,
-                             attempt: int, delay_s: int) -> None:
+async def queue_review_again(queue: Union["TaskDispatchService", TaskQueue], deadline_s: int, user_id: str, slug: str, path: str,
+                             attempt: int, delay_s: int, name: str = "") -> None:
     """The review of a course's call once more, `delay_s` seconds from now (`TutorCallReviewTask`, which counts the tries).
     Named by the call and the try, so a repeated enqueue makes no second one. An enqueue that failed raises."""
     await queue.enqueue_worker_task(
         "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path, "attempt": attempt},
-        delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=f"{user_id}:{path}:{attempt}")
+        delay_seconds=delay_s, deadline_seconds=deadline_s, dedup_key=f"{user_id}:{path}:{name or attempt}")
 
 
 class TutorCallService:
@@ -139,6 +158,7 @@ class TutorCallService:
         delivery: CallDelivery,
         now: Callable[[], datetime] = _utcnow,
         course: Optional[CourseOf] = None,
+        marked: MarkOf = none_marked,
     ) -> None:
         self._projects = projects
         self._template_of = template_of
@@ -147,6 +167,7 @@ class TutorCallService:
         self._delivery = delivery
         self._now = now
         self._course = course
+        self._marked = marked
 
     async def _open_project(self, user_id: str, slug: Optional[str]) -> Optional[Project]:
         if not slug:
@@ -216,12 +237,12 @@ class TutorCallService:
     def _of_course(self, project: Project, course: CallCourse, words: LedgerFile, words_text: str,
                    blocks: Optional[LedgerFile], blocks_text: str, today: date) -> TutorCallContext:
         lists = lesson_lists(words, words_text, today, blocks, blocks_text,
-                             must_say=course_must_say(words, words_text, today))
+                             must_say=course_must_say(words, words_text, today, course.scene, course.last_call))
         profile = {"language": course.language, "first_language": course.first_language,
                    "how_to_talk": course.how_to_talk}
         mode, way = course.mode(self._mode(project)), course.way(self._mode(project))
         block = render_course_block(profile, mode, lists, course.task.text if course.task else "",
-                                    course.task.measure if course.task else None, way)
+                                    course.task.measure if course.task else None, way, course.known)
         return TutorCallContext(
             project.slug, block, lists.must_say, task=course.task, pace=way.pace,
             course_tools=course_tools(words, words_text, blocks, blocks_text, today, lists.must_say, course))
@@ -230,8 +251,9 @@ class TutorCallService:
                         opening: Optional[CallOpening] = None) -> CallTextFileOutcome:
         """Send the call to the project it opened with (module docstring): kept, posted, its review queued; Learning's
         `CallFileSource` (`domain/call_file_source.py`). `no_project` without a lesson opening, or when that project is
-        closed, missing or has no channel; `failed` when the project could not be read or nothing reached the channel. A call already kept is answered saved with nothing done again. Once
-        the file is posted the answer is saved: a later failure is logged and alerted."""
+        closed, missing or has no channel; `failed` when the project could not be read or nothing reached the channel, or a
+        new try of a call still unread could not be started. A call already kept is answered saved, with nothing else done
+        again. Once the file is posted the answer is saved: a later failure is logged and alerted."""
         if not isinstance(opening, LessonOpening):
             logger.info("[TutorCall] %s: the call names no project it opened with; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
@@ -245,13 +267,14 @@ class TutorCallService:
             logger.info("[TutorCall] %s: the call's project is not open with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
         posted = with_must_say(text, opening.words)
-        text = with_must_say(with_task(with_pace(text, opening.told), opening.task), opening.words)
+        text = with_must_say(with_task(with_pace(with_paces(text, opening.call_paces), opening.told), opening.task), opening.words)
         path = call_file_path(project.slug, name)
         kept, problem = await self._keep(user_id, path, text)
         if kept is BackgroundWrite.REUSED:
             logger.info("[TutorCall] %s: the call is already kept in project %s; it was sent, nothing sent again",
                         user_id[:8], project.slug)
-            return CallTextFileOutcome(saved=True)
+            again = await self._tried_again(user_id, project.slug, path)
+            return CallTextFileOutcome(saved=again, reason="" if again else "failed")
         data = posted.encode("utf-8")
         if not await self._post(user_id, account_id, data, name, title, project.bound_channel):
             logger.error("[TutorCall] %s: the call's file was not posted in project %s", user_id[:8], project.slug)
@@ -264,6 +287,33 @@ class TutorCallService:
         elif kept is BackgroundWrite.WRITTEN:
             await self._queue_review(user_id, project.slug, path)
         return CallTextFileOutcome(saved=True)
+
+    async def send_call_again(self, user_id: str, name: str, opening: Optional[CallOpening] = None) -> bool:
+        """The learner sent a call again that already went (module docstring)."""
+        if not isinstance(opening, LessonOpening):
+            return True
+        try:
+            project = await self._open_project(user_id, opening.slug)
+        except Exception:
+            logger.error("[TutorCall] %s: the call's project could not be read; no new try", user_id[:8], exc_info=True)
+            return False
+        return project is None or await self._tried_again(user_id, project.slug, call_file_path(project.slug, name))
+
+    async def _tried_again(self, user_id: str, slug: str, path: str) -> bool:
+        """One try at once of a call that is still unread; False when it was due and could not be started."""
+        try:
+            mark = await self._marked(user_id, slug, path)
+            if mark is None or mark.is_read:
+                return True
+            press = int(self._now().timestamp()) // ONE_PRESS_S
+            await queue_review_again(self._delivery.queue, self._delivery.review_deadline_s, user_id, slug, path,
+                                     MAX_REVIEW_TRIES, 0, name=f"sent-again-{press}")
+        except Exception:
+            logger.error("[TutorCall] %s/%s: a call still unread was sent again and got no new try", user_id[:8], slug,
+                         exc_info=True)
+            return False
+        logger.info("[TutorCall] %s/%s: a call still unread was sent again; a new try is queued", user_id[:8], slug)
+        return True
 
     async def _keep(self, user_id: str, path: str,
                     text: str) -> Tuple[Optional[BackgroundWrite], Optional[Tuple[str, Optional[BaseException]]]]:

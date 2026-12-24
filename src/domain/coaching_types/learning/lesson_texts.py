@@ -338,13 +338,32 @@ def pointer_stays(line: Optional[str], what: str = "") -> str:
     return f"The next line is still {line}.{_about(what)}" if line else "The next line did not change."
 
 
+def scene_waits(line: str, scene: str, practice: bool, unread: bool = False) -> str:
+    """The scene a call begun now would play (`scene_handed.py`). `practice`: a call beside the lessons; else the call is the
+    lesson of the line. `unread`: one was held for it, and its text was never read."""
+    kind = ("for a short call of their own beside the lessons, if they feel like one" if practice
+            else "a call that is the lesson of that line; the one they sent for it was never read, so they would play it again"
+            if unread else "a call that is the lesson of that line and was not held yet")
+    return (f" The scene that now waits with Lelik is that of {line}, {kind}: {json.dumps(scene, ensure_ascii=False)}. Tell "
+            "the learner in one plain sentence whom they get if they ring, without the surprise.")
+
+
+def scene_waits_still(line: str) -> str:
+    return (f" The scene that waits with Lelik is still that of {line}, which an earlier close handed you to name: do not name "
+            "it to the learner a second time.")
+
+
+FINAL_TASK_WAITS: Final[str] = (" Until the unit's result is written, a call with Lelik is its final task, which he hears "
+                                "them do on their own.")
+
+
 def line_by_hand(line: str) -> str:
     return f" The lesson was closed before, so this moves nothing: to take {line} next, open that lesson with its line."
 
 
 CALL_COURSE_WENT_ON: Final[str] = (
-    " The course has gone on since this call, so the next_line you named was left out: a call reviewed late does not set "
-    "the course back.")
+    " The course does not stand on this call's line now, so the next_line you named was left out: a call moves the course "
+    "from its own line alone, never back and never past a lesson not held.")
 NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new was given, so nothing changed."
 
 # ----------------------------------------------------------------------------- a phrase or a sheet beside the lesson

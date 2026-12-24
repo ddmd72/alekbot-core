@@ -126,7 +126,7 @@ def test_each_line_gives_the_records_id_item_and_words_under_how_to_correct_it()
     (_facts(writing="A1", speaking="A2+", reading="B2"), "es.uk.A2"),       # the higher of the two that produce
     (_facts(writing="pre_A1"), "es.uk.A1"), (_facts(writing="beyond"), "es.uk.B2"),
     (_facts(frame="A1+"), "es.uk.A1"), (_facts(frame="A2", speaking="A1"), "es.uk.A1"), (_facts(first="ru", frame="A2"), "es.ru.A2"),
-    (_facts(), ""), (_facts(first="other", writing="A1"), ""), (_facts(language="other", writing="A1"), "")])
+    (_facts(), "es.uk.A1"), (_facts(first="other", writing="A1"), ""), (_facts(language="other", writing="A1"), "")])
 def test_the_state_is_the_pack_the_first_language_and_the_level_the_learner_produces_at(facts, state):
     assert SECTION.holds(facts) == state
     assert bool(_listed(facts)[1]) == bool(state)

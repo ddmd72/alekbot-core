@@ -458,7 +458,7 @@ class SittingService:
                 return CommitWrites(answer=refused)
             record = self._new(run, spec, landing.key, landing.seq, line, origin, performed_on, act.at)
             judged = closed(record, spec, act, read)
-            moved = advance(spec.rule, reads.pointer, judged, None, read.sittings)
+            moved = advance(spec.rule, reads.pointer, judged, None, read.sittings, read.versions)
             return CommitWrites(sittings=(judged.record,), pointer=moved,
                                 answer=SittingAnswer(judged.record, True, judged.view, moved))
 
@@ -479,7 +479,7 @@ class SittingService:
                 answer = "; ".join(judged)
                 return None
             was = stored.outcome if stored is not None else None
-            moved = advance(spec.rule, pointer, judged, was, read.sittings)
+            moved = advance(spec.rule, pointer, judged, was, read.sittings, read.versions)
             answer = SittingAnswer(judged.record, view=judged.view, pointer=moved)
             return SittingChange(judged.record, moved)
 

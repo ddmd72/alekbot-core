@@ -41,7 +41,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   or run reads the file now (`PreRead.filed`; `Prepared.already`). A kind with a
   `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
 - **note** writes a free note on a one-word topic; code reads no note.
-- **plan** writes a plan version, counted per plan kind and `for`; at the milestones that hold
+- **plan** writes a plan version, counted per plan kind and `for`; a unit's is refused, with every line and what to write,
+  when the type's `unit_plan_rule` finds a problem in its lines; at the milestones that hold
   (`plan_check.milestones_at_save`) it writes `plan_check` pending for that version in the same transaction (code's
   record, by the call's step, naming the first milestone and the others that held). `in_force` brings it into
   force (`programme_plan` or `unit_plan` set to it, a code-read value held to I2 like any `set`: a second one by the
@@ -85,7 +86,7 @@ remark on evidence and the client's words are kept to their maximum, and the ans
 This module holds one concept's shapes and builders, the ops, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
-    Label(record, entry), PreRead(...), WriteContext(...), Applied(text, written, refused, label, stale)
+    Label(record, entry, attribute), PreRead(...), WriteContext(...), Applied(text, written, refused, label, stale)
     Prepared(names, apply, exact, loose)
     prepare(item, ctx) -> Prepared | str
 """
@@ -102,6 +103,7 @@ from .breaks import SPAN_FORM, SPAN_NEEDS, PauseSpan, overlap, parse_span, regis
 from .evidence_sources import modality_taken, source_taken, sources_for
 from .extension.boxes import Box
 from .extension.pack import PackRecords
+from .extension.steps import ChecklistKind
 from .descriptor import TypeDescriptor
 from .envelope import FORM_VERSION, Envelope
 from .extension.vocabulary import VALUE_FIELD, Attribute, FieldSpec, KeyKind, MergeRule
@@ -124,14 +126,14 @@ from .projection import DocName, ProjectionDoc
 from .quote import find_quote
 from .records import (EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PackCopy, PlanFinding, PlanRecord,
                       SittingRecord, ValueRecord)
-from .references import cited_ids
+from .references import RESOLVED, cited_ids
 from .run import CoachingRun
 from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
 from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, after_check, coerce_fields, completes_pause, cut,
-                          epoch_steps, first_outcome, is_code_read, is_correction, kept_fields, line_ids, normalised,
-                          placed_beliefs, registered_sets, same_day_record, topic_slug, unplaced)
+                          ending_steps, epoch_steps, first_outcome, held_at_end, is_code_read, is_correction, kept_fields,
+                          line_ids, normalised, registered_sets, same_day_record, topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
                                                             RecordKind.PLAN, RecordKind.EPOCH))
@@ -148,10 +150,11 @@ EPOCH_OPENED_WHY = "the programme was bound for {step}, a step that opens an epo
 
 @dataclass(frozen=True)
 class Label:
-    """What an item's `as` label names: its record, and for an `add` the entry it opened."""
+    """What an item's `as` label names: its record, for an `add` the entry it opened, and the attribute of a value."""
 
     record: str
     entry: str = ""
+    attribute: str = ""
 
 
 @dataclass(frozen=True)
@@ -266,6 +269,14 @@ def _refs(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
     return tuple(ctx.pre.refs.get(t) or _ref(ctx, t) or t for t in texts_)
 
 
+def _cited_names(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
+    """What `raw` cites by a name that resolved, `<attribute>:<key>`; an entry this very call opened among them."""
+    labels = [ctx.labels.get(str(r).strip()[len(LABEL_PREFIX):]) for r in (raw if isinstance(raw, list) else [raw])
+              if str(r or "").strip().startswith(LABEL_PREFIX)]
+    return (*(ref.partition(RESOLVED)[0] for ref in _refs(ctx, raw) if RESOLVED in ref),
+            *(f"{label.attribute}:{label.entry}" for label in labels if label is not None and label.entry))
+
+
 def _unlinked(ctx: WriteContext, raw: Any, again: bool = False) -> str:
     """What the answer says of the references of `raw` whose label no written item of the call has."""
     named = [str(r).strip() for r in (raw if isinstance(raw, list) else [raw]) if r]
@@ -320,8 +331,13 @@ def _typed(ctx: WriteContext, name: str, specs: Tuple[FieldSpec, ...],
     values, found = coerce_fields(specs, {k: v for k, v in raw.items() if k not in coded},
                                   registered_sets(ctx.descriptor))
     problems = tuple(texts.field_by_code(f) for f in coded) + found
-    if {*raw} - {s.name for s in specs} - {*coded}:
-        problems += (texts.fields_taken(name, _sendable(name, specs)),)
+    wrong = [s for s in specs if any(p.startswith(f"field '{s.name}' ") for p in found)]
+    strange = bool({*raw} - {s.name for s in specs} - {*coded})
+    if strange:
+        sendable = _sendable(name, specs)
+        problems += (texts.fields_taken(name, sendable),)
+        wrong = [s for s in specs if s.name in sendable]
+    problems += texts.field_forms(wrong, not strange) if problems else ()
     return texts.fields_refused(problems) if problems else values
 
 
@@ -465,8 +481,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         cited = set(cited_ids(cites))
         uncited = tuple(f"evidence/{path}" for path, ids in ctx.pre.windows if not cited & set(ids))
     doc_name = _doc_of(attribute, key)
-    placed = (placed_beliefs(ctx.descriptor)
-              if name == BOUND_FOR and ctx.step == INTAKE and values.get("value") != INTAKE else ())
+    to = values.get("value")
+    ends_with = {s: held_at_end(ctx.descriptor, s) for held in (None, INTAKE)      # what holds is known once it is read
+                 for s in ending_steps(ctx.step, to, held, False)} if name == BOUND_FOR else {}
+    placed = tuple(it for items in ends_with.values() for it in items)
     belief_docs = {item_: _doc_of(a, item_.key) for item_ in placed
                    if (a := attribute_of(ctx.descriptor, item_.name)) is not None}
     docs = (doc_name,) + tuple(d for d in belief_docs.values() if d != doc_name)
@@ -519,12 +537,18 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             problem_ = unit_end.part_problem(fields)
             if problem_:
                 return _refused(problem_)
-        if placed:
-            missing = unplaced(placed, lambda it: reads.doc(belief_docs[it]) if it in belief_docs else None,
+        still_open = []
+        for ending in ending_steps(ctx.step, to, before.get("value"), INTAKE in doc.anchors.by_step) if ends_with else ():
+            items = ends_with[ending]
+            missing = unplaced(items, lambda it: reads.doc(belief_docs[it]) if it in belief_docs else None,
                                lambda n: attribute_of(ctx.descriptor, n), _current_epoch(reads),
-                               doc.anchors.by_step.get(INTAKE))
+                               doc.anchors.by_step.get(INTAKE) if ending == INTAKE else None)
             if missing:
-                return _refused(texts.intake_open(missing))
+                words = {it.name: it.words for it in items if it.kind is ChecklistKind.TOLD}
+                still_open.append(texts.step_open(ending, [m for m in missing if m not in words],
+                                                  [(m, words[m]) for m in missing if m in words], ctx.step))
+        if still_open:
+            return _refused(". ".join(still_open))
         # Every refusal comes before the first allocation: a refused item uses up no id (the store writes back the
         # counters `apply` moved, whatever it answers). The new entry's id is read, then taken once the span holds.
         entry = entry_id(attribute.id_prefix, reads.counters[name]) if adding else key
@@ -586,7 +610,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             records.extend(ended)
             text += texts.UNCHECKED_ENDED if ended else ""
         return CommitWrites(records=tuple(records), sittings=closed,
-                            answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "")))
+                            answer=Applied(text, (rid,), label=Label(rid, (entry or "") if adding else "", name)))
 
     return Prepared(names, apply, exact, loose)
 
@@ -687,9 +711,11 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     kind_id = str(args.get("kind") or "").strip()
     kind = ctx.descriptor.vocabulary.evidence_kind(kind_id) or KERNEL_VOCABULARY.evidence_kind(kind_id)
     if kind is None:
-        registered = tuple(e.id for e in ctx.descriptor.vocabulary.evidence_kinds)
+        registered = tuple(e.id for e in ctx.descriptor.vocabulary.evidence_kinds if not e.by_code)
         return texts.evidence_kind_unknown(kind_id, registered)
     run = ctx.run
+    if kind.by_code and run.actor != Actor.CODE.value:
+        return texts.attribute_by_code(kind_id)
     quote = str(args.get("quote") or "").strip()
     if run.file_text and not quote:
         return texts.FILE_NEEDS_QUOTE
@@ -961,6 +987,10 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     if kind == PlanKind.PROGRAMME_PLAN.value and frames and for_ not in frames:
         return texts.frame_unknown(frames)
     outline, dropped, missing = _outline(ctx, args.get("outline"))
+    rule = ctx.descriptor.unit_plan_rule if kind == PlanKind.UNIT_PLAN.value else None
+    problems = rule(outline, _cited_names(ctx, args.get("cites"))) if rule is not None else ()
+    if problems:            # what was left out may be why
+        return texts.fields_refused([*problems, *dropped])
     text = str(args.get("text") or "").strip()
     derived_from = _ref(ctx, args.get("derived_from"))
     by_label = str(args.get("derived_from") or "").strip().startswith(LABEL_PREFIX)

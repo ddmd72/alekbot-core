@@ -27,7 +27,8 @@ type's own policy behind `hand` (§9.4): this service, its run lock and its tick
   so the press gets its answer (`SendOutcome`): the same run lock (held `SEND_LOCK_FOR`; a held lock is `busy`), the same
   hand-over, transition, final hook and result. It reads the user fresh and refuses a locked account; it takes a
   `received` item as well as a `pending` one (the send never waits for the prepare: the item is made `pending` with its
-  payload as it is), answers `already_sent` for a `done` one, and never records a failed run: a press that did not get
+  payload as it is), answers `already_sent` for a `done` one, once the type has started anew what failed of its work on it
+  (`InboxItemTypePort.sent_again`; `failed` when that could not be started), and never records a failed run: a press that did not get
   through is answered and pressed again, never retried by the tick (which would hand items nobody pressed).
   A press-only type is never run otherwise: `run`, `process_now` and the tick's retry refuse it.
 - `retry(item_id, user_id)`: the Cabinet's Retry of a failed item: back where its failed step starts, that step enqueued.
@@ -323,12 +324,14 @@ class OwnerInboxService:
             logger.info(f"[OwnerInbox] id={item_id[:8]} user={user_id[:8]} send: no such item of the owner's to send")
             return SendOutcome.NOT_FOUND
         early = self._send_state(item)
-        if early is not None:
+        if early is not None and early is not SendOutcome.ALREADY_SENT:
             return early
         if self._inactive is not None and await self._inactive.is_inactive(user_id):
             logger.warning(f"[OwnerInbox] type={item.type_id} id={item.label} user={user_id[:8]} send refused: the "
                            f"account is locked")
             return SendOutcome.LOCKED
+        if early is not None:
+            return early if await self._sent_again(item_type, item) else SendOutcome.FAILED
         schedule = await self._store.schedule(user_id, item.type_id)
         if schedule is None:                # receive makes it; a missing one is made again, never a refusal
             await self._store.ensure_schedule(user_id, item.account_id, item.type_id, self._clock())
@@ -353,6 +356,16 @@ class OwnerInboxService:
             return SendOutcome.BUSY
         logger.info(f"[OwnerInbox] type={item.type_id} id={item.label} send: {answer[0].value}")
         return answer[0]
+
+    @staticmethod
+    async def _sent_again(item_type: InboxItemTypePort, item: OwnerInboxItem) -> bool:
+        try:
+            again = await item_type.sent_again(item)
+        except Exception as exc:
+            logger.error(f"❌ [OwnerInbox] type={item.type_id} id={item.label} sent again: {type(exc).__name__}")
+            return False
+        logger.info(f"[OwnerInbox] type={item.type_id} id={item.label} sent again: {'already sent' if again else 'failed'}")
+        return again
 
     @staticmethod
     def _send_state(item: OwnerInboxItem) -> Optional[SendOutcome]:

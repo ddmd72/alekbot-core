@@ -56,7 +56,8 @@ def _utcnow() -> datetime:
 
 
 class CallTextFileService:
-    """drive_available(user_id) -> bool; save(user_id, account_id, request) -> CallTextFileOutcome."""
+    """drive_available(user_id) -> bool; save(user_id, account_id, request) -> CallTextFileOutcome;
+    send_again(user_id, request) -> bool."""
 
     def __init__(
         self,
@@ -143,6 +144,19 @@ class CallTextFileService:
                     len(request.entries), len(text.encode("utf-8")))
         name = call_project_filename(started, request.entries)
         return await self._tutor_calls.send_call(user_id, account_id, text, name, title, opening=request.opening)
+
+    async def send_again(self, user_id: str, request: CallTextRequest) -> bool:
+        """A call that already went to its project, sent again: the project's type may owe it a new try
+        (`CallFileSource.send_call_again`); False when that could not be started. Never raises."""
+        if self._tutor_calls is None or request.started is None:
+            return True
+        try:
+            started = local_moment(request.started, await self._timezone(user_id))
+            return await self._tutor_calls.send_call_again(
+                user_id, call_project_filename(started, request.entries), opening=request.opening)
+        except Exception:
+            logger.error("[CallTextFile] sending again failed for user=%s", user_id[:8], exc_info=True)
+            return False
 
     async def _project_title(self, user_id: str) -> str:
         """The fixed title in the owner's UI language; the fallback title when it cannot be resolved."""

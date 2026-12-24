@@ -60,10 +60,11 @@ RUN_KINDS: Dict[str, Row] = {
         "voice_notes_wake", "smart", True,
         "the voice-notes wake-up runs on Smart in the primary (no override), which may be a workroom "
         "(VOICE_NOTES_RFC §10.4)"),
-    "src/services/coaching_types/learning/tutor_call_review_task.py::TutorCallReviewTask.__call__::notify": Row(
+    "src/services/coaching_types/learning/tutor_call_review_task.py::TutorCallReviewTask._tried::notify": Row(
         "tutor_call", "smart", True,
         "the learner's call sent to the project runs its review on Smart in the Learning project's workroom "
-        "(`project_slug`)"),
+        "(`project_slug`); a late try and a second send are the same run, and that it comes late stands in its turn event, "
+        "which is never stored"),
     # -- notify itself: the project path of every run it starts ---------------------------------------------------
     "src/services/user_notification_service.py::UserNotificationService.notify::history_id": Row(
         "notify", "any", True, "a run delivered into a workroom reads the project session"),

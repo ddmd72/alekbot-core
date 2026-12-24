@@ -18,7 +18,9 @@ below, less, by the records' own fields:
   record says, and stays.
 
 **The level** is the higher of writing and speaking, the two skills a mistake shows in; with neither judged yet, the
-level the course aims at. A mistake appears at a whole level, so `A1` and `A1+` show one list.
+level the course aims at; with none of these, A1, for the first evenings are when the coach starts to weigh their
+mistakes, and the lists grow with the level: what is usual at A1 stands in every one. A mistake appears at a whole level, so `A1`
+and `A1+` show one list.
 
 **How to correct**, relative to that level (`_how`): the words of `correct from` say whether the learner is made to
 mend it, only shown it, or never corrected; a mistake corrected from a later level is only said back until then.
@@ -46,7 +48,8 @@ from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL
 Cover = Tuple[str, str, str]
 TYPICAL_MISTAKES: Final[str] = "typical_mistakes"
 ABOUT: Final[str] = (
-    "what people of the learner's first language usually get wrong up to the learner's level, so that a slip is known for "
+    "what people of the learner's first language usually get wrong up to the learner's level (A1 until one is placed), "
+    "so that a slip is known for "
     "a habit and is met as loudly as it deserves. It says what to expect, never what this learner did: that is in the "
     "records. What shows only in speech (sounds, accent, reading aloud) is left out. Each line: the mistake's id, the "
     "course item it belongs to if it has one, the wrong form (*) and the right one. The last line names the pages with "
@@ -54,6 +57,9 @@ ABOUT: Final[str] = (
 WHOLE: Final[str] = "A mistake's whole record: grep its id in one page at a time, the first holds the most: {pages}."
 NEWER: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) for the learner's level as it is "
                      "now, {level}. Until they do, most of the mistakes that first appear at {level} are in {pages}.")
+NOT_PLACED: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) of the learner's first language "
+                          "yet. Until they do, most of those met at {level}, where the list starts while no level is placed, "
+                          "are in {pages}.")
 ADDRESSES: Final[str] = ("grep it in {grammar} (G; an item of another half-level is in that half-level's file), "
                          "{items}phrases.md (F), {items}sounds.md (S, H), {items}checks.md (CHK), {can_dos} (CD), {words} (W)")
 
@@ -141,7 +147,7 @@ class _Covers:
         """The cover of the course's language and the learner's first one, and the level; None when there is none."""
         pair, half = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _half(facts)
         cover = next((c for c in self.covers if c[:2] == pair), None)
-        return (cover, half[:2]) if cover is not None and half else None
+        return (cover, half[:2] or _LEVELS[0]) if cover is not None else None
 
 
 class _Holds(_Covers):
@@ -182,7 +188,7 @@ class _Newer(_Covers):
             return ""
         (_, _, layer), level = at
         pages = " and ".join(f"client/{ITEMS_FOLDER}{_page(layer, h)}.md" for h in HALVES if h[:2] == level)
-        return NEWER.format(section=TYPICAL_MISTAKES, level=level, pages=pages)
+        return (NEWER if _half(facts) else NOT_PLACED).format(section=TYPICAL_MISTAKES, level=level, pages=pages)
 
 
 @dataclass(frozen=True)

@@ -104,9 +104,10 @@ def test_what_comes_next_is_said_when_it_names_no_phrase_to_tell(course, answer)
 def test_no_value_of_the_lists_is_cut_inside_a_word():
     long = " ".join(f"toyword{n:03}" for n in range(20))                          # 80 characters end inside toyword007
     whole = " ".join(f"toyword{n:03}" for n in range(7))
-    tools = _tools(word("W1", 5, text=long), course=CallCourse(next_up=NextUp(phrases=(long,))))
+    new, new_whole = long.replace("toyword", "newword"), whole.replace("toyword", "newword")   # one given before is not next
+    tools = _tools(word("W1", 5, text=long), course=CallCourse(next_up=NextUp(phrases=(new,))))
     assert [json.loads(_asked(tools[name])[0].split("word: ", 1)[1].split("}")[0].split(",")[0])
-            for name in ("learnt", "next")] == [whole, whole]
+            for name in ("learnt", "next")] == [whole, new_whole]
     assert _asked(_tools(course=CallCourse(next_up=NextUp(about=long)))["next"])[0] == lists.next_about(whole)
 
 

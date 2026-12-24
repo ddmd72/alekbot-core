@@ -114,7 +114,8 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
 
 
 def _build_lesson_call(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
-    return LessonCallItemType(files=deps.call_text_files) if deps.call_text_files is not None else None
+    files = deps.call_text_files
+    return LessonCallItemType(files=files, again=files.send_again) if files is not None else None
 
 
 def envelope_box(type_id: str, policy: InboxTypePolicy, intake: InboxIntakeSpec,

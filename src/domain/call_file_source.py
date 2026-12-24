@@ -7,6 +7,7 @@ holds. Learning's `TutorCallService` is the one implementation: it sends the cal
 
 Public interface:
     CallFileSource     .send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome
+                       .send_call_again(user_id, name, opening=None) -> bool
 """
 from typing import Optional, Protocol
 
@@ -21,4 +22,9 @@ class CallFileSource(Protocol):
                         opening: Optional[CallOpening] = None) -> CallTextFileOutcome:
         """Send the call's file (`text`, under `name`, titled `title`) to the project `opening` names. Never raises:
         a call that cannot be sent answers `saved` False with its reason (`no_project` without an opening)."""
+        ...
+
+    async def send_call_again(self, user_id: str, name: str, opening: Optional[CallOpening] = None) -> bool:
+        """The owner sent a call again that already went, as `name`: the type starts anew what failed of its work on it, if
+        anything did, and posts nothing twice. False when that was due and could not be started. Never raises."""
         ...

@@ -18,11 +18,13 @@ Public interface:
     held_pieces(value) -> Tuple[HeldPiece, ...]     from the run file's value; what does not read is left out
     already_held(item, held, lines) -> bool         `item`: an observe item, `lines`: the learner's lines of the call
     read_again(held) -> str                         model text for the header of a repeated review
+    read_late(held, day) -> str                     the same once the first tries failed: the learner waited (`call_tries.py`)
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Dict, Final, Iterable, Mapping, Optional, Tuple
 
 from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, SAMPLE, TASK_STEP, VERDICT
@@ -80,9 +82,22 @@ def already_held(item: Any, held: Iterable[HeldPiece], lines: str) -> bool:
 
 def read_again(held: Iterable[HeldPiece]) -> str:
     """An earlier reading of this call broke off after it began, so its wishes, words and evidence may be written."""
+    return f"The review of this same call was started before and broke off, and the learner got no answer. {_left(held)}"
+
+
+def read_late(held: Iterable[HeldPiece], day: Optional[date]) -> str:
+    """The learner has waited for hours, and lessons may have gone on without the call."""
+    of = f" of {day.isoformat()}" if day is not None else ""
+    return (f"This review comes late: the call{of} was sent a while ago, no try of its review came through, and the learner got no "
+            "answer. So your answer says in a few words that it is late and that this was not their doing, and then answers as "
+            "after any call. Do not tell them that the call was read in part before, or that a reading of it broke off. The chat "
+            "since then knew of it at most what its text or the learner told, so what stands there against it may be wrong. "
+            f"{_left(held, "They")}")
+
+
+def _left(held: Iterable[HeldPiece], who: str = "It") -> str:
     count = len(tuple(held))
-    return ("The review of this same call was started before and broke off, and the learner got no answer. "
-            f"It left {count or 'no'} piece{'' if count == 1 else 's'} of evidence on record, which stand{'s' if count == 1 else ''} "
+    return (f"{who} left {count or 'no'} piece{'' if count == 1 else 's'} of evidence on record, which stand{'s' if count == 1 else ''} "
             "as judged: code writes no second judgement of the same thing. Words, wishes and requests from the call may be "
             "written too, so look whether they stand before you add one. Review the whole call all the same: what is "
             "missing is written now, and the answer is still owed. ")

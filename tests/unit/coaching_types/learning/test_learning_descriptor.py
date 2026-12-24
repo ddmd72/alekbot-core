@@ -159,7 +159,7 @@ KINDS = {
     "learning:lesson_length.minutes": "integer", "learning:verdict.pack_version": "integer",
     "learning:can_do_attempt.pack_version": "integer", "learning:task_step.pack_version": "integer",
     "learning:check_task.score": "number", "learning:check_task.max": "number",
-    "learning:check_task.pack_version": "integer",
+    "learning:check_task.pack_version": "integer", "learning:call_unread.until": "date",
     "line.items": "ids", "line.can_dos": "ids", "line.check_tasks": "ids",
     "learning:lesson.items": "ids", "learning:lesson.can_dos": "ids", "learning:lesson.words": "ids",
     "learning:lesson.check_tasks": "ids",
@@ -181,7 +181,8 @@ def test_each_typed_field_keeps_its_kind_and_only_three_have_bounds():
     assert {name: kind.value for name, kind in kinds.items() if kind not in plain} == KINDS
     bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
-        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 800), "line.talk": (None, 300)}
+        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 800), "line.call_gives": (None, 300),
+        "line.practice": (None, 800), "line.talk": (None, 300)}
 
 
 def test_what_the_anchors_keep_and_that_only_the_level_has_a_standing():
@@ -251,12 +252,13 @@ def _checklist(step):
     return [(item.kind.value, item.name, item.key) for item in LEARNING.steps.use(step).checklist]
 
 
-def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_each_skill():
+def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_what_only_they_say_and_each_skill():
     assert _checklist("start") == [
         ("attribute", "rhythm", None), ("attribute", "availability", "sittings"), ("attribute", "availability", "window"),
         ("attribute", "learning:lesson_length", None), ("attribute", "learning:language", None)]
     skills = ("listening", "reading", "speaking", "writing")
-    assert _checklist("intake") == [("entries", "learning:item_label", None)] + [
+    assert _checklist("intake") == [("told", name, None) for name in ("goals", "situations", "self_view", "interests")] + [
+        ("entries", "learning:item_label", None)] + [
         ("attribute", "learning:level", s) for s in skills] + [
         ("attribute", "learning:first_language", None)] + [
         ("evidence", "learning:sample", s) for s in skills if s != "listening"]                  # left for later (§5.6.1)

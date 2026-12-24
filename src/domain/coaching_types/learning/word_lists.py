@@ -8,12 +8,19 @@ things, which never read as one pool:
 |---|---|
 | learnt | the phrases that hold: recalled on two later days after their lesson, no recheck pending (`topic_map.is_held`) |
 | under review | every other phrase still kept, a parked one included: taught, not yet holding. Said only when asked for |
-| next | the phrases the next lesson line brings, taken from the pack's phrase items the line names; when they give none, what the line is about in plain words |
+| next | the phrases the next lesson line brings: those the line itself words (`to_say`), else those of the pack's phrase items it names; when it gives none, what the line is about in plain words. One the learner was given before is left out by whoever holds their words (`call_word_lists.py`) |
 
 **A pack's phrase item is mostly a description**, in the course's own working language, of what is done with words
 ("asking the way"), and the phrases that do it stand in it in double quotes. Only these can be said, so only they are
 "next"; the description never is, nor is an item's text with nothing in quotes, since nothing tells a phrase from a
 description there.
+
+**A line's `to_say`** is a field of the coach's own, which nothing asks for or checks: a list, or a text with `;` or a new
+line between the phrases. It is taken as written, a note beside a phrase too. Two phrases are the same (`same_phrase`)
+when their words are, whatever the case, the spaces, the marks around them and a note in brackets behind; one of several
+forms (`uno / una`) is each of them, and one with a gap (`…`, within or at the end) is every phrase that has its words
+around whatever fills the gap. A note of the coach's among them ("one question", in words of the course's own) cannot be
+told from a phrase by code: it is the same as no phrase the learner has, and who reads the list out is told of it.
 
 A dropped word is in no list. A phrase that held and then failed is under review again: the list says how it stands
 now, not that it once held.
@@ -66,7 +73,10 @@ Public interface:
     DIRECTION_DAYS, NEW_DAYS
     Failing(word, finding), WordsGoing(...), words_going(records, day) -> WordsGoing
     learnt(phrases), under_review(phrases) -> tuple[Phrase, ...]
-    NextUp(phrases, about), next_up(items, what, phrase_records) -> NextUp
+    to_say(value) -> the phrases of a line's `to_say`, as written
+    quoted(items, phrase_records) -> the phrases in quotes in the pack's phrase items `items`
+    same_phrase(said, word) -> bool             `said`: a line's or a pack's; `word`: the learner's list has it so
+    NextUp(phrases, about), next_up(items, what, phrase_records, said=None) -> NextUp      `said`: the line's `to_say`
 """
 from __future__ import annotations
 
@@ -78,7 +88,7 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence
 from ...project_registry import RegistryRecord
 from .item_clock import answered
 from .learning_signal_finders import failing_now, known_records, last_miss, stuck_finding
-from .topic_map import Phrase, is_held
+from .topic_map import Phrase, is_held, name_key
 from .word_leech import LeechFinding
 from .word_schedule import DueWord, WordClock, WordResult, due_today, new_word
 
@@ -87,6 +97,11 @@ DIRECTION_DAYS: Final[int] = 4      # far enough back to show a direction, near 
 NEW_DAYS: Final[int] = 14
 _REPLAYED: Final[int] = 14      # the silent days worked out again: past the ladder no day asks, and a chat waits for this
 _SAID: Final = re.compile(r'"([^"]+)"')      # a phrase in the text of a pack's phrase item
+_BETWEEN: Final = re.compile(r"[;\n]")       # what parts the phrases of a line's `to_say`
+_FORMS: Final = re.compile(r"\s*/\s*")
+_NOTE: Final = re.compile(r"\s*\([^()]*\)\s*$")
+_GAP: Final = re.compile(r"…|\.\.\.")
+_MARKS: Final[str] = " .,;:!¡?¿…\"'«»“”"
 
 
 @dataclass(frozen=True)
@@ -224,10 +239,42 @@ class NextUp:
     about: str = ""
 
 
-def next_up(items: Sequence[str], what: str, phrase_records: Iterable[Mapping[str, Any]]) -> NextUp:
-    """The next line's phrases, each once: what stands in quotes in its pack `items` found among `phrase_records` (the
-    phrase records of the programme's own copy of the pack), in the line's order; else `what`."""
+def to_say(value: Any) -> Tuple[str, ...]:
+    sent = value if isinstance(value, (list, tuple)) else _BETWEEN.split(value) if isinstance(value, str) else ()
+    return tuple(dict.fromkeys(said for said in (" ".join(str(p).split()) for p in sent) if said))
+
+
+def quoted(items: Iterable[str], phrase_records: Iterable[Mapping[str, Any]]) -> Tuple[str, ...]:
+    """Each once, in the order of `items`."""
     texts = {str(r.get("id")): str(r.get("text") or "") for r in phrase_records}
-    named = tuple(dict.fromkeys(" ".join(said.split()) for item in items for said in _SAID.findall(texts.get(item, ""))
-                                if said.strip()))
+    return tuple(dict.fromkeys(" ".join(said.split()) for item in items for said in _SAID.findall(texts.get(item, ""))
+                               if said.strip()))
+
+
+def _forms(text: str) -> Tuple[Tuple[str, ...], ...]:
+    """The forms of a phrase as they are compared, each the words around its gaps; the last is "" for one that ends open.
+    A gap before the first word says nothing."""
+    forms = ([name_key(words.strip(_MARKS)) for words in _GAP.split(part.strip().rstrip("?!"))]
+             for part in _FORMS.split(_NOTE.sub("", text)))
+    return tuple(tuple(form[1:] if len(form) > 1 and not form[0] else form) for form in forms if any(form))
+
+
+def _fills(form: Tuple[str, ...], word: str) -> bool:
+    """Whether `word` is `form` with its gaps filled, each by one word at least; the last one may stand empty."""
+    if len(form) == 1:
+        return word == form[0]
+    pattern = r"\s.+\s".join(re.escape(words) for words in form if words)
+    return re.fullmatch(pattern + (r"(?:\s.+)?" if not form[-1] else ""), word) is not None
+
+
+def same_phrase(said: str, word: str) -> bool:
+    known = [" … ".join(w for w in form if w) for form in _forms(word)]
+    return any(_fills(form, w) for form in _forms(said) for w in known)
+
+
+def next_up(items: Sequence[str], what: str, phrase_records: Iterable[Mapping[str, Any]], said: Any = None) -> NextUp:
+    """The next line's phrases, each once and in its order: those it words itself (`said`), else what stands in quotes in
+    its pack `items` found among `phrase_records` (the phrase records of the programme's own copy of the pack); else
+    `what`."""
+    named = to_say(said) or quoted(items, phrase_records)
     return NextUp(phrases=named) if named else NextUp(about=" ".join(what.split()))

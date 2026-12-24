@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from src.composition.coaching_setup import (ServicesDeps, build_words_ledger, coaching_kernel, learning_lessons,
                                             learning_run_hooks, learning_services)
 from src.domain.coaching.records import ProgrammeRoot
+from src.domain.coaching_types.learning.vocabulary import SKILLS
 from src.domain.coaching_hooks import ProjectRun, ProjectView, RunStart, joined_run_hooks
 from src.domain.llm import ToolCall
 from src.domain.local_time import local_date
@@ -68,6 +69,15 @@ class Turn:
                                                                                     "records": list(records)}))
 
 
+# What an intake ends with: its beliefs, here with nothing shown of any skill, and what only the learner can say.
+PLACED = (*(item("set", attribute="learning:level", key=s, standing="not_shown", why="correction: toy") for s in SKILLS),
+          item("set", attribute="learning:first_language", value="other", why="correction: toy"))
+TOLD = (item("add", attribute="goals", fields={"what": "toy goal"}),
+        item("add", attribute="situations", fields={"text": "toy situation", "outcome": "toy outcome"}),
+        item("set", attribute="self_view", fields={"text": "toy past"}, why="correction: toy"),
+        item("add", attribute="interests", fields={"text": "toy like"}))
+
+
 class LessonWorld:
     def __init__(self, kit_db: Any) -> None:
         self.kit = CoachingStoreKit(kit_db)
@@ -84,18 +94,23 @@ class LessonWorld:
         self.turns = 0
 
     async def begin(self, lines: Sequence[Mapping[str, Any]] = LINES, *, bound_for: str = "unit_plan") -> "LessonWorld":
-        """The course begun, with a unit plan of `lines` in force (none: no unit plan yet)."""
+        """The course begun, with a unit plan of `lines` in force (none: no unit plan yet). Its start and its intake are
+        not lived here, and neither ends unlived, so a step after them binds it; `acquainted` ends an intake it is bound for."""
         await self.host.sessions.create_project(USER, SLUG, "learning", SETTING)
         template = await self.host.guard.catalogues(USER, SLUG)
         self.view = ProjectView(slug=SLUG, project_type="learning", registries=template.registries())
         await self.store.create_root(USER, SLUG, ProgrammeRoot(package="learning", form_version=1, created_at=EVENING,
                                                                start_on=DAY))
         turn = await self.turn()
-        await self.wrote(turn.coaching("start", item("set", attribute="bound_for", value=bound_for)))
+        await self.wrote(turn.coaching("learning:level_change", item("set", attribute="bound_for", value=bound_for)))
         if lines:
             await self.plan(lines)
         await self.wrote(turn.tool(kind="block", op="add", topic="Topic one", name="Block one"))
         return self
+
+    async def acquainted(self) -> None:
+        """What an intake ends with, written by it: nothing shown of any skill, and each thing only the learner can say."""
+        await self.wrote((await self.turn()).coaching("intake", *PLACED, *TOLD))
 
     async def plan(self, lines: Sequence[Mapping[str, Any]], unit: str = "u1") -> None:
         turn = await self.turn()

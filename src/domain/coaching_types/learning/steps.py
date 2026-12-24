@@ -14,7 +14,14 @@ homework step inside a unit's planning, the text each step of a course is run by
   half-level change of one skill, which moves neither the certified level nor the frame, so the map stays as it is.
   Each compares the time of the newest such record with the time of the plan in force. With no plan in force there is
   nothing to revise: the frame's first plan has the kernel's own milestone.
-- **The intake is complete** (`intake_complete`, a type fact) once its trial lesson was held to its end: a course is
+- **What a plan needs of the learner** is what the intake does not end without, one list for the text, the summary and the
+  tool's refusal (`write_rules.held_at_end`). The coach sees levels in what they do; four things only the learner can say:
+  what they want the language for and why now (the goals, and what success is), the situations that wait for them (what the
+  units end in, and by when), what they learnt before (where the map looks first), what they like (its themes). The
+  start ends with the whole week, since without its days and hour no daily message ever goes out.
+- **The offer of a call** is on record by the level of speaking: `not_shown` once it was offered, a level once one was sent;
+  until then the checklist says so.
+- **The trial lesson was held** (`intake_complete`, a type fact) once one was held to its end: a course is
   planned after the learner has been taught once, not only asked. It is computed from the sittings since the course was
   last bound for the intake, so a second intake never counts the first one's trial. The recent sittings reach two weeks
   back: past that, with none found, the fact is left out ("not computed"), never a no the records do not show. It says
@@ -74,8 +81,8 @@ TYPE_STEPS: Tuple[TypeStep, ...] = (
 )
 
 
-def _asked(name: str, key: Optional[str] = None) -> ChecklistItem:
-    return ChecklistItem(ChecklistKind.ATTRIBUTE, name, key)
+def _asked(name: str, key: Optional[str] = None, words: str = "") -> ChecklistItem:
+    return ChecklistItem(ChecklistKind.ATTRIBUTE, name, key, words=words)
 
 
 # The language is asked at the start: the course's pack is chosen by it, and the intake's samples name its items.
@@ -83,8 +90,15 @@ _START = (_asked("rhythm"), _asked("availability", "sittings"), _asked("availabi
           _asked(LESSON_LENGTH), _asked(LANGUAGE))
 # The map is built from the labels of what the learner knows, so an intake that has written none says so. Every skill
 # gets a level or `not_shown`; a sample is waited for in those the course asks for.
-_INTAKE = ((ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
-           + tuple(_asked(LEVEL, skill) for skill in SKILLS) + (_asked(FIRST_LANGUAGE),)
+_TOLD = tuple(ChecklistItem(ChecklistKind.TOLD, name, words=words) for name, words in (
+    ("goals", "what they want the language for and why now"),
+    ("situations", "which real situations wait, with whom and how"),
+    ("self_view", "what they learnt before"),
+    ("interests", "what they like")))
+_CALL_OFFERED: Final[str] = "a call with Lelik is offered or sent"
+_INTAKE = (_TOLD + (ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
+           + tuple(_asked(LEVEL, skill, _CALL_OFFERED if skill == "speaking" else "") for skill in SKILLS)
+           + (_asked(FIRST_LANGUAGE),)
            + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in ASKED_SKILLS))
 
 USES: Tuple[StepUse, ...] = (
@@ -182,4 +196,5 @@ STEPS = StepsSpec(
         "first_plan", "after_reintake", "setting_change", "plateau_option")},
     client_waits=(ClientWait("intake", SAMPLE), ClientWait(LEVEL_CHANGE, CALL_RESULT)),
     intake_complete=INTAKE_COMPLETE,
+    intake_complete_words="a trial lesson is held",
 )

@@ -39,6 +39,12 @@ class InboxItemTypePort(ABC):
         with a reference per item handed (those become `done`) and a read note per handed item not (fully) read, or not
         started (nothing changes, the run is retried). Called only with one or more items."""
 
+    async def sent_again(self, item: OwnerInboxItem) -> bool:
+        """The owner pressed Send on an item of a press-only type that already went. The item stays `done` and is not handed
+        on again; a type whose work on it may have failed since starts that anew (a lesson call nobody could read). False
+        when that was due and could not be started: the press is then answered as failed."""
+        return True
+
     @abstractmethod
     async def render(self, item: OwnerInboxItem) -> InboxCard:
         """The item's card for the Cabinet: structured fields (title, text lines, files, sender, a voice note's length),

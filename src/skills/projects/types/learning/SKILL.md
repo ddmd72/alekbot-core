@@ -30,6 +30,6 @@ rest stays in the file.
 
 **Lelik** is the voice partner they can call, the one place where their speech is heard and counts. Once bound to this
 project (`bind_tutor`, when they agree), he gets the phrases to practise, the scene of the lesson and their wishes from
-the record, and his calls are part of the course. A call counts only when they send it here. If your summary says that
-he is not bound when the course needs speech, offer it once. Closing the project unbinds him, so after a reopening offer
-it again.
+the record, and his calls are part of the course. A call counts only when they send it here. If your summary says he
+is not bound, offer it once, early: each lesson has a scene for him. Closing the project unbinds him: offer it
+again when reopened.

@@ -28,9 +28,9 @@ its repeat, by skill, with the learner's own words. Judge by those words, not by
 - **`unscored`**: there is nothing to judge a part by, and `part` names it. A place in the task that never came up is
   no evidence, for or against.
 - **A call that was never sent** is not a failure and is not chased. Judge what was written and typed; if that alone
-  cannot answer, it is `unscored` with speaking as the part, and the course goes on: the speaking is planned into the
-  next unit's calls. Any other unscored part is run once more: the same unit, planned again with only the lines that
-  part needs. If that brings nothing either, decide on the evidence there is.
+  cannot answer, it is `unscored` with speaking as the part, and the course goes on: what is still unheard is what the
+  first call of the next unit is for. Any other unscored part is run once more: the same unit, planned again with only
+  the lines that part needs. If that brings nothing either, decide on the evidence there is.
 
 A single form that failed its own check does not fail the task. In the same turn it gets `learning:item_label` `shaky`
 with a `next_check`, and its place on a later line, in the next unit's plan when this one has none left. A form not

@@ -4,6 +4,7 @@ service that keeps a call as a file (or sends a tutor call to its project throug
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from ..adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from ..config.environment import EnvironmentConfig
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.quota_service import QuotaService
@@ -47,7 +48,8 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         effective_config=container.config_service.effective_for,
     )
     tutor_calls = (build_tutor_calls(container=container, projects=projects, basis=basis, user_repo=user_repo,
-                                     notifications=notification_service, task_queue=task_queue, alerts=alerts)
+                                     notifications=notification_service, task_queue=task_queue, alerts=alerts,
+                                     inbox=FirestoreOwnerInboxRepository(db_client, env_config))
                    if projects is not None and basis is not None and task_queue is not None else None)
     call_text_files = CallTextFileService(
         extractor=extractor,

@@ -39,13 +39,13 @@ SIZE = {
     "coach-intake": 11_500,
     "coach-unit-map": 7_000,
     "coach-plan-check": 4_500,
-    "coach-unit-plan": 9_500,
+    "coach-unit-plan": 11_900,
     "coach-unit-end": 5_500,
     "coach-block-check": 9_000,
     "coach-review": 5_500,
     "coach-pause-return": 5_000,
-    "coach-lesson": 10_500,
-    "coach-call-brief": 5_300,
+    "coach-lesson": 10_900,
+    "coach-call-brief": 6_000,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 

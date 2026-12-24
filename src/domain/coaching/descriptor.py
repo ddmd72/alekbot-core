@@ -7,12 +7,15 @@ the host edge, so a test-only type is no enum member. A predicate or rule that d
 pure function the descriptor exports under that name in `predicates`; startup refuses a name with no function.
 `value_sets` are the sets of ids only the type's data knows, by the name a field's `values_from` gives: such a field
 takes one of them alone, and a refusal names the closest.
+`unit_plan_rule` is what the type asks of the lines of a unit's plan beyond their fields: `(outline, cited) -> problems`, over
+the lines as they would be stored and what the plan cites by name (`<attribute>:<key>`, the references that resolved). A
+problem refuses the plan, whichever step writes it; a plan saved before is never judged again.
 `policies` is the type's `POLICY_OVERRIDES`, applied to the kernel's switches once at startup.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 
 from .extension.boxes import Box, NamedThings, OpenPoints
 from .extension.dues import DuesSpec
@@ -23,6 +26,8 @@ from .extension.vocabulary import Attribute, Vocabulary
 from .facts import Facts
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import LET_GO
+
+UnitPlanRule = Callable[[Sequence[Mapping[str, Any]], Sequence[str]], Tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,7 @@ class TypeDescriptor:
     # Whether the hints of a run stay in the talk beside their turn until the fold (`domain/turn_hints.py`), and the
     # current turn's say so in their heading. False: a hint lives in the request of its run alone.
     hints_stay: bool = False
+    unit_plan_rule: Optional[UnitPlanRule] = None
 
     def box(self, box_id: str) -> Box:
         found = next((b for b in self.boxes if b.id == box_id), None)

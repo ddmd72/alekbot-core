@@ -32,7 +32,7 @@ RUNNING, COMING = (_at("u1:l1"), {"call": "Toy task  one"}), (_at("u1:l2"), {"ca
 @pytest.mark.parametrize("active, today, coming, had_today, task", [
     (True, RUNNING, COMING, True, CallTask("Toy task one", RUNNING[0])),        # the day's lesson, not the next one
     (True, None, COMING, False, CallTask("Toy task two", COMING[0])),
-    (True, None, COMING, True, None),                                           # the day's lesson ran no plan's line
+    (True, None, COMING, True, CallTask("Toy task two", COMING[0])),            # the day's lesson ran no plan's line
     (True, (_at("u1:l1"), {}), COMING, True, None),                             # its line asks nothing of a call
     (True, None, None, False, None),
     (False, None, COMING, False, None),                                         # paused or stopped: practice
@@ -109,9 +109,9 @@ async def test_a_call_of_a_stored_course_has_its_lines_task_and_reads_a_bounded_
     of = learning_call_course(REGISTRY, world.store)
     world.kit.meter.take()
     course = await of(USER, SLUG, ZONE)
-    assert world.kit.meter.take() <= 25
+    assert world.kit.meter.take() <= 28         # events and the agreed days, which say whether a call was agreed, among them
     assert course.language == "Spanish" and course.task == CallTask("Toy task one", _at("u1:l1"))
-    assert course.next_up == NextUp() and course.read         # the line names an item that is no phrase of a copy
+    assert course.next_up == NextUp(about="Toy line two") and course.read       # the call is of line one, so two comes next
     assert await learning_course_cutoff(REGISTRY, world.store)(USER, SLUG) == 4
 
 

@@ -166,22 +166,27 @@ class SourcesBy:
 
 @dataclass(frozen=True)
 class EvidenceKind:
+    """`by_code`: code alone writes it; the coach's tool declares none of its fields and refuses it."""
+
     id: str
     fields: Tuple[FieldSpec, ...]
     sources: Tuple[str, ...]
     modalities: Tuple[str, ...] = ()                   # of a turn's words; empty: any
     sources_by: Optional[SourcesBy] = None
+    by_code: bool = False
 
 
 @dataclass(frozen=True)
 class PlanFields:
     """`line_needs`: a line field, and the others a line that has it is to have too. A plan is saved without them, and its
-    answer names them."""
+    answer names them. `line_at_hand`: the fields the summary shows of the line at hand alone, not of the one that comes
+    after the day's sitting."""
 
     unit_kinds: Tuple[str, ...] = ()
     size_unit: str = ""
     line_fields: Tuple[FieldSpec, ...] = ()
     line_needs: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+    line_at_hand: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -37,7 +37,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from ...call_text_file import MAX_CALL_TEXT_BODY_BYTES, TARGET_PROJECT, CallTextRequest, entries_from_turns
 from ...owner_inbox_cabinet_view import InboxCardLine, Speaker
 from ...owner_inbox_policy import InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance
-from .call_pace import pace_told
+from .call_pace import paces_of, pace_told
 from .tutor_lesson_opening import LessonOpening
 from ...voice_call_pace import CallPace
 from ...voice_mode import VoiceMode
@@ -145,7 +145,8 @@ class LessonCall:
     def request(self) -> CallTextRequest:
         """The project request this call is sent as: its turns verbatim, its opening with what is to be told of
         its pace, its start."""
-        opening = replace(self.opening, told=pace_told(self.opening.pace, self.pace, self.started))
+        opening = replace(self.opening, told=pace_told(self.opening.pace, self.pace, self.started),
+                          paces=paces_of(self.pace, self.started))
         return CallTextRequest(target=TARGET_PROJECT, mode=VoiceMode.TUTOR, duration_s=self.duration_s,
                                entries=entries_from_turns(list(self.turns)), opening=opening,
                                started=self.started)

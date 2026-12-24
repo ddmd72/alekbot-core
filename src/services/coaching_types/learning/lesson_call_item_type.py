@@ -12,12 +12,14 @@ tutor call bound to a Learning project, kept a week, sent to its project only on
   to the project the call opened with). A call that went is handed (`done`); one that did not is left out with the
   save's reason (`no_project`, `failed`), and stays new. The hand-over always says it started: a press that tried is
   answered, never retried later (the type is press-only, `send_one`).
+- `sent_again`: a press on a call that already went: one whose review failed and that is still unread gets a new try
+  (`again`, composition's `CallTextFileService.send_again`); nothing is posted twice, and a call that was read stays as it is.
 - `render`: the title (empty until it is written), the call's lines (who spoke and what was said) and its length.
 - `on_final`: nothing (the payload goes with the item's purge).
 
 Logs carry ids and counts, never the call's text or title.
 """
-from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Mapping, Optional, Sequence, Union
 
 from ....domain.coaching_types.learning.lesson_call import (
     LESSON_CALL_POLICY,
@@ -25,6 +27,7 @@ from ....domain.coaching_types.learning.lesson_call import (
     LessonCall,
     with_title,
 )
+from ....domain.call_text_file import CallTextRequest
 from ....domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
 from ....domain.owner_inbox_cabinet_view import InboxCard, card_title
 from ....domain.owner_inbox_policy import InboxTypePolicy
@@ -37,8 +40,10 @@ if TYPE_CHECKING:
 
 class LessonCallItemType(InboxItemTypePort):
 
-    def __init__(self, *, files: "CallTextFileService") -> None:
+    def __init__(self, *, files: "CallTextFileService",
+                 again: Optional[Callable[[str, CallTextRequest], Awaitable[bool]]] = None) -> None:
         self._files = files
+        self._again = again
 
     @property
     def type_id(self) -> str:
@@ -73,6 +78,16 @@ class LessonCallItemType(InboxItemTypePort):
                 left[item.item_id] = outcome.reason or "failed"
             logger.info(f"[LessonCall] id={item.label} send: {'sent' if outcome.saved else outcome.reason}")
         return HandOutcome.handed(refs, left=left)
+
+    async def sent_again(self, item: OwnerInboxItem) -> bool:
+        if self._again is None:
+            return True
+        try:
+            call = LessonCall.from_payload(item.payload)
+        except ValueError:
+            logger.error(f"❌ [LessonCall] id={item.label} the stored call is unreadable; no new try")
+            return False
+        return await self._again(item.user_id, call.request())
 
     async def render(self, item: OwnerInboxItem) -> InboxCard:
         call = LessonCall.from_payload(item.payload)

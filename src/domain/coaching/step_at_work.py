@@ -18,19 +18,22 @@ records after this step's last exit write, and for intake within the current epo
 done. An evidence item counts what its kind may come from (`evidence_sources.counts`, the write's own rule); its key,
 where it has one, is matched with the record's `page_by` field when the kind declares that field, else with what the
 record is `about`. An item of `entries` is a line only while its attribute holds nothing in force, whenever it would
-have been written; it is no belief that intake places, so the exit does not wait for it.
+have been written; it is no belief that intake places, so the exit does not wait for it. An item of `told`, what only the
+client can say, is there while the record holds nothing of it, whenever it was told, so a second intake asks for none of
+it again; the exits of `start` and `intake` wait for it (`write_rules.held_at_end`). An open attribute item whose evidence of
+the same key is in says so: what it waits for is the coach's own judgement.
 
 Public interface:
     steps_at_work(anchors, latest_evidence, bound_for, descriptor) -> tuple of step ids
     step_exit(anchors, step, descriptor) -> Optional[Anchor]
-    ProgressItem(name, state, detail), ProgressState
+    ProgressItem(name, state, detail, words, shown_by), ProgressState
     progress(step, descriptor, facts, epoch, evidence, since, empty) -> Tuple[ProgressItem, ...]
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Collection, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .anchors import Anchor, Anchors, exit_anchor
 from .descriptor import TypeDescriptor
@@ -41,7 +44,7 @@ from .facts import Facts
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import ENGINE, INTAKE, NOT_SHOWN, START, Actor, RecordKind
 from .records import EvidenceRecord, ValueRecord
-from .write_rules import placed_beliefs
+from .write_rules import is_told, placed_beliefs
 
 _NOT_CALLS = frozenset({RecordKind.SITTING.value})       # exit documents written by code alone
 
@@ -100,18 +103,22 @@ class ProgressState(str, Enum):
     NO = "no"
     NOT_COMPUTED = "not_computed"
     NONE_YET = "none_yet"
+    UNTOLD = "untold"
 
 
 @dataclass(frozen=True)
 class ProgressItem:
     """One line of the progress section: an exit-row item (`exit` True) or a checklist item; `detail` is what was
-    gathered (an evidence item's count), `value` a done attribute item's value."""
+    gathered (an evidence item's count), `value` a done attribute item's value, `words` the item's own
+    (`ChecklistItem.words`), `shown_by` the evidence item that is in while this belief is open."""
 
     name: str
     state: ProgressState
     detail: str = ""
     exit: bool = False
     value: Optional[ValueRecord] = None          # a done attribute item's value, worded by the summary (quoted)
+    words: str = ""
+    shown_by: str = ""
 
 
 def _attribute(descriptor: TypeDescriptor, name: str) -> Any:
@@ -137,13 +144,13 @@ def _attribute_item(item: ChecklistItem, descriptor: TypeDescriptor, facts: Fact
     value = facts.value(item.name, item.key)
     attribute = _attribute(descriptor, item.name)
     if value is None:
-        return ProgressItem(name, ProgressState.OPEN)
+        return ProgressItem(name, ProgressState.OPEN, words=item.words)
     if intake and attribute is not None and attribute.merge is MergeRule.STANDING:
         fresh = value.epoch == epoch
     else:
         fresh = _in_window(value.envelope, since)
     if not fresh:
-        return ProgressItem(name, ProgressState.OPEN)
+        return ProgressItem(name, ProgressState.OPEN, words=item.words)
     if value.standing == NOT_SHOWN:
         return ProgressItem(name, ProgressState.NOT_SHOWN)
     return ProgressItem(name, ProgressState.DONE, value=value)
@@ -162,6 +169,17 @@ def _evidence_item(item: ChecklistItem, descriptor: TypeDescriptor, evidence: Tu
     return ProgressItem(name, ProgressState.OPEN, f"{have} of {item.count}" if have else "")
 
 
+def _with_evidence(items: Tuple[ProgressItem, ...], checklist: Tuple[ChecklistItem, ...]) -> Tuple[ProgressItem, ...]:
+    """The items, each open attribute item with the evidence item of its key that is done."""
+    done = {i.name for i in items if i.state is ProgressState.DONE}
+    shown = {i.key: name for i in checklist if i.kind is ChecklistKind.EVIDENCE and i.key is not None
+             and (name := f"{i.name}:{i.key}") in done}
+    waits = {f"{i.name}:{i.key}": shown[i.key] for i in checklist
+             if i.kind is ChecklistKind.ATTRIBUTE and i.key in shown}
+    return tuple(replace(i, shown_by=waits[i.name]) if i.state is ProgressState.OPEN and i.name in waits else i
+                 for i in items)
+
+
 def _fact_state(facts: Facts, name: str) -> ProgressState:
     if "type_facts" in facts.unread_sources or name not in facts.type_facts.typed:
         return ProgressState.NOT_COMPUTED
@@ -175,7 +193,7 @@ def progress(step: str, descriptor: TypeDescriptor, facts: Facts, epoch: Optiona
     epoch, `evidence` the evidence read from the window's day on, `empty` the attributes of its `entries` items that hold
     nothing."""
     intake = step == INTAKE
-    items = []
+    items: List[ProgressItem] = []
     if intake:
         placed = placed_beliefs(descriptor)
         beliefs = [_attribute_item(i, descriptor, facts, epoch, since, True) for i in placed]
@@ -183,17 +201,22 @@ def progress(step: str, descriptor: TypeDescriptor, facts: Facts, epoch: Optiona
         items.append(ProgressItem("placed beliefs", ProgressState.YES if settled else ProgressState.NO, exit=True))
         fact = descriptor.steps.intake_complete
         if fact:
-            items.append(ProgressItem(fact, _fact_state(facts, fact), exit=True))
+            items.append(ProgressItem(fact, _fact_state(facts, fact), exit=True,
+                                      words=descriptor.steps.intake_complete_words))
     use = descriptor.steps.use(step)
-    for item in use.checklist if use is not None else ():
+    checklist = use.checklist if use is not None else ()
+    for item in checklist:
         if item.kind is ChecklistKind.ATTRIBUTE:
             items.append(_attribute_item(item, descriptor, facts, epoch, since, intake))
         elif item.kind is ChecklistKind.EVIDENCE:
             items.append(_evidence_item(item, descriptor, evidence, since))
+        elif item.kind is ChecklistKind.TOLD:
+            items.extend([] if is_told(facts.values.get(item.name, ())) else [
+                ProgressItem(item.name, ProgressState.UNTOLD, words=item.words)])
         elif item.kind is ChecklistKind.ENTRIES:
             items.extend([ProgressItem(item.name, ProgressState.NONE_YET)] if item.name in empty else [])
         else:
             state = _fact_state(facts, item.name)
             items.append(ProgressItem(item.name, ProgressState.DONE if state is ProgressState.YES else
                                       ProgressState.OPEN if state is ProgressState.NO else state))
-    return tuple(items)
+    return _with_evidence(tuple(items), checklist)

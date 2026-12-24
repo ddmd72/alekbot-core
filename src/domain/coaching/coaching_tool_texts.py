@@ -9,6 +9,8 @@ enforced by code, and every refusal says what to send instead.
 Public interface:
     COACHING_TOOL, COACHING_DESCRIPTION, PARAMS              the declaration's texts
     call_refused(reason), call_answer(step, lines, written, refused), item line builders, the refusal reasons
+    field_forms(specs, ids_named)                    how a time, a day or ids are sent, for a refusal about them
+    step_open(step, missing, untold, by)             why a step of the acquaintance does not end
     modality_refusals(answer, modality) -> int      how many items of an answer were refused for how the words came
 """
 from __future__ import annotations
@@ -16,7 +18,8 @@ from __future__ import annotations
 from typing import Final, Iterable, Optional, Sequence, Tuple
 
 from ..code_signal import cut_at_word, signal_value
-from .names import MAX_EVIDENCE_NOTE, TURN, TURN_QUOTE
+from .extension.vocabulary import FieldKind, FieldSpec
+from .names import INTAKE, MAX_EVIDENCE_NOTE, TURN, TURN_QUOTE
 
 COACHING_TOOL: Final[str] = "coaching"
 OPS: Final = ("set", "add", "observe", "note", "plan")
@@ -414,6 +417,21 @@ def fields_taken(name: str, fields: Sequence[str]) -> str:
     return f"{name} takes the {'field' if len(fields) == 1 else 'fields'} {_listed(fields)}"
 
 
+def field_forms(specs: Sequence[FieldSpec], ids_named: bool) -> Tuple[str, ...]:
+    """How the fields a refusal is about are sent, those whose kind alone does not say it: a sentence sent for a time or
+    for weekdays is what a model tries next when it is told the field's name only. `ids_named`: the refusal lists the ids
+    a field takes already."""
+    said = []
+    for spec in specs:
+        ids = spec.kind is FieldKind.IDS and spec.values
+        form = ("a time alone, as hh:mm" if spec.kind is FieldKind.TIME else
+                "a day alone, as yyyy-mm-dd" if spec.kind is FieldKind.DATE else
+                "the ids alone, separated by commas" + ("" if ids_named else f", out of {', '.join(spec.values)}")
+                if ids else "")
+        said += [f"send {spec.name} as {form}"] if form else []
+    return tuple(said)
+
+
 def span_lacks(form: str, kinds: Sequence[str], missing: Sequence[str]) -> str:
     return f"{form}; break_kind is one of {_listed(kinds)}; start is a day; not given: {_listed(missing)}"
 
@@ -439,6 +457,24 @@ def same_day(step: str, attribute: str, record_id: str) -> str:
 def intake_open(unplaced: Sequence[str]) -> str:
     return (f"intake does not conclude yet: these placed beliefs have neither a value nor not_shown in this intake: "
             f"{_listed(unplaced)}; write each, then conclude")
+
+
+def step_open(step: str, missing: Sequence[str], untold: Sequence[Tuple[str, str]], by: str = "") -> str:
+    """Why a step of the acquaintance does not end: what its record lacks, and what only the client can say (each by its
+    attribute and in words); `by`: the step that wrote, told what to do when it is another one."""
+    said = []
+    if missing:
+        said.append(intake_open(missing) if step == INTAKE else
+                    f"{step} does not conclude yet: not in force: {_listed(missing)}; write each, then conclude")
+    if untold:
+        named = "; ".join(f"{words} (`{name}`)" for name, words in untold)
+        said.append(f"{step} does not conclude yet: only the client can say these, and nothing of them is written: {named}. "
+                    "The step goes on until each is there; that they would rather not say is an answer too, written in its "
+                    "place as they said it")
+    if by and by != step:
+        said.append(f"The course has not left {step}: write what is missing by a call with step {step}, and until then bind "
+                    f"the course for {step}")
+    return ". ".join(said)
 
 
 def evidence_kind_unknown(kind: str, kinds: Sequence[str]) -> str:

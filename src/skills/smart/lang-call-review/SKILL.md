@@ -10,6 +10,9 @@ What you record now decides which words come back, how their speaking is judged 
 you leave out is lost. How the file is laid out, and how the evidence and the call's task are written, stands above
 it. Here is how to judge what was said.
 
+**What it was for.** When the call was a lesson, its line in the plan says in `call_gives` what it was to show. Look for
+that first, and let a `note` of its own, on a sample or error, say what came of it, for the next calls.
+
 **The words on the list.** Only the words under must_say_today at the end of the file get a result, one for each the
 call reached. A word passes only when the learner produced it without being given it, and in a call given means said
 by Lelik in any earlier line: the word, its beginning, or a recast of their attempt. His lines stood on their screen, so
@@ -18,7 +21,8 @@ telling the meaning is not giving it, and an open slot takes whatever fits. No l
 
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
 with the right form in its `note`. Lelik hears what this text does not show, so where he asked for a word again or
-mended a sound, the `note` names the word and the sound.
+mended a sound, the `note` names the word and the sound. The next lesson knows the call's story from you alone: let
+the `note` of one sample also say who Lelik was, by name, what the two settled, and what the learner told of their life.
 
 **Check tasks.** When the call was there to do `check_tasks`, load `coach-block-check` as well: it says what counts as
 help and gives the scale each of them is judged by. What they say about a level is concluded later, when all are done.

@@ -290,6 +290,7 @@ async def test_a_weaker_standing_in_the_same_epoch_is_kept_and_not_applied(world
 
 async def test_binding_for_intake_opens_an_epoch_and_a_new_intake_another(world):
     await _bound_for(world, "intake")
+    await world.write("intake", item("set", attribute="toy:level", standing="not_shown"))
     world.clock.day(1)
     await _bound_for(world, "goals", step="plan", turn="t-2", days=1)        # intake left: a later one is a new one
     await _bound_for(world, "intake", step="review", turn="t-2", days=1)
@@ -641,7 +642,7 @@ async def test_binding_for_a_step_the_type_names_as_opening_an_epoch_opens_one_o
 
 
 async def test_binding_for_a_step_that_opens_no_epoch_opens_none(world):
-    await _bound_for(world, "goals")
+    await _bound_for(world, "goals", step="review")
     assert world.raw("coaching_code_epochs") == {}
 
 

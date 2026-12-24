@@ -22,6 +22,7 @@ from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.write_service import CoachingWriteService
 from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
+from tests.unit.coaching_types.learning.lesson_world import PLACED, TOLD
 from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING, SERVED
 
 TYPED = "Texto de prueba, escrito."
@@ -54,7 +55,7 @@ async def course(kit_db):
     c = Course(kit_db())
     await c.store.create_root(USER, SLUG, ProgrammeRoot(package="learning", form_version=1, created_at=MORNING,
                                                         start_on=DAY))
-    opened = await c.write(item("set", attribute="bound_for", value="intake"))
+    opened = await c.write(item("set", attribute="bound_for", value="intake"), step="learning:level_change")   # no start lived
     assert not opened.failed, opened.text
     return c
 
@@ -86,7 +87,7 @@ async def test_the_intake_concludes_with_speaking_not_shown_and_a_call_gives_the
     for skill in ("listening", "reading", "writing"):
         placed = await course.write(item("set", attribute="learning:level", key=skill, fields={"value": "A1"}))
         assert not placed.failed, placed.text
-    await course.write(item("set", attribute="learning:first_language", fields={"value": "other"}))
+    await course.write(item("set", attribute="learning:first_language", fields={"value": "other"}), *TOLD)
     early = await course.write(item("set", attribute="bound_for", value="goals", why="Correction: intake is done"))
     assert early.failed and "learning:level:speaking" in early.text
     said = await course.write(item("set", attribute="learning:level", key="speaking", standing="not_shown"),
@@ -144,7 +145,7 @@ async def test_the_labels_are_looked_for_while_the_intake_is_at_work_and_one_is_
     reader = ProgrammeReader(course.store, course.registry, {})
     await reader.read(USER, SLUG, "learning", DAY, DAY)
     assert asked == [("learning:item_label", 1)]
-    goals = await course.write(item("set", attribute="bound_for", value="goals"), step="goals")
+    goals = await course.write(*PLACED, *TOLD, item("set", attribute="bound_for", value="goals"))
     assert not goals.failed, goals.text
     asked.clear()
     read = await reader.read(USER, SLUG, "learning", DAY, DAY)

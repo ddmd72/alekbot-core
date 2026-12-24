@@ -1,6 +1,6 @@
 ---
 name: coach-call-brief
-description: "Use in a Learning project whenever a plan's line gets a call with Lelik, or a scene for him is written or changed: whom he plays, in what mood and why, and how he talks to this learner."
+description: "Use in a Learning project whenever a plan's line gets its scene for Lelik, a call or a practice, or one is changed: whom he plays, in what mood and why, and how he talks to this learner."
 project_types: [learning]
 programme: true
 ---
@@ -9,15 +9,16 @@ programme: true
 ## What it is for
 
 A call is where the learner deals with somebody who answers back. Lelik, who holds it, is a voice model. Of the course
-he has the languages, the stage, the wishes, a few phrases, and what the plan's line gives him: `call`, `talk` and
-`pace`. He sees no lesson and none of your reasons. How to lead a call, nudge and mend he knows.
+he has the languages, the stage, the wishes, a few phrases, and what the plan's line gives him: the scene, which is
+`call` or `practice`, with `talk` and `pace`. He sees no lesson and none of your reasons, `call_gives` neither: what a
+call is for comes about only when its scene cannot be settled without it. How to lead a call, nudge and mend he knows.
 
 Given a topic, he is friendly, helpful and the same every time, and the learner practises on nobody. Told who he is,
 what he feels and what made him feel it, he plays it very well, and there is somebody to get round. Not told how this
 learner talks, he goes by the name of a stage and is soon too fast or too easy. So write to him, as "you", the way one
 briefs an actor who has a minute to read: whom to be and how to speak, not what the evening is to teach.
 
-## The scene (`call`)
+## The scene
 
 - **Whom he plays, and what that person wants.** Somebody with an aim of their own has a reason to answer, to refuse,
   to ask back; without one he only serves the learner's lines.
@@ -27,8 +28,8 @@ briefs an actor who has a minute to read: whom to be and how to speak, not what 
 - **How rough** they may be goes by how this learner has borne it so far, in calls and in lessons; not in a first call,
   nor when they come worn out. The mood is that person's. Lelik steps out of the part when it hurts, and need not be
   told to.
-- **The facts** the talk turns on, all of them, or he makes up his own; and one **surprise**, which the learner hears of
-  only in the scene.
+- **The facts** the talk turns on, all of them, and whether the two have met before, or he makes up his own; and one
+  **surprise**, which the learner hears of only in the scene.
 - **What to draw out**: what the learner should come to need to say, put as something this person does not tell, does
   not understand or does not grant. Never their words: what he has said first is no longer theirs.
 - **Where it ends**: what has been settled when it is over, so that he neither drags it on nor stops at the first
@@ -37,8 +38,7 @@ briefs an actor who has a minute to read: whom to be and how to speak, not what 
 ## How he talks (`talk` and `pace`)
 
 A learner who cannot follow falls silent; one who is spared says what they could say anyway. Between the two lies a
-narrow road, and only you know where it runs this week. Every line with a `call` has both, beside the scene and never
-buried in it.
+narrow road, and only you know where it runs this week. Every scene has both, beside it and never buried in it.
 
 `talk` says how long his sentences may be, whether new words come in, how much of the learner's own language he uses,
 and how hard he presses when the answer is short. `pace` is how fast he speaks the language they are learning. Where one
@@ -70,11 +70,19 @@ not that your pace was right.
 Where you leave one out, code puts in the stage's words, and the pace they last asked for or else the table's. It has
 heard nobody, so that is a net and not a plan.
 
+## A `practice` scene
+
+It waits with Lelik until the learner feels like ringing, that evening or days later. Make it of the lesson's own matter
+and change one thing, the person or the turn it takes, so that they do not say the chat over again. It is small: one
+person, one thing to settle, five to ten minutes, a single run, and nothing in it that has not been taught by then. Name
+no day in it: when they ring again, he makes it a little harder himself. What a check or the unit's repeat will ask
+stays out. The very first may be rung for before its lesson, so what they bring must be enough for it.
+
 ## A call that measures
 
-A line with `check_tasks` shows what they do alone, so its scene is run once. The brief then gives nothing away and has
-Lelik help with nothing, but the mood, `talk` and `pace` are set as in any other: an easier voice is no help with the
-answer. After the unit's last line the call is its final task, in the map's words, and he talks in it as your last line
+A `call` on a line with `check_tasks` shows what they do alone, so it is run once. The brief then gives nothing away and
+has Lelik help with nothing, but the mood, `talk` and `pace` are set as in any other: an easier voice is no help with
+the answer. After the unit's last line the call is its final task, in the map's words, and he talks in it as your last line
 with a `call` says.
 
 ## Before it is saved

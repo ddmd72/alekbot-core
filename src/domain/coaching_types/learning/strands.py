@@ -21,7 +21,7 @@ lesson's plan (`NamedThings.own_ledger`), and this section does.
 (`learner_record_texts.tutor_binding_line`). It stands under every message, so it holds facts alone, each only while it
 is true: the last call reviewed, or that none was, with the number of lessons held (left out in a course older than the
 look-back, whose first ones are not read); and the day of the nearest situation. A call that was made and not reviewed
-leaves no record, so it says "reviewed". Before the first lesson is closed it says nothing.
+leaves no record, so it says "reviewed"; one whose review failed leaves code's mark, and is named as sent and not read. Before the first lesson is closed it says nothing.
 
 `Tasks` stands beside the plan of the open lesson: the pack's own words of each can-do and check task that a part not yet
 finished names, once each. The plan carries bare ids, and an answer is judged by what the task asks. The words are those
@@ -56,13 +56,14 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
                               SittingLine, SittingRecord, ValueRecord)
+from .call_unread import unread_calls
 from .card_facts import away, held, times, undecided, whole
 from .homework_tonight import homework_tonight
 from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import last_lessons
-from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
+from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
                          SAMPLE, SKILLS, TASK_STEP, VERDICT)
 from .word_leech import RECENT_WINDOW, LeechReason
 from .word_lists import Failing, WordsGoing, word_records, words_going
@@ -86,7 +87,7 @@ def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
 READS: Final[Tuple[PageRead, ...]] = (
     PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
                                                              plan_keys=_labels_of_plan),
-    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in WORKED))
+    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in (*WORKED, CALL_UNREAD)))
 
 TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
@@ -221,9 +222,11 @@ def forms(facts: Facts) -> str:
 
 def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:
     """The newest evidence of the call reviewed last: only a review quotes a file, so the file is the call. A call need
-    not leave a sample of speech, so its `call_result` alone does not tell."""
+    not leave a sample of speech, so its `call_result` alone does not tell. A call that is not read yet (`call_unread.py`) is
+    none, whatever a try that failed left of it."""
+    unread = {c.file for c in unread_calls(facts)}
     own = (facts.latest_evidence.get(kind) for kind in (CALL_RESULT, CALL_TASK, CALL_PACE))
-    return max((e for e in (*own, *evidence) if e is not None and e.source.file), key=lambda e: e.envelope.at, default=None)
+    return max((e for e in (*own, *evidence) if e is not None and e.source.file and e.source.file not in unread), key=lambda e: e.envelope.at, default=None)
 
 
 def call_reviewed(facts: Facts) -> str:
@@ -242,9 +245,11 @@ def voice_tutor(facts: Facts) -> Tuple[str, ...]:
     call = call_reviewed(facts)
     if call == _NO_CALL and whole(facts):
         call += f", {times(lessons, 'lesson')} held"
+    unread = ", ".join(_day(c.on) for c in unread_calls(facts))
     ahead = next((on for on, _ in undecided(facts, "situations") if on >= facts.day), None)
     return tuple(p for p in (
-        call, f"the nearest dated situation is on {_day(ahead)}, {away(facts, ahead)}" if ahead is not None else "") if p)
+        call, f"sent and not read yet: the call of {unread}" if unread else "",
+        f"the nearest dated situation is on {_day(ahead)}, {away(facts, ahead)}" if ahead is not None else "") if p)
 
 
 def kinds_of_work(facts: Facts) -> str:
