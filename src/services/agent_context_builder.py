@@ -5,6 +5,7 @@ from typing import Dict, Optional, Any, Callable, TYPE_CHECKING
 from ..domain.config_resolution import EffectiveConfig
 from ..domain.exceptions import UnsupportedProviderError
 from ..domain.llm import CacheLifetime
+from ..domain.project import ProjectExecutionSetting
 from ..domain.user import PerformanceTier, lift_to_floor
 from ..ports.llm_port import LLMPort, AgentExecutionContext
 from ..ports.deep_research_port import DeepResearchPort
@@ -21,6 +22,15 @@ if TYPE_CHECKING:
 
 # Backward-compat re-export: importers of agent_context_builder still work unchanged.
 __all__ = ["AgentExecutionContext", "AgentContextBuilder"]
+
+# The model a project of the type (its value) runs on under this setting, in the place of the one its tier names; None:
+# the tier's own.
+TypeModel = Callable[[str, ProjectExecutionSetting], Optional[str]]
+
+
+def no_type_model(_project_type: str, _setting: ProjectExecutionSetting) -> Optional[str]:
+    """The default source: no type has a model of its own."""
+    return None
 
 
 class AgentProviderStrategy:
@@ -353,12 +363,14 @@ class AgentContextBuilder:
         cache_strategy: Optional[PromptCacheStrategyPort] = None,
         caching_proxy_factory: Optional[Callable[[LLMPort, PromptCacheConfig], LLMPort]] = None,
         alerting_proxy_factory: Optional[Callable[[LLMPort], LLMPort]] = None,
+        type_model: TypeModel = no_type_model,
     ):
         self.registry = registry
         self._resilience_port = resilience_port
         self._cache_strategy = cache_strategy
         self._caching_proxy_factory = caching_proxy_factory
         self._alerting_proxy_factory = alerting_proxy_factory
+        self.type_model = type_model    # the model a project type runs on in its tier's place, read at each run
 
     def resolve_provider_name(self, agent_type: str, config: EffectiveConfig) -> str:
         """

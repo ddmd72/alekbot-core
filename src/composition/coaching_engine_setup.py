@@ -27,7 +27,7 @@ the checker's calls (`coaching_checker_setup`).
 Dark while no type is registered: the tick answers at once and reads nothing, the day task posts nothing and the gate
 reads and holds nothing (no project is a registered type's).
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Mapping, NamedTuple, Optional
 
@@ -50,6 +50,7 @@ from ..services.coaching.plan_run_queue import PlanRunQueue
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.reminder_gate import ReminderGate
 from ..services.coaching.status_mirror import StatusMirror
+from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_command_service import ProjectCommandService
 from .coaching_setup import (ServicesDeps, build_coaching_services, build_words_ledger, coaching_folds, coaching_kernel,
                              learning_lessons, learning_run_hooks)
@@ -72,20 +73,23 @@ class CoachingEngine:
 
 class CoachingReads(NamedTuple):
     """The types' services by package id and the one programme reader over them, shared by `client/` and hook 1, and the
-    types' halves of the fold."""
+    types' halves of the fold. `words`: the one words ledger, which `learner_record` and Learning's half of the fold write by
+    (None: no workspace)."""
 
     services: Mapping[str, TypeServices]
     reader: ProgrammeReader
     folds: Mapping[str, TypeFold] = MappingProxyType({})
+    words: Optional[WordsLedgerService] = None
 
 
 def build_coaching_reads(basis: ProjectBasis, workspace_store: Optional[WorkspaceStorePort]) -> CoachingReads:
     """The types' services from the host ports, then the reader (module docstring); nothing is read."""
+    words = build_words_ledger(workspace_store, basis.registry_guard)
     deps = ServicesDeps(basis.store, workspace_store, basis.registry_guard,
-                        ModeMirror(basis.store, basis.coaching_store).mirror)
+                        ModeMirror(basis.store, basis.coaching_store).mirror, words)
     services = build_coaching_services(deps)
     return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services),
-                         coaching_folds(basis.coaching_registry, deps))
+                         coaching_folds(basis.coaching_registry, replace(deps, services=services)), words)
 
 
 class CoachingWiring(NamedTuple):
@@ -96,8 +100,7 @@ class CoachingWiring(NamedTuple):
 
 
 def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: Projects,
-                          workspace_store: Optional[WorkspaceStorePort], users: UserRepository,
-                          commands: Optional[ProjectCommandService],
+                          users: UserRepository, commands: Optional[ProjectCommandService],
                           task_queue: Optional[Dispatch] = None) -> CoachingWiring:
     """The run hooks and the engine over the shared `reads` (module docstring)."""
     registry, store = basis.coaching_registry, basis.coaching_store
@@ -107,7 +110,7 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
                              passport_writer=commands.passport_status_writer if commands is not None else None,
                              on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None,
                              plan_ahead=plan_runs.start if plan_runs is not None else None)
-    learning = learning_run_hooks(build_words_ledger(workspace_store, basis.registry_guard), projects.tutor_binding,
+    learning = learning_run_hooks(reads.words, projects.tutor_binding,
                                   learning_lessons(registry, kernel.sittings))
     hooks = joined_run_hooks(kernel.hooks, learning)
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),

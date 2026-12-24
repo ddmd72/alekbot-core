@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, FrozenSet, Iterable, Optional, Tuple, Type
 
 
@@ -54,6 +55,22 @@ class LLMClientError(LLMError):
     broken request type), so ``AlertingLLMProxy`` watches for it and pushes a
     Slack alert. ``http_status`` carries the actual code.
     """
+
+
+_UNKNOWN_MODEL = re.compile(
+    r"model[_ ]not[_ ]found|(?:not a valid|invalid|unknown) model|\bmodel\b[^.{}]{0,120}?(?:does not exist|not found)", re.I)
+
+
+def names_unknown_model(error: LLMClientError, model: str) -> bool:
+    """The provider refused the request because it does not know `model`: a 404 about a model, or a 400 that says so in
+    words. A 404 about something else (a file, a cache), a 400 that only names the model beside what it refuses, and
+    anything about the account or the content of the request do not count."""
+    if isinstance(error, (LLMAccountError, LLMRefusalError)):
+        return False
+    text = str(error)
+    if error.http_status == 404:
+        return re.search(r"\bmodels?\b", text, re.I) is not None or model in text
+    return error.http_status == 400 and _UNKNOWN_MODEL.search(text) is not None
 
 
 class LLMAccountError(LLMClientError):

@@ -312,9 +312,12 @@ class ProjectCommandService:
                                           self._fixed(new.execution), new.brief, names=new)
         if isinstance(made, ProjectReply):
             return ProjectApplied(False, made)
-        return ProjectApplied(True, ProjectReply.of(UIMessage.PROJECT_CREATED_NO_CHANNEL, slug=slug,
-                                                    project=display_name(slug, made.title),
-                                                    template=render_template(made.template, made.modules)))
+        reply = ProjectReply.of(UIMessage.PROJECT_CREATED_NO_CHANNEL, slug=slug,
+                                project=display_name(slug, made.title),
+                                template=render_template(made.template, made.modules))
+        if self._packages.is_coaching(made.template):
+            reply = reply.then(UIMessage.PROJECT_PROGRAMME_BEGINS_THERE)
+        return ProjectApplied(True, reply)
 
     async def bind_here(self, user_id: str, platform: str, channel_id: str, channel_type: str,
                         slug: str, *, reopen: bool = False) -> ProjectApplied:
@@ -680,6 +683,11 @@ class ProjectCommandService:
                     extra = extra.then(UIMessage.PROJECT_REOPENED, slug=slug,
                                        project=display_name(slug, project.title))
                     logger.info("[ProjectCommand] project %s of %s reopened", slug, user_id[:8])
+            elif not already:
+                denied = await self._lifecycle(LifecycleEvent.BOUND, project)
+                if denied is not None:
+                    logger.info("[ProjectCommand] bind of %s of %s refused by its type", slug, user_id[:8])
+                    return False, ProjectReply.of(UIMessage.PROJECT_REOPEN_REFUSED, slug=slug, reason=denied.reason)
             if args_given:
                 extra = extra.then(UIMessage.PROJECT_ARGS_IGNORED, slug=slug,
                                    template=render_template(project.template, project.modules))
@@ -700,6 +708,8 @@ class ProjectCommandService:
             if created:
                 main = ProjectReply.of(UIMessage.PROJECT_CREATED, slug=slug, template=template,
                                        project=display_name(slug, project.title))
+                if self._packages.is_coaching(project.template):
+                    main = main.then(UIMessage.PROJECT_PROGRAMME_BEGINS_HERE)
             elif moved:
                 main = ProjectReply.of(UIMessage.PROJECT_MOVED, slug=slug, template=template, old_channel=old or "",
                                        project=display_name(slug, project.title))
@@ -762,7 +772,7 @@ class ProjectCommandService:
         new `state.md` (a proposal's Brief); `setting_source` gives the execution setting, read after every check;
         `names` (a proposal's) the title, aliases and description the record is made with (none: the command's slug
         alone). `mode` is the mode the project starts in (`names.mode` for a proposal's): a type with modes is never
-        created without one, and nothing is written before this check (the one enforcement of the rule)."""
+        created without one, unless its programme keeps the mode (`starting_mode_problem`), and nothing is written before this check (the one enforcement of the rule)."""
         types = self.usage_fields()["types"]
         if project_type not in {t.value for t in self._packages.types}:
             return ProjectReply.of(UIMessage.PROJECT_TYPE_UNKNOWN, type=project_type, types=types)
@@ -771,7 +781,7 @@ class ProjectCommandService:
             return ProjectReply.of(UIMessage.PROJECT_CREATE_REFUSED, reason=refused)
         if names is not None and mode is None:
             mode = names.mode
-        if mode_problem(project_type, mode) is not None:
+        if self._packages.starting_mode_problem(project_type, mode) is not None:
             return ProjectReply.of(UIMessage.PROJECT_MODE_REQUIRED, slug=slug, type=project_type,
                                    modes=", ".join(f"`{m}`" for m in modes_of(project_type)))
         try:
@@ -1070,7 +1080,8 @@ class ProjectCommandService:
         status = ProjectReply.of(UIMessage.PROJECT_STATUS, slug=project.slug,
                                  project=display_name(project.slug, project.title),
                                  template=render_template(project.template, project.modules),
-                                 model=render_model(project.execution), mode=self._status_mode(project))
+                                 model=render_model(project.execution),
+                                 mode=self._status_mode(project, self._packages.keeps_mode(project.template)))
         return (status + self._open_subprojects(project) + await self._spend(user_id, project.slug)
                 + await self._inbox_waiting(user_id, project.slug))
 
@@ -1141,13 +1152,14 @@ class ProjectCommandService:
         return reply.then(UIMessage.PROJECT_SUBPROJECTS_CLOSED, parts=closed) if closed.lines else reply
 
     @staticmethod
-    def _status_mode(project: Project) -> ProjectReply:
+    def _status_mode(project: Project, programme_mode: bool = False) -> ProjectReply:
         """The status's mode sentence, one per case: the mode in force; none yet, with the type's modes, for a record
-        made before modes; nothing for a type without modes."""
+        made before modes; nothing for a type without modes, nor for one whose programme (`programme_mode`)
+        has not set it yet."""
         own = modes_of(project.template)
         if project.mode:
             return ProjectReply.of(UIMessage.PROJECT_STATUS_MODE, mode=project.mode)
-        if own:
+        if own and not programme_mode:
             return ProjectReply.of(UIMessage.PROJECT_STATUS_NO_MODE, modes=", ".join(f"`{m}`" for m in own))
         return ProjectReply(())
 

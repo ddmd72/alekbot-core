@@ -322,6 +322,7 @@ projects:propose_new_project.modules[].name  # stored tests/unit/agents/test_pro
 projects:propose_new_project.modules[].params[].name  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.modules[].params[].values  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.modules_reason  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
+projects:propose_new_project.owner_named_model  # stored tests/unit/agents/test_projects_agent.py::test_the_owners_named_model_is_stored_and_any_other_gives_way_to_the_types_own
 projects:propose_new_project.project_type  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.provider  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft
 projects:propose_new_project.slug  # stored tests/unit/agents/test_projects_agent.py::test_every_field_of_a_new_project_proposal_is_stored_in_its_draft

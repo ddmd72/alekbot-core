@@ -170,26 +170,29 @@ def render_project_files(project: Project, own: Sequence[str], per_module: Seque
             f"is now: open it by that path; when it cannot be read, say so instead of giving a precise figure.")
 
 
-def _mode(project: Project) -> str:
+def _mode(project: Project, programme_mode: bool) -> str:
     """The mode part of the project line, one text per case: the mode in force; none yet for a type that has modes (a
-    record made before modes: the token says what to do about it); nothing for a type without modes."""
+    record made before modes: the token says what to do about it), or not set yet by the programme that keeps it;
+    nothing for a type without modes."""
     if project.mode:
         return f"; mode: {project.mode}"
+    if programme_mode:
+        return "; mode: not set yet (its programme sets it, nobody proposes one)"
     if modes_of(project.template):
         return "; mode: none yet (made before projects had modes)"
     return ""
 
 
 def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]], model_cost: str, show_channel: bool,
-                   here: Optional[str] = None, files: str = "", spend: str = "") -> str:
+                   here: Optional[str] = None, files: str = "", spend: str = "", programme_mode: bool = False) -> str:
     """One project: its names (`model_name`), type, modules, model with its cost, channel (named only where
     `show_channel`), folds so far, the
     turns of the current session, whether a fold is running, then its description (`render_description`), then
     `spend` (`render_project_spend`) and `files` (`render_project_files`) when given, then the named sections of the
-    live state file as it stands now."""
+    live state file as it stands now. `programme_mode`: the type's programme keeps the mode."""
     modules = ", ".join(render_module(m) for m in project.modules) or "none"
     lines = [
-        f"Project {model_name(project)}{_closed(project)}: type {project.template}{_mode(project)}; modules: "
+        f"Project {model_name(project)}{_closed(project)}: type {project.template}{_mode(project, programme_mode)}; modules: "
         f"{modules}; model: "
         f"{render_model(project.execution)}"
         f" ({model_cost}); channel: {_channel(project, show_channel, here)}; folds so far: "
@@ -199,7 +202,8 @@ def render_project(project: Project, *, state_sections: Sequence[Tuple[str, str]
         f"Description: {render_description(project)}.",
     ]
     if project.modes:
-        how = {True: "the owner's press of a proposal", False: "the owner's command"}    # no draft code: he may be quoted
+        how = {True: "the owner's press of a proposal",
+               False: "at its creation, or its programme" if programme_mode else "the owner's command"}    # no draft code: he may be quoted
         lines.append("Mode history: " + "; ".join(
             f"{e.mode} since {e.since.date().isoformat()} ({how[e.proposal is not None]})" for e in project.modes)
             + " (oldest first; the last is in force).")

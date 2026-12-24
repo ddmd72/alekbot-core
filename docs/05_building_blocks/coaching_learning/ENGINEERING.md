@@ -28,16 +28,16 @@ changed behaviour.
 
 **Pure code, `src/domain/coaching_types/learning/`.** Moved here in P6 unchanged in content (names, signatures, values),
 except for their import paths, but for the first group (P16a):
-- **What the kernel runs a course by:** `descriptor.py` (`descriptor(data)`, the one value composition registers at the
-  switch), `vocabulary.py` over the data `src/skills/projects/types/learning/coaching/vocabulary.yaml` (every stored
+- **What the kernel runs a course by:** `descriptor.py` (`descriptor(data)`, the one value composition
+  registers), `vocabulary.py` over the data `src/skills/projects/types/learning/coaching/vocabulary.yaml` (every stored
   name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
   from those the packs' layers serve), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads (whatever the texts of the two plans ask the coach to plan from: the requests, the lesson's
   length and what they like among them), the client
   waits) and `boxes.py` (lesson, sent call, daily practice).
-  Built and tested, called by nothing in production: `COACHING_TYPES` is empty until P18. Not filled yet: the dues
-  (P19–P22).
+  Registered in `COACHING_TYPES` (`src/composition/coaching_setup.py`) since the switch (P18). Not filled yet: the
+  dues (P19–P22).
 - **The lesson** (P16f): `lesson_rule.py` (declarations only: what a line names and what answers it, a success, the
   phrase sheet as a closer, a line that names nothing, the words' own ledger, what a can-do rests on; what a close decides
   and the line after it are the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
@@ -77,7 +77,7 @@ except for their import paths, but for the first group (P16a):
   (`LearningFold`): a phrase goes by `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins
   no lesson, sheet or call; evidence by the run of its message. words.md is read anew for each item, so a fold applied again
   writes nothing twice. The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold`
-  of its `TypeEntry` at the switch. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
+  of its `TypeEntry`. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
   `test_fold_text_type_writes.py` holds the table in `FOLD.md` to the kinds and keys the code takes.
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
@@ -114,7 +114,7 @@ except for their import paths, but for the first group (P16a):
   file and a row of `cards.py`. The silence ladder
   (`learning_silence.py`) was deleted in P9: the kernel's ladder replaced it (`src/domain/coaching/ladder.py`).
 - The voice tutor's pure side: `tutor_binding.py`, `tutor_call_block.py`, `tutor_call_review_texts.py`,
-  `tutor_lesson_opening.py`, `voice_learnt_phrases.py`, `voice_lesson_note.py`, `lesson_call.py`.
+  `tutor_lesson_opening.py`, `voice_lesson_note.py`, `lesson_call.py`.
 
 **How a lesson is kept.** The tutor's model sends `learner_record` with `op: lesson` and an `action`: `open`, `record`,
 `close`, or `report` for a lesson told of later. `src/services/coaching_types/learning/lesson_desk.py` answers it, one
@@ -213,7 +213,7 @@ the project has a programme; before that a call, its file and its review are wha
   and the task: in the intake a first sample of their speech, in code's words; else the scene that waits (below); after the
   unit's last line, until its result is written, the unit's final task as the course's map words
   it; and none in a pause (`call_course.py`'s table). The block is then
-  `render_course_block`, and three tools stand in place of the one learnt list: `learnt_phrases`, `phrases_under_review`
+  `render_course_block`, and the call has three lists to ask for: `learnt_phrases`, `phrases_under_review`
   and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
   `next_phrases` says that it does not know.
 - **Every line of a unit has a scene for him, and a plan without one is refused** (`plan_scenes.py`, the type's
@@ -413,10 +413,10 @@ so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds 
 
 **Composition.** `src/composition/coaching_setup.py` holds Learning's adapters to the hooks, each built where its host
 service is built (its docstring's table): the packs, hook 5 (a close releases the tutor binding), hooks 1 and 2, the
-words-ledger service and hook 6 (a tutor call's block, opening and `learnt_phrases`, for the open project the host's
+words-ledger service and hook 6 (a tutor call's block, opening and lists, for the open project the host's
 voice-binding read hands over). Gathering them and the files below in one place waits for a second coaching type
 (COACHING_PLATFORM_RFC §6.2 ratchet note). The other composition files that
-build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `owner_inbox_types`, `worker_setup`,
+build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup`, `companion_inbox_setup`, `owner_inbox_types`, `worker_setup`,
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
@@ -484,8 +484,8 @@ open lesson's anchor names `coach-lesson`, and before one opens the summary's li
 intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are
 never told, where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the
 nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered coaching type's
-procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: until Learning is registered no list of
-skills holds them, since they name a tool no run has yet. **Can-dos of listening are left for later**: the texts were
+procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered, no list of
+skills would hold them, since they name a tool no run would have. **Can-dos of listening are left for later**: the texts were
 written when the call page printed every word Lelik says, so nothing showed that a learner understood by ear. A tutor
 call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that is switched off and no step
 text uses it yet: the map, the unit plan, the intake and the checks each still say in one sentence that listening stays
@@ -637,7 +637,7 @@ ladder and in `word_leech.py`.
 - **A text's version is the copy's.** The pages and the plan's check read the programme's own pack copy; only making a
   copy reads the loaded pack.
 - **A name in `vocabulary.yaml` is stored data.** The golden file `tests/unit/coaching/stored_names.golden` lists each;
-  from the switch a line may be added, never changed or removed. YAML reads a bare `on` as true, so that value is quoted.
+  a line may be added, never changed or removed (`stored_names.frozen`). YAML reads a bare `on` as true, so that value is quoted.
 - **The ledger rules are loaded by name.** The template loader computes
   `src.domain.coaching_types.<code>.ledger_rules` from `template.yaml`'s `code:` (the host's one computed import, wall
   rule 7; `src/adapters/filesystem_project_template_loader.py`), and `ledger_rules.py` imports only stdlib and

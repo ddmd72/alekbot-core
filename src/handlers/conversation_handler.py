@@ -121,7 +121,7 @@ from ..domain.project_inbox import OWNER_TEXT_KEY, PROJECT_INBOX_KEY, InboxShown
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
     TURN_HINTS_METADATA_KEY,
     TURN_NOTE_METADATA_KEY,
     TURN_SPOKEN_METADATA_KEY,
@@ -1124,6 +1124,7 @@ class ConversationHandler(ConversationHandlerPort):
                         agent_context[PROJECT_EXECUTION_KEY] = (
                             None if project_record is None else project_record.execution.model_dump(mode="json"))
                         if project_record is not None:
+                            agent_context[PROJECT_TYPE_KEY] = project_record.template
                             await self._hold_inbox(mode, agent_context)
                     except _ProjectRecordUnreadable:
                         agent_context[PROJECT_EXECUTION_KEY] = None

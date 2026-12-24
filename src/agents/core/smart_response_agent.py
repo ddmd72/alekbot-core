@@ -88,8 +88,9 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, TURN_SPOKEN_METADATA_KEY, record_day_of,
+    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY,
+    USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY,
+    TURN_SPOKEN_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_hints import hints_given
@@ -537,7 +538,7 @@ class SmartResponseAgent(BaseAgent):
         if override is None:
             setting = self._project_setting(message.context.get(PROJECT_EXECUTION_KEY))
             if setting is not None:
-                override = self._project_override(setting)
+                override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY))
         pinned = override is not None and override.pinned
         if override is None:
             override = self.resolver.resolve(message.context, self.user_config)
@@ -581,9 +582,9 @@ class SmartResponseAgent(BaseAgent):
             logger.error("[SmartResponseAgent] project execution setting unreadable: %s", e)
             raise
 
-    def _project_override(self, setting: ProjectExecutionSetting) -> ExecutionOverride:
+    def _project_override(self, setting: ProjectExecutionSetting, project_type: Optional[str]) -> ExecutionOverride:
         """The project's execution setting, applied to every turn (`project_execution_override`)."""
-        return project_execution_override(self.resolver.context_builder, self.user_config, setting)
+        return project_execution_override(self.resolver.context_builder, self.user_config, setting, project_type)
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
@@ -1206,6 +1207,7 @@ class SmartResponseAgent(BaseAgent):
             if (not smart_response.text.strip() and delegation_result.async_dispatches):
                 logger.info("empty_text_after_async agent=%s intents=%s",
                             self.agent_id, delegation_result.async_dispatches)
+            provider, model = self._answered_by(eff, responses)
             if is_empty_turn(smart_response.text, smart_response.structured_data, delegation_result.delivery_items,
                              delegation_result.async_dispatches):
                 # A turn that may end with no reply (a reminder) ends empty on purpose: INFO, not an error. The
@@ -1213,13 +1215,13 @@ class SmartResponseAgent(BaseAgent):
                 if silence_allowed:
                     logger.info(
                         "silent_end agent=%s model=%s terminal=%s",
-                        self.agent_id, eff.ctx.model_name, delegation_result.terminal_tool_args is not None,
+                        self.agent_id, model, delegation_result.terminal_tool_args is not None,
                         extra={"event": "silent_end", "agent_id": self.agent_id},
                     )
                 else:
                     logger.error(
                         "empty_answer agent=%s model=%s terminal=%s",
-                        self.agent_id, eff.ctx.model_name, delegation_result.terminal_tool_args is not None,
+                        self.agent_id, model, delegation_result.terminal_tool_args is not None,
                         extra={"event": "empty_answer", "agent_id": self.agent_id,
                                "via_terminal_tool": delegation_result.terminal_tool_args is not None},
                     )
@@ -1230,13 +1232,9 @@ class SmartResponseAgent(BaseAgent):
                     ended.metadata[TURN_NOTE_METADATA_KEY] = reply_note      # why it stayed silent, for the next run
                 return ended
             if project is not None and reply_note is None:
-                served = responses[-1] if responses else None
-                fell_back = bool(served is not None and served.served_by_fallback)
                 logger.info(
                     "[SmartResponseAgent] turn_note missed project=%s origin=%s provider=%s model=%s",
-                    project.slug, self._run_origin(message),
-                    (eff.ctx.fallback_provider_name if fell_back else eff.ctx.provider_name),
-                    (eff.ctx.fallback_model_name if fell_back else eff.ctx.model_name))
+                    project.slug, self._run_origin(message), provider, model)
             total_tokens = delegation_result.total_tokens
             delivery_items = delegation_result.delivery_items
 
@@ -1252,7 +1250,7 @@ class SmartResponseAgent(BaseAgent):
             self._on_agent_success(len(smart_response.text), total_tokens, output_text=smart_response.text)
 
             metadata = {
-                "model": eff.ctx.model_name,
+                "model": model,
                 "tokens": total_tokens,
                 "response_length": len(smart_response.text),
             }
@@ -1345,12 +1343,21 @@ class SmartResponseAgent(BaseAgent):
                                    field_answers(answer_fields, asked, reply_values))
 
     @staticmethod
+    def _answered_by(eff: _EffectiveExecution, responses: List[LLMResponse]) -> Tuple[Optional[str], Optional[str]]:
+        """The provider and the model that gave this turn's answer, its last call's: the fallback's after a failover,
+        the tier's model where the provider did not know the one the run named, else the run's own."""
+        last = responses[-1] if responses else None
+        if last is not None and last.served_by_fallback:
+            return eff.ctx.fallback_provider_name, eff.ctx.fallback_model_name
+        return eff.ctx.provider_name, (last.served_by_tier_model if last is not None else None) or eff.ctx.model_name
+
+    @staticmethod
     async def _native_items(eff: _EffectiveExecution, this_turn: List[Message],
                             responses: List[LLMResponse]) -> Optional[NativeItems]:
         """This turn's native items for the stored owner turn (NATIVE_TURN_HISTORY_RFC §4.2), when one model served the
-        whole run: none after a rotation or a call a fallback answered. The adapter decides whether its model keeps
-        them (`LLMPort.native_items`); a failure to build them leaves the turn text, never fails it."""
-        if eff.rotated or not responses or any(r.served_by_fallback for r in responses):
+        whole run: none after a rotation or a call a fallback or the tier's model answered. The adapter decides whether
+        its model keeps them (`LLMPort.native_items`); a failure to build them leaves the turn text, never fails it."""
+        if eff.rotated or not responses or any(r.served_by_fallback or r.served_by_tier_model for r in responses):
             return None
         final = Message(role="model", parts=[MessagePart(text=responses[-1].text or "")],
                         raw_content=responses[-1].raw_content)

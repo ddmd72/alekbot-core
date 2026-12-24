@@ -80,7 +80,7 @@ def fold_knob(name: str, default: _Default) -> Union[int, _Default]:
 
 # The coaching types whose programme is registered (COACHING_PLATFORM_RFC §5.7): a project of any other coaching type is
 # refused at creation and at reopen (`ProjectPackages.coaching_refusal`). Read from `COACHING_TYPES`, so a type is never
-# open for projects without its programme, nor the reverse. Empty until the first type registers (P18).
+# open for projects without its programme, nor the reverse.
 REGISTERED_COACHING_TYPES: FrozenSet[ProjectType] = frozenset(ProjectType(entry.package) for entry in COACHING_TYPES)
 
 
@@ -91,16 +91,17 @@ class ProjectBasis:
     store: FirestoreProjectStore
     packages: ProjectPackages
     registry_guard: ProjectRegistryGuard
-    coaching_store: FirestoreCoachingStore      # the coaching kernel's store (dark until P18; read by the export)
-    coaching_registry: CoachingRegistry         # the registered coaching types (empty until P18): hooks 1 and 2
-    prompt_parts: PromptPartsHook               # hook 7, for the project prompt service (no-op until a type registers)
+    coaching_store: FirestoreCoachingStore      # the coaching kernel's store (hooks, day run and the data export)
+    coaching_registry: CoachingRegistry         # the registered coaching types (`COACHING_TYPES`): hooks 1 and 2
+    prompt_parts: PromptPartsHook               # hook 7, for the project prompt service (no-op with no type registered)
 
 
 def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     packages = replace(
         load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES,
-        default_executions={ProjectType(e.package): e.execution for e in COACHING_TYPES if e.execution is not None})
+        default_executions={ProjectType(e.package): e.execution for e in COACHING_TYPES if e.execution is not None},
+        general_execution=PROJECT_DEFAULT_EXECUTION)
     learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
     coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
     coaching_store = build_coaching_store(db_client, env_config, coaching)

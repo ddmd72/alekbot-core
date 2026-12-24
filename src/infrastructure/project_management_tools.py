@@ -48,7 +48,7 @@ from ..domain.exceptions import InboxSendRefused, ProjectDraftRejected
 from ..domain.llm import ToolCall
 from ..domain.project_cost_table import SMART_TIERS
 from ..domain.project_draft import ProjectDraftStored
-from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, draft_data
+from ..domain.project_draft_receipt import PROJECT_DRAFT_DELIVERY, draft_data, render_model
 from ..domain.project_inbox import TEXT_MAX_CHARS
 from ..domain.project_management_texts import (
     GET_PROJECT_TOOL,
@@ -71,7 +71,7 @@ from ..domain.project_management_texts import (
 )
 from ..domain.project_names import ALIAS_MAX_CHARS, DESCRIPTION_MAX_CHARS, MAX_ALIASES, TITLE_MAX_CHARS
 from ..domain.project_owner_text import BRIEF_MAX_CHARS, REASON_MAX_CHARS
-from ..domain.project_proposal import ProjectPlaceKind
+from ..domain.project_proposal import NewProjectPayload, ProjectPlaceKind
 from ..domain.subproject import (
     MAX_OPEN_SUBPROJECTS,
     SUBPROJECT_PURPOSE_MAX_CHARS,
@@ -97,7 +97,7 @@ _MODE = ("The mode the project starts in. A mode says how the project's work is 
          "whose result he cannot yet state as something he could check without you starts in goal-shaping, or in "
          "goal-mapping when the way to the result is unknown too, because dispatcher and engineer plan toward a result "
          "that can be checked. Choose what fits the work as it stands now: when the work moves on, the mode is changed "
-         "by a proposal of its own.")
+         "by a proposal of its own. Left out only for a type whose catalogue entry says its programme sets the mode.")
 _NAMED = ("The project's name exactly as the owner said it, in his words and his script: its title, one of its "
           "aliases, or its id. Do not translate or transliterate it into an id: code compares his words with every "
           "name of every project of his, and only an exact name finds one. When none matches, the result says so and, "
@@ -230,7 +230,8 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "is done; for an Area, the standard kept; and the other fields that shape lists). Each field "
                     "starts its own line with its name; a field with several items lists them under it, one per "
                     "line starting with '- '. Each field holds the owner's wording where he said something, your "
-                    "concrete proposal for this work otherwise, and '-' only where he said there is nothing. Which "
+                    "concrete proposal for this work otherwise, and '-' only where he said there is nothing, or where "
+                    "the type's catalogue entry says its programme asks him for it. Which "
                     "fields are your proposals goes into your note, and the text carries no mark of it. No line may "
                     f"start with '## '. At most {BRIEF_MAX_CHARS} characters.")},
                 "provider": {"type": "string", "enum": list(providers), "description": (
@@ -241,6 +242,10 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "How hard the model thinks before answering: more effort is slower and costs more output. The "
                     "main setting's effort (in the cost table) is the starting point; left out, the provider's "
                     "default applies.")},
+                "owner_named_model": {"type": "boolean", "description": (
+                    "true only when the owner himself named a provider, a tier or an effort for this project. A type "
+                    "whose catalogue entry gives a model of its own is proposed on that one whatever you name here, "
+                    "unless this is true. The general default for project work is not a model he named.")},
                 "mode": {"type": "string", "enum": list(modes), "description": _MODE},
                 "mode_reason": {"type": "string", "description": (
                     "Why this mode fits the work as the owner describes it now: for a goal, how clear its result and "
@@ -253,8 +258,8 @@ def build_propose_new_project_declaration(place_kind: ProjectPlaceKind, types: S
                     "Why this model for this work, against the owner's main setting: what the work needs and what "
                     "it costs. " + _REASON)},
             },
-            "required": ["slug", "title", "description", "project_type", "mode", "modules", "brief", "provider",
-                         "tier", "type_reason", "mode_reason", "modules_reason", "model_reason"],
+            "required": ["slug", "title", "description", "project_type", "modules", "brief", "provider", "tier",
+                         "type_reason", "modules_reason", "model_reason"],
         },
     }
 
@@ -682,16 +687,26 @@ async def _read(tool_call: ToolCall, read: Callable[[], Awaitable[str]]) -> Tool
                           failed=True)
 
 
+def _model_note(payload: object) -> str:
+    """What the tool's answer adds when code put the project on its type's own model (`model_reason` ""), else ""."""
+    if not isinstance(payload, NewProjectPayload) or payload.model_reason:
+        return ""
+    return (f" The model proposed is {render_model(payload.execution)}, not the one you named: it is the one projects of "
+            "this type run on, and the general default for project work gives way to it. When the owner did name another "
+            "model himself, it is changed in the project's channel once the project exists.")
+
+
 def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
     async def handle(tool_call: ToolCall) -> ToolResult:
         args = tool_call.args or {}
-        texts = ("slug", "project_type", "mode", "brief", "provider", "tier", "type_reason", "mode_reason",
-                 "modules_reason", "model_reason")
+        texts = ("slug", "project_type", "brief", "provider", "tier", "type_reason", "modules_reason", "model_reason")
         if not all(isinstance(args.get(k), str) for k in texts) or not isinstance(args.get("modules"), list):
             return _rejected(tool_call, f"{', '.join(texts)} must be text and modules a list")
         effort = args.get("thinking_effort")
         if effort is not None and not isinstance(effort, str):
             return _rejected(tool_call, "thinking_effort must be text or left out")
+        if not all(isinstance(args.get(k) or "", str) for k in ("mode", "mode_reason")):
+            return _rejected(tool_call, "mode and mode_reason must be text, or left out where the type says so")
         names = _names_shape(args)
         if names is not None:
             return _rejected(tool_call, names)
@@ -719,7 +734,7 @@ def make_propose_new_project_handler(propose: ProposeNew) -> LocalToolHandler:
                 "right after the answer: its Brief as a file, each choice with your reason, the model's cost, and a "
                 "button. Nothing exists yet: the owner's click creates it. The orchestrator tells the owner in one or "
                 "two sentences what is proposed and why; a correction from the owner goes back to the projects "
-                "specialist, whose new proposal replaces this one."),
+                "specialist, whose new proposal replaces this one." + _model_note(stored.draft.payload)),
             delivery_items=[DeliveryItem(type=PROJECT_DRAFT_DELIVERY,
                                          data=draft_data(stored.draft, stored.code, heading))],
         )

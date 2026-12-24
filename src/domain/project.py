@@ -27,8 +27,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from pydantic import (BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_serializer,
-                      model_validator)
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .turn_note import TurnNote
 from .llm import Message, MessagePart, NativeItems
@@ -100,23 +99,11 @@ class TurnKind(str, Enum):
 
 class ProjectExecutionSetting(BaseModel):
     """The project's model setting, fixed for a session (§5.4): a provider's tier and the thinking effort; the model is
-    the one the provider serves at that tier when a session runs.
-
-    `model` pins an exact model of that provider in the tier's place (None: the tier's own). It comes only from a
-    project type's default (`ProjectPackages.execution_on`): the owner and the specialist choose a provider and a tier.
-    The tier stays the setting's tier for everything else (the turn's clock, the cost row, a rotation to another
-    provider). A setting without a pin is written without the field, so a stored record says what it said before."""
+    the one the provider serves at that tier when a session runs, or the project type's own model there, which is looked
+    up at each run and never stored (`project_execution_override`)."""
     provider: str
     tier: PerformanceTier
     thinking_effort: Optional[str] = None
-    model: Optional[str] = None
-
-    @model_serializer(mode="wrap")
-    def _without_an_empty_pin(self, handler: SerializerFunctionWrapHandler) -> Dict[str, Any]:
-        data: Dict[str, Any] = handler(self)
-        if data.get("model") is None:
-            data.pop("model", None)
-        return data
 
 
 class ProjectSessionState(BaseModel):

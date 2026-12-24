@@ -30,6 +30,7 @@ from ..adapters.firestore_user_repo import FirestoreUserRepository
 from ..adapters.fact_management_adapter import FactManagementAdapter
 from ..adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from .built_in_config import build_built_in_config
+from .coaching_setup import type_model
 from ..domain.drive_transcript_plan import effective_monthly_cap
 from ..services.configuration_service import ConfigurationService
 from ..services.consolidation_window_resolver import ConsolidationWindowResolver
@@ -383,7 +384,7 @@ class ServiceContainer:
             resilience_port=self.resilience_port,
             cache_strategy=self.cache_strategy,
             caching_proxy_factory=CachingLLMProxy,
-            alerting_proxy_factory=alerting_proxy_factory,
+            alerting_proxy_factory=alerting_proxy_factory, type_model=type_model,
         )
 
         # ------------------------------------------------------------------

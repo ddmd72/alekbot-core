@@ -1,6 +1,6 @@
 """Hook 5's kernel part (COACHING_PLATFORM_RFC §5.7 row 5): the programme's root written when a project of a registered
-coaching type is created, a reopen of one that has no root refused, and at a reopen the days of the close and of the
-opening kept in the programme's own record (`domain/coaching/project_closing.py`).
+coaching type is created, a reopen or a new channel of one that has no root refused, and at a reopen the days of the
+close and of the opening kept in the programme's own record (`domain/coaching/project_closing.py`).
 
 **Why at creation, not at the first run.** Everything of a programme is read from its root: the tick lists the project,
 and a run without a root is told there is no programme and may write nothing. A root written by the first run would leave
@@ -15,7 +15,8 @@ user who cannot be read, or whose zone is unknown, raises, and the project is no
 so it is never guessed.
 
 A coaching project without a root is one made before its type had a programme. It has no course to go on with, and its
-files are the old procedure's, so its reopen is refused; it stays readable as a closed project.
+files are the old procedure's, so its reopen is refused; it stays readable as a closed project. An open one that lost
+its channel, or is moved to another, is refused the new channel by the same words: there it would answer as a course.
 
 A close does nothing here. An opening is told before the host's write, while the project's record still holds its close,
 so a failure raises and leaves the project closed, as the root's read does; the same press repeated completes it.
@@ -60,13 +61,15 @@ class ProgrammeLifecycle:
         if event is LifecycleEvent.CREATED:
             await self._start(project)
             return None
-        if event is not LifecycleEvent.REOPENED:
+        if event not in (LifecycleEvent.REOPENED, LifecycleEvent.BOUND):
             return None
         if await self._store.read_root(project.user_id, project.slug) is None:
-            logger.info("[CoachingProgramme] reopen of %s:%s refused: no programme", project.user_id[:8], project.slug)
+            logger.info("[CoachingProgramme] %s:%s refused to be %s: no programme", project.user_id[:8], project.slug,
+                        event.value)
             return LifecycleRefusal(f"it was made before {project.template} projects had a programme, so it has no "
                                     "course to go on with; create a new project instead")
-        await self._opened(project)
+        if event is LifecycleEvent.REOPENED:
+            await self._opened(project)
         return None
 
     async def _opened(self, project: Project) -> None:

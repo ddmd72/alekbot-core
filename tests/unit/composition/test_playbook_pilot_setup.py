@@ -493,8 +493,10 @@ def test_a_declared_card_the_tree_lacks_is_reported_and_the_pilot_installs(monke
 async def test_the_application_hands_the_pilot_the_cards_of_its_own_registered_types(monkeypatch):
     from src.composition import application_graph, project_setup
     from tests.support import prod_graph
+    from tests.support.shipped_coaching_types import take_registration_back
     from tests.unit.coaching.write_world import REGISTRY
     given = []
+    take_registration_back(monkeypatch)     # the registry below holds the toy type alone; the services must agree with it
     monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages: REGISTRY)
     monkeypatch.setattr(application_graph, "install_playbook_pilot", lambda *a, **k: given.append(k.get("signal_cards")))
     graph = await prod_graph.build(monkeypatch)

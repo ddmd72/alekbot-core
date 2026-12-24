@@ -112,3 +112,14 @@ async def test_the_two_parts_of_the_hook_are_both_told_and_a_refused_reopen_stop
     assert told == [("kernel", CREATED), ("type", CREATED), ("kernel", CLOSED), ("type", CLOSED), ("kernel", REOPENED)]
     own = joined_lifecycle(_part(told, "kernel"), _part(told, "type", refuses=(REOPENED,)))
     assert await own(REOPENED, target) == LifecycleRefusal("type")
+
+
+async def test_an_open_project_without_a_root_gets_no_channel_by_the_words_of_a_refused_reopen(world):
+    refusal = await hook(world)(LifecycleEvent.BOUND, await project(world))
+    assert refusal is not None and refusal == await hook(world)(REOPENED, await project(world))
+    await world.root()
+    assert await hook(world)(LifecycleEvent.BOUND, await project(world)) is None
+    told = []
+    both = joined_lifecycle(_part(told, "kernel", refuses=(LifecycleEvent.BOUND,)), _part(told, "type"))
+    assert await both(LifecycleEvent.BOUND, await project(world)) == LifecycleRefusal("kernel")
+    assert told == [("kernel", LifecycleEvent.BOUND)]

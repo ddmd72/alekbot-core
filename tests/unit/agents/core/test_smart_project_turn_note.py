@@ -7,8 +7,11 @@ import logging
 import re
 from datetime import timedelta
 
+import pytest
+
 from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.agent import AgentStatus
+from src.domain.exceptions import LLMClientError
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
 from src.domain.project_turn_keys import TURN_NOTE_METADATA_KEY
 from src.domain.system_fingerprint import wrap_system
@@ -17,7 +20,7 @@ from src.domain.turn_note_render import render_turn_note
 from typing import Any, List
 
 from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart
-from tests.support.scripted_llm import ScriptedLLM, tools
+from tests.support.scripted_llm import ScriptedLLM, execution_context, tools
 from tests.support.tool_e2e import smart_message, smart_rig
 from tests.unit.agents.core.test_smart_project_cache_prefix import (  # noqa: F401  (the `world` fixture)
     ACCOUNT, CHANNEL, KEY, OWN, PARTS, SETTING, SLUG, STORE_CLOCK, USER, ZONE, ProjectPromptBuilder, _texts, world,
@@ -74,6 +77,24 @@ async def test_a_reply_in_prose_has_no_note_and_the_miss_line_names_the_run_prov
     assert re.fullmatch(rf"\[SmartResponseAgent\] turn_note missed project={SLUG} origin=background:reminder "
                         r"provider=\S* model=\S+", line)
     assert f"model={response.metadata['model']}" in line
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_the_miss_line_and_the_metadata_name_the_model_that_answered(world, caplog, refused):
+    """A project type's model the provider no longer knows: the tier's answers, and the run says so."""
+    caplog.set_level(logging.INFO)
+    gone = [LLMClientError("model: demo-types-model", http_status=404)] if refused else []
+    llm = ScriptedLLM([*gone, tools(("deliver_response", {"response": "Options compared, shall I go ahead?"}))])
+    context = execution_context(llm, "smart").model_copy(
+        update={"model_name": "demo-types-model", "tier_model_name": "demo-tiers-model"})
+    agent = smart_rig(llm, user_id=USER, prompt_builder=ProjectPromptBuilder([]), session_store=world.reader,
+                      user_timezone=ZONE, project_prompts=world.prompts, execution_context=context)
+    response = await agent.execute(smart_message(OWN[0], user_id=USER, account_id=ACCOUNT, session_id=CHANNEL,
+                                                 **_history()))
+    answered = "demo-tiers-model" if refused else "demo-types-model"
+    assert llm.requests[-1].model_name == answered == response.metadata["model"]
+    (line,) = [r.getMessage() for r in caplog.records if "turn_note missed" in r.getMessage()]
+    assert line.endswith(f"model={answered}")
 
 
 async def test_a_note_with_a_blank_part_after_the_scrub_is_no_note(world, caplog):

@@ -273,3 +273,11 @@ def test_a_mistake_kept_with_its_marks_and_one_quoted_without_are_of_the_same_wo
     of = talk(("_toy uno_ and a box", "Good."), held={1: (evidence("ev-1", "error", "_toy uno_", mistake="TX1"),)})
     assert _judged(of, 1, "error", "uno", mistake="TX1") is ALREADY
     assert isinstance(_judged(of, 1, "error", "a box", mistake="TX1"), Observation)
+
+
+@pytest.mark.parametrize("quote, kept", [("\u00a1Toy phrase,", "Toy phrase"), ("Toy phrase:", "Toy phrase"), ("\u2014 Toy phrase", "Toy phrase"),
+                                         ("\u00bfToy phrase?", "\u00bfToy phrase?"), ("\u00a1Toy phrase!", "\u00a1Toy phrase!"),
+                                         ("Toy, a phrase.", "Toy, a phrase.")])
+def test_a_phrase_out_of_a_longer_sentence_is_kept_without_what_the_cut_left(quote, kept):
+    judgement = _judged(talk(("hi", f"{quote} and more of it")), 1, "heard", quote, meaning="toy meaning")
+    assert isinstance(judgement, WordRecord) and judgement.args["word"] == kept

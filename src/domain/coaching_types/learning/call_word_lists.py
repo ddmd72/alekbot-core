@@ -25,8 +25,12 @@ phrase that holds, one still being learnt and one not taught yet are never told 
 when nothing is left, it says what the line is about. None of them hands out a phrase of must_say_today: the call is judged on those.
 The first two give the weakest first. Nothing is recorded by any of them.
 
+The lists ride the call's session config as neutral call-local tools (`domain/call_local_tool.py`, COACHING_PLATFORM_RFC
+§6.6), and the relay, which never meets Learning, answers them from it at once: no route, no silence while a round trip
+runs. A phrase given once in a call is not given again by a later ask, so asking again brings the next ones.
+
 Public interface:
-    UNDER_REVIEW_PHRASES, NEXT_PHRASES
+    LEARNT_PHRASES, UNDER_REVIEW_PHRASES, NEXT_PHRASES, LIST_CAP, ANSWER_CAP
     course_must_say(words, words_text, today, scene=Scene(), last_call=None) -> Tuple[MustSayWord, ...]
     course_tools(words, words_text, blocks, blocks_text, today, must_say, course) -> Tuple[ServeList, ...]
 """
@@ -45,13 +49,15 @@ from .call_scene import Scene
 from .item_clock import on_hold
 from .topic_map import Phrase, read_blocks, read_phrases
 from .tutor_call_block import MUST_SAY_CAP, MustSayWord
-from .voice_learnt_phrases import (ANSWER_CAP, BAD_DAYS, DAYS_PARAM, LEARNT_CAP, LEARNT_PHRASES, MORE_LEFT, NONE_LEFT,
-                                   TOPIC_PARAM)
 from .word_lists import learnt, same_phrase, under_review
 from .word_schedule import USE_SAY, WordResult
 
+LEARNT_PHRASES: Final[str] = "learnt_phrases"
 UNDER_REVIEW_PHRASES: Final[str] = "phrases_under_review"
 NEXT_PHRASES: Final[str] = "next_phrases"
+LIST_CAP: Final[int] = 300                      # the phrases of one list a call's config carries, the weakest first
+ANSWER_CAP: Final[int] = 12                     # the phrases of one answer
+TOPIC_PARAM, DAYS_PARAM = "topic", "days"
 _VALUE_MAX = 80
 _WORD, _MEANING, _TOPIC, _ADDED = "word", "meaning", "topic", "added"
 _AREAS_SHOWN = 8
@@ -79,6 +85,10 @@ _TOPIC_ABOUT = ("The area's name as the learner's course writes it. topics lists
 _DAYS_ABOUT = ("Only phrases added to the course within this many days: it counts from that day, not from when a phrase "
                "was last practised. Leave it out for every phrase.")
 
+BAD_DAYS: Final[str] = (
+    "Tool error: days is a whole number of days, 0 or more; call again with one, or without it.")
+MORE_LEFT: Final[str] = "More phrases match: call again for the next ones."
+NONE_LEFT: Final[str] = "These are all the phrases that match."
 NONE_LEARNT: Final[str] = (
     "Tool note: no phrase outside must_say_today is learnt yet: a phrase counts as learnt once it was recalled on two "
     "later days after its lesson. What the learner is still working on is in phrases_under_review.")
@@ -167,7 +177,7 @@ def _phrases_tool(name: str, description: str, none: str, phrases: Sequence[Phra
     items = tuple(ListItem(_text(p.word), ((_WORD, _text(p.word)), (_MEANING, _text(meanings.get(p.record_id, ""))),
                                            (_TOPIC, _text(topics.get(p.block, ""))),
                                            (_ADDED, p.clock.added.isoformat())))
-                  for p in sorted(phrases, key=_weakness)[:LEARNT_CAP])
+                  for p in sorted(phrases, key=_weakness)[:LIST_CAP])
     return ServeList(
         declaration=_declaration(name, description, {
             TOPIC_PARAM: {"type": "string", "description": _TOPIC_ABOUT},

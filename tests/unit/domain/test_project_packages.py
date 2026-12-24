@@ -41,11 +41,14 @@ def test_a_type_whose_programme_keeps_the_mode_refuses_a_mode_change():
     assert _with_coaching_area().mode_refusal("area") is None
 
 
-def test_the_shipped_learning_type_is_a_coaching_type_and_no_programme_is_registered_so_it_is_refused():
-    # COACHING_PLATFORM_RFC §6.3 P5a: Learning's template says `coaching: true`; composition registers no programme.
+def test_the_shipped_learning_type_is_a_registered_coaching_type_and_is_refused_where_it_is_not_registered():
+    # COACHING_PLATFORM_RFC §6.3 P18: Learning's template says `coaching: true` and composition registers its programme.
+    # Where it does not (the way back, §8.2), a create and a reopen are refused with the reason.
     from src.composition.project_setup import REGISTERED_COACHING_TYPES
-    assert SHIPPED.coaching_types() == frozenset({"learning"}) and REGISTERED_COACHING_TYPES == frozenset()
-    built = replace(SHIPPED, registered_coaching_types=REGISTERED_COACHING_TYPES)
+    assert SHIPPED.coaching_types() == REGISTERED_COACHING_TYPES == frozenset({ProjectType.LEARNING})
+    live = replace(SHIPPED, registered_coaching_types=REGISTERED_COACHING_TYPES)
+    assert live.coaching_refusal(ProjectType.LEARNING) is None
+    built = replace(SHIPPED, registered_coaching_types=frozenset())
     reason = built.coaching_refusal(ProjectType.LEARNING)
     assert reason is not None and "learning is a coaching type whose programme is not registered" in reason
     assert built.coaching_refusal("goal") is None and built.coaching_refusal("area") is None

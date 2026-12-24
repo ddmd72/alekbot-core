@@ -1,6 +1,6 @@
 # Decision: the fold writes where the sitting stands, from the talk and the records together, and code dates it
 
-**Status:** Built, dark (no coaching type is registered)
+**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18)
 **Date:** 2026-12-23
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching/ENGINEERING.md ("At the fold"), docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4, § 17)

@@ -32,15 +32,18 @@ project's template is built from it (by the project's type and its attached modu
 part, then the common `SKILL.md`, then each module's `AGENT.md`, §5.7 "Composition").
 
 A coaching type (its pack's `coaching: true`, COACHING_PLATFORM_RFC §5.7) runs only once its programme is registered:
-`registered_coaching_types` is the set composition puts here (empty until the first type registers), and
+`registered_coaching_types` is the set composition puts here (empty when none is registered), and
 `coaching_refusal` is the reason a project of a coaching type outside it is refused at creation and at reopen, decided
-here with no store read. `mode_refusal` is the reason a type whose programme keeps the mode (`mode_owner`) refuses a
-mode change by command or proposal.
+here with no store read. Its programme opens every project with an acquaintance of its own, which asks the owner what it
+needs (`is_coaching`), so whoever creates the project asks him only what tells the project apart. A type whose
+programme keeps the mode (`mode_owner`, `keeps_mode`) is created without one (`starting_mode_problem`): the programme
+sets it from what it learns, and `mode_refusal` is the reason a mode change by command or proposal is refused.
 
 A type may have an execution setting of its own that its new projects start on (`default_executions`, put here by
-composition as the registered types are; a type absent from it starts on the general default). It may pin an exact model,
-which the owner and the specialist never name: they choose a provider and a tier. So `execution_on` gives a chosen
-setting on the default's provider and tier the default's model, at whatever thinking effort was chosen.
+composition as the registered types are; a type absent from it starts on the general default,
+`general_execution`, which the specialist's prompt names as the start of any project's proposal). The exact model such a
+type runs on, when it has one, is not here and not in the project's record: it is looked up at each run
+(`project_execution_override`).
 
 The module holds several small types of one concept (the loaded packages) on purpose, waiving the one-public-class
 rule.
@@ -62,6 +65,7 @@ from .project_composition import (
 )
 from .project import ProjectExecutionSetting
 from .project_catalogue_write import GENERAL_TOOL_ROLES
+from .project_mode import mode_problem
 from .project_template import ProjectTemplate, ProjectType, RegistryRole, TemplateError
 
 
@@ -133,6 +137,7 @@ class ProjectPackages:
     registered_coaching_types: FrozenSet[ProjectType] = frozenset()   # module docstring; composition sets it
     coaching_text: str = ""                                           # module docstring; a registered coaching type's
     default_executions: Mapping[ProjectType, ProjectExecutionSetting] = dataclass_field(default_factory=dict)   # module docstring
+    general_execution: Optional[ProjectExecutionSetting] = None    # module docstring
 
     def default_execution(self, project_type: Union[ProjectType, str]) -> Optional[ProjectExecutionSetting]:
         """The setting a new project of the type starts on; None: the type has none of its own, or is unknown."""
@@ -140,15 +145,6 @@ class ProjectPackages:
             return self.default_executions.get(ProjectType(project_type))
         except ValueError:
             return None
-
-    def execution_on(self, project_type: Union[ProjectType, str],
-                     setting: ProjectExecutionSetting) -> ProjectExecutionSetting:
-        """`setting` as a project of the type runs it: on the type default's provider and tier, the default's model
-        (module docstring); any other setting, or a type without a default, unchanged."""
-        default = self.default_execution(project_type)
-        if default is None or (setting.provider, setting.tier) != (default.provider, default.tier):
-            return setting
-        return setting.model_copy(update={"model": default.model})
 
     def type_tool_roles(self) -> Mapping[RegistryRole, str]:
         """Each registry role a type's own record tool writes, with that tool, over every loaded type (module
@@ -179,6 +175,21 @@ class ProjectPackages:
             return None
         return (f"{pack.project_type.value} is a coaching type whose programme is not registered in this build, so no "
                 f"{pack.project_type.value} project is created or reopened")
+
+    def is_coaching(self, project_type: Union[ProjectType, str]) -> bool:
+        """The type's pack says `coaching: true`; False for an unknown type."""
+        pack = self._pack(project_type)
+        return pack is not None and pack.coaching
+
+    def keeps_mode(self, project_type: Union[ProjectType, str]) -> bool:
+        """The type's programme keeps the project's mode (`mode_owner`); False for an unknown type."""
+        pack = self._pack(project_type)
+        return pack is not None and pack.mode_owner is not None
+
+    def starting_mode_problem(self, project_type: str, mode: Optional[str]) -> Optional[str]:
+        """Why a project of the type may not be created in `mode` (`mode_problem`), or None: a type whose programme
+        keeps the mode needs none."""
+        return None if mode is None and self.keeps_mode(project_type) else mode_problem(project_type, mode)
 
     def mode_refusal(self, project_type: Union[ProjectType, str]) -> Optional[str]:
         """Why the mode of a project of `project_type` is never changed by a command or a proposal: its programme keeps

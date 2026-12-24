@@ -229,63 +229,24 @@ as one of a few types, each a preset over one shared core of sections:
 - an **Area** holds an ongoing zone with no end: topics with their own notes, recurring checks, ideas, and goals it
   spawned. It may also be a topic of interest with no standard to keep.
 
-A third type, **Learning**, is for learning a language with the assistant as the tutor. It is being rebuilt as the
-first type of the coaching platform ([coaching](../coaching/README.md)): until the new type is switched on, no Learning
-project can be created and a closed one cannot be reopened, and the daily messages described below (the round, the
-lesson offer, the message a week into a silence) are no longer sent; nor are the reminders that brought a lesson back
-on every message, the sessions the assistant named and closed, the state read at the start of every run, or the
-welcome after a week's silence, all described below; the journal, the profile, the targets, the course map's item
-states and the copy of the map into a project, and the start assessment, are gone too, and the tutor call no longer
-knows the learner's profile. The rest of this section describes the proof of concept as it ran. It keeps the learner's words,
-a map of the topics the learner works through (each area of life split into blocks, one moment of it each), a journal
-of the work and a profile (the language, the minutes a day, the time of day the practice starts), and it runs
-in four modes by what the learner can already say: separate words, simple sentences, grammar, and independent speech.
-It takes only guidance written for those modes, none borrowed from other kinds of project. The review schedule of each
-word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the word
-comes back, which way it is asked, and when a word that keeps failing needs another approach (set aside for a while,
-dropped, or started over). A lesson in the chat brings three new phrases of one block, and code refuses a fourth the
-same day unless the learner asked for more; each block's status on the map (not started, in progress, held, dropped)
-is computed by code from the words, never written by the assistant. A lesson ends with a file of its phrases, each
-phrase with its meaning under it, that the learner keeps and rereads; code makes the file from the words themselves, so
-the assistant never retypes a phrase, and the same file of a whole block or topic comes when the learner asks for it.
-A lesson is meant for one sitting: until its file is sent, every message of the learner reminds the assistant to bring
-the lesson back to its next step. After a pause of about two hours, or once the learner starts the conversation afresh,
-the assistant follows the same rule as for any piece of work that took several messages: it answers what the learner
-just wrote, asks one question that recalls what the work was on, and goes on from there. A lesson, a first meeting
-with a form of the language or a check of an item is such a piece of work, a session: the assistant names it, plans it
-in a few steps, and closes it when it is done, and code closes one that has had no step from the learner for a week.
-Every run of a Learning project starts with a short state of the learning that code reads from the learner's files
-at that moment, so the assistant never has to go and read files to find out where it stands: the level the current
-stage corrects, where the learner stands in each part of the course, the checks that fall due in the next two days,
-the targets, the topic block that comes next and the latest lesson, today's words, the open session with its plan, and
-the assistant's own note on its last reply (why it sent it, what answer it expects, what comes next). The state lists
-what is there and ranks nothing; choosing is the assistant's. A file code could not read is named as unread, never
-shown as empty, and the state is fresher than the condensed summary of earlier sessions, so it wins where they differ.
-Once a day, at the learner's chosen time, the
-project starts a round of its own with the words due, and names the lesson it proposes next. On a day with no words
-due, a learner who was active in the last three days and had no lesson that day gets one line offering the next lesson
-(a learner with no topics yet, still in the first assessment, gets none); the lesson itself starts only when the
-learner answers, and after a message the learner has not answered no lesson is proposed again, by an offer or by a
-round, until they are back. Topics
-left untouched for a week or more are named beside the offer, and the assistant may propose one of them instead, never
-both. A word that keeps failing is not pushed into a fixed slot: code
-counts it, and the assistant brings it up when the conversation makes that fitting. The same holds for a grammar form
-or a sound of the course map that comes out not yet learnt round after round (two rounds of a form, four of a sound):
-code noticed it (this check went with the daily messages), and the assistant decided whether an earlier step was
-missing or another kind of practice was needed, rather than running the same round again. When the learner goes quiet (no
-message in the project and no call with the tutor sent to the project), the reminders get smaller,
-not more: after three silent days the daily round brings only the fifteen most overdue words; a week into the silence
-the project sends one short message about what is realistic now instead of a round, and then nothing at all until the
-learner is back. A learner who returns after a week or more is welcomed without comment on the gap and starts again
-with one small task; the assistant notes a return mode in the profile and asks for less until the learner has been
-answering again for about two weeks. A paused Learning project sends nothing. The learner can also bind the voice tutor to one Learning project: the
-call then knows the learner's profile, the words to practise and how to train them live. When the learner wants, the
-call page sends the whole call, word for word with the tutor's own notes and no summary, to the project's channel as a
-file; the project then reviews it, records the results itself and answers the learner there.
+A third type, **Learning**, is a language course with the assistant as the coach, the first type of the coaching
+platform; what such a programme does for any subject is on [its own page](../coaching/README.md). The assistant first
+learns what the learner wants the language for, when and how long they can work, and where they stand; it agrees a plan,
+which a second reader checks; then it leads them unit by unit, a lesson at a time, in the chat, by voice messages or in
+a call with the voice tutor. It runs in four modes by what the learner can already say: separate words, simple
+sentences, grammar, and independent speech, and takes only guidance written for those modes. The review schedule of
+each word is kept by code, not by the assistant: the assistant says how the learner answered, and code decides when the
+word comes back, which way it is asked, and when a word that keeps failing needs another approach. Once a day, at the
+hour the learner chose, the course may send one message; when the learner goes quiet it asks for less, a week into the
+silence it sends one short line, and then nothing until they are back. A paused course sends nothing. A new course runs
+on a model of its own choice, not on the general default of new projects; the owner can change it as in any project.
+To start one it is enough to say which language: everything else the assistant asks in the course's own channel,
+beginning with the learner's first message there. A Learning project from before the course existed cannot be reopened,
+nor given a channel when it has none; its files stay readable.
 
 Some languages come with a course pack (Spanish as spoken in Spain is the first): the course of that language from A1 to
-B2, by half-levels, with its grammar, sounds, phrases, can-dos, typical mistakes and check tasks. The bot reads it at its
-start; no project uses it yet.
+B2, by half-levels, with its grammar, sounds, phrases, can-dos, typical mistakes and check tasks. A course is
+built from its language's pack and keeps a copy of the part it uses.
 
 Two more types, Work (a body of created work kept consistent with its own canon) and Case (an open matter driven by
 outside events, with a chronology), are designed on the same parts and come next.
@@ -329,7 +290,8 @@ topic mode when you follow a subject with no standard to keep. The assistant lea
 the mode in force, so a mode the work has outgrown leads it the wrong way.
 
 A project is created with a mode: you type the mode in place of the type (the mode's name starts with the type's), or
-the assistant proposes one with the rest of the setup. When you cannot yet say what the finished result looks like, the
+the assistant proposes one with the rest of the setup. A Learning project is created without one: the course sets the
+mode itself once it knows the learner, and nobody else changes it. When you cannot yet say what the finished result looks like, the
 goal starts in shaping. Later the assistant proposes a change when the work shows the mode no longer fits, with a
 reason and a button, and you can also type the project command with the word for the mode and the new mode in the
 project's channel. Your press or your command is the confirmation. A change keeps everything else: the files, the

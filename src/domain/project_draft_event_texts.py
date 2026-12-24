@@ -7,7 +7,7 @@ it reached the model only when he wrote again), then what to do with it, then it
 words is held by code: the run is not the owner's interactive turn, so no proposal tool is offered in it.
 
 Public interface:
-    render_event_header(kind, slug, code, result, command="") -> str
+    render_event_header(kind, slug, code, result, command="", programme=False) -> str
 """
 from typing import Dict
 
@@ -47,6 +47,16 @@ _FOLLOW_UP = (
 _DONE = (
     "{his} is in force. " + _FOLLOW_UP + "Then take the next step the two of you agreed before {act}, if there "
     "was one, or say what comes next and stop. ")
+# A project led by a programme: the run after the press is not the owner's, so it is told no step of the programme
+# (`KernelRunHooks`), and a first question asked here would be asked again when he writes.
+_PROGRAMME = (
+    "His choice is in force. He has already seen code's receipt of this, the reply quoted below, within moments of "
+    "{act}. This project is led by a programme that talks with him when he writes in the project's own channel: his "
+    "next message there starts the step the programme is at, and the run that answers it is given that step and its "
+    "questions. This turn is given neither, so whatever you asked here he would be asked a second time, and his "
+    "answer would reach nobody's records. So this turn only opens the door: one or two sentences in the language of "
+    "this conversation that say what the project will do for him, without repeating the receipt, and that it goes on "
+    "from his message there. Ask nothing, start no exercise and promise no content or dates. ")
 _REFUSED = (
     "The save was refused and nothing changed. He has already seen code's refusal, the reply quoted below, within "
     "moments of {act}, so your answer arrives later as a follow-up to it, and it has to read as one: open with a short "
@@ -68,14 +78,16 @@ _LIMIT_REFUSED = _FURTHER
 
 
 def render_event_header(kind: ProjectDraftKind, slug: str, code: str, result: DraftEventResult,
-                        command: str = "") -> str:
+                        command: str = "", *, programme: bool = False) -> str:
     """The keyed header of the event's turn: what the note is, what to do with it for this result, and its limits;
     with `command` the event of the owner's `$project` command (always done), which no proposal of the model's
-    preceded. A refused save approved nothing, so its limit says only where further changes go."""
+    preceded; with `programme` a done save of a project led by a programme, whose turn only opens it. A refused save approved nothing, so its limit says only where further changes go."""
     if command:
         return (_HEAD_COMMAND.format(slug=slug, command=command)
                 + _DONE.format(his="His command", act=_COMMAND_ACT) + _LIMIT_COMMAND)
     head = _HEAD.format(slug=slug, code=code, what=_WHAT.get(kind, "your proposal"))
+    if result is DraftEventResult.DONE and programme:
+        return head + _PROGRAMME.format(act=_SAVE_ACT) + _LIMIT
     if result is DraftEventResult.DONE:
         return head + _DONE.format(his="His choice", act=_SAVE_ACT) + _LIMIT
     return head + _REFUSED.format(act=_SAVE_ACT) + _LIMIT_REFUSED

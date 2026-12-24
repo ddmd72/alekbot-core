@@ -93,7 +93,7 @@ cut at their budget), `skipped` (records this version cannot show), and the coac
 `refused`, `flagged`, `corrected` and `unresolved` (references by name, `attribute:key` or `sitting:today`, that
 resolved to no record and were kept as written, §5.3.1), and `state`, what came of the answer key `sitting_state` (how the
 parts of a sitting's plan stand, §5.3.2; `-` in the message and empty in the field for a type without the key). It holds no project name, no value and no text. `unloaded` counts the anchor lines
-whose text was neither shown nor loaded: a run that acted on a step without its text. Dark until a coaching type is
+whose text was neither shown nor loaded: a run that acted on a step without its text. Learning is the one coaching type
 registered.
 
 ```

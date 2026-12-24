@@ -27,7 +27,7 @@ from src.domain.voice_pace import VoicePace
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, with_must_say
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
-from src.domain.coaching_types.learning.voice_learnt_phrases import LEARNT_FIELD, LEARNT_PHRASES
+from src.domain.coaching_types.learning.call_word_lists import LEARNT_PHRASES
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from src.composition.coaching_setup import learning_feed
@@ -243,28 +243,6 @@ async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_to
     assert '    topics: [\n        "Dentist"\n    ]' in context.block
 
 
-async def test_the_context_carries_the_learnt_list_weakest_first():
-    context = await _service(files=_lesson_files()).call_context(OPEN)
-
-    assert context is not None and context.learnt is not None
-    assert context.learnt.day == date(2026, 3, 2)
-    assert [(p.word, p.topic, p.last_fail) for p in context.learnt.phrases] == [("die Praxis", "Dentist", True),
-                                                                                 ("der Termin", "Dentist", False)]
-
-
-async def test_a_bound_call_declares_learnt_phrases_and_carries_its_list_together():
-    setup, store = _setup(_service(files=_lesson_files()))
-
-    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
-
-    ticket = store.data[ticket_key("t1")]
-    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]                          # the tool and its list ride one entry (§6.6, P8)
-    tool = tool_from_config(local)
-    assert tool is not None and tool.name == LEARNT_PHRASES
-    assert [item.key for item in tool.items] == ["die Praxis", "der Termin"]
-    assert ticket["tools"] == [] and LEARNT_FIELD not in ticket       # the older keys are no longer written
-
-
 async def test_an_unbound_tutor_calls_ticket_is_exactly_what_it_was_before_the_lesson_lists():
     setup, store = _setup(_service(bound=None))
 
@@ -456,21 +434,6 @@ async def test_an_opening_with_nothing_due_says_so():
     assert _list_part(w.store.live_text("u1", KEPT)) == ["(none)"]
 
 
-async def test_a_word_due_today_after_a_fail_is_on_must_say_and_never_in_the_learnt_list():
-    # Failed yesterday, so it is due today (a recheck) and would be the weakest learnt phrase: the call is judged on it.
-    day = date(2026, 3, 1)
-    words = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "der Termin", "use": "say"},
-                                 today=day).text
-    words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": "W1", "result": "fail"},
-                                 today=day).text
-    files = {"projects/vokabeln/words.md": words.encode()}
-
-    context = await _service(files=files).call_context(OPEN)
-
-    assert context is not None and [w.record_id for w in context.words] == ["W1"]
-    assert context.learnt is not None and context.learnt.phrases == ()
-
-
 # ---------------------------------------------------------------------------------------------- sent from the owner inbox
 # decisions/lesson_calls_in_owner_inbox.md: a lesson call kept in the owner inbox is sent, on the owner's press, to the
 # project it opened with (never the binding of the moment), kept first; a call already kept there was sent, so nothing is
@@ -570,7 +533,6 @@ async def test_a_kept_file_that_cannot_be_taken_back_after_a_failed_post_is_aler
 # -- the neutral shapes (COACHING_PLATFORM_RFC §6.2 row 21, §6.6) ---------------------------------------------------------
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, tool_from_config  # noqa: E402
-from src.domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool  # noqa: E402
 
 
 async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_sent():
@@ -581,23 +543,6 @@ async def test_an_opening_of_another_type_is_no_project_and_nothing_is_kept_or_s
 
     assert (out.saved, out.reason) == (False, "no_project")
     assert w.notes.files == [] and w.store.live_text("u1", KEPT) is None and _review_tasks(w) == []
-
-
-async def test_a_bound_call_carries_its_list_in_the_call_local_shape_alone():
-    # P8 (§6.6): the relay reads `call_local_tools` alone, so the older keys (`tutor_learnt`, the `learnt_phrases`
-    # declaration under `tools`) are no longer written; the call-local tool carries the call context's list exactly.
-    service = _service(files=_lesson_files())
-    setup, store = _setup(service)
-
-    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
-
-    ticket = store.data[ticket_key("t1")]
-    context = await service.call_context(OPEN)
-    assert context is not None and context.learnt is not None
-    (local,) = ticket[CALL_LOCAL_TOOLS_FIELD]
-    assert local == learnt_phrases_tool(context.learnt).to_config()
-    assert tool_from_config(local) == learnt_phrases_tool(context.learnt)
-    assert LEARNT_FIELD not in ticket and ticket["tools"] == []
 
 
 async def test_an_unbound_tutor_call_carries_no_call_local_tools():
@@ -653,7 +598,6 @@ async def test_a_courses_call_has_its_languages_its_task_and_the_three_lists():
     assert context.task == TASK and context.opening == LessonOpening("vokabeln", (), TASK, VoicePace.VERY_SLOW)
     for line in ('language: "Toylang"', 'first_language: "Otherlang"', 'how_to_talk: "Toy wish"', 'task: "Toy task one"'):
         assert f"    {line}\n" in context.block
-    assert context.learnt is None
     assert [t.name for t in context.course_tools] == [LEARNT_PHRASES, "phrases_under_review", "next_phrases"]
 
 
@@ -667,7 +611,7 @@ async def test_a_courses_call_that_cannot_read_the_course_runs_without_its_task_
 async def test_a_project_that_is_no_course_gets_the_call_it_always_got():
     plain, asked = await _service(files=_lesson_files()).call_context(OPEN), await _course_service(None).call_context(OPEN)
 
-    assert asked == plain and asked is not None and asked.learnt is not None
+    assert asked == plain and asked is not None
     assert asked.course_tools == () and "task" not in asked.opening.to_record()
 
 
@@ -688,3 +632,19 @@ async def test_a_sent_call_is_kept_with_the_task_it_was_given():
 
     kept = w.store.live_text("u1", KEPT)
     assert task_of(kept) == TASK and kept.startswith(CALL_TEXT.rstrip("\n"))
+
+
+async def test_a_call_of_a_project_that_is_no_course_has_its_due_words_and_no_list_to_ask_for():
+    day = date(2026, 3, 1)                                              # failed yesterday, so due today
+    words = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "der Termin", "use": "say"},
+                                 today=day).text
+    words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": "W1", "result": "fail"},
+                                 today=day).text
+    setup, store = _setup(_service(files={"projects/vokabeln/words.md": words.encode()}))
+
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    ticket = store.data[ticket_key("t1")]
+    assert CALL_LOCAL_TOOLS_FIELD not in ticket and ticket["tools"] == []
+    assert 'word: "der Termin"' in ticket["instructions"] and LEARNT_PHRASES not in ticket["instructions"]
+    assert [w.record_id for w in LessonOpening.from_record(store.data[call_kind_key("t1")][OPENING_FIELD]).words] == ["W1"]

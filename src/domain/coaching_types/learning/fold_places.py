@@ -10,7 +10,8 @@ finds exact words alone, and whether anything belongs on record is the fold's to
 - a mistake kept without an id is named so that nobody writes it a second time: no record is completed afterwards;
 - what the other side says is told by day: how many phrases were added, how many of them to recognise, and which of the
   plan's line are not kept (`to_understand`, a field the line may lack);
-- the homework the lesson's line names, when the lesson's record holds none. The learner may never have been told of it,
+- the homework the lesson's line names, when the lesson's record says nothing of any. A line that names none, or a record
+  that says none was wanted, lacks nothing (`lesson_ops.names_none`). The learner may never have been told of it,
   so it is no record to write: the fold hands it on. It is named however the lesson ended, since a line that is done is
   not shown to the tutor again.
 
@@ -32,7 +33,7 @@ from ...code_signal import signal_value
 from ...coaching.api import FoldTalk, SittingLine, SittingRecord
 from . import said_words
 from .fold_writes import pass_refused
-from .lesson_ops import homework_set
+from .lesson_ops import names_none
 from .pages import WORDS_LEDGER
 from .practice import LESSON, last_lessons
 from .vocabulary import ERROR
@@ -139,6 +140,7 @@ def fold_places(talk: FoldTalk) -> str:
     if unkept:
         places.append(_LINE.format(_listed(unkept)))
     homework = " ".join(str(line.get(HOMEWORK_FIELD) or "").split())
-    if lesson is not None and homework and not homework_set(lesson.record):
+    if (lesson is not None and homework and not names_none(homework)
+            and not str(lesson.record.get(HOMEWORK_FIELD) or "").strip()):
         places.append(_HOMEWORK.format(day=_day(lesson.performed_on), words=signal_value(homework, _HOMEWORK_CAP)))
     return "\n".join((_TITLE, *(f"- {place}" for place in places)) if places else (_TITLE, _NONE))

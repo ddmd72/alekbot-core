@@ -16,7 +16,7 @@ async def test_the_fold_runner_asks_the_hook_built_from_the_graphs_store_and_rea
     async def hook(user_id, project, moment):
         return FoldRecords("toy")
 
-    def build(registry, store, reader):
+    def build(registry, store, reader, folds):
         built.append((registry, store, reader))
         return hook
 

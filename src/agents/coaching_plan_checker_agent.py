@@ -7,7 +7,7 @@ Public interface:
     CoachingPlanCheckerAgent(config, execution_context, prompt_builder, resolver, user_config, read_answer,
                              response_schema)
         .process(check_message(...)) -> AgentResponse      # success: result is what `read_answer` returned
-    check_message(user_id, account_id, slug, setting, text) -> AgentMessage
+    check_message(user_id, account_id, slug, setting, text, project_type) -> AgentMessage
     create_coaching_plan_checker_agent(...) -> CoachingPlanCheckerAgent
 
 In: the text code assembled for this check (the plan and what it is held against), one user message; no history, tools,
@@ -17,10 +17,11 @@ whole fails the check, and no inline text exists. Out: one JSON object, read by 
 
 **The model** is the project's own execution setting (owner's decision of 2026-12-22: checking a plan is responsible and
 rare, so it runs on the model and the thinking level the project runs on). `setting` comes with each message, read
-fresh by the task, and is resolved by `project_execution_override`, the function Smart's project turn resolves it with,
-so the two cannot drift; a setting with no thinking effort means the user's own default for Smart, as in the turn. No
+fresh by the task, and is resolved with the project's type by `project_execution_override`, the function Smart's project
+turn resolves it with, so the two cannot drift; a setting with no thinking effort means the user's own default for Smart, as in the turn. No
 other model serves a check, neither another provider's nor a sibling the adapter would step to
-(`LLMRequest.no_model_fallback`): it would not be the one the owner chose. An unavailable model fails the call, and the
+(`LLMRequest.no_model_fallback`): it would not be the one the owner chose. The one step a check takes is the turn's
+own: a type's model the provider does not know gives way to the setting's tier (`BaseAgent._call_llm`). An unavailable model fails the call, and the
 task retries it.
 
 **The cost** is the project's own (PROJECT_CHANNELS_RFC S6), of the kind `plan_check`.
@@ -98,7 +99,8 @@ class CoachingPlanCheckerAgent(BaseAgent):
         slug = str(message.payload.get("slug"))
         self._on_agent_start(f"plan check {slug}")
         try:
-            found, tokens = await self._check(slug, message.payload["setting"], str(message.payload["text"]))
+            found, tokens = await self._check(
+                slug, message.payload["setting"], message.payload["project_type"], str(message.payload["text"]))
         except _CheckFailure as e:
             self._on_agent_error(e)
             return AgentResponse.failure(task_id=message.task_id, agent_id=self.agent_id, error=str(e))
@@ -115,8 +117,10 @@ class CoachingPlanCheckerAgent(BaseAgent):
 
     # -- implementation -------------------------------------------------------------------------------------------
 
-    async def _check(self, slug: str, setting: ProjectExecutionSetting, text: str) -> Tuple[Tuple[Any, ...], int]:
-        override = project_execution_override(self._resolver.context_builder, self._user_config, setting)
+    async def _check(self, slug: str, setting: ProjectExecutionSetting, project_type: Optional[str],
+                     text: str) -> Tuple[Tuple[Any, ...], int]:
+        override = project_execution_override(self._resolver.context_builder, self._user_config, setting,
+                                              project_type)
         ctx = override.execution_context
         thinking = (override.thinking_effort if override.thinking_effort is not None
                     else self._user_config.agent_thinking("smart"))
@@ -174,12 +178,12 @@ class CoachingPlanCheckerAgent(BaseAgent):
 
 
 def check_message(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting,
-                  text: str) -> AgentMessage:
-    """The message the check task sends: the project, its execution setting as read now, and the checker's input. The
+                  text: str, project_type: Optional[str] = None) -> AgentMessage:
+    """The message the check task sends: the project, its execution setting and type as read now, and the checker's input. The
     queue retries the whole task, so the call makes no transient retry of its own."""
     return AgentMessage.create(
         sender="coaching_plan_check_task", recipient=f"{AGENT_TYPE}_agent_{user_id}", intent=AgentIntent.QUERY,
-        payload={"slug": slug, "setting": setting, "text": text},
+        payload={"slug": slug, "setting": setting, "project_type": project_type, "text": text},
         context={"user_id": user_id, "account_id": account_id, "suppress_transient_retry": True})
 
 

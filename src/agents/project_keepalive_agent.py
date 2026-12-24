@@ -145,7 +145,7 @@ class ProjectKeepaliveAgent(BaseAgent):
         cannot be read from the cache, nor can a frame without its key."""
         setting = session.project.execution
         resolved = project_execution_override(self._resolver.context_builder, self._user_config,
-                                              setting).execution_context
+                                              setting, session.project.template).execution_context
         if not frame.generation_key:
             raise _PingRefused(KEEPALIVE_STALE_FRAME, "the frame carries no generation key")
         if (resolved.provider_name, resolved.model_name) != (frame.provider, frame.model):

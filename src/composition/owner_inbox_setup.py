@@ -76,7 +76,8 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                       key_version: Optional[str] = None, notifications: Optional[Any] = None,
                       ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
                       skills: Any = None, digest_key: Optional[bytes] = None,
-                      language_service: Any = None, call_text_files: Any = None) -> Optional[OwnerInbox]:
+                      language_service: Any = None, call_text_files: Any = None,
+                      store: Optional[OwnerInboxRepository] = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
     `inactive`, `media`, `transcriber`, `users`, `workspace_service`, the KMS `key_version`, and for its wake-up
     `notifications`, `ensure_agents` and `skills`) and the envelope boxes' secretary (`workspace_service`, the
@@ -85,10 +86,11 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
     service's account-lock check of a single send. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
     no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
-    `digest_key` there are no inbox keys."""
+    `digest_key` there are no inbox keys. `store` is the inbox's one store when the caller has built it already, as
+    `build_companion_inbox` has, whose tutor calls read it too."""
     if ops.task_queue is None:
         return None
-    store = FirestoreOwnerInboxRepository(db_client, env_config)
+    store = store or FirestoreOwnerInboxRepository(db_client, env_config)
     opener = build_voice_note_opener(key_version)
     deps = InboxTypeDeps(db_client=db_client, env_config=env_config, opener=opener, media_storage=media,
                          transcriber=transcriber, workspace_service=workspace_service,

@@ -315,12 +315,13 @@ class LifecycleEvent(str, Enum):
     CREATED = "created"
     CLOSED = "closed"
     REOPENED = "reopened"
+    BOUND = "bound"         # an open project that exists already is about to be given another channel
 
 
 @dataclass(frozen=True)
 class LifecycleRefusal:
     """Hook 5's refusal (RFC §5.7 row 5: "a reopen of a coaching project without a root is refused"): `reason`, one
-    sentence the host shows the owner as the refusal's reason. The host stops a reopen it answers; at a create and a
+    sentence the host shows the owner as the refusal's reason. The host stops a reopen or a bind it answers; at a create and a
     close the RFC names no refusal, so the host logs it and goes on."""
 
     reason: str
@@ -439,11 +440,11 @@ async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[Life
 
 
 def joined_lifecycle(first: LifecycleHook, second: LifecycleHook) -> LifecycleHook:
-    """Both parts of hook 5 (the kernel's, then a type's own), told in that order. A reopen `first` refuses is not told
-    to `second`: it is not made. At a create and a close both are told, and the first refusal is answered."""
+    """Both parts of hook 5 (the kernel's, then a type's own), told in that order. A reopen or a bind `first` refuses is
+    not told to `second`: it is not made. At a create and a close both are told, and the first refusal is answered."""
     async def lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
         refusal = await first(event, project)
-        if refusal is not None and event is LifecycleEvent.REOPENED:
+        if refusal is not None and event in (LifecycleEvent.REOPENED, LifecycleEvent.BOUND):
             return refusal
         own = await second(event, project)
         return refusal if refusal is not None else own

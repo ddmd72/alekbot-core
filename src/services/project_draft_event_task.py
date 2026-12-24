@@ -72,7 +72,7 @@ class ProjectDraftEventTask:
                 "module": payload.get("module") or "", "module_text": payload.get("module_text"),
                 "command": payload.get("command") or "", "mode": payload.get("mode") or "",
                 "previous_mode": payload.get("previous_mode") or "",
-                "structure_note": payload.get("structure_note") or ""})
+                "structure_note": payload.get("structure_note") or "", "programme": payload.get("programme") or False})
         except ValidationError as exc:
             logger.warning("[ProjectDraft] event payload refused: %d problems", exc.error_count())
             return {"error": "not a project draft event"}, 400
@@ -101,7 +101,8 @@ class ProjectDraftEventTask:
 
     async def _turn(self, event: ProjectDraftEvent, account_id: str) -> NotifyResult:
         lines = (*event.changes, *((f"The reply the owner was shown: {event.reply}",) if event.reply else ()))
-        header = render_event_header(event.kind, event.slug, event.code, event.result, event.command)
+        header = render_event_header(event.kind, event.slug, event.code, event.result, event.command,
+                                     programme=event.programme)
         turn_event = TurnEvent(header=header, lines=tuple(lines))
         place = event.place()
         where: dict[str, Any] = ({"channel_id_override": place[1], "platform_override": place[0]} if place is not None

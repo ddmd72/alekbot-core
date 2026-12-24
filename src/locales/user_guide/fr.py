@@ -868,7 +868,7 @@ _PROJECTS_STORAGE = GuideSubsection(id="storage", title="Où les choses sont gar
         "Si tout s'est bien passé, le bot n'écrit rien. Il ne te signale que ce qui ne s'est pas réglé tout seul."),
 ))
 
-_PROJECTS_TYPES = GuideSubsection(id="types", title="Deux types de projet", blocks=(
+_PROJECTS_TYPES = GuideSubsection(id="types", title="Les types de projet", blocks=(
     Paragraph("Le type se choisit selon la forme du travail, pas selon le sujet."),
     Table(
         headers=("Type", "Pour quoi", "Ce que le bot y tient", "Exemple"),
@@ -882,6 +882,9 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Deux types de projet", bloc
              "Le standard (ce que veut dire « en ordre »), les contrôles réguliers avec leur période, les notes par "
              "sujet, les idées, les objectifs qui en sont nés",
              "Le jardin partagé avec Kim et Jordan : le plan de la saison, la plate-bande nord, les roses en mars"),
+            ("**Cours de langue** (`learning`)", "Une langue que tu veux apprendre à parler",
+             "Ce que tu sais déjà dire, tes mots et leurs révisions, le plan des leçons ; le bot guide et enseigne",
+             "Commander un café et demander son chemin au prochain voyage"),
         ),
     ),
     Paragraph(

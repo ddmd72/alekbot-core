@@ -28,10 +28,11 @@ def make_run_checker(factory: Any, prompt_log: Optional[PromptContentStore] = No
     """The checker's call: a failed response raises `CheckerUnavailable` with its error; a build failure raises."""
 
     async def run_checker(user_id: str, account_id: str, slug: str, setting: ProjectExecutionSetting,
-                          text: str) -> Tuple[CheckFinding, ...]:
+                          text: str, project_type: str = "") -> Tuple[CheckFinding, ...]:
         agent = await factory.build_coaching_plan_checker_agent(user_id, read_checker_answer, dict(RESPONSE_SCHEMA))
         try:
-            response: AgentResponse = await agent.process(check_message(user_id, account_id, slug, setting, text))
+            response: AgentResponse = await agent.process(check_message(
+                user_id, account_id, slug, setting, text, project_type))
         finally:
             await _flush(prompt_log)
         if response.status is not AgentStatus.SUCCESS:

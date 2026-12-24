@@ -1,6 +1,6 @@
 """Hook 7's wiring (COACHING_PLATFORM_RFC §5.7): the project basis builds it over the registered coaching types and the
-coaching store, and the graph's one project prompt service asks it. No type is registered in production, so there it is
-the no-op; here the toy type stands in the registry."""
+coaching store, and the graph's one project prompt service asks it. With no type registered it is the no-op; here the toy
+type stands in the registry."""
 from types import SimpleNamespace
 
 import src.composition.project_setup as project_setup
@@ -11,11 +11,13 @@ from src.domain.user import PerformanceTier
 from tests.fixtures.coaching_types import toy
 from tests.support import prod_graph as production
 from tests.support.firestore_eval import EvalDb
+from tests.support.shipped_coaching_types import take_registration_back
 from tests.unit.coaching.write_world import REGISTRY
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 
 async def test_the_basis_reads_the_coaching_store_for_a_registered_types_project_and_is_a_no_op_with_none(monkeypatch):
+    take_registration_back(monkeypatch)
     assert project_setup.build_project_basis(EvalDb(), EnvironmentConfig()).prompt_parts is no_prompt_parts
     monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages: REGISTRY)
     basis = project_setup.build_project_basis(EvalDb(), EnvironmentConfig())

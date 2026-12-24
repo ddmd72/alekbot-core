@@ -69,6 +69,8 @@ _SKILL: Final[str] = "writing"               # what was typed shows no other
 _RIGHT, _WRONG = "right", "wrong"
 _HELP: Final[Tuple[str, ...]] = ("alone", "with_help")
 _MARKUP: Final[str] = " *_~`\"“”„«»‹›|>#"
+_CUT_OFF: Final[str] = " ,;:-\u2013\u2014"
+_PAIRS: Final[Tuple[Tuple[str, str], ...]] = (("\u00bf", "?"), ("\u00a1", "!"))
 _MEANINGS: Final = re.compile(r"[;,/()]")
 _SHEET: Final = re.compile(rf'"op\\*":\s*\\*"\s*{OP_SEND_SHEET}\b', re.IGNORECASE)      # in the tool calls of a turn
 Row = Mapping[str, Any]
@@ -254,8 +256,18 @@ def _result(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged
 # ----------------------------------------------------------------------------- a phrase of the other side
 
 
+def _whole(phrase: str) -> str:
+    """A phrase taken out of a longer sentence, without what is left of it at the edges: a comma, a colon, a dash, or a sign
+    that opens a question or an exclamation the phrase does not close."""
+    phrase = phrase.strip(_MARKUP).strip(_CUT_OFF)
+    for opens, closes in _PAIRS:
+        if phrase.startswith(opens) and closes not in phrase:
+            phrase = phrase[1:].lstrip()
+    return phrase
+
+
 def _heard(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:
-    phrase, meaning = item.words.strip(_MARKUP), _text(item.write.fields, "meaning")
+    phrase, meaning = _whole(item.words), _text(item.write.fields, "meaning")
     if not meaning or said_words.same(phrase, meaning):
         return Refusal.FIELDS
     if not 0 < said_words.word_count(phrase) <= PHRASE_WORDS or any(sign in phrase for sign in "\n*`|"):

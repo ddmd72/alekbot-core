@@ -144,11 +144,13 @@ class ProjectPromptService:
     def __init__(self, store: ProjectStorePort, workspace: WorkspaceStorePort,
                  skill_source: SkillSource = no_template_skill, nonce_source: Optional[NonceSource] = None, *,
                  nonce_key: Optional[bytes] = None, prefixes: Optional["ProjectPrefixService"] = None,
-                 registries: RegistrySource = no_registries, prompt_parts: PromptPartsHook = no_prompt_parts) -> None:
+                 registries: RegistrySource = no_registries, prompt_parts: PromptPartsHook = no_prompt_parts,
+                 keeps_mode: Callable[[str], bool] = lambda project_type: False) -> None:
         """`nonce_key` is the server's digest key (`SECRET_DIGEST_KEY`), the default nonce's key (`block_nonce`).
         `nonce_source` replaces that nonce with a fixed one (tests that pin the block's bytes). One of the two is
         required: a block with no nonce is never built. `prefixes` is handed to every context this service loads
-        (`ProjectPromptContext.prefixes`); composition always passes it."""
+        (`ProjectPromptContext.prefixes`); composition always passes it. `keeps_mode`: whether a type's programme
+        keeps the project's mode (`ProjectPackages.keeps_mode`)."""
         if nonce_source is not None:
             fixed = nonce_source
             self._nonce: Callable[[str, Project, tuple], str] = lambda user_id, project, stamp: fixed()
@@ -163,6 +165,7 @@ class ProjectPromptService:
         self._prefixes = prefixes
         self._registries = registries
         self._prompt_parts = prompt_parts
+        self._keeps_mode = keeps_mode
         self._lock = asyncio.Lock()
         self._built: Dict[Tuple[str, str], Tuple[tuple, str, bool, Tuple[LedgerFile, ...], Tuple[str, ...]]] = {}
 
@@ -198,7 +201,7 @@ class ProjectPromptService:
                                          title=project.title, aliases=project.aliases, mode=project.mode,
                                          subprojects=project.subprojects, structure=project.structure,
                                          structure_logged=project.session.structure_logged, parts=typed.parts,
-                                         read_root=typed.read_root)
+                                         programme_mode=self._keeps_mode(project.template), read_root=typed.read_root)
             has_skill = bool(skill_text.strip())
             if not incomplete:
                 self._built[(user_id, slug)] = (stamp, block, has_skill, registries or (), typed.holds)

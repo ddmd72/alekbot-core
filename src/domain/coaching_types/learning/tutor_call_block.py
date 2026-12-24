@@ -127,10 +127,6 @@ _LISTS = (
     "ones not yet mastered; an empty topics means none is open. A phrase appears in one list only: must_say_today "
     "first, then new_phrases, then practise_today, and the three lists together hold at most three phrases, filled in "
     "that order, because a call works on a few phrases, each used many times in one scene. ")
-_LEARNT_TOOL = (
-    "learnt_phrases returns, on the learner's request, phrases they have learnt and "
-    "answered at least once, the weakest first, none of them in must_say_today; they too are for practice and get no "
-    "result from this call. ")
 _COURSE_TOOLS = (
     "Asked by the learner what they know and what comes next, three tools answer, each a different thing that must "
     "not be told as another: learnt_phrases the phrases that hold, phrases_under_review those still being learnt, "
@@ -147,7 +143,7 @@ _COURSE_SENT = (
     "anywhere in this call, and the task by what they said in it themselves; a call that is not sent records nothing and "
     "counts neither as done nor as missed, and its phrases stay due. The lists, the results and this review are for you: "
     "past what your role has you tell, name them only when the learner asks.")
-TUTOR_BLOCK_FRAMING = _WHAT_IT_IS + _HOW_THEY_LEARN + _MUST_SAY + _LISTS + _LEARNT_TOOL + _SENT
+TUTOR_BLOCK_FRAMING = _WHAT_IT_IS + _HOW_THEY_LEARN + _MUST_SAY + _LISTS + _SENT
 _COURSE_BEFORE = _COURSE_IS + _COURSE_LEARNER + _TALK
 _COURSE_AFTER = _COURSE_MUST_SAY + _COURSE_LISTS + _COURSE_TOOLS + _COURSE_SENT
 COURSE_BLOCK_FRAMING = _COURSE_BEFORE + _TASK + _CHARACTER + _COURSE_AFTER

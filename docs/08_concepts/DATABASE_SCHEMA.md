@@ -241,7 +241,7 @@ The version is fixed per content, and the replaced version's chunks are deleted 
 `project_awaiting_answers` and its meta collection are distinctive on purpose too: no TTL policy is set on either. `project_inbox` is the one exception, named apart from a bare `inbox` on purpose: its policy covers every collection of
 that name in the database.
 
-### 3.8a Coaching programmes (built dark, no writer before the switch)
+### 3.8a Coaching programmes
 
 Meaning and flows: `../05_building_blocks/coaching/ENGINEERING.md`, `../10_rfcs/COACHING_PLATFORM_RFC.md` §5.2. A
 programme lives under its project record `{p}projects/{user_id}:{slug}`, written only by `FirestoreCoachingStore`

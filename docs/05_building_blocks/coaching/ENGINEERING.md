@@ -18,13 +18,12 @@ The human page is [README.md](README.md); the design is
 ## Purpose
 
 The kernel is what every coaching programme does, whatever it teaches. A type plugs in only through one descriptor of
-eight extension points, and the kernel never names a type. The kernel is built dark (P9–P17): nothing in production
-calls it until the switch (P18) registers Learning. Its pure part is in `src/domain/coaching/` (P9a: the stored
-surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup and
-refuses to start on any problem; the store (P10), the write tool and sittings (P11, dark: no type is registered, so
-no project is a coaching type's and neither hook gives anything), the pages and summary (P12, dark the same way:
-no summary is shown and no `client/` root is served) and the engine (P13, dark the same way: the day tick and task
-answer at once, the gate holds nothing) and the plan checker (P15, dark the same way) follow.
+eight extension points, and the kernel never names a type. Learning is registered since the switch (P18); a project
+of any other type meets none of the kernel, and with no type registered every part gives nothing: no hook answers, no
+`client/` root is served, the day tick and task answer at once. The pure part is in `src/domain/coaching/` (P9a: the
+stored surface; P9b: the descriptor, the registry and the engine's rules); composition builds the registry at startup
+and refuses to start on any problem; the store (P10), the write tool and sittings (P11), the pages and summary (P12),
+the engine (P13) and the plan checker (P15) follow.
 
 ## What lives where: `src/domain/coaching/` (P9a, the stored surface)
 
@@ -63,7 +62,7 @@ answer at once, the gate holds nothing) and the plan checker (P15, dark the same
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
 
-Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (empty until the switch, P18) and
+Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (Learning, since the switch, P18) and
 `build_coaching_kernel`, which hands each type's factory its package's text, validates the descriptor against the skills
 the host serves the type (the shipped system skills scoped to it or to `coaching`; `type_assets`) and refuses startup on
 any problem. With no type registered it reads nothing. `build_coaching_services` builds each type's I/O half once from `ServicesDeps`
@@ -92,8 +91,8 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
 `StoreSchema.of(registry.descriptors())`, and `coaching_setup.coaching_export` hands it to the data export as its
-twelfth source (`projects/coaching.jsonl`). Nothing writes coaching data before the switch: the first writer is P11's
-tool (RFC §6.5, §13).
+twelfth source (`projects/coaching.jsonl`). A programme's first record is its root, written when its project is
+created (`programme_lifecycle.py`).
 
 Rules the store keeps:
 - **Encodings.** A calendar day is its ISO string (ISO order is calendar order, so the ranges on `on` and
@@ -129,7 +128,7 @@ Rules the store keeps:
 | `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, and under the kernel's rule of a line that of the earlier sittings that count; the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
-| `src/services/coaching/programme_lifecycle.py` | `ProgrammeLifecycle`, hook 5's kernel part: at a create the programme's root, create-only and dated in the owner's client day; at a reopen the refusal of a project that has none; at a reopen also the value of `project_closed` that keeps the days of the close and of the opening on the programme's record (`src/domain/coaching/project_closing.py`; a close writes nothing, a failed write leaves the project closed), shown on `client/programme.md` and, for two weeks after the opening, in the programme strand of a chat's summary, never of the day's message. At creation and not at the first run: the tick and every run read the root and write nothing without one, and creation has one writer and a retry that completes it. Joined before the type's own part (`joined_lifecycle`) in `project_setup.build_project_commands` |
+| `src/services/coaching/programme_lifecycle.py` | `ProgrammeLifecycle`, hook 5's kernel part: at a create the programme's root, create-only and dated in the owner's client day; at a reopen or a new channel the refusal of a project that has none; at a reopen also the value of `project_closed` that keeps the days of the close and of the opening on the programme's record (`src/domain/coaching/project_closing.py`; a close writes nothing, a failed write leaves the project closed), shown on `client/programme.md` and, for two weeks after the opening, in the programme strand of a chat's summary, never of the day's message. At creation and not at the first run: the tick and every run read the root and write nothing without one, and creation has one writer and a retry that completes it. Joined before the type's own part (`joined_lifecycle`) in `project_setup.build_project_commands` |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial`; for a type whose box keeps a plan it declares the answer key `sitting_state` and at the run's end hands its value to `keep_state` |
 | `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type; an outline's line names a unit's fields and the type's own, a text one with its length, one of a few words with them, and one another field needs (`PlanFields.line_needs`) with that field), and the handler |
 
@@ -306,7 +305,7 @@ The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills 
 talk still shows, put into `Facts.hints_given`, so that a card's rule can leave out what the talk holds); `RunStart.finish(RunEnd)` (awaited once
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
-adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7 and
+adds `client/` only when the registry holds a type. `coaching_prompt_parts` builds hook 7 and
 `coaching_fold_records` hook 8, no-ops on the same condition. `coaching_folds` builds the types' halves of the fold
 (`TypeEntry.fold`, for a descriptor with `writes_at_fold`; one without the other writes nothing and is logged) and
 `coaching_fold_writes` hook 9 over them.
@@ -543,7 +542,7 @@ Rules the engine keeps:
   finds it not `claimed` posts nothing.
 - **A known gap:** a process that dies between the claim and the queue's answer leaves the day `claimed` with no task, and
   no later tick takes it; that one day has no message, the next is unaffected.
-- **Dark with no registered type:** the tick, the day task and the gate return before any read.
+- **With no registered type** nothing runs: the tick, the day task and the gate return before any read.
 - **No window, no day run;** a window opens the client day it names, in the client's zone at `day.cutoff_hour`.
 - **The row is the day plan's;** `nothing`, or a row no box composes, posts nothing and ends the day `sent`. The one
   exception is a practice row that carries the sitting offer: the offer goes alone, with no theme when the line has no
@@ -634,7 +633,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/services/coaching/check_log_read.py` | the read of the check's log, shared by a coach's write and the task |
 | `src/agents/coaching_plan_checker_agent.py`, `src/composition/coaching_checker_setup.py` | the one model call: no tools, no history; built per check |
 
-- **Dark.** With no registered type nothing writes a `pending` record, so nothing is enqueued; a task that arrives
+- **With no registered type** nothing writes a `pending` record, so nothing is enqueued; a task that arrives
   answers `no_coaching_type` before any read or call.
 - **The model is the project's own** (the owner's decision of 2026-12-22, RFC §14 item 1): the task hands the agent the
   project's stored execution setting, and `project_execution_override` resolves it, the function the project turn, the
@@ -746,5 +745,6 @@ type hands in as `TypeDescriptor.value_sets`) is checked by the write tool (`wri
 `tests/unit/coaching/stored_names.golden` lists every stored name by namespace, generated from `names.py`, the records
 and the descriptors of the types the repository ships, registered or not (`tests/support/shipped_coaching_types.py`
 finds them, so the kernel's suite names no type). Its test fails on a removed or changed line
-and on a name without its line (`UPDATE_PINS=1` adds lines, never removes). It is frozen at the switch (P18); before
-it a change is a design correction.
+and on a name without its line (`UPDATE_PINS=1` adds lines, never removes). `stored_names.frozen` is the same list
+as it stood at the switch (P18), when the first record could be stored; it is never edited, and each of its lines must
+still be in the golden file, so a rename fails even when code and golden file change together: it is a migration.

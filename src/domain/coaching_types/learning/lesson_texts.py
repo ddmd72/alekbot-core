@@ -349,8 +349,10 @@ def scene_waits(line: str, scene: str, practice: bool, unread: bool = False) -> 
 
 
 def scene_waits_still(line: str) -> str:
-    return (f" The scene that waits with Lelik is still that of {line}, which an earlier close handed you to name: do not name "
-            "it to the learner a second time.")
+    """Handed over is not told: that the coach passed it on is on no record, so the text does not claim it."""
+    return (f" The scene that waits with Lelik is still that of {line}, handed to you by an earlier close; whether you told the "
+            "learner of it is on no record. If the talk or Handoff shows that you did, leave it; if not, tell them now in one "
+            "plain sentence whom they get if they ring, without the surprise.")
 
 
 FINAL_TASK_WAITS: Final[str] = (" Until the unit's result is written, a call with Lelik is its final task, which he hears "

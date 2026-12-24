@@ -9,8 +9,8 @@ about:
 -->
 # Coaching platform
 
-**Status: being built, not used yet.** The design is accepted and the work is planned as a sequence of pull requests;
-this page says what the platform is for and why its boundary is where it is. The kernel's rules are in place as plain
+**Status: in use by one type, Learning.** The parts a programme needs later (its agenda, the return after a long
+absence) are still being built; this page says what the platform is for and why its boundary is where it is. The kernel's rules are in place as plain
 rules with no storage behind them: the names everything will be stored under and the shape of every record (a test
 keeps those names from changing by accident), what a type must declare and the checks that refuse a type declared
 wrong, and the pure rules for a programme's status, its pauses, the silence ladder, sittings and the one daily
@@ -18,18 +18,17 @@ message. The store the records will live in is built, and so is the one tool the
 names the step it belongs to and its reason, a value the code reads is not written twice by one step on one day unless
 it corrects the first, the first two steps cannot end while something a plan needs is missing (the agreed days, a belief the intake places, what only the client can say), and a turn run again on another
 provider does not write twice. A sitting left open is closed once its day has ended, when the programme's next run
-starts; opening and closing sittings comes with the first type, which is what opens them. Once a day, at the time the client chose, the kernel picks the day's one message (a welcome back after a pause, the one note of a long pause, a small practice the pause allows, every third day of it, a smaller practice after a quiet spell, one comeback line after a week of silence, or the day's practice) and starts it in the project's channel, never more messages a day than the client agreed across all their programmes; a project's reminder made before a pause waits until the pause is over, and the project's status line follows the programme's. A plan saved at a milestone is checked by a second reader that sees the plan and the programme's records but not the conversation, on the same model and thinking level the project is set to; the coach answers each finding before the plan counts, and when the check cannot be made it says so and may ask again. Only the tests run all this,
-on a toy type made for the tests; no project uses it until the switch that turns the new Learning on. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
+starts; opening and closing sittings comes with the first type, which is what opens them. Once a day, at the time the client chose, the kernel picks the day's one message (a welcome back after a pause, the one note of a long pause, a small practice the pause allows, every third day of it, a smaller practice after a quiet spell, one comeback line after a week of silence, or the day's practice) and starts it in the project's channel, never more messages a day than the client agreed across all their programmes; a project's reminder made before a pause waits until the pause is over, and the project's status line follows the programme's. A plan saved at a milestone is checked by a second reader that sees the plan and the programme's records but not the conversation, on the same model and thinking level the project is set to; the coach answers each finding before the plan counts, and when the check cannot be made it says so and may ask again. The tests run all this
+on a toy type of their own; Learning is the first type real projects use. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
 read-only pages the bot may look at; what of the programme stands in the project's standing instructions; whether a
-project's reminder may fire; a project being opened, closed or reopened;
+project's reminder may fire; a project being opened, closed, reopened or given a channel;
 and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own
 code (its record tool, the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a
 tutor call is given); the others answer exactly as the bot did before. The bot also knows a type that its
 template marks as coaching: such a type is never a part of another project, a project of it is neither started nor
 reopened until its programme is registered, a record file its template keeps for its tool is never edited as text,
-and its mode, when the template says so, is changed only by the programme. No type is marked yet, so nothing a person
-uses has changed.
+and its mode, when the template says so, is changed only by the programme. Learning is the one type marked so.
 
 ## What it is for
 
@@ -101,7 +100,7 @@ texts cannot be read for a moment, the client still gets an answer, and the next
 What the coach means to do in the sitting that is open is a smaller plan of its own. A type can ask for it when a sitting
 opens: a reason and up to eight parts. It then stands whole in the summary under every message until the sitting closes,
 with whatever the coach changed on the way, so a later reply sees what was decided at the start and nobody has to
-remember it. It binds nobody: the order stays free, and the plan can change. No type asks for it yet.
+remember it. It binds nobody: the order stays free, and the plan can change. Learning asks for it in a lesson.
 
 A plan does not say what became of it. So with every answer the coach also says how each part stands: not reached, in
 work, or finished, and then whether the client did it alone, with help, or it did not come right. The client never sees
@@ -137,7 +136,7 @@ and the whole list on a page. It is a hint for the next plan and not a debt, so 
 nothing is refused because of it. For a thing that comes back a third time the coach is told what the next plan can
 do: take it another way, put it into the unit's closing line, or let it go with a reason. Units begun too long ago to
 be read whole are counted and not judged, and when it is the unit in progress, the coach is pointed to its plan. Code
-only refuses to let go of what the plan still needs. No type asks for it yet.
+only refuses to let go of what the plan still needs. Learning asks for it.
 
 ## Why the boundary is where it is
 
@@ -175,11 +174,12 @@ Tests hold that boundary, so it does not depend on care:
 - **Voice companion.** Learning's calls with the voice partner keep running in the voice service, which never meets the
   kernel. See [voice companion](../voice_companion/README.md).
 
-## Scope and the gap
+## Scope and the start
 
 The Learning proof of concept is not kept running beside the new type (no dual mode), and a new Learning project starts
-clean: nothing is imported from proof-of-concept projects. Learning is unavailable between P5a and P18; no interim path
-is built. P5a is the build step that deletes the old Learning clock; P18 is the switch that turns the new type on.
+clean: nothing is imported from proof-of-concept projects. Those projects stay closed: one of them cannot be reopened,
+and one left open without a channel cannot be given one, because it has no programme to go on with; its files stay
+readable.
 The safety hold for injuries stays out until a fitness project needs it; its place in the design is kept.
 
 ## Where to start reading

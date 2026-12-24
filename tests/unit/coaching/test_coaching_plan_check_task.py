@@ -358,7 +358,7 @@ async def test_a_check_is_billed_to_its_owners_account(world):
     await world.write("plan", programme_item())
     billed = []
 
-    async def run_checker(user_id, account_id, slug, setting, text):
+    async def run_checker(user_id, account_id, slug, setting, text, project_type):
         billed.append((user_id, account_id, slug, setting))
         return ()
 

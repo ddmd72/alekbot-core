@@ -2,7 +2,7 @@
 programme's client day and enqueues one `coaching_day` task for it.
 
 Run by the scheduler job `alek-bot-dev-coaching-day` (`22 * * * *`). With no registered coaching type it answers at
-once and reads nothing (the platform ships dark). Otherwise, for every active user (read fresh: a lock that landed
+once and reads nothing. Otherwise, for every active user (read fresh: a lock that landed
 since the list is honoured; the payload names no user, so the `/worker` blueprint cannot check one, and the task does)
 with an account, and each of their projects whose type is a registered coaching type and which is neither closed nor
 unbound (ruling 15: no workroom, no day run):

@@ -419,3 +419,8 @@ async def test_the_days_lines_show_the_scene_of_a_line_until_its_lesson_was_held
     await _taught(world)
     after = (await world.turn()).note
     assert "Toy line 2" in after and "Toy call 2" not in after and "Toy practice 3" not in after
+
+
+def test_a_scene_handed_over_before_is_not_claimed_to_have_been_told():
+    said = texts.scene_waits_still("u1:l2")
+    assert "whether you told the learner of it is on no record" in said and "if not, tell them now" in said

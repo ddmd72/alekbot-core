@@ -29,6 +29,7 @@ from ..domain.exceptions import (
     ProviderBreakerOpenError,
     TranscriptLockedError,
     TRANSIENT_RETRY_TYPES,
+    names_unknown_model,
 )
 from ..domain.retry_policy import DEFAULT_RETRY_POLICY, NO_RETRY_POLICY, RetryPolicy
 from ..domain.project import HISTORY_SESSION_ID_KEY, PROJECT_RUN_SLUG_KEY, is_valid_slug, parse_project_session_id
@@ -1029,6 +1030,11 @@ class BaseAgent(ABC):
         → clean Smart→Quick fallback). Mixing providers mid-transcript corrupts it
         (tool_use ids / thinking / cache). See
         decisions/transcript_integrity_one_provider.md.
+
+        **A model the provider does not know.** A context may name a model in its tier's place, with the tier's own
+        behind it (``ctx.tier_model_name``, a project type's model). When the provider refuses the call because of
+        that model (``names_unknown_model``), the same call goes to the tier's model of the same provider, with
+        everything above as for any call; the refusal is an ERROR line each time, and the alerting proxy's alert.
         """
         llm = llm_override if llm_override is not None else (
             getattr(self, "llm", None) or getattr(self, "_llm", None)
@@ -1066,6 +1072,19 @@ class BaseAgent(ABC):
                 response = await llm.generate_content(request=request)
             if resilience and primary_name:
                 self._record_primary_success(resilience, primary_name)
+        except LLMClientError as e:
+            tier_model = ctx.tier_model_name if ctx is not None else None
+            if ctx is None or tier_model is None or not names_unknown_model(e, request.model_name):
+                raise
+            logger.error(
+                "llm_model_unknown agent=%s %s refused model=%s http=%s, the tier's model=%s answers: %s",
+                self.config.agent_type, primary_name, request.model_name, e.http_status, tier_model, str(e)[:300],
+                extra={"event": "llm_model_unknown", "agent_type": self.config.agent_type,
+                       "primary_provider": primary_name, "http_status": e.http_status})
+            response = await self._call_llm(
+                request.model_copy(update={"model_name": tier_model}), turn, llm_override=llm,
+                fallback_ctx_override=ctx.model_copy(update={"model_name": tier_model, "tier_model_name": None}))
+            return response.model_copy(update={"served_by_tier_model": tier_model})
         except failover_tuple as e:
             # Account real failures only. ProviderBreakerOpenError is the
             # consequence of past record_failure calls; counting it again
