@@ -34,7 +34,8 @@ def _plan(spans=(), contact_days=(DAY - timedelta(days=1),), message=None, sitti
     (lambda: _plan(message="off"), DayRow.NOTHING),
     (lambda: _plan(spans=[_span(resumes_on=DAY)], contact_days=()), DayRow.WELCOME),
     (lambda: _plan(spans=[_span()]), DayRow.PAUSE_NOTE),                                     # start + 30, open
-    (lambda: _plan(spans=[_span(contact=Contact.MAY_WRITE)]), DayRow.PAUSE_PRACTICE),
+    (lambda: _plan(spans=[_span(contact=Contact.MAY_WRITE)]), DayRow.NOTHING),                # no note, and not a third day
+    (lambda: _plan(spans=[_span(contact=Contact.MAY_WRITE, start=DAY - timedelta(days=32))]), DayRow.PAUSE_PRACTICE),
     (lambda: _plan(spans=[_span(start=DAY - timedelta(days=29))]), DayRow.PAUSE_PRACTICE),
     (lambda: _plan(spans=[_span("illness_or_loss", Practice.NONE)]), DayRow.NOTHING),           # no note, no practice
     (lambda: _plan(spans=[_span("toy:travel", Practice.NONE)]), DayRow.NOTHING),

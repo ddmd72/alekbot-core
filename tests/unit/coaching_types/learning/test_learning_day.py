@@ -158,8 +158,8 @@ async def test_a_small_message_says_neither_how_much_waits_nor_what_was_set(cour
     runs = [await course.day(DAY + timedelta(days=n)) for n in (4, 7)]
     await course.wrote((await course.turn()).coaching("pause", item("add", attribute="pauses", fields={
         "start": (DAY + timedelta(days=7)).isoformat(), "span_kind": "pause", "break_kind": "ordinary",
-        "practice": "a_little", "contact": "unsaid", "resumes_on": (DAY + timedelta(days=9)).isoformat()})))
-    runs += [await course.day(DAY + timedelta(days=n)) for n in (8, 9)]
+        "practice": "a_little", "contact": "unsaid", "resumes_on": (DAY + timedelta(days=11)).isoformat()})))
+    runs += [await course.day(DAY + timedelta(days=n)) for n in (9, 11)]
     assert [run.lines[0] for run in runs] == ["row: practice", "row: comeback", "row: pause practice", "row: welcome"]
     assert not any("due today" in line for run in runs for line in run.lines)
     assert not any("HOMEWORK" in run.note for run in runs[1:])

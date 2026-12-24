@@ -68,13 +68,13 @@ def test_todays_words_are_the_due_ones_the_most_overdue_first():
     got = _today(word("W1", due=DAY), word("W2", due=_ago(5)), word("W3", due=_ago(-1)), word("W4", due=_ago(2)),
                  word("W5", due=_ago(9), dropped=_ago(3)), word("W6", due=_ago(9), parked_until=_ago(-3)),
                  word("W7", due=DAY, history=(HistoryEntry(DAY, PASS),)), "W8 · toy unreadable")
-    assert got == WordsToday(due=3, round_ids=("W2", "W4", "W1"), smaller_ids=("W2", "W4", "W1"))
+    assert got == WordsToday(due=3, round_ids=("W2", "W4", "W1"), smaller_ids=("W2",))
 
 
-def test_the_round_holds_twenty_the_lighter_one_fifteen_and_the_count_says_all():
+def test_the_round_holds_twenty_the_lighter_one_a_single_word_and_the_count_says_all():
     got = _today(*(word(f"W{n}", due=_ago(n)) for n in range(1, 31)))
     assert got.due == 30 and got.round_ids == tuple(f"W{n}" for n in range(30, 10, -1))
-    assert got.smaller_ids == got.round_ids[:15]
+    assert got.smaller_ids == ("W30",)
 
 
 def test_a_word_that_keeps_failing_is_stuck_until_it_is_handled_or_leaves_the_rounds():

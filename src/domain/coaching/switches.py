@@ -36,6 +36,9 @@ class Switches:
     # From this hour of the client's day on no day's message goes out (`client_day.message_until`).
     day_latest_hour: int = _switch(22, "day.latest_hour", CODE)
     pause_open_message_days: int = _switch(30, "pause.open_message", CODE)  # PP-9's note, start + 30 days
+    # The practice of a pause comes on every such day of it (`day_plan.py`). The common coaching text and `DAY_HEADER`
+    # say "every third day" in words: a type that sets another number needs them to say it too.
+    pause_practice_every: int = _switch(3, "pause.practice_every", CODE)
     # PP-13: the scheduling question after this many agreed sitting days missed in a row, once per gap (§5.4.6).
     sittings_missed_question: int = _switch(2, "sittings.missed_question", CODE)
     # PP-2: from this many days away on, a conclusion waits for new evidence, and a line begun before is gone over

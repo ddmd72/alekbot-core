@@ -25,6 +25,7 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
 from .day_message import DayMessage
 from .day_plan import DayLine, DayPlan, DayRow
 from .facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, TypeFacts
+from .ladder import silence
 from .line_rule import missing_things, with_line_rule
 from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
                     STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome,
@@ -56,5 +57,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "silence", "span_end", "type_page", "with_line_rule",
 ]

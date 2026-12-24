@@ -6,11 +6,12 @@ The kernel chooses the row and says what each means; these lines say what it hol
 | Row | Content |
 |---|---|
 | practice, words due | how the words go (how many are due and how many some days ago, what was answered on the last day any was), the round's words, most overdue first, and the phrases of the last two lessons |
-| practice, the learner quiet (`smaller`) | the 15 most overdue words alone |
+| practice, the learner quiet (`smaller`) | one word alone, an easy one, another each day (`word_lists.py`) |
+| practice, the learner quiet, no words due | one easy phrase of a recent lesson alone, the two lessons by turns |
 | practice, no words due | that none is due, what was answered on the last day any was, and the phrases of the last two lessons, to be recalled |
 | practice with none of these but a day line | that the day lines are the message, so an offer is not lost with them |
 | pause practice | at most 5 words, most overdue first; nothing on a day with none due |
-| welcome, comeback | one small thing: the most overdue word, or the last lesson's phrases, or that nothing is due |
+| welcome, comeback | one small thing: a word (the most overdue; for the comeback the quiet days' next one), or the last lesson's phrases, or that nothing is due |
 | pause note | nothing: the note a long open pause gets comes with the return's own part |
 
 A word goes by its id, as the ledger is written, its text, quoted as data, and the way it is asked (`WAYS`), from the
@@ -48,8 +49,10 @@ WAYS_LINE: Final[str] = ("each word below is asked the way its sign says: > from
                          "say what it means")
 GOING_LINE: Final[str] = "WORDS → client/" + WORDS_PAGE + " · {parts}"
 ROUND_LINE: Final[str] = "words due today, the most overdue first: {ids}"
-SMALLER_LINE: Final[str] = ("smaller: today's round is these words and no others, the most overdue first, their meanings in client/"
-                           + WORDS_PAGE + ": {ids}")
+SMALLER_LINE: Final[str] = ("smaller: today's round is this one word and nothing else, the easiest of those due and another each day; its "
+                           "meaning is in client/" + WORDS_PAGE + ": {ids}")
+SMALLER_PHRASE_LINE: Final[str] = ("smaller: no words are due, so today is one phrase of the lesson below and nothing else, an easy "
+                                  "one and not yesterday's")
 PAUSE_LINE: Final[str] = ("pause round: these few words are all of it, the most overdue first, their meanings in client/"
                          + WORDS_PAGE + ": {ids}")
 NONE_DUE_LINE: Final[str] = ("no words due: today's practice is recalling a few of the phrases below; one recalled keeps "
@@ -138,8 +141,10 @@ def compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     due: Tuple[str, ...] = tuple(facts.type_facts.typed.get("word_ids_due") or ())
     if plan.row is DayRow.PAUSE_PRACTICE:
         return (*_ways(facts), PAUSE_LINE.format(ids=_words(facts, due[:PAUSE_ROUND]))) if due else ()
-    if plan.row in (DayRow.WELCOME, DayRow.COMEBACK):
+    if plan.row is DayRow.WELCOME:
         return _small_start(facts, due)
+    if plan.row is DayRow.COMEBACK:
+        return _small_start(facts, facts.type_facts.smaller)
     if plan.row is not DayRow.PRACTICE:
         return ()
     if due and plan.smaller:
@@ -147,6 +152,8 @@ def compose(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:
     lessons = _lesson_lines(facts)
     if due:
         return (*_going(facts), *_ways(facts), ROUND_LINE.format(ids=_words(facts, due)), *lessons)
+    if lessons and plan.smaller:
+        return (SMALLER_PHRASE_LINE, lessons[facts.day.toordinal() % len(lessons)])
     if lessons:
         return (*_going(facts), NONE_DUE_LINE, *lessons)
     return (DAY_LINES_ONLY,) if plan.lines else ()

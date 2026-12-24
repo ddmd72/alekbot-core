@@ -25,10 +25,16 @@ now, not that it once held.
 |---|---|
 | `due` | how many are due, all of them |
 | `round_ids` | the round: at most `ROUND_CAP`, 20 |
-| `smaller_ids` | the lighter round for a learner who has been quiet: at most `SMALLER_ROUND`, 15 |
+| `smaller_ids` | the lighter round for a learner who has been quiet: one word, an easy one, another each day (below); none when none is due |
 | `stuck_ids` | the words that keep failing although reviewed, in rounds today (`learning_signal_finders.stuck_finding`) |
 
 A round in a pause is at most `PAUSE_ROUND`, 5: the first of `round_ids`.
+
+**The one word of a quiet day** (`smaller_ids`). A learner who does not answer is met with the thing they can do, and not
+with the same one every evening. The easy words are the due ones answered right the last time, those that held longest
+first; with fewer than two of them, the two easiest of all that are due. Of these the day asks the one asked longest ago.
+What the silent days before asked is kept nowhere: it is worked out again from the first of them, since no word's clock
+moves while nobody answers. So two days in a row ask the same word only when no other is due.
 
 **How the words go** (`words_going`), what the chat's summary says of them beside how many are due:
 
@@ -53,8 +59,9 @@ a direction and is no statistic.
 This module holds the lists' shapes, waiving the one-public-class rule.
 
 Public interface:
-    SMALLER_ROUND, PAUSE_ROUND
-    WordsToday(due, round_ids, smaller_ids, stuck_ids), words_today(records, day) -> WordsToday
+    PAUSE_ROUND
+    WordsToday(due, round_ids, smaller_ids, stuck_ids)
+    words_today(records, day, last_active=None) -> WordsToday      `last_active`: the day the learner's silence is counted from
     word_records(rows) -> the ledger's lines, from the rows the facts carry
     DIRECTION_DAYS, NEW_DAYS
     Failing(word, finding), WordsGoing(...), words_going(records, day) -> WordsGoing
@@ -66,7 +73,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ...project_registry import RegistryRecord
 from .item_clock import answered
@@ -75,10 +82,10 @@ from .topic_map import Phrase, is_held
 from .word_leech import LeechFinding
 from .word_schedule import DueWord, WordClock, WordResult, due_today, new_word
 
-SMALLER_ROUND: Final[int] = 15
 PAUSE_ROUND: Final[int] = 5
 DIRECTION_DAYS: Final[int] = 4      # far enough back to show a direction, near enough that the course was the same
 NEW_DAYS: Final[int] = 14
+_REPLAYED: Final[int] = 14      # the silent days worked out again: past the ladder no day asks, and a chat waits for this
 _SAID: Final = re.compile(r'"([^"]+)"')      # a phrase in the text of a pack's phrase item
 
 
@@ -98,13 +105,40 @@ def word_records(rows: Iterable[Mapping[str, Any]]) -> List[RegistryRecord]:
     return [RegistryRecord(str(r["id"]), "", {k: str(v) for k, v in r.items() if k != "id"} or None) for r in rows]
 
 
-def words_today(records: Sequence[RegistryRecord], day: date) -> WordsToday:
+def _easy(words: Sequence[DueWord], day: date) -> List[DueWord]:
+    """The words a quiet day may ask, the easiest first (module docstring)."""
+    first, rest = due_today(words, day)
+    ranked = sorted((*first, *rest), key=lambda w: (not _right_last(w.clock), -w.clock.step))      # stable: then the most overdue
+    right = [w for w in ranked if _right_last(w.clock)]
+    return right if len(right) > 1 else ranked[:2]
+
+
+def _right_last(clock: WordClock) -> bool:
+    return bool(clock.history) and clock.history[-1].result is WordResult.PASS
+
+
+def _one_word(words: Sequence[DueWord], day: date, last_active: Optional[date]) -> Tuple[str, ...]:
+    """The one word `day` asks a quiet learner (module docstring)."""
+    asked: Dict[str, date] = {}
+    chosen: Optional[DueWord] = None
+    first = last_active + timedelta(days=1) if last_active is not None else day
+    on = min(max(first, day - timedelta(days=_REPLAYED)), day)
+    while on <= day:
+        chosen = min(_easy(words, on), key=lambda w: asked.get(w.record_id, date.min), default=None)
+        if chosen is not None:
+            asked[chosen.record_id] = on
+        on += timedelta(days=1)
+    return (chosen.record_id,) if chosen is not None else ()
+
+
+def words_today(records: Sequence[RegistryRecord], day: date, last_active: Optional[date] = None) -> WordsToday:
     """`day`'s words over the ledger's lines; a line whose clock does not read is in none."""
     known = known_records(records)
-    round_, later = due_today([w for _, w in known], day)
+    words = [w for _, w in known]
+    round_, later = due_today(words, day)
     ids = tuple(w.record_id for w in round_)
     stuck = tuple(w.record_id for r, w in known if stuck_finding(r, day, w.clock) is not None)
-    return WordsToday(len(round_) + len(later), ids, ids[:SMALLER_ROUND], stuck)
+    return WordsToday(len(round_) + len(later), ids, _one_word(words, day, last_active), stuck)
 
 
 @dataclass(frozen=True)

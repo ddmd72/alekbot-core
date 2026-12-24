@@ -73,8 +73,8 @@ async def test_a_client_gone_quiet_and_the_comeback_read_the_day_ahead_their_wis
 async def test_a_pause_names_no_agreed_day_and_the_welcome_is_not_missed_the_day_after(course):
     await course.wrote((await course.turn()).coaching(                        # an hour agreed: a message can invite
         "start", item("set", attribute="availability", key="window", fields={"value": "09:00"})))
-    await _pause(course, TUESDAY, DAY + timedelta(days=4))                    # back on Friday, an agreed day
-    paused, welcome, after = [await course.day(DAY + timedelta(days=n)) for n in (1, 4, 5)]
+    await _pause(course, TUESDAY + timedelta(days=1), DAY + timedelta(days=8))    # its third day a Friday, back on a Tuesday
+    paused, welcome, after = [await course.day(DAY + timedelta(days=n)) for n in (4, 8, 9)]
     assert paused.lines[0] == "row: pause practice" and _is_small(paused) and "agreed day" not in paused.note
     assert welcome.lines[0] == "row: welcome" and _is_small(welcome)
     assert after.lines[0] == "row: practice" and "PROGRAMME" in after.note
@@ -92,8 +92,8 @@ async def test_an_ordinary_day_leaves_the_line_after_the_next_and_the_ids_of_pas
 
 
 async def test_wherever_words_are_asked_the_page_of_their_meanings_is_named(course):
-    await _pause(course, DAY + timedelta(days=8), DAY + timedelta(days=9))
-    for n in (1, 4, 7, 8, 9):                                                # ordinary, smaller, comeback, pause, welcome
+    await _pause(course, DAY + timedelta(days=8), DAY + timedelta(days=12))
+    for n in (1, 4, 7, 10, 12):                                               # ordinary, smaller, comeback, pause, welcome
         asked = [line for line in (await course.day(DAY + timedelta(days=n))).lines if "W1" in line or "WORDS" in line]
         assert any("client/words.md" in line for line in asked), n
 
