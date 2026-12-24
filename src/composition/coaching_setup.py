@@ -78,6 +78,7 @@ from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECOR
 from ..domain.coaching_types.learning.lesson_rule import CourseThings
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
+from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.voice_learnt_phrases import learnt_phrases_tool
@@ -518,7 +519,7 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it (a sent
     call's review by the call's own rules, `CallDesk`), and a
     spoken turn's note says what a spoken answer of a lesson is worth; the learner's turn is told whether the voice tutor is
-    bound to the project; and the cap of three new phrases of a block a day is
+    bound to the project, with what the records say of calls (`strands.voice_tutor`); and the cap of three new phrases of a block a day is
     lifted, since each lesson's plan says how much it holds. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
@@ -544,7 +545,9 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
                 run.record(partial(words.learner_record, desk=desk, capped=lessons is None)), bind, spoken=results_refused)
         bound = (await binding.holds(run.user_id, project.slug)
                  if desk is not None and run.owner_present and binding is not None else None)
-        lines = (*((note,) if spoken else ()), *((tutor_binding_line(bound),) if bound is not None else ()))
+        tutor = ((tutor_binding_line(bound, *voice_tutor(programme.facts)),)
+                 if bound is not None and programme is not None else ())
+        lines = (*((note,) if spoken else ()), *tutor)
         return RunStart(summary=lines, handlers=handlers)
 
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools)

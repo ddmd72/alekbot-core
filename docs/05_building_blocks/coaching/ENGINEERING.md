@@ -189,8 +189,8 @@ the open sittings, and the rest only when one of today is open. A run's path is 
 sitting open.
 
 **What a type's own tool gets of the kernel (P16f).** Hook 1's kernel part hands the type's part, which runs after it, the
-programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun` and the same counted write
-the `coaching` tool uses), None when the project has none. Composition gives the type the `SittingInterface`
+programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun`, the same counted write
+the `coaching` tool uses, and the facts the run's start read, so that a type's own line costs no second read), None when the project has none. Composition gives the type the `SittingInterface`
 (`CoachingKernel.sittings`). `standing` says where a box stands (status, `bound_for`, the last weeks' sittings, the
 pointer and the unit plan's lines with their fields and the day the plan was saved, stamped by the kernel, so a type
 never makes a stamp); a `report` with `of_line` is of its line alone, beside the day's sittings of other lines; `look` is the view an open

@@ -85,6 +85,7 @@ SHIPPED_MOMENTS = (
     "day-passed-no-word_by_code-signal_for_learning",
     "first-weeks-over_by_code-signal_for_learning",
     "form-does-not-come_by_code-signal_for_learning",
+    "homework-waits_by_code-signal_for_learning",
     "knows-it-only-there_by_code-signal_for_learning",
     "lesson-begins_by_code-signal_for_learning",
     "lesson-ends_by_code-signal_for_learning",
@@ -101,6 +102,7 @@ SHIPPED_MOMENTS = (
     "nothing-due-today_by_code-signal_for_learning",
     "now-right-now-wrong_by_code-signal_for_learning",
     "nudge-unanswered_by_code-signal_for_learning",
+    "real-talk-ahead_by_code-signal_for_learning",
     "rhythm-not-agreed_by_code-signal_for_learning",
     "right-on-paper-not-in-speech_by_code-signal_for_learning",
     "sound-stays-wrong_by_code-signal_for_learning",
@@ -326,5 +328,5 @@ def test_the_cards_of_what_code_counts_name_the_list_placed_beside_the_others_an
     moments = load_moment_playbook(files).tables["moments"]
     counted = {m.tag for m in moments if m.card_list == "counted"}
     assert counted == {m.tag for m in moments if m.name.input.values == {"code-signal"}
-                       and m.tag.endswith("_for_learning")} and len(counted) == 33
+                       and m.tag.endswith("_for_learning")} and len(counted) == 35
     assert _LIST_CUTOFF.beside == _FALLBACK_LIST_CUTOFF.beside == {"counted"}

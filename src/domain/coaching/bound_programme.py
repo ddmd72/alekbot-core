@@ -6,13 +6,14 @@ the coaching tool itself is, so the record has one door whoever knocks. A run wi
 could not be read, has none, and a type's tool then writes nothing of the programme's.
 
 Public interface:
-    BoundProgramme(run, write)
+    BoundProgramme(run, write, facts)       facts: what the run's start read, as it stood then
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping
 
+from .facts import Facts
 from .run import CoachingRun
 from .write_call import WriteAnswer
 
@@ -21,3 +22,4 @@ from .write_call import WriteAnswer
 class BoundProgramme:
     run: CoachingRun
     write: Callable[[Mapping[str, Any]], Awaitable[WriteAnswer]]
+    facts: Facts

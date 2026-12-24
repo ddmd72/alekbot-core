@@ -8,7 +8,7 @@ close its sittings (`SittingInterface`, for the `CoachingRun` its handler is bou
 may refer to.
 """
 from .bound_programme import BoundProgramme
-from .breaks import span_end
+from .breaks import covers, span_end
 from .coaching_tool_texts import modality_refusals
 from .descriptor import TypeDescriptor
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
@@ -56,5 +56,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "span_end", "type_page", "with_line_rule",
 ]

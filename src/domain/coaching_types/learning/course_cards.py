@@ -7,9 +7,10 @@ theme and the task. How well a unit went is the result the tutor recorded. A les
 word on its parts leaves one open or none; code knows no hour for it.
 
 Public interface: each takes the `Facts` and gives what `CardKind.evaluate` may give, of its own `SignalKind`
-    unit_managed, unit_failed, theme_open, last_task_open, unit_opens, lesson_begins, lesson_ends, new_form, new_words,
-    time_to_judge, no_gain, first_weeks, look_back, no_rhythm, day_passed, life_quiet, lessons_missed, nudge_unanswered,
-    known_there_only
+    unit_managed, unit_failed, theme_open, last_task_open, unit_opens, lesson_begins, homework_waits, lesson_ends, new_form,
+    new_words,
+    time_to_judge, no_gain, first_weeks, look_back, no_rhythm, talk_ahead, day_passed, life_quiet, lessons_missed,
+    nudge_unanswered, known_there_only
     NewForm(things)                  `new_form` over what the packs know
 """
 from __future__ import annotations
@@ -19,16 +20,17 @@ from datetime import date, timedelta
 from typing import Dict, Final, List, Mapping, Optional, Tuple
 
 from ...code_signal import signal_value
-from ...coaching.api import (RAN_FIELD, CheckProgress, DayRow, EntryStatus, Facts, PartStands, PlanPart, RankedCard, SittingLine,
-                             SittingRecord, ValueRecord)
-from .card_facts import (COMES_BACK, GONE, back_on, counted, course_start, evidence, fresh, lesson_day, let_go, open_lesson,
-                         returning, round_day, said_day, stands, times, whole)
+from ...coaching.api import (RAN_FIELD, CheckProgress, DayRow, Facts, PartStands, PlanPart, RankedCard, SittingLine,
+                             SittingRecord, ValueRecord, agreed_days, covers)
+from .card_facts import (COMES_BACK, FRESH, GONE, away, back_on, counted, course_start, evidence, fresh, lesson_day, let_go, open_lesson,
+                         returning, round_day, said_day, stands, times, undecided, whole)
 from .card_facts import held as held_of
 from .item_clock import on_hold
 from .learning_signal import MAX_FACTS_PER_KIND, SignalKind
 from .learning_signal_finders import known_words
 from .lesson_rule import CUT_SHORT, CourseThings, item_labels
 from .pages import WORDS_LEDGER
+from .strands import call_reviewed, homework_words, waiting_homework
 from .topic_map import BLOCK_FIELD
 from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, TASK_STEP, VERDICT
 from .word_lists import word_records
@@ -43,6 +45,8 @@ LESSONS_GO_ON: Final[int] = 2                   # within the last two weeks
 PARTS_TO_END: Final[int] = 2                    # a lesson's plan with fewer has no end of its own
 PARTS_LEFT: Final[int] = 1                      # of a plan nearly gone through
 RIGHT_BEFORE: Final[int] = 2                    # rounds a word was right in before a talk showed it wrong
+TALK_NEAR: Final[Tuple[int, int]] = (14, 7)     # days before a real talk: a card comes up once from each on
+TALK_APART: Final[int] = 4                      # the first time has four days at least, else the last week's is the only one
 _FORM, _PHRASE = "G", "F"                       # how the packs' ids of grammar and of phrase blocks begin (`pack.py`)
 _OWN_LIFE: Final[Tuple[str, ...]] = ("situations", "events", "requests", "material")
 
@@ -150,6 +154,13 @@ def lesson_begins(facts: Facts) -> Optional[RankedCard]:
     return counted(SignalKind.LESSON_BEGINS, facts.day, on=said_day(last.performed_on), left=left, now=(
         "a lesson is open and none of its parts is finished yet" if held is not None else
         "today is agreed for a lesson and none was held yet")) if left else None
+
+
+def homework_waits(facts: Facts) -> Optional[RankedCard]:
+    """Homework set on an earlier day; the section's own rule says whether it waits (`strands.waiting_homework`)."""
+    asked = waiting_homework(facts) if lesson_day(facts) else None
+    return counted(SignalKind.HOMEWORK_WAITS, facts.day, on=said_day(asked.performed_on), words=homework_words(asked)
+                   ) if asked is not None and asked.performed_on < facts.day else None
 
 
 def lesson_ends(facts: Facts) -> Optional[RankedCard]:
@@ -320,18 +331,49 @@ def no_rhythm(facts: Facts) -> Optional[RankedCard]:
 # ----------------------------------------------------------------------------- the learner's own days
 
 
+def _talk_time(facts: Facts, on: date, told: date) -> Optional[date]:
+    """The first day of the time that runs today for a talk on `on`, when the card stands today; else None. A time begins
+    at its number of days before the talk, after the day it was told of, and on no day of a pause. It stands on its lesson
+    days, or its first `FRESH` days, those of a pause not counted, when no lesson is agreed in it; until a lesson was held in it."""
+    left = (on - facts.day).days
+    mark = next((days for days in sorted(TALK_NEAR) if 0 < left <= days), None)
+    if mark is None:
+        return None
+    end = on - timedelta(days=max((days for days in TALK_NEAR if days < mark), default=0))
+    first = max(on - timedelta(days=mark), told + timedelta(days=1))
+    days = [d for d in (first + timedelta(days=n) for n in range((facts.day - first).days + 1))
+            if not any(covers(span, d) for span in facts.spans)]
+    if not days or days[-1] != facts.day or end != on and (end - days[0]).days < TALK_APART or any(
+            s.performed_on >= days[0] for s in held_of(facts.recent_sittings) if s.closed_at is not None):
+        return None
+    stands_now = lesson_day(facts) or len(days) <= FRESH and not agreed_days(facts, days[0], end - timedelta(days=1))
+    return days[0] if stands_now else None
+
+
+def talk_ahead(facts: Facts) -> Tuple[RankedCard, ...]:
+    """Once from two weeks before a situation's day, and once more in its last week (`_talk_time`). That it will be spoken
+    is not on record: the card's `Rank` leaves it to the reader of the words."""
+    today_held = bool(held_of(facts.sittings))
+    agreed, found = facts.value("availability", "sittings") is not None, []
+    for on, v in undecided(facts, "situations"):
+        first = _talk_time(facts, on, v.envelope.on)
+        if first is None:
+            continue
+        before = len(agreed_days(facts, facts.day + timedelta(days=today_held), on - timedelta(days=1)))
+        found.append(counted(
+            SignalKind.REAL_TALK_AHEAD, first, v.key or "", what=signal_value(str(v.fields.get("text") or "")),
+            when="; ".join(p for p in (f"{said_day(on)}, {away(facts, on)}", f"agreed lessons before it: {before}" if agreed
+                                       else "", call_reviewed(facts)) if p)))
+    return tuple(found[:MAX_FACTS_PER_KIND])
+
+
 def day_passed(facts: Facts) -> Tuple[RankedCard, ...]:
     """Three days long, since asked again and again it is an inspection; over when an outcome is recorded. One written
     down after its day was told of already."""
     if facts.day_message is not None and facts.day_message.small:
         return ()
-    gone: List[Tuple[date, ValueRecord]] = []
-    for name in ("situations", "events"):
-        for v in facts.values.get(name, ()):
-            on = v.fields.get("date")
-            if isinstance(on, date) and v.envelope.on <= on and not str(v.fields.get("outcome") or "").strip() and (
-                    v.status != EntryStatus.ENDED.value) and fresh(facts, on + timedelta(days=1)):
-                gone.append((on, v))
+    gone = [(on, v) for on, v in undecided(facts, "situations", "events")
+            if v.envelope.on <= on and fresh(facts, on + timedelta(days=1))]
     gone.sort(key=lambda g: g[0], reverse=True)
     return tuple(counted(SignalKind.DAY_PASSED, on + timedelta(days=1), v.key or "", on=said_day(on),
                          what=signal_value(str(v.fields.get("text") or ""))) for on, v in gone[:MAX_FACTS_PER_KIND])

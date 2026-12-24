@@ -28,7 +28,7 @@ def test_the_skills_are_those_asked_for_and_those_left_for_later():
 
 
 def test_only_a_skill_the_course_asks_for_is_named_as_left_out():
-    assert "nothing in 14 days: reading, speaking, writing · " in _kinds()
+    assert _kinds().endswith("nothing in 14 days: reading, speaking, writing")
     assert "nothing" not in _kinds(*(_evidence("learning:sample", 2, skill) for skill in ASKED_SKILLS))
 
 
@@ -52,7 +52,7 @@ async def test_no_run_of_a_course_asks_for_listening(kit_db):
     await course.wrote(turn.lesson("close", line_ran="yes"))
     message = await course.day(DAY + timedelta(days=1))
     chat = (await course.turn()).note
-    assert "nothing in 14 days: reading, speaking · " in chat                    # writing was worked at
+    assert "nothing in 14 days: reading, speaking\n" in chat                    # writing was worked at
     assert "listening" not in chat and "listening" not in message.note
 
 
