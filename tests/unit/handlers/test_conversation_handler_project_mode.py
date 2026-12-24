@@ -1318,3 +1318,18 @@ class TestTurnNote:
         await world.handler.handle_message(turn_context("plan the week"), Channel())
         await world.handler.handle_command("new", turn_context("$new", user_id=MEMBER), Channel())
         assert await self._note(world) is not None
+
+
+class TestTheTurnsHints:
+    """What the run's request carried of hints reaches the store with the turn, and only when there was some."""
+
+    @pytest.mark.parametrize("hints, stored", [("### hint one", {1: "### hint one"}), (None, {}), ("", {}), (7, {})])
+    async def test_they_are_stored_beside_the_owners_turn(self, world, hints, stored):
+        from src.domain.project_turn_keys import TURN_HINTS_METADATA_KEY
+
+        await world.bind()
+        if hints is not None:
+            world.response.metadata[TURN_HINTS_METADATA_KEY] = hints
+        await world.handler.handle_message(turn_context("plan the week"), Channel())
+        [turn] = await world.turns()
+        assert turn.answer and await world.projects._store.load_turn_hints(OWNER, SLUG, [turn.seq]) == stored

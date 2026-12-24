@@ -167,7 +167,8 @@ class ProjectKeepaliveAgent(BaseAgent):
         at = next((i for i, t in enumerate(ordered) if t.seq == seq), None)
         if at is None:
             raise _PingRefused(KEEPALIVE_TURN_MISSING, f"turn {seq} is not in the session")
-        turns = ordered[:at + 1]
+        # The turn's own hints came after its answer, which its request had not sent: they are left out with it.
+        turns = [*ordered[:at], ordered[at].model_copy(update={"hints": None})]
         history = generation_history(session.project.session.thread, turns)   # the note first, as Smart sends it
         native = history[-1].native if history[-1].role == "model" else None
         tail = history[-1:] if native is not None and model and native.model == model else []

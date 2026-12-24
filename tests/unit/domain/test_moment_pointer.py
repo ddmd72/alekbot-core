@@ -5,8 +5,8 @@ import pytest
 from src.domain.moment_cut import Contour, cut
 from src.domain.moment_playbook import load_moment_playbook
 from src.domain.moment_pointer import (
-    BLOCK_RULE, HEADING, IN_RUN_ORDER, RUN_START_ORDER, card_text, card_when, full_card, hints_block, in_run_what,
-    ranked_short_cards, relevance_labels, run_start_what, short_card, single_line,
+    BLOCK_RULE, CURRENT_HEADING, CURRENT_RULE, HEADING, IN_RUN_ORDER, KEPT_HEADING, RUN_START_ORDER, TUTOR_HINTS_ORDER,
+    card_text, card_when, current_order, full_card, hints_block, in_run_what, kept_hints, kept_in_run, ranked_short_cards, relevance_labels, run_start_what, short_card, single_line,
 )
 from src.domain.moment_vocabulary import ContourType
 from src.domain.playbook import WORKER_RESULT_RUN_ORIGIN
@@ -261,3 +261,38 @@ def test_a_quoted_value_stays_json_quoted_and_capped_under_the_card():
 def test_the_days_message_has_its_own_heading():
     assert run_start_what([InputShape.DAY_TASK], "background:coaching_day") == (
         "the day's message this run was started for")
+
+
+# -- a type whose hints stay in the talk ---------------------------------------------------------------------------------
+
+def test_the_two_headings_of_such_a_type():
+    assert CURRENT_HEADING == "## Behaviour hints for the current turn, on {what}"
+    assert CURRENT_RULE == "Hints, not orders: weigh from the talk so far whether each one is valid and fits."
+    assert KEPT_HEADING == "## Behaviour hints that came with the turn above, with the facts as code counted them then"
+
+
+@pytest.mark.parametrize("order", [RUN_START_ORDER, TUTOR_HINTS_ORDER, IN_RUN_ORDER])
+def test_the_current_turns_block_says_so_and_how_its_hints_are_to_be_read(order):
+    block = hints_block("the drive result", [], ["- 1 of 1 · When: y · a"], order, current=True)
+    assert block.split("\n") == [BLOCK_RULE, CURRENT_HEADING.format(what="the drive result"), CURRENT_RULE, "",
+                                 current_order(order), "", "- 1 of 1 · When: y · a"]
+    assert current_order(order) != order and len(current_order(order)) < len(order)
+    assert hints_block("x", [], [], order, current=True) == ""
+    assert "current" not in hints_block("the drive result", [], ["- 1 of 1 · When: y · a"], order)
+
+
+def test_a_past_turns_hints_stand_under_their_own_heading_word_for_word():
+    in_run = kept_in_run('the drive result "felt"', ["- When: x · e", "- 1 of 1 · When: y · a"])
+    assert in_run == 'On the drive result "felt":\n\n- When: x · e\n- 1 of 1 · When: y · a'
+    assert kept_hints(["### 1 of 1 · p\nWhen: x\n\nT.", in_run]) == (
+        f"{KEPT_HEADING}\n\n### 1 of 1 · p\nWhen: x\n\nT.\n\n{in_run}")
+    assert kept_hints([]) == "" and CURRENT_RULE not in KEPT_HEADING
+
+
+def test_the_line_above_the_facts_stays_true_when_it_is_read_again_on_a_later_turn():
+    """Kept hints are the same words, so nothing in them may point at the run that reads them."""
+    from src.domain.moment_pointer import KEPT_HEADING, kept_hints
+    kept = kept_hints([full_card(_LEECH, _CARD, "1 of 1", facts=[_leech_line("phrase one")])])
+    assert kept.startswith(KEPT_HEADING) and FACTS_PREAMBLE in kept
+    assert "this run" not in FACTS_PREAMBLE + KEPT_HEADING and "current" not in kept
+    assert '"today" in them is the day of that run' in FACTS_PREAMBLE

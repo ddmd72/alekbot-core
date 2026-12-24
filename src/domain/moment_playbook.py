@@ -8,7 +8,7 @@ names one moment. A moment file reads:
 
     When: <one line: when the moment is needed>
     Rank: <one line, optional: the long condition the ranker reads>
-    List: <learner | answer | tutor, optional: the list the card is chosen in>
+    List: <learner | answer | tutor | counted, optional: the list the card is chosen in>
     <one blank line>
     <the moment's text, non-empty>
 
@@ -18,7 +18,8 @@ drops it (`bot_text`). The `List:` line, when present, says in which list the ca
 within its own list, the best of each (`chain_selection.ListCutoff`), and one without it by the ordinary rule. It is
 the selection's alone: neither the ranker nor the bot reads it. The lists are Learning's (`MOMENT_LISTS`): what the
 person says of themselves and their life (`learner`), what an answer or a text in the language shows (`answer`), what
-the tutor's own last replies show (`tutor`). A card of an unranked table (the events) has neither line.
+the tutor's own last replies show (`tutor`), what code counted (`counted`: the cards of a code signal; the selection
+places its best one beside the others' places, `chain_selection.ListCutoff.beside`). A card of an unranked table (the events) has neither line.
 
 Refused (PlaybookError naming the path): a file directly at the root or under an unregistered top folder, an `index.md`
 anywhere (indexes are generated), a file that is not `.md` or whose name is outside the grammar, a file name used
@@ -54,7 +55,7 @@ _WHEN = re.compile(r"When: (\S.*)")
 _RANK = re.compile(r"Rank: (\S.*)")
 _LIST = re.compile(r"List: (\S.*)")
 # The lists a card may be chosen in (the `List:` line): one hint of each at most.
-MOMENT_LISTS: tuple[str, ...] = ("learner", "answer", "tutor")
+MOMENT_LISTS: tuple[str, ...] = ("learner", "answer", "tutor", "counted")
 
 
 @dataclass(frozen=True)

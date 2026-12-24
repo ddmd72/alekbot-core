@@ -256,9 +256,12 @@ class FoldAgentUnavailable(Exception):
 @dataclass(frozen=True)
 class FoldSideServices:
     """The project services a fold's output reaches beyond the files, each optional: the drafter of the owner texts it
-    proposes (`texts`) and the awaiting-answers list it reads and settles (`awaiting_answers`)."""
+    proposes (`texts`) and the awaiting-answers list it reads and settles (`awaiting_answers`). `hints_stay`: the
+    project types whose turns have hints beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for
+    any other type nothing looks for them."""
     texts: Optional["ProjectTextService"] = None
     awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
+    hints_stay: FrozenSet[str] = frozenset()
 
 
 class _Answer(Exception):
@@ -465,6 +468,7 @@ class ProjectFoldTask:
         self._notifications = notifications
         self._texts = side.texts
         self._awaiting_answers = side.awaiting_answers
+        self._hints_stay = side.hints_stay
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
@@ -1047,7 +1051,8 @@ class _Applier:
         archived = await self._archive()
         await self._cut()
         try:
-            await self.t._store.delete_turns(self.user_id, ctx.slug, archived)
+            await self.t._store.delete_turns(self.user_id, ctx.slug, archived,
+                                             hints=ctx.project.template in self.t._hints_stay)
         except Exception as e:
             logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
         await self._warn(await self._send_drafts())

@@ -1,6 +1,7 @@
 """build_worker_tasks: the runner registry `WorkerHandler` receives from composition (S5b)."""
 import logging
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -29,6 +30,7 @@ from src.services.memory_inbox_sweep_task import MemoryInboxSweepTask
 from src.services.memory_inbox_triage_task import MemoryInboxTriageTask
 from src.services.project_draft_event_task import ProjectDraftEventTask
 from src.services.project_fold_task import ProjectFoldTask
+from src.services.project_session_service import ProjectSessionService
 from tests.support.memory_inbox_rhythm import (
     UTC, FakePass, Languages, Notifier, ProfileStep, Rig, final_outcome, triage_outcome,
 )
@@ -406,3 +408,13 @@ async def test_the_coaching_engines_three_tasks_answer_501_without_the_engine_an
     assert type(plan) is PlanRunTask and plan._queue is engine.plan_runs and plan._store is engine.store
     assert plan._projects is deps["project_store"] and plan._notify is deps["notification_service"].notify
     assert day._plan_first is engine.plan_runs.before_day
+
+
+def test_the_fold_runner_knows_the_types_whose_hints_stay_from_the_service_that_stores_them():
+    from src.composition.project_fold_setup import build_project_fold
+    sessions = ProjectSessionService(object(), lambda: "key", hints_stay=frozenset({"learning"}))  # type: ignore[arg-type]
+    projects = SimpleNamespace(store=object(), packages=object(), sessions=sessions)
+    bundle = build_project_fold(projects=projects, workspace=object(), workspace_store=object(),  # type: ignore[arg-type]
+                                factory=object())
+    assert bundle.side.hints_stay == {"learning"}
+    assert build_worker_tasks(**_deps(object(), project_fold=bundle))["project_fold"]._hints_stay == {"learning"}

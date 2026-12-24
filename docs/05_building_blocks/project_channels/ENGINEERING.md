@@ -332,6 +332,36 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
   only through its last `function_call_output`: the ping re-sends the input of that turn's last call, the entry the
   next turn reads (probe: reads the whole tail, writes nothing). Without native items the ping ends at the own words.
 
+**The hints that stay in the talk** (`src/domain/turn_hints.py`; decision:
+`decisions/hints_stay_in_the_talk.md`). Only for a project type that declares it (`TypeDescriptor.hints_stay`, § 17;
+Learning does); any other project's requests, documents and reads are byte for byte as without it.
+- *What.* All hints the run's request carried: the block's cards with their counted facts (`PlaybookTrace.kept_start`)
+  and the cards of every `guidance` field that did reach a result of the run (`kept_in_run`, matched by
+  `project_tool_activity.guidance_fields`; one cut at the turn's budget reached none). `PlaybookPilot.turn_hints` writes
+  them once, word for word, under `KEPT_HEADING`; Smart returns the text under `TURN_HINTS_METADATA_KEY`, and the
+  handler (owner turn) and `UserNotificationService` (a background run) give it to the append of the turn.
+- *Where.* A document of its own, `turn_hints/{seq:09d}`, written in the turn's transaction and deleted with the turn
+  (`delete_turns(hints=True)`, which the fold passes for such a type alone, `FoldSideServices.hints_stay`).
+  Never a field of the record or of the turn: `Project` and `ProjectTurn` refuse a field they do not know, so after a
+  rollback an older revision would read no project of the owner. That revision never meets the document; one whose
+  turn it folded away is left behind and never read, since a seq is not used twice. Hints that do not fit into one
+  commit with the turn are left out with a warning, never the turn.
+- *How it is shown.* `ProjectSessionService.load_session` puts each on its turn in memory (`ProjectTurn.hints`, in no
+  dump), keyed with the generation's key, and `turns_to_history` appends it right after the turn's answer as a user-role
+  message with `created_at` 0 (no time stamp). The history hygiene joins it to the user message that follows, so that
+  message is: the hints of the turn above, the new words, this turn's turn-local parts. Code wrote it, so its part is
+  marked `MessagePart.code_note` and `neutralize_history` leaves its key; look-alikes inside it are escaped
+  when it is keyed. The bytes depend on the stored text and the generation's key alone, so an earlier turn is
+  sent the same until the fold, and the cached prefix grows (`tests/unit/agents/core/test_smart_hints_in_talk.py`, on
+  both wires). The fold and the keep-alive read through the same call; the ping ends at its turn's own words, so it
+  sends all hints but that turn's.
+- *Until the fold.* Only the generation's own turns show theirs. A turn the cut kept stands without them.
+- *Who does not see them.* Every reader of the stored turns: the archive, the export, the ranker's history, the fold's
+  `turns` block; the note of what arrived while a long turn ran leaves them out by their time stamp. Nothing of a
+  project's session reaches consolidation.
+- *Limits.* A run that ends silent and an owner turn without an answer keep none; nor does the selector mode. A failed
+  read of the documents sends that one request without them (a warning, and a cache write), never fails the turn.
+
 ### 3. The project prompt
 
 `ProjectPromptService.load` returns the current key, the setting and the project block
@@ -1336,11 +1366,13 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   block (never stored, like the field); the selector mode: a note appended to the user message of the batch's tool
   results (`DelegationEngine`, `_append_user_note`; the `result_guidance` hook returns note texts, no messages). A text part is not tool activity, so the store never keeps it. Within a run an entry is placed once
   (`PlaybookTrace.placed`, guarded by `place_lock`); across runs a recurring moment is placed again. Reason (owner,
-  2026-12-07): the leading model's attention; past guidance should not weigh on later turns. Only the bot's own
+  2026-12-07): the leading model's attention; past guidance should not weigh on later turns. A type may declare
+  otherwise, and Learning does: its hints stay beside their turn until the fold (§ 2, "The hints that stay in the
+  talk"), and the current turn's block then says that it is the current one (§ 16). Only the bot's own
   workspace reads (a `view` it called itself) are stored. Known limit: a generation that is already live keeps the
   bodies it stored before this change until its next fold; stored turns are not rewritten.
 - **Never stored.** The anchor and the `guidance` field live only in the turn that carries
-  them. Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
+  them (of a type whose hints stay, the field's cards are kept in the turn's own hints document, § 2). Stored tool activity keeps only its `Tool call:` / `Tool result:` lines (`project_tool_activity.py`).
 - **State** is in process memory under one `asyncio.Lock`, shared by every per-user copy: the last generation seen, and the bot's last reply per project
   (the selector's second input, kept on success). There is no placement ledger any more (it was a process-memory record per generation; a restart lost it).
 - **Prompt cache.** Placements sit at the tail of the turn and are turn-local, so the cached prefix of earlier turns is
@@ -1758,15 +1790,22 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Learning's hints.** What experienced tutors know about a moment of a course, as ranked cards on the learner's
   message (`_by_owner-message_for_learning`, 162 of them). Dark until a Learning project can be created (§ 17). They use
-  the channel of § 13 as it is: one ranking call, full text, for that run only. What is their own:
-  - **Three lists.** A card's `List:` line says what it is about: `learner` (their life, mood, wishes), `answer` (what
-    they have just written in the language) or `tutor` (what the tutor itself did or is about to do). The lists are a rule of
+  the channel of § 13 as it is: one ranking call, full text. What is their own:
+  - **They stay in the talk** beside their turn until the fold (§ 2). So the block of the current turn is told from the
+    earlier ones by its heading: `CURRENT_HEADING` names the current turn, `CURRENT_RULE` under it says that these are
+    hints and not orders, to be weighed from the talk so far, and the order line is the short one (`current_order`); the
+    earlier ones stand under `KEPT_HEADING`, which says that they came with the turn above and that their facts are as code
+    counted them then.
+  - **Four lists.** A card's `List:` line says what it is about: `learner` (their life, mood, wishes), `answer` (what
+    they have just written in the language), `tutor` (what the tutor itself did or is about to do) or `counted` (a fact code
+    counted: every `_by_code-signal_for_learning` card). The lists are a rule of
     selection, never of the request: the ranker sees one table and no list.
-  - **One card of each at most.** `_LIST_CUTOFF` (`playbook_pilot_setup.py`) keeps the best card of each list at a mass
+  - **One card of each at most, and the counted one beside the other three.** `_LIST_CUTOFF` (`playbook_pilot_setup.py`) keeps the best card of each list at a mass
     of 0.70 or more, on that card's own judgement: the three answer different questions, so the gaps of the ordinary rank
     cut mean nothing between them. `_FALLBACK_LIST_CUTOFF` keeps the best of each list at point 2.0 or more. A card
-    without a list ranked beside them (a code signal's) is cut by the ordinary rule and then competes for the same three
-    places (`ListCutoff.max_moments`). `ChainRankingService` refuses at startup a tree with listed cards when it was given
+    without a list ranked beside them is cut by the ordinary rule and then competes for the same three
+    places (`ListCutoff.max_moments`). A list of `ListCutoff.beside` (`counted`) takes none of those places: its best card
+    over the same bar is placed besides, so a run has at most four. `ChainRankingService` refuses at startup a tree with listed cards when it was given
     no list cutoff.
   - **Their introduction.** The standing rules present a behaviour hint as this project's guidance for the moment. A
     tutors' hint is something to weigh against the talk, so the run-start block that holds one says that in one
@@ -1822,7 +1861,8 @@ host call site (the first six since P8):
 | 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
-  set by the graph). `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
+  set by the graph). It also carries `hints_stay`, the types whose hints stay in the talk (§ 2): the kernel fills it from
+  its registry (`CoachingRegistry.hints_stay`), and `build_projects` gives the session service the same set. `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
   whether the owner is in it, its context (read, never written), the skill names (the skills whose body the run's history
   shows in this generation, `visible_skill_names` over the neutralised history, which Smart now reads before hook 1),
   `seq` (the next seq of that history read, 0 when unknown; P12) and `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through

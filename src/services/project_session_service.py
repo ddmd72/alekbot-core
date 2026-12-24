@@ -2,12 +2,17 @@
 generation, append owner, member and background turns, mark an owner turn's start, read the project's provenance key,
 keep and read the request frame of the last owner turn.
 
+A project whose type keeps its hints in the talk (`hints_stay`): the hints a turn's request carried are stored with the
+turn, apart from it, and every load of the generation puts them on the turns they came with, keyed with the generation's
+key (`domain/turn_hints.py`), so that Smart, the fold and the keep-alive send the same bytes. Only a turn the generation
+stored itself shows them: a turn a fold kept came from a talk that ended. No other project's load reads anything more.
+
 The provenance key is drawn when the project is created and again at every cut (§5.3, one key per generation); the
 drawing function is injected
 (composition passes the turn-key source of `src/infrastructure/turn_key.py`, which services may not import).
 """
 from datetime import datetime, timezone
-from typing import Awaitable, Callable, Optional, Sequence
+from typing import Awaitable, Callable, Dict, FrozenSet, Optional, Sequence
 
 from ..domain.turn_note import ReplyNote
 from ..domain.llm import NativeItems
@@ -27,6 +32,7 @@ from ..domain.project import (
 )
 from ..domain.project_mode import ProjectModeEntry
 from ..domain.project_tool_activity import build_turn_prompt_text
+from ..domain.turn_hints import keyed_hints, storable_hints
 from ..ports.project_inbox_port import ProjectInboxPort
 from ..ports.project_store_port import ProjectStorePort
 from ..utils.logger import logger
@@ -41,14 +47,16 @@ class ProjectSessionService:
 
     def __init__(self, store: ProjectStorePort, draw_key: Callable[[], str],
                  owner_allowed: Optional[Callable[[str], Awaitable[bool]]] = None,
-                 inbox: Optional[ProjectInboxPort] = None) -> None:
+                 inbox: Optional[ProjectInboxPort] = None, hints_stay: FrozenSet[str] = frozenset()) -> None:
         """`owner_allowed`: whether a project's owner is still active and whitelisted (`ProjectOwnerAccess.allowed`);
         a member's message is stored only then. None: no check. `inbox`: the projects' inbox (PROJECT_INBOX_RFC), which
-        the owner's turn path and the `$project` service reach through this service; None: no inbox."""
+        the owner's turn path and the `$project` service reach through this service; None: no inbox. `hints_stay`: the
+        project types whose hints stay in the talk (the coaching registry's; module docstring)."""
         self._store = store
         self._draw_key = draw_key
         self._owner_allowed = owner_allowed
         self._inbox = inbox
+        self._hints_stay = hints_stay
 
     @property
     def inbox(self) -> Optional[ProjectInboxPort]:
@@ -92,12 +100,39 @@ class ProjectSessionService:
             raise RuntimeError(f"project {project.record_id} neither created nor found")
         return existing
 
+    @property
+    def hints_stay(self) -> FrozenSet[str]:
+        """The project types whose hints this service stores and reads: the fold deletes theirs and looks for no other."""
+        return self._hints_stay
+
     async def get_project(self, user_id: str, slug: str) -> Optional[Project]:
         return await self._store.get_project(user_id, slug)
 
     async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
-        """The project and the turns of its current generation, in order; None when there is no such project."""
-        return await self._store.load_session(user_id, slug)
+        """The project and the turns of its current generation, in order, each with the hints that stay beside it in a
+        project whose type keeps them (module docstring); None when there is no such project."""
+        session = await self._store.load_session(user_id, slug)
+        if session is None or session.project.template not in self._hints_stay:
+            return session
+        return await self._with_hints(session)
+
+    async def _with_hints(self, session: ProjectSession) -> ProjectSession:
+        project = session.project
+        own = [turn.seq for turn in session.turns
+               if turn.seq >= project.session.active_from_seq and turn.kind is not TurnKind.MEMBER]
+        if not own:
+            return session
+        try:
+            stored = await self._store.load_turn_hints(project.user_id, project.slug, own)
+        except Exception as e:      # hints are never a reason to fail a turn: this request goes without the earlier ones
+            logger.warning("[ProjectSession] the hints of %s were not read; sent without them: %s: %s",
+                           project.record_id, type(e).__name__, e)
+            return session
+        if not stored:
+            return session
+        return session.model_copy(update={"turns": [
+            turn.model_copy(update={"hints": keyed_hints(stored[turn.seq], project.current_key)})
+            if turn.seq in stored else turn for turn in session.turns]})
 
     async def load_history(self, session_id: str) -> Optional[GenerationHistory]:
         """The current generation of a `project:` history id as conversation messages, opened by the generation's note
@@ -107,7 +142,7 @@ class ProjectSessionService:
         parsed = parse_project_session_id(session_id)
         if parsed is None:
             return None
-        session = await self._store.load_session(*parsed)
+        session = await self.load_session(*parsed)
         if session is None:
             return None
         return GenerationHistory(generation_history(session.project.session.thread, session.turns),
@@ -132,7 +167,7 @@ class ProjectSessionService:
                                 history_mark: Optional[int] = None,
                                 native: Optional[NativeItems] = None,
                                 note: Optional[ReplyNote] = None,
-                                run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                                run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
         followed by the answer; `native` the turn's native items when its run kept them (NATIVE_TURN_HISTORY_RFC
         §4.2: the store keeps the text alone when they do not fit); `message_at` is the instant the turn's live user message was stamped with (None:
@@ -141,12 +176,13 @@ class ProjectSessionService:
         the next seq its request's history was read at (`history_order` places the turn by it). A turn one store
         commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
         slice). A run that keeps the turn note passes `run_started_at` and the reply's `note` (None: it carried none):
-        the store updates the latest note in the same transaction (`ProjectStorePort.append_turn`)."""
+        the store updates the latest note in the same transaction (`ProjectStorePort.append_turn`). `hints`: what the
+        turn's request carried of hints, in a type that keeps them (module docstring); "" for none."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
             history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native),
-            note, run_started_at)
+            note, run_started_at, hints)
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,
                                            text: str, reason: str,
@@ -186,16 +222,17 @@ class ProjectSessionService:
     async def append_background_turn(self, user_id: str, slug: str, *, turn_id: str, text: str, tool_activity: str,
                                      answer: str, prompt_tokens: Optional[int], sent_text: str = "",
                                      message_at: Optional[datetime] = None, note: Optional[ReplyNote] = None,
-                                     run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                                     run_started_at: Optional[datetime] = None,
+                                     hints: str = "") -> Optional[ProjectTurn]:
         """Store a background run into the project session (a reminder) once per `turn_id` (the run's fire key);
         not owner activity. `sent_text` is the user message exactly as the run sent it and `message_at` the instant it
         was stamped with: the history re-sends both, so the next owner turn's prefix holds through this turn (§5.3);
-        "" / None: the bare `text`, stamped with the turn's `created_at`. `note` and `run_started_at` as in
+        "" / None: the bare `text`, stamped with the turn's `created_at`. `note`, `run_started_at` and `hints` as in
         `append_owner_turn` (a background run never moves the session's last learner turn)."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.BACKGROUND, created_at=_now(), text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at,
-            prompt_text=build_turn_prompt_text(tool_activity, answer)), note, run_started_at)
+            prompt_text=build_turn_prompt_text(tool_activity, answer)), note, run_started_at, hints)
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
         """Keep the request frame of an owner turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an
@@ -208,8 +245,10 @@ class ProjectSessionService:
 
     async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft,
                       note: Optional[ReplyNote] = None,
-                      run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
-        turn = await self._store.append_turn(user_id, slug, draft, turn_id, note=note, run_started_at=run_started_at)
+                      run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
+        kept: Dict[str, str] = {"hints": storable_hints(hints)} if hints else {}
+        turn = await self._store.append_turn(user_id, slug, draft, turn_id, note=note, run_started_at=run_started_at,
+                                             **kept)
         if turn is None:
             logger.error("[ProjectSession] %s turn for missing project %s:%s not stored", draft.kind.value, user_id,
                          slug)

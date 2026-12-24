@@ -46,7 +46,7 @@ from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTOR
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
     LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, RUN_FILE_KEY, TOOL_ACTIVITY_METADATA_KEY,
-    TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
+    TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
 from ..domain.project import message_instant
@@ -966,6 +966,7 @@ class UserNotificationService:
                         stored_alert = system_alert if system_alert_history is None else system_alert_history
                         said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
                         note = meta.get(TURN_NOTE_METADATA_KEY)
+                        hints = meta.get(TURN_HINTS_METADATA_KEY)
                         await self._project_target.append_background(
                             project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
                             sent_text=sent_text,
@@ -973,7 +974,8 @@ class UserNotificationService:
                             and not isinstance(said, bool) else None,
                             tool_activity=meta.get(TOOL_ACTIVITY_METADATA_KEY) or "",
                             prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
-                            note=note if isinstance(note, ReplyNote) else None, run_started_at=run_started_at)
+                            note=note if isinstance(note, ReplyNote) else None, run_started_at=run_started_at,
+                            **({"hints": hints} if isinstance(hints, str) and hints else {}))
                         if workroom is not None:
                             logger.info("[ProjectTurn] background turn stored for %s (%s)", workroom.slug,
                                         origin_detail or kind.value)

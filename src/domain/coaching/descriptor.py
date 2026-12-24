@@ -37,6 +37,9 @@ class TypeDescriptor:
     pack: PackSpec = PackSpec()
     predicates: Mapping[str, Callable[[Facts], bool]] = field(default_factory=dict)
     value_sets: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    # Whether the hints of a run stay in the talk beside their turn until the fold (`domain/turn_hints.py`), and the
+    # current turn's say so in their heading. False: a hint lives in the request of its run alone.
+    hints_stay: bool = False
 
     def box(self, box_id: str) -> Box:
         found = next((b for b in self.boxes if b.id == box_id), None)

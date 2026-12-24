@@ -322,6 +322,19 @@ class TestNativeReplay:
         assert kw["input"][1]["content"][-1] == {"type": "input_text", "text": OWN,
                                                  "prompt_cache_breakpoint": BREAKPOINT}
 
+    async def test_the_hints_a_past_turn_keeps_follow_its_items_and_move_none_of_them(self):
+        """`domain/turn_hints.py`: the note after the answer is joined to the next words, so the items stay as sent."""
+        from src.domain.turn_hints import keyed_hints, turn_hints_message
+        native = _native()
+        first, past, live = _history_with_native(native)
+        [note] = turn_hints_message(keyed_hints("hints of the turn above", "amber-falcon-river")).parts
+        kw = await _send(_request(SOL, [first, past, live.model_copy(update={"parts": [note, *live.parts]})]))
+        bare = await _send(_request(SOL, _history_with_native(native)))
+
+        assert kw["input"][:6] == bare["input"][:6] and kw["input"][2:6] == native.items
+        assert kw["input"][6]["content"][0]["text"] == note.text
+        assert [block["text"] for block in kw["input"][6]["content"][1:]] == _texts(bare["input"][6])
+
     @pytest.mark.parametrize("request_model, native_model", [(OLD, SOL), (SOL, "gpt-6.3-sol"), (SOL, OLD)])
     async def test_another_model_or_a_model_without_the_channel_gets_the_text(self, request_model, native_model):
         kw = await _send(_request(request_model, _history_with_native(_native(native_model))))

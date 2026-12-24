@@ -49,7 +49,7 @@ from src.domain.user import PerformanceTier
 from src.domain.workspace import WorkspaceEntry
 from src.services import project_fold_task as task_module
 from src.services.project_fold_files import ProjectFoldFiles
-from src.services.project_fold_task import ProjectFoldTask
+from src.services.project_fold_task import FoldSideServices, ProjectFoldTask
 from src.services.workspace_service import WorkspaceService
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
@@ -1897,3 +1897,26 @@ async def test_the_cut_records_the_trigger_that_cut(kit_db, trigger, restarted):
     state = (await world.project()).session
     assert (state.generation, state.cut_by) == (1, FoldTrigger(trigger))
     assert state.restarted_since_owner_turn() is restarted
+
+
+# ------------------------------------------------------------------------------- the hints that stay beside a turn
+
+@pytest.mark.parametrize("stay, left", [(frozenset({"goal"}), set()), (frozenset({"learning"}), {"000000003"})])
+async def test_a_fold_deletes_the_hints_of_its_turns_for_a_type_that_keeps_them_and_looks_for_no_others(
+        kit_db, stay, left):
+    world = await _world(kit_db)
+    world.task = ProjectFoldTask(
+        store=world.store, files=world.files, packages=PACKAGES, run_fold=world._run_fold, user_repo=world.users,
+        notifications=world, agent_budget_s=1320, side=FoldSideServices(hints_stay=stay), clock=lambda: world.now,
+        monotonic=lambda: world.mono, nonce=lambda: "n0nce0001")
+    hints = world.db.collection(f"{PROJECTS}/{U}:{SLUG}/turn_hints")
+    stored = await world.store.append_turn(U, SLUG, ProjectTurnDraft(
+        kind=TurnKind.OWNER, created_at=T0 + timedelta(minutes=9), started_at=T0 + timedelta(minutes=9),
+        text="One more question about Q1", answer="Answer 9", prompt_text="Answer 9"), "turn-9", hints="### hint one")
+    assert stored.seq == 3
+    world.answers = [_failure("fold_bad_input")]
+    assert (await world.deliver())[0]["status"] == "failed"
+    assert set(hints.docs) == {"000000003"}                      # a fold that failed deletes nothing
+    world.answers = [_fold()]
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert set(hints.docs) == left

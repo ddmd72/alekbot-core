@@ -35,6 +35,7 @@ from .project_fold_task_keys import FoldTrigger
 from .project_mode import ProjectModeEntry, modes_problem
 from .project_thread_note import thread_note_message
 from .subproject import StructureEvent, Subproject, children_problem
+from .turn_hints import turn_hints_message
 from .user import PerformanceTier
 
 PROJECT_SESSION_PREFIX = "project:"
@@ -530,6 +531,10 @@ class ProjectTurn(ProjectTurnDraft):
     retried append with the same id returns this turn instead of storing a second one)."""
     seq: int
     turn_id: str = ""
+    # The hints the turn's request carried, as every later request of the generation sends them after its answer (keyed,
+    # `domain/turn_hints.py`). In memory only, put there by `ProjectSessionService.load_session` for a type that keeps
+    # them: never dumped and never a field of the stored turn, so no other reader of the turns meets them.
+    hints: Optional[str] = Field(default=None, exclude=True, repr=False)
 
 
 class ProjectSession(BaseModel):
@@ -700,7 +705,8 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
     """The session's turns as conversation messages, in the given order: an owner or background turn is one user
     message (its text, as the parts it was sent in when it kept them: `text_parts`; a background turn's `sent_text` when
     it kept the text its run sent) and one model message (its prompt text), an unanswered owner turn the user message alone; a member turn is one user message (its prompt text).
-    Nothing else is added: no anchor, no note, no key (§5.3). A user message carries the instant its live message was
+    Nothing else is added: no anchor, no note, no key (§5.3), but the hints an answered turn holds (`ProjectTurn.hints`,
+    a type that keeps them in the talk), as one message of code's after the answer (`turn_hints_message`). A user message carries the instant its live message was
     stamped with when the turn stored one (`message_at`), else the turn's `created_at`. A turn that kept its native
     items carries them on its model message (`Message.native`): the adapter that wrote them sends them to the same
     model, every other request the text (NATIVE_TURN_HISTORY_RFC §4.3)."""
@@ -717,4 +723,6 @@ def turns_to_history(turns: List[ProjectTurn]) -> List[Message]:
         if turn.unanswered is None:
             messages.append(Message(role="model", parts=[MessagePart(text=turn.prompt_text)], created_at=at,
                                     native=turn.native))
+            if turn.hints:
+                messages.append(turn_hints_message(turn.hints))
     return messages

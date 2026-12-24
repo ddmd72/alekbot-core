@@ -30,7 +30,8 @@ was sent, and replaying it read the cache. Claude and Gemini showed the same gap
 1. Store each project turn's history in the provider's native form, as its documentation recommends; replay it
    natively to the same model; everything else stays text.
 2. Code's turn context goes to the provider's per-turn channel, never into the turn's stored items, so cards and hints
-   are never stored. On OpenAI GPT-6.2+ that channel is top-level `instructions`; it is also the developer's role, so
+   are never stored (delta, 2026-12-23: a project type may ask that its hints stay in the talk; they are then kept apart
+   from the turn and its items, `decisions/hints_stay_in_the_talk.md`). On OpenAI GPT-6.2+ that channel is top-level `instructions`; it is also the developer's role, so
    the model tells the owner's words from the system's guidance by role, not by a heading inside the user's text.
 3. Automatic provider rotation on an error falls back to the text form for that request.
 4. Minimal scope: OpenAI models of `_INSTRUCTIONS_AFTER_INPUT_PREFIXES` only (`src/adapters/openai_adapter.py:171`,

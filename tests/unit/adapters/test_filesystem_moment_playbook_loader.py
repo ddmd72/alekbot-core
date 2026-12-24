@@ -163,9 +163,13 @@ SHIPPED_EVENTS = (
 
 
 def _shipped_lists():
-    """The list of each listed card the shipped tree must hold: file path -> list."""
-    return {f"moments/{name}_by_owner-message_for_learning.md": card_list
+    """The list of each listed card the shipped tree must hold: file path -> list. Those of what code counts stand in
+    `SHIPPED_MOMENTS` by name, and each names `counted`."""
+    said = {f"moments/{name}_by_owner-message_for_learning.md": card_list
             for card_list, names in LISTED_MOMENTS.items() for name in names.split()}
+    counted = {f"moments/{name}.md": "counted" for name in SHIPPED_MOMENTS
+               if name.endswith("_by_code-signal_for_learning")}
+    return {**said, **counted}
 
 
 def _tree(root, files):
@@ -258,7 +262,7 @@ def test_every_type_variant_of_an_event_is_in_the_shipped_tree_and_in_its_types_
 def test_the_whole_shipped_tree_loads_and_its_index_has_one_line_per_moment_without_how_to_doubling():
     files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = [p for p in files if p.startswith("moments/")]
-    assert len(moments) == len(SHIPPED_MOMENTS) + len(_shipped_lists())
+    assert len(moments) == len(SHIPPED_MOMENTS) + sum(len(names.split()) for names in LISTED_MOMENTS.values())
     tree = moment_tree(files, updated)
     index = tree.files["playbook/moments/index.md"].text.splitlines()
     assert len(index) == len(moments)
@@ -288,7 +292,12 @@ def test_every_shipped_learning_card_names_one_list_or_is_judged_on_something_ot
     learning = [m for m in load_moment_playbook(files).tables["moments"] if m.tag.endswith("_for_learning")]
     listed = [m for m in learning if m.card_list is not None]
     assert {m.card_list for m in listed} == set(MOMENT_LISTS)
-    assert {m.tag for m in listed} == {m.tag for m in learning if m.name.input.values == {"owner-message"}}
+    # What the learner's message shows goes to one of the three lists, what code counts to its own, and nothing else is
+    # listed: held both ways, so a card with no list or with the other kind's list fails here.
+    counted = {m.tag for m in listed if m.card_list == "counted"}
+    assert counted == {m.tag for m in learning if m.name.input.values == {"code-signal"}}
+    assert {m.tag for m in listed} - counted == {
+        m.tag for m in learning if m.name.input.values == {"owner-message"}}
     assert all(m.rank for m in listed)
     # Neither header line is for the bot: what it is served starts with When and goes straight on to the text.
     assert not [m.tag for m in listed if any(line.startswith(("List:", "Rank:")) for line in m.text.splitlines())]
@@ -308,3 +317,14 @@ def test_no_other_type_of_project_can_meet_a_listed_card():
     for value in ("owner-message", "checkpoint-due", "web-search", "code-signal"):
         assert cut(whole, "moments", contours, value) == cut(parse(without), "moments", contours, value)
     assert moment_tree(files, updated, contours).files == moment_tree(without, updated, contours).files
+
+
+def test_the_cards_of_what_code_counts_name_the_list_placed_beside_the_others_and_no_other_card_does():
+    from src.composition.playbook_pilot_setup import _FALLBACK_LIST_CUTOFF, _LIST_CUTOFF
+    from src.domain.moment_playbook import load_moment_playbook
+    files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    moments = load_moment_playbook(files).tables["moments"]
+    counted = {m.tag for m in moments if m.card_list == "counted"}
+    assert counted == {m.tag for m in moments if m.name.input.values == {"code-signal"}
+                       and m.tag.endswith("_for_learning")} and len(counted) == 33
+    assert _LIST_CUTOFF.beside == _FALLBACK_LIST_CUTOFF.beside == {"counted"}

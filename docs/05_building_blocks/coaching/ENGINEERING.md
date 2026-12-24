@@ -427,6 +427,9 @@ step at work.
 **The summary has a second reader.** Smart hands `RunStart.summary`, without the lines on an older project block, to the
 playbook pilot, whose ranker reads it as where the course stands when it chooses the run's hints
 (`project_channels/ENGINEERING.md` § 16, "Learning's hints"); a run that hook 1 gave no `programme` has none.
+A type may declare that its hints stay in the talk (`TypeDescriptor.hints_stay`): `CoachingRegistry.hints_stay` names those
+types to Smart (`ProjectRunHooks.hints_stay`) and to the project session service, and the kernel does nothing else with it
+(`project_channels/ENGINEERING.md` § 2, "The hints that stay in the talk").
 
 **The cards whose moment code counts** (`cards.py`, `extension/dues.CardKind`). A type declares a kind with its card
 file, the runs it is counted in, a sentence for its fact and one pure `evaluate(facts)`, which gives nothing, one
@@ -436,7 +439,7 @@ placed, which the host's one ranking decides (`project_channels/ENGINEERING.md` 
 pending while its evaluation finds it and over when it does not; nothing is stored. Each is evaluated in a thread for at
 most `CARD_SECONDS`; one that fails, is late or names another card is logged, stands in the run line's `cards_failed`
 and is left out, and the run goes on. Many facts can stand on one evening, and each pending kind is one more line in the
-ranker's request and one more rival for the three places. So hook 1 hands over at most `MOST_KINDS` kinds, those whose
+ranker's request and one more rival for the place of the best counted card. So hook 1 hands over at most `MOST_KINDS` kinds, those whose
 facts began last (`RankedCard.since`; a card that names no day began today), in the order the type declares them
 (`cards.foremost`); of two kinds of one day the one declared first goes. The kinds held back are named in the log and
 are found again in the next run, for as long as they hold. A day run's event is read back first (`day_message.day_message_of`), so

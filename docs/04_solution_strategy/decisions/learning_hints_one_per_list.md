@@ -2,6 +2,7 @@
 
 **Status:** Accepted (owner); built, not reachable until a Learning project can be created (COACHING_PLATFORM_RFC §13, P18)
 **Date:** 2026-12-23
+**Changed by:** [hints_stay_in_the_talk.md](hints_stay_in_the_talk.md) (2026-12-23): a hint stays beside its turn until the fold, and the cards of what code counts have a list of their own
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 16, "Learning's hints")
 User guide: none — no user can have a Learning project yet, and the guide does not describe how the assistant picks its hints
@@ -28,8 +29,8 @@ the first, because there two cards close together answer the same question.
   the same message, and each can have an answer of its own.
 - **The best card of each list, at 0.70 or more; three at most.** A list is cut on its own, so a strong card about the
   answer never pushes out one about the learner, and no list is filled for the sake of it. The fallback engine gives a
-  point and no shares: its best card of each list at 2.0 or more. A card raised by a counted fact competes for the same
-  three places.
+  point and no shares: its best card of each list at 2.0 or more. A card raised by a counted fact competed for the same
+  three places; it now has a list beside them (Changed by, above).
 - **The lists stay out of the request.** The ranker judges each card alone, in one table, and is not told the lists; the
   selection is code. So a list can be recut without changing what is asked.
 - **The hints are introduced as hints.** The standing rules call a behaviour hint the project's guidance for the moment,
@@ -70,8 +71,9 @@ the first, because there two cards close together answer the same question.
   out, unless the owner takes it in as an experiment (below).
 - Hints that depend on something code must count (a word that keeps failing, a list that has piled up) are not in this
   set; they need the fact and come with their own cards. They are declared to the coaching kernel
-  (`src/domain/coaching_types/learning/cards.py`: when each is counted, and when it is over). They name no list, so the
-  ordinary rank cut chooses among them, and beside the listed cards they compete for the same three places. At most six
+  (`src/domain/coaching_types/learning/cards.py`: when each is counted, and when it is over). They named no list, so the
+  ordinary rank cut chose among them and they competed for the same three places; they now name `counted`, whose best
+  comes beside the other three. At most six
   kinds reach one ranking request, those whose facts began last, so an evening on which much has gathered neither fills
   the request nor lets an old fact stand before tonight's.
 - Five hints wait for a record that does not exist: `fading-for-weeks` (the length and the delay of each message),

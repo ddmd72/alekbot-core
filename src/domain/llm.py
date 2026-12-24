@@ -206,6 +206,10 @@ class MessagePart(BaseModel):
     # a user input item, so outside text never gets the developer's role. In memory only: never dumped; every other
     # adapter ignores it.
     third_party: bool = Field(default=False, exclude=True)
+    # A system note code itself put into the history (a past project turn's hints, `domain/turn_hints.py`), already
+    # neutralised and keyed: `neutralize_history` leaves it as it is, where it takes the opener off every other
+    # look-alike. In memory only: never dumped, so no stored text can claim it.
+    code_note: bool = Field(default=False, exclude=True)
 
 
 class NativeItems(BaseModel):

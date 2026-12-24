@@ -139,7 +139,8 @@ def build_projects(db_client: Any, env_config: EnvironmentConfig, *, session_sto
     access = ProjectOwnerAccess(users, whitelist) if users is not None and whitelist is not None else None
     inbox = FirestoreProjectInbox(db_client, env_config.projects_collection)
     sessions = ProjectSessionService(store, draw_key=draw_turn_key,
-                                     owner_allowed=access.allowed if access is not None else None, inbox=inbox)
+                                     owner_allowed=access.allowed if access is not None else None, inbox=inbox,
+                                     hints_stay=basis.coaching_registry.hints_stay())
     awaiting_answers = FirestoreProjectAwaitingAnswers(db_client, env_config.projects_collection)
     return Projects(store=store, sessions=sessions, inbox=inbox, awaiting_answers=awaiting_answers, prefixes=ProjectPrefixService(store),
                     tutor_binding=TutorBindingService(users) if users is not None else None,

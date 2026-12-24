@@ -918,7 +918,10 @@ hook, summary section or type writes a card or a text that does a card's work
 (`decisions/learning_hints_one_per_list.md`). **As built, the runs a course starts for one moment** (the comeback, a
 pause's note, the welcome back, a call's report): hook 1 names the event in `RunStart.events`, and the host's typed
 events, which are part of that same channel, place the type's one entry for it. Nothing is ranked there, since only one
-thing can hold; the hook still names no card.
+thing can hold; the hook still names no card. **As built, a hint stays in the talk** (owner, 2026-12-23,
+`decisions/hints_stay_in_the_talk.md`): every hint a run's request carried stands beside its turn in the later requests
+until the fold, for a type that declares `hints_stay`; and what code counts has a list of its own, whose best card comes
+beside the other three. The placement is still the one placement: no hook or type writes a hint into the talk.
 
 ### 5.4 The engine
 
@@ -1157,6 +1160,7 @@ class TypeDescriptor:            # src/domain/coaching/descriptor.py; built by t
     policies: Mapping[str, Any]  # 6, a Python mapping of switch overrides, applied with dataclasses.replace
     pack: PackSpec               # 7, pure: parse(files), select(facts), part_reads, part_for(frame, facts, parts), copy points
                                  # 8, `services`: the I/O half, TypeServices, registered beside it (§5.5.8)
+    hints_stay: bool = False     # not a point: the hints of a run stay in the talk until the fold (decisions/hints_stay_in_the_talk.md)
 
 class CoachingRegistry:          # src/domain/coaching/registry.py
     def entry(self, package: str) -> RegisteredType: ...     # descriptor + resolved Switches

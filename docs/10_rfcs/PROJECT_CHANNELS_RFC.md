@@ -438,6 +438,11 @@ with an attachment). The fold sends the stored history, so its user messages now
 The cache keep-alive (§5.4 delta) re-sends the same history up to the last owner message's own words, so the
 prefix it keeps warm is the one this layout makes the next turn read.
 
+**Delta as built (2026-12-23, hints that stay in the talk).** "Nothing turn-local is stored" has one exception, for a
+project type that declares it (Learning): the behaviour hints of a run are kept in a document beside the turn and
+stand, from the next request until the fold, in a keyed note right after that turn's answer. The turn itself, its layout and
+the cached prefix up to its own words stay as above (`decisions/hints_stay_in_the_talk.md`).
+
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
 once. The fold's frame is taken from the last owner turn only (§5.5). `propose_memory_facts` is not offered in project

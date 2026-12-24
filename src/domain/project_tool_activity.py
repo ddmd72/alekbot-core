@@ -4,7 +4,8 @@ In project mode the history keeps no provider tool parts: a past turn is one use
 text is the turn's tool activity followed by the answer, so provider rotation keeps working and a past turn reads as a
 record of what was done. The input is only the messages the delegation engine appended in THIS turn; only their
 `tool_call` and `tool_response` parts are rendered (a result's declared `guidance` field, the project pilot's pointer,
-is dropped: a pointer lives only in the turn that carries it). Text parts are never rendered, so the turn anchor, the keyed
+is dropped: a pointer lives only in the turn that carries it; what of it a type keeps in the talk goes another way,
+`guidance_fields`, `domain/turn_hints.py`). Text parts are never rendered, so the turn anchor, the keyed
 running-jobs note and the provenance key (all text parts) never reach a stored turn. Results are kept in full, as
 returned (untrusted-content wrappers included).
 """
@@ -55,6 +56,13 @@ def render_tool_activity(messages: Iterable[Message]) -> str:
                 # that carries it); the result alone is kept.
                 lines.append(f"{TOOL_RESULT_PREFIX}{_result(part.tool_response)}")
     return "\n\n".join(lines)
+
+
+def guidance_fields(messages: Iterable[Message]) -> List[str]:
+    """The guidance fields the results in `messages` carried, in message and part order."""
+    found = (_guidance(part.tool_response) for message in messages for part in message.parts
+             if part.tool_response is not None)
+    return [text for text in found if text]
 
 
 def build_turn_prompt_text(tool_activity: str, answer: str) -> str:
