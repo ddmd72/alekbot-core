@@ -20,8 +20,8 @@ two other things; the rest follows on their answer.
 
 ## Judging
 
-A word to say passes only when the learner produced it without being given it; one to recognise, when their answer, in
-any language, shows that they understood it with its meaning not given that day. Asking from the meaning or a situation
+A word passes only when the learner produced it without being given it; one kept to recognise, when their answer, in any
+language, shows that they understood it with its meaning not given that day. Asking from the meaning or a situation
 is not giving it; its beginning, a part of it or a choice of two is. Another word, no idea, or an answer after such a
 hint is a miss. A slip of spelling that a reader would pass over is right, unless the question was about that very part,
 a gender or an ending. A word they passed over in silence is not judged and stays due. Record the results in the turn
