@@ -72,8 +72,8 @@ Every number below comes from scripted probes on invented talks.
 - The interpreter and the tutor have personas of their own and never carry the field. OpenAI calls do not either.
 - A prompt that does not hold each place exactly once (a rewritten blueprint) keeps one manner, with one warning.
 - A call resumed by a quick re-dial starts from the default manner again.
-- No probe has shown whether xAI's confirmation repeats the instructions. The relay takes it either way; if xAI repeated
-  them reworded, every change would end in a "did not answer" warning and the labels would stay at the old manner.
+- xAI confirmed three such updates in a silent probe session, each within 0.2 s (`grok-voice-3.0`). How the texts sound in a
+  real call has not been heard yet.
 - When a newer turn cancels an ask already at the provider, that ranking may be charged without being recorded on the
   ledger.
 

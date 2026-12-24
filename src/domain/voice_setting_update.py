@@ -47,8 +47,8 @@ class SettingUpdate(Generic[S]):
 
 
 class InstructionsUpdate(SettingUpdate[str]):
-    """The same for new instructions, answered by a `session.updated` that repeats them. No probe has shown whether xAI
-    repeats them, so one that names none counts too, unless it is the answer to another setting."""
+    """The same for new instructions, answered by a `session.updated` that repeats them; one that names none counts too,
+    unless it is the answer to another setting. Probed on xAI with the persona texts: confirmed within 0.2 s."""
 
     def __init__(self) -> None:
         super().__init__("set_instructions", {}, ("instructions",))
