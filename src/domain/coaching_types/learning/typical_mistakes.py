@@ -56,10 +56,12 @@ ABOUT: Final[str] = (
     "the whole records.")
 WHOLE: Final[str] = "A mistake's whole record: grep its id in one page at a time, the first holds the most: {pages}."
 NEWER: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) for the learner's level as it is "
-                     "now, {level}. Until they do, most of the mistakes that first appear at {level} are in {pages}.")
+                     "now, {level}. Until they do, most of the mistakes that first appear at {level} are in {pages}, "
+                     "each longer than one reading shows: grep a form you met, or read a part with offset and limit.")
 NOT_PLACED: Final[str] = ("Your instructions do not hold the typical mistakes (`{section}`) of the learner's first language "
                           "yet. Until they do, most of those met at {level}, where the list starts while no level is placed, "
-                          "are in {pages}.")
+                          "are in {pages}, each longer than one reading shows: grep a form you met, or read a part with "
+                          "offset and limit.")
 ADDRESSES: Final[str] = ("grep it in {grammar} (G; an item of another half-level is in that half-level's file), "
                          "{items}phrases.md (F), {items}sounds.md (S, H), {items}checks.md (CHK), {can_dos} (CD), {words} (W)")
 
