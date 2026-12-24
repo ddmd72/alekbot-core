@@ -258,7 +258,7 @@ the project has a programme; before that a call, its file and its review are wha
   with the learner's words, and the phrases missed that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
   reviewed, or 14 days are over, so of two calls between two lessons it tells of the later alone. The words file does not
   say that an answer was given in a call, so the line speaks of the day and says that the miss may be from outside the
-  call. The summary's "last call reviewed" goes by the same record (`strands.last_call`), since a call may leave no sample
+  call. The "last call reviewed" of the line on Lelik goes by the same record (`strands.last_call`), since a call may leave no sample
   of speech and so no `learning:call_result`. A note the review leaves is on `client/notes.md` and not in the line.
 - **Its day.** The course's records take the client's day of the call's start (a call at half past midnight is of the
   evening before), its word results the calendar day, as the words ledger counts.
@@ -325,7 +325,10 @@ row, the hints and `coach-pause-return`, `lang-word-leech` to the card `word-kee
 `learner_record`. The type's page names the three texts no step or box names in the summary: the round's, the one on such
 talks, and `coach-lesson` for a text sent outside a lesson. Whether Lelik is bound to the project stands in the summary
 of the learner's own turn (`tutor_binding_line`, one read of the user's record): the page asks the tutor to offer it when
-speech is first needed. **None of them sets a tone**: how
+speech is first needed. Once a lesson was held the same line says what the course's records know beside that, each part only
+while it is true (`strands.voice_tutor`, over the facts the run's start read, `BoundProgramme.facts`): the day of the last
+call reviewed, or that none was and how many lessons were held; and the day of the nearest situation. It gives facts and
+offers nothing. The kinds of work do not repeat the call. **None of them sets a tone**: how
 the tutor sounds comes from the owner's persona tokens, and what they want different in a course is a `how_coached`
 wish, which the summary shows in the chat, in the day's message and in a call's review, and `call_course.py` gives to
 the call.
@@ -408,7 +411,7 @@ know about a moment of a course, in three lists (`List: learner | answer | tutor
 message, and kept in the talk beside that message until the fold (`hints_stay` in the type's descriptor). They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The type's other cards are
-those whose moment code counts (`*_by_code-signal_for_learning.md`, `List: counted`, whose best comes beside the other three): 33 kinds, on the unit and what is to be planned, the lesson, the checks, the
+those whose moment code counts (`*_by_code-signal_for_learning.md`, `List: counted`, whose best comes beside the other three): 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact
@@ -427,13 +430,15 @@ counted ones (`*_by_day-message_for_learning.md`); same section, "The runs a cou
 |---|---|---|---|
 | `card_facts.STANDS` | 14 days | how long a fact stands on lesson days | all "lesson days" rows of `cards.py` |
 | `card_facts.COMES_BACK` | 7 days | how long one counted in whole weeks stands each time | the "weekly" rows |
-| `card_facts.FRESH` | 3 days | how long the learner's own date, or a second lesson missed in a row, stands | the "three days" rows, `long-unseen` |
+| `card_facts.FRESH` | 3 days | how long the learner's own date, or a second lesson missed in a row, stands; and a talk ahead with no lesson agreed | the "three days" rows, `long-unseen`, `real-talk-ahead` |
 | `coaching/cards.MOST_KINDS` | 6 kinds | how many kinds of a run reach the ranker | all |
 | `learning_signal.MAX_FACTS_PER_KIND` | 3 facts | how many facts one kind brings | all that can name several things |
 | `course_cards.FIRST_LESSONS` | lessons 3 to 5 | when to ask how the course suits them; to the first of the two, when a missing rhythm is said | `first-weeks-over`, `rhythm-not-agreed` |
 | `course_cards.UNITS_TO_REVIEW` | 2 units | units closed since the last review | `looking-back-together` |
 | `course_cards.DAYS_TO_REVIEW` | 56 days | days since the last review | `looking-back-together` |
 | `course_cards.QUIET_LIFE` | 21 days | nothing of the learner's own life recorded | `life-goes-quiet` |
+| `course_cards.TALK_NEAR` | 14 and 7 days | before the day of a situation: from each on the card comes up once | `real-talk-ahead` |
+| `course_cards.TALK_APART` | 4 days | the least the first of the two times lasts; with less the card comes up in the last week alone | `real-talk-ahead` |
 | `course_cards.MISSED` | 2 lessons | agreed lessons missed in a row | `words-but-no-lessons` |
 | `card_facts.GONE` | 28 days | longer without a lesson is an absence: a break for every count, and no last lesson to speak of | all that judge or count weeks; `lesson-begins`, `words-but-no-lessons` |
 | `card_facts.LESSONS_BACK` | 2 lessons | the first evenings back, on which no card judges | all that judge |
@@ -469,7 +474,9 @@ ladder and in `word_leech.py`.
   open, or agreed for today and not held yet), for `STANDS` days; one counted in whole weeks stands for `COMES_BACK` days
   and comes again when the weeks are full once more. A chat between two lessons, about the words say, brings none of the
   course's cards. The exceptions: `word-keeps-failing`, which stands until something is done about the word, and what is
-  over within three days by itself. A day inside a pause is no lesson day. After a break (a pause, or `GONE` days without a
+  over within three days by itself. `real-talk-ahead` has two times of its own, from `TALK_NEAR` on, and each is over with
+  the first lesson held in it; with no lesson agreed before a time ends, it stands on that time's first three days. In a pause
+  it is silent, and a time the pause ran into begins, or goes on, when the pause ends. A day inside a pause is no lesson day. After a break (a pause, or `GONE` days without a
   lesson: all that a project closed and opened again leaves in the records) weeks of silence are counted anew, and until
   `LESSONS_BACK` lessons were held no card judges: `coach-pause-return` lets checks and the review wait too. A new kind gives its first day (`card_facts.counted`, `since`), because the kernel
   hands over the few that began last. `test_learning_counted_cards.py` holds each kind's beginning and end.

@@ -37,6 +37,8 @@ Public interface:
     course_start(facts) -> Optional[date]   its first lesson, or its first unit when the lessons read do not reach back
     whole(facts) -> bool                    whether what was read reaches back to the course's first day
     times(count, word) -> str               "1 day", "2 days"
+    away(facts, day) -> str                 "today", "in 1 day", "in 3 days"
+    undecided(facts, *names) -> the entries with a day and no outcome yet, each with its day, the earliest first
     let_go(facts) -> the day each thing was let go on, by thing
     stands(facts, since, days=STANDS) -> bool
     fresh(facts, since) -> bool
@@ -51,8 +53,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, Optional, Tuple
 
-from ...coaching.api import (LOOKBACK_DAYS, EntryStatus, EvidenceRecord, Facts, RankedCard, SittingRecord, agreed_days,
-                             span_end)
+from ...coaching.api import (LOOKBACK_DAYS, EntryStatus, EvidenceRecord, Facts, RankedCard, SittingRecord, ValueRecord,
+                             agreed_days, span_end)
 from .learning_signal import SIGNAL_CARDS, SignalKind
 from .vocabulary import ERROR, PACKAGE, VERDICT
 
@@ -87,6 +89,17 @@ def lesson_day(facts: Facts) -> bool:
 
 def times(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def away(facts: Facts, day: date) -> str:
+    left = (day - facts.day).days
+    return f"in {times(left, 'day')}" if left else "today"
+
+
+def undecided(facts: Facts, *names: str) -> Tuple[Tuple[date, ValueRecord], ...]:
+    return tuple(sorted(((v.fields["date"], v) for name in names for v in facts.values.get(name, ())
+                         if isinstance(v.fields.get("date"), date) and v.status != EntryStatus.ENDED.value
+                         and not str(v.fields.get("outcome") or "").strip()), key=lambda dated: dated[0]))
 
 
 def _lesson_days(facts: Facts) -> Tuple[date, ...]:

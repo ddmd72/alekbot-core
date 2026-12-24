@@ -361,3 +361,35 @@ async def test_the_learners_turn_says_whether_the_voice_partner_is_bound_to_the_
     summary = (await world.turn(learner=learner)).start.summary
     assert [said for said in summary if said in (tutor_binding_line(True), tutor_binding_line(False))] == (
         [says] if says else [])
+
+
+async def test_the_line_on_the_voice_partner_says_what_is_known_of_calls_and_the_nearest_situation(world):
+    def binds(held):
+        world.hooks = joined_run_hooks(world.kernel.hooks, learning_run_hooks(
+            world.words, TutorBindingService(_Users(held)), learning_lessons(REGISTRY, world.kernel.sittings)))
+
+    async def said_of_him():
+        [found] = [part for part in (await world.turn()).start.summary if part.startswith("Lelik")]
+        return found.removeprefix("Lelik, the voice tutor: ")
+
+    binds(None)
+    turn = await world.turn()
+    for text, days, extra in (("Toy later", 9, {}), ("Toy counter", 4, {}), ("Toy done", 2, {"outcome": "Toy end"})):
+        await world.wrote(turn.coaching("start", item("add", attribute="situations", fields={
+            "text": text, "date": (DAY + timedelta(days=days)).isoformat(), **extra})))
+    assert await said_of_him() == "not bound to this project"                        # before the first lesson, as it was
+    await world.wrote(turn.lesson("open"))
+    assert await said_of_him() == "not bound to this project"
+    await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    ahead = "the nearest dated situation is on Fri 2027-03-12, in"
+    assert await said_of_him() == f"not bound to this project; no call reviewed yet, 1 lesson held; {ahead} 4 days"
+    world.night(3)
+    binds(SLUG)
+    assert await said_of_him() == f"bound to this project; no call reviewed yet, 1 lesson held; {ahead} 1 day"
+    world.night(7)
+    assert await said_of_him() == "bound to this project; no call reviewed yet, 1 lesson held"       # nothing lies ahead
+    await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[said("G01")]))
+    assert await said_of_him() == "bound to this project; last call reviewed Thu 2027-03-18"
+    world.night(1)
+    await world.wrote((await world.turn()).lesson("open"))
+    assert await said_of_him() == "bound to this project; last call reviewed Thu 2027-03-18"         # in a lesson too

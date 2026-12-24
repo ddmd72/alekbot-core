@@ -170,6 +170,51 @@ async def test_a_lesson_begins_with_what_the_last_one_left_and_ends_with_its_las
     assert not {Kind.LESSON_BEGINS, Kind.LESSON_ENDS} & set(await course.chat(2))
 
 
+HOMEWORK = 'homework set on Mon 2027-03-08, "Toy homework": nothing recorded of it yet'
+
+
+async def test_homework_waits_from_the_first_message_of_a_lesson_until_something_is_recorded_of_it(course):
+    await course.chat(0)
+    await course.open()
+    await course.wrote((await course.turn()).lesson("close", line_ran="cut_short", homework="Toy homework"))
+    await course.agree("wednesday")
+    await course.open()
+    assert Kind.HOMEWORK_WAITS not in await course.chat(0)                         # a second lesson of the same evening
+    await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
+    assert Kind.HOMEWORK_WAITS not in await course.chat(1)                         # no lesson that day
+    assert (await course.chat(2))[Kind.HOMEWORK_WAITS] == [HOMEWORK]              # agreed, and not opened yet
+    await course.open(part("toy one"), part("toy two"))
+    await stands(await course.turn(), "p1 finished alone; p2 in work")
+    assert (await course.chat(2))[Kind.HOMEWORK_WAITS] == [HOMEWORK]              # the evening goes on, and it still waits
+    await course.wrote((await course.turn()).lesson("record", evidence=[
+        {"kind": "homework_done", "fields": {"outcome": "not"}}]))
+    assert Kind.HOMEWORK_WAITS not in await course.chat(2)
+
+
+async def test_homework_waits_no_longer_once_the_lesson_is_closed_and_the_next_lesson_asks_again(course):
+    await course.held(0, homework="Toy homework")
+    assert Kind.HOMEWORK_WAITS not in await course.chat(3)
+    await course.open()                                                            # a day nobody agreed
+    assert Kind.HOMEWORK_WAITS in await course.chat(3)
+    await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
+    assert Kind.HOMEWORK_WAITS not in await course.chat(3)
+    await course.chat(5)
+    await course.open()
+    assert (await course.chat(5))[Kind.HOMEWORK_WAITS] == [HOMEWORK]
+
+
+async def test_homework_spoken_of_in_the_chat_waits_no_more_and_of_two_only_the_last_does(course):
+    await course.held(0, homework="Toy homework")
+    await course.agree("wednesday", "friday")
+    await course.chat(1)
+    await course.wrote((await course.turn()).lesson("record", evidence=[
+        {"kind": "homework_done", "fields": {"outcome": "done"}}]))
+    assert Kind.HOMEWORK_WAITS not in await course.chat(2)
+    await course.held(2, homework="Toy homework two")
+    assert (await course.chat(4))[Kind.HOMEWORK_WAITS] == [
+        'homework set on Wed 2027-03-10, "Toy homework two": nothing recorded of it yet']
+
+
 async def test_a_line_broken_off_and_taken_up_again_is_no_new_lesson(course):
     await course.chat(0)
     await course.open(part("toy warm up", "G01"), part("toy talk", "F01"))
@@ -293,6 +338,131 @@ async def test_no_rhythm_is_agreed_until_one_is_recorded(course):
 
 
 # ----------------------------------------------------------------------------- the learner's own days
+
+
+def _talk(day, told=0, **fields):
+    return told, "situations", {"text": "Toy counter", "date": on(day), **fields}, "situ-1"
+
+
+async def test_a_talk_ahead_comes_up_once_in_its_two_weeks_and_once_more_in_its_last(course):
+    await course.values(_talk(20))
+    await course.agree("monday", "wednesday", "saturday")                          # days 7, 9, 12, 14, 16, 19
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (5, 6, 7, 8)] == [False, False, True, False]
+    assert (await course.chat(7))[Kind.REAL_TALK_AHEAD] == [
+        '"Toy counter" is on Sun 2027-03-28, in 13 days; agreed lessons before it: 6; no call reviewed yet']
+    await course.held(7)
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (7, 9, 12)] == [False, False, False]
+    assert (await course.chat(14))[Kind.REAL_TALK_AHEAD] == [
+        '"Toy counter" is on Sun 2027-03-28, in 6 days; agreed lessons before it: 3; no call reviewed yet']
+    await course.open()
+    assert "agreed lessons before it: 2;" in (await course.chat(14))[Kind.REAL_TALK_AHEAD][0]
+    await course.wrote((await course.turn()).lesson("close", line_ran="yes"))
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (14, 16, 19, 20)] == [False] * 4
+
+
+async def test_a_talk_ahead_with_no_lesson_agreed_comes_on_the_first_three_days_of_each_time(course):
+    await course.values(_talk(20))
+    assert [day for day in range(1, 21) if Kind.REAL_TALK_AHEAD in await course.chat(day)] == [6, 7, 8, 13, 14, 15]
+    assert (await course.chat(13))[Kind.REAL_TALK_AHEAD] == [
+        '"Toy counter" is on Sun 2027-03-28, in 7 days; no call reviewed yet']
+    await course.chat(17)
+    await course.open()                                                            # a lesson nobody agreed
+    assert Kind.REAL_TALK_AHEAD in await course.chat(17)
+
+
+async def test_a_talk_told_of_late_waits_a_day_and_one_with_an_outcome_is_over(course):
+    await course.agree(*ALWAYS)
+    await course.values(_talk(5, told=2))
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (2, 3, 4, 5)] == [False, True, True, False]
+    assert "in 1 day; agreed lessons before it: 1;" in (await course.chat(4))[Kind.REAL_TALK_AHEAD][0]
+    await course.values(_talk(5, told=2, outcome="Toy end"))
+    assert Kind.REAL_TALK_AHEAD not in await course.chat(3)
+
+
+async def test_of_two_talks_each_has_its_time_and_one_that_is_moved_or_dropped_has_it_no_more(course):
+    async def put(op, day, **fields):
+        dated = {"date": on(day).isoformat()} if day else {}
+        await course.wrote((await course.turn()).coaching("start", item(op, attribute="situations",
+                                                                        fields={**dated, **fields}, **named)))
+
+    await course.agree(*ALWAYS)
+    named = {}
+    await course.chat(0)
+    await put("add", 5, text="Toy counter")
+    await put("add", 9, text="Toy desk")
+    first, second = (await course.chat(3))[Kind.REAL_TALK_AHEAD]
+    assert first.startswith('"Toy counter" is on Sat 2027-03-13, in 2 days; agreed lessons before it: 2;')
+    assert second.startswith('"Toy desk" is on Wed 2027-03-17, in 6 days; agreed lessons before it: 6;')
+    named = {"key": "situ-1"}
+    await put("set", 30, text="Toy counter")
+    named = {"key": "situ-2"}
+    await put("set", 0, status="ended")
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (3, 4, 15, 16)] == [False, False, False, True]
+    assert (await course.chat(16))[Kind.REAL_TALK_AHEAD][0].startswith('"Toy counter" is on Wed 2027-04-07, in 14 days;')
+
+
+async def test_how_far_a_talk_is_goes_by_the_learners_day(course):
+    """Half past midnight is the evening before."""
+    await course.agree(*ALWAYS)
+    await course.values(_talk(3))
+    await course.chat(2)
+    course.clock.now = course.clock.now.replace(hour=23, minute=30)                # 00:30 of the talk's date in Berlin
+    [fact] = _facts((await course.turn()).start.cards)[Kind.REAL_TALK_AHEAD]
+    assert fact.startswith('"Toy counter" is on Thu 2027-03-11, in 1 day;')
+    course.clock.now = (course.clock.now + timedelta(days=1)).replace(hour=5)
+    assert Kind.REAL_TALK_AHEAD not in _facts((await course.turn()).start.cards)
+
+
+def _pause(start, end):
+    fields = {"start": on(start), "span_kind": "pause", "break_kind": "ordinary", "practice": "a_little", "contact": "unsaid"}
+    return start, "pauses", {**fields, **({"resumes_on": on(end)} if end is not None else {})}, "brk-1"
+
+
+async def _talk_days(course, last):
+    return [day for day in range(1, last + 1) if Kind.REAL_TALK_AHEAD in await course.chat(day)]
+
+
+@pytest.mark.parametrize("start,end,days", [
+    (4, 9, [9, 10, 11, 13, 14, 15]),        # over the first day of the first time
+    (7, 10, [6, 10, 11, 13, 14, 15]),       # within it: two of its three days were left
+    (9, 11, [6, 7, 8, 13, 14, 15]),         # after it: it had its days
+    (4, 12, [13, 14, 15]),                  # a day before the last week: that week's alone
+    (4, 17, [17, 18, 19]), (4, 20, []), (4, None, [])])
+async def test_a_talk_ahead_is_silent_in_a_pause_and_its_time_begins_when_the_pause_ends(course, start, end, days):
+    await course.values(_talk(20), _pause(start, end))
+    assert await _talk_days(course, 20) == days
+
+
+async def test_after_a_pause_a_talk_ahead_waits_for_the_agreed_lesson(course):
+    await course.values(_talk(20), _pause(4, 17))
+    await course.agree("monday", "saturday")                                       # days 7, 12, 14, 19
+    assert await _talk_days(course, 20) == [19]
+
+
+async def test_with_no_lesson_agreed_a_talk_ahead_stands_three_days_or_until_a_lesson_is_held(course):
+    await course.values(_talk(20))
+    assert await _talk_days(course, 12) == [6, 7, 8]
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (13, 14)] == [True, True]
+    await course.open()
+    assert Kind.REAL_TALK_AHEAD in await course.chat(14)
+    await course.wrote((await course.turn()).lesson("close", line_ran="yes"))
+    assert [Kind.REAL_TALK_AHEAD in await course.chat(day) for day in (14, 15)] == [False, False]
+
+
+@pytest.mark.parametrize("left,days", [(12, [3, 4, 5, 7, 8, 9]), (11, [6, 7, 8]), (10, [5, 6, 7]), (9, [4, 5, 6]), (8, [3, 4, 5]), (7, [3, 4, 5])])
+async def test_a_talk_told_of_eight_to_eleven_days_before_comes_up_in_its_last_week_alone(course, left, days):
+    await course.values(_talk(2 + left, told=2))
+    assert await _talk_days(course, 2 + left) == days
+
+
+async def test_a_talk_ahead_says_when_the_last_call_was_reviewed_and_an_event_is_no_talk(course):
+    await course.agree(*ALWAYS)
+    await course.values((0, "events", {"text": "Toy trip", "date": on(4)}, "evt-1"))
+    assert Kind.REAL_TALK_AHEAD not in await course.chat(2)
+    await course.seed(EvidenceRecord(env("ev-901", RecordKind.EVIDENCE, on(1), 1), "learning:call_task", {"held": "yes"},
+                                     EvidenceSource("file_quote", file="projects/toy/calls/toy.md")))
+    await course.values(_talk(4))
+    assert (await course.chat(2))[Kind.REAL_TALK_AHEAD][0].endswith("; last call reviewed Tue 2027-03-09")
 
 
 @pytest.mark.parametrize("day,said", [(3, False), (4, True), (6, True), (7, False)])

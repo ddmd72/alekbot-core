@@ -276,7 +276,7 @@ class KernelRunHooks:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
 
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
-                        finish=finish, programme=BoundProgramme(coaching, write),
+                        finish=finish, programme=BoundProgramme(coaching, write, inp.facts),
                         summary_for=beside, events=events_of(kind, inp.facts, bool(coaching.file_text)))
 
     async def _under_way(self, run: ProjectRun, slug: str) -> bool:
