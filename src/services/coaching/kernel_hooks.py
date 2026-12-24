@@ -28,8 +28,13 @@ the return (P21).
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The next plan** (§5.4.8, `plan_due.py`): a chat in which a plan is due reads the plan run's mark, and while a run is
   under way its summary says so in place of the planning steps' lines. A run that ends with a plan due at its start and
-  none under way, or that wrote `bound_for` or a `replan_trigger`, asks for the plan run (`plan_ahead`, the queue's `start`), within
+  none under way, or that wrote `bound_for` or a `replan_trigger`, or that began in a sitting with a check's result still
+  to come (its findings may land while the reply that ends the sitting is made), asks for the plan run (`plan_ahead`, the queue's `start`), within
   `PLAN_SECONDS` and after which whatever fails is logged and passed over; the day's message and the plan run ask for none.
+  **A chat does none of that work while such a run stands ready for it** (`_plan_waits`): one is under way, or a sitting was open
+  at the chat's start and what is due waits for its end (`PlanDue.after_sitting`), to be asked for by the run that closes it.
+  A call that is work on the plan (`plan_work`) is then refused with a word that it is done after the reply. With no queue, or
+  after the need's runs failed, nothing stands ready and the chat may do it.
 - **The cards** (`domain/coaching/cards.py`): the card kinds the type declares for this kind of run are evaluated on the
   facts just read, and what they found goes to the host as code signals (`RunStart.cards`), which ranks and places them
   with every other card of the turn: of the kinds found, the few whose facts began last (`cards.foremost`), the others
@@ -89,13 +94,15 @@ from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching import summary_texts
 from ...domain.coaching.bound_programme import BoundProgramme
 from ...domain.coaching.cards import events_of, foremost, kinds_of
+from ...domain.coaching.check_run import awaited
 from ...domain.coaching.day_message import day_message_of
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.envelope import TurnRef
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import COMMON_TEXT, Modality
-from ...domain.coaching.plan_due import PlanDue, plan_due
-from ...domain.coaching.plan_run import under_way
+from ...domain.coaching.names import COMMON_TEXT, PLAN_CHECK_ATTR, Modality
+from ...domain.coaching.plan_due import PlanDue, plan_due, plan_work
+from ...domain.coaching.plan_run import PlanRunMark, RunState, under_way
+from ...domain.coaching.plan_run_texts import PLAN_AFTER_REPLY
 from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
@@ -252,13 +259,21 @@ class KernelRunHooks:
         cards, cards_failed = await self._cards(run, package, kind, inp.facts)
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         due = plan_due(inp.facts, self._registry.entry(package).descriptor)
-        ahead = due if kind is RunKind.CHAT and due is not None and await self._under_way(run, project.slug) else None
+        mark = await self._mark(run, project.slug) if kind is RunKind.CHAT and due is not None else None
+        ahead = due if under_way(mark, self._clock()) else None
+        plan_waits = kind is RunKind.CHAT and due is not None and (
+            ahead is not None or bool(inp.open_sittings) and self._plan_waits(due, mark))
+        lands = due is None and bool(inp.open_sittings) and awaited(inp.facts.value(PLAN_CHECK_ATTR), day)
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone,
                                          plan_ahead=ahead), kind)
         tally = _Tally()
         noted: Set[str] = set()         # the steps this run was told of
 
         async def write(args: Mapping[str, Any]) -> WriteAnswer:
+            if plan_waits and plan_work(args):
+                answer = WriteAnswer(texts.call_refused(PLAN_AFTER_REPLY), failed=True, refused=1)
+                tally.add(answer)
+                return answer
             answer = await self._write(coaching, args)
             tally.add(answer)
             step = str(args.get("step") or "").strip()
@@ -271,7 +286,7 @@ class KernelRunHooks:
         async def finish(end: RunEnd) -> None:
             said = await self._keep_state(coaching, kind, end)
             self._run_line(run, package, kind, summary, inp.skipped, tally, end, said, cards, cards_failed)
-            await self._ask_for_plan(run, coaching, kind, due if ahead is None else None, tally.bound)
+            await self._ask_for_plan(run, coaching, kind, due if ahead is None else None, tally.bound or lands)
 
         def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
             return ("\n".join((summary.text, *block_notice(inp, holds))),)
@@ -280,19 +295,24 @@ class KernelRunHooks:
                         finish=finish, programme=BoundProgramme(coaching, write, inp.facts),
                         summary_for=beside, events=events_of(kind, inp.facts, bool(coaching.file_text)))
 
-    async def _under_way(self, run: ProjectRun, slug: str) -> bool:
-        """Whether a plan run is making the plan that is due; an unread mark reads as none, and the chat plans."""
+    def _plan_waits(self, due: PlanDue, mark: Optional[PlanRunMark]) -> bool:
+        """Whether a run stands ready to do what is due once the sitting that is open has ended (module docstring)."""
+        failed = mark is not None and mark.state == RunState.FAILED.value and mark.cause == due.cause
+        return self._plan_ahead is not None and due.after_sitting is not None and not failed
+
+    async def _mark(self, run: ProjectRun, slug: str) -> Optional[PlanRunMark]:
+        """The plan run's mark; an unread one reads as none, and the chat plans."""
         try:
-            return under_way(await self._store.plan_run(run.user_id, slug), self._clock())
+            return await self._store.plan_run(run.user_id, slug)
         except Exception as e:
             logger.error("[CoachingHooks] %s:%s the plan run's mark is not read: %s: %s", run.user_id[:8], slug,
                          type(e).__name__, e)
-            return False
+            return None
 
     async def _ask_for_plan(self, run: ProjectRun, coaching: CoachingRun, kind: RunKind, due: Optional[PlanDue],
                             bound: bool) -> None:
         """The plan run asked for at a run's end (module docstring). `due`: what was due at its start with none under way.
-        After a new binding or trigger the need is another, so no failed one holds it back."""
+        `bound`: another need arose, or may have, since then, so no failed one holds it back."""
         if self._plan_ahead is None or kind in (RunKind.DAY_MESSAGE, RunKind.PLANNING) or not (bound or due):
             return
         turn = coaching.turn

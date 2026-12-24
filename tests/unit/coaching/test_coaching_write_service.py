@@ -152,6 +152,37 @@ async def test_i2_lets_a_correction_through_superseding_the_first(world):
     assert (await world.current("toy:check_result")).fields == {"result": "better"}
 
 
+def _stands(phase: str, bound_for: str, why: str = "toy reason"):
+    return (item("set", attribute="phase", value=phase, why=why), item("set", attribute="bound_for", value=bound_for, why=why))
+
+
+async def test_i2_lets_the_steps_of_a_checked_plan_say_once_more_where_the_course_stands_when_the_check_is_answered(world):
+    """The map, its check and its mend on one day: the next thing known, no correction of the first."""
+    await world.write("plan", *_stands("plan", "plan_check"))
+    await world.write("unit_plan", *_stands("unit_plan", "plan_check"))
+    early = await world.write("plan", *_stands("plan", "unit_plan"), run=world.run("t-2"))
+    assert early.refused == 2                               # another step wrote meanwhile, and nothing was answered
+    await world.write("plan_check", *_stands("plan_check", "sitting"), run=world.run("t-3"))
+    mended = await world.write("plan", *_stands("plan", "unit_plan"), run=world.run("t-4"))
+    unit = await world.write("unit_plan", *_stands("unit_plan", "sitting"), run=world.run("t-4"))
+    assert not (mended.refused or unit.refused), (mended.text, unit.text)
+    assert (await world.current("phase")).fields == {"value": "unit_plan"}
+    assert (await world.current("bound_for")).fields == {"value": "sitting"}
+    assert all(not v.get("supersedes") for v in world.values().values()) and len(world.values()) == 10
+
+    again = await world.write("plan", *_stands("plan", "plan"), run=world.run("t-5"))
+    answered_twice = await world.write("plan_check", *_stands("plan_check", "plan"), run=world.run("t-5"))
+    assert again.refused == 2 and answered_twice.refused == 2 and len(world.values()) == 10
+
+
+async def test_an_answered_check_opens_no_second_value_of_another_attribute(world):
+    frame = item("set", attribute="frame", value="toy:first_stand")
+    await world.write("plan", frame)
+    await world.write("plan_check", item("set", attribute="frame", value="toy:long_stand"))
+    again = await world.write("plan", frame, run=world.run("t-2"))
+    assert again.failed and "already wrote frame" in again.text
+
+
 async def test_i2_lets_another_step_another_day_and_a_text_attribute_write_again(world):
     await world.write("toy:retest_check", item("set", attribute="toy:check_result", fields={"result": "flat"}))
     other_step = await world.write("check", item("set", attribute="toy:check_result", fields={"result": "better"}))

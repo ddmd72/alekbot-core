@@ -22,10 +22,16 @@ or offered before it is made. The findings of a check leave the running unit its
 `PlanDue.cause` is the id of the record the need rests on (the binding, or a trigger opened after it, or the check's
 findings): a need whose runs failed is not run again until another record asks for it.
 
+`PlanDue.after_sitting`: the step that waits for the end of an open sitting, so that the client's message is answered and the
+sitting is not cut: the answers to a check's findings, and a review that a trigger asks for. A run of the coach's own does it
+then. `plan_work`: whether a call of the write tool is the work such a run does, whatever step it names: a chat whose
+work a run stands ready for has it refused (`services/coaching/kernel_hooks.py`).
+
 Public interface:
     DUE_ATTRIBUTES                          the attributes `plan_due` reads
     PlanNeed                                FINDINGS | MAP | UNIT | REVIEW
-    PlanDue(need, cause), .lines_move
+    PlanDue(need, cause), .lines_move, .after_sitting
+    plan_work(args) -> bool                 whether a call answers findings, makes or brings into force a plan, or closes a review
     unit_in_progress(facts) -> bool         a unit plan is in force and its unit has no result yet
     plan_due(facts, descriptor) -> PlanDue | None
 """
@@ -33,16 +39,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple
 
 from .check_run import awaited
 from .descriptor import TypeDescriptor
 from .facts import Facts
-from .names import (BOUND_FOR, PAUSES, PLAN, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN, REPLAN_TRIGGER, REVIEW,
-                    UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus)
+from .names import (BOUND_FOR, FINDING, LAST_REPLAN, PAUSES, PLAN, PLAN_CHECK, PLAN_CHECK_ATTR, PROGRAMME_PLAN,
+                    REPLAN_TRIGGER, REVIEW, UNIT, UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus)
 from .plan_check import FIRST_PLAN, CheckState, milestone_kind
 from .records import ValueRecord
 from .status import status_span
+from .write_call import Op
 
 DUE_ATTRIBUTES: Tuple[str, ...] = (BOUND_FOR, PLAN_CHECK_ATTR, PROGRAMME_PLAN, UNIT_PLAN_ATTR, UNIT, UNIT_RESULT, PAUSES,
                                      REPLAN_TRIGGER)
@@ -63,6 +70,18 @@ class PlanDue:
     @property
     def lines_move(self) -> bool:
         return self.need is not PlanNeed.FINDINGS
+
+    @property
+    def after_sitting(self) -> Optional[str]:
+        return {PlanNeed.REVIEW: REVIEW, PlanNeed.FINDINGS: PLAN_CHECK}.get(self.need)
+
+
+def plan_work(args: Mapping[str, Any]) -> bool:
+    step, records = str(args.get("step") or "").strip(), args.get("records")
+    closes = (FINDING, PROGRAMME_PLAN) + ((LAST_REPLAN,) if step == REVIEW else ())      # a plateau writes one too, in the talk
+    return step in (PLAN, PLAN_CHECK, UNIT_PLAN) or any(
+        str(r.get("op") or "").strip().lower() == Op.PLAN.value or r.get("attribute") in closes
+        for r in (records if isinstance(records, list) else ()) if isinstance(r, dict))
 
 
 def unit_in_progress(facts: Facts) -> bool:

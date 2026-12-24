@@ -68,7 +68,8 @@ its own, until it is met or taken back. And on a day agreed for a sitting the me
 practise: the invitation is reason enough, also between two units, when no next step is planned yet.
 
 The larger plans, the way to a goal and the next unit, take minutes to think through. Nobody waits for them: the reply goes
-out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one. The client
+out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one; with
+a sitting open, once that has ended. The client
 is not told of it. Who writes in those minutes is met with recall and talk, or with the unit already under way, and learns what
 matters about the plan when the next sitting begins. If the plan does not come about in three tries, the coach makes it in
 the conversation, as before.
@@ -78,7 +79,7 @@ coach asks once what takes its place and by when, and with the answer the steps 
 reply or after the sitting that is open. The next sitting is already of the new goal. Until the answer comes, no sitting begins
 with a step made only for the old goal, and the daily message does not name one: a step that serves anyway takes its place,
 and if there is none, the steps are redrawn for the goals that still stand. What the client should hear of all
-this, how long the way is and what changes for them, is not lost if they write about something else first: until the next
+this, how long the way is, where a new unit leads and what changes for them, is not lost if they write about something else first: until the next
 sitting opens, the coach is reminded that it has not been told.
 
 The message is for a client who is not there. While a sitting is open or the two are still talking, it waits (as it does for a plan being made) and is tried

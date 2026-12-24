@@ -56,6 +56,10 @@ PLAN_AHEAD_IN_UNIT: Final[str] = (
     "a plan of the programme is being made right now by another run of yours, which reads these records, posts nothing and "
     "takes a few minutes. So plan nothing in this reply and answer no finding of the check. The "
     "unit in progress goes on with its next line as always, and nothing of this is told to the client.")
+PLAN_AFTER_SITTING: Final[str] = (
+    "work on the plan is due (the findings of its check, or a review that a trigger asks for) and is not done in this sitting "
+    "nor in the reply that ends it: a run of yours does it after that reply, or a later chat if that run does not come. So "
+    "answer the client and leave it, whatever an earlier note of yours says; nothing of this is told to them.")
 PLAN_AHEAD_LINES_MOVE: Final[str] = (
     "the lines still to run of the unit in progress are being redrawn right now by another run of yours, which reads these "
     "records, posts nothing and takes a few minutes: something they rested on is gone or has moved. So plan nothing in this "
@@ -124,6 +128,12 @@ def way_to_tell(since: str) -> str:
     """The programme plan came into force and no sitting opened since."""
     return (f"  the programme plan is in force since {since}: how long the way is and what they will be able to do by when, "
             "where that is new to them")
+
+
+def unit_to_tell(unit: str, since: str) -> str:
+    """The plan of a unit came into force and no sitting of the unit opened yet."""
+    return (f"  the plan of the unit {unit} is in force since {since}, and none of its lines was run yet: where the unit "
+            "leads, what they will be able to do at its end and about when")
 
 
 def change_to_tell(since: str, changed: str) -> str:
