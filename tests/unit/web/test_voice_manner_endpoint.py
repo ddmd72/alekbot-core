@@ -105,6 +105,16 @@ async def test_an_unexpected_failure_answers_502_and_is_logged_once(caplog):
     assert len([r for r in caplog.records if "manner ranking failed" in r.getMessage()]) == 1
 
 
+async def test_a_failed_flush_keeps_the_answer_and_is_logged(caplog):
+    world = _World(_MeteredRanker({("tone", "serious"): BEST}))
+    world.store.flush.side_effect = RuntimeError("store down")
+    with caplog.at_level(logging.ERROR):
+        status, answer = await world.post(_body())
+
+    assert (status, answer["tone"]) == (200, "serious")
+    assert [r.getMessage() for r in caplog.records if "prompt content flush failed" in r.getMessage()]
+
+
 async def test_without_a_ranker_it_answers_503():
     assert (await _World().post(_body()))[0] == 503
 
