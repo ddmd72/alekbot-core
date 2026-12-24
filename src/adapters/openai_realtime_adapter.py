@@ -4,7 +4,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence
 import websockets
 from websockets.asyncio.client import ClientConnection
 
-from src.adapters.realtime_voice_speed import VOICE_SPEED, pace_update
+from src.domain.voice_speed import VOICE_SPEED, pace_update
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.log_redaction import redact_for_log
 from src.domain.voice_audio_format import MULAW_8K, AudioFormat

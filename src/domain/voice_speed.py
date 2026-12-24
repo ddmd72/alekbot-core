@@ -3,7 +3,7 @@ voice's own speed that both take the same way (xAI 0.7-1.5, OpenAI 0.25-1.5; bot
 import time
 from typing import Callable, Dict, Final
 
-from src.adapters.realtime_setting_update import SettingUpdate
+from src.domain.voice_setting_update import SettingUpdate
 from src.domain.voice_pace import VoicePace
 
 # The first four by the owner's ear, 2026-12-23; nobody has listened to QUICK yet.

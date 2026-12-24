@@ -11,8 +11,8 @@ about:
   src/ports/realtime_session_port.py
   src/adapters/openai_realtime_adapter.py
   src/adapters/xai_realtime_adapter.py
-  src/adapters/realtime_voice_speed.py
-  src/adapters/realtime_setting_update.py
+  src/domain/voice_speed.py
+  src/domain/voice_setting_update.py
   src/agents/lelik_agent.py
   src/agents/lelik_summarizer_agent.py
   src/agents/alek_gateway_agent.py

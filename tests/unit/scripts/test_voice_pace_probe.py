@@ -208,4 +208,4 @@ def test_the_dry_run_opens_nothing_and_names_the_price(monkeypatch, capsys):
 
 def test_the_sound_never_goes_into_the_repository():
     with pytest.raises(SystemExit):
-        probe.parse(["--out", str(probe.ROOT / "docs")])
+        probe.parse(["--out", str(probe.ROOT / "src")])
