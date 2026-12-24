@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.adapters.openai_realtime_adapter import OpenAIRealtimeAdapter
-from src.adapters.realtime_voice_speed import VOICE_SPEED, pace_update
+from src.domain.voice_speed import VOICE_SPEED, pace_update
 from src.adapters.xai_realtime_adapter import XaiRealtimeAdapter
 from src.domain.voice_pace import VoicePace
 from src.domain.voice_pause import WaitingPause

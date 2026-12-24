@@ -125,7 +125,7 @@ interpreter, the tutor, the lesson, on every provider whose adapter can set the 
 both can today). A test walks every provider's modes and profiles and fails when a new one comes without it.
 
 - **The paces** are five names (`VoicePace`): `very_slow`, `slow`, `unhurried`, `natural`, `quick`. Their numbers stand in
-  one place, `src/adapters/realtime_voice_speed.py`; the first four were chosen by the owner's ear. `quick` is only ever a
+  one place, `src/domain/voice_speed.py`; the first four were chosen by the owner's ear. `quick` is only ever a
   caller's wish, never a pace a course names.
 - **The tool takes a move, not a pace**, because the model does not know the present one: a step `slower` or `faster`,
   `much_slower` (the slowest at once), `full_speed` (at once as fast as people talk; never slower than now), `usual`.

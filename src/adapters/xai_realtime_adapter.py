@@ -10,8 +10,8 @@ import websockets
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
-from src.adapters.realtime_setting_update import SettingUpdate
-from src.adapters.realtime_voice_speed import VOICE_SPEED, pace_update
+from src.domain.voice_setting_update import SettingUpdate
+from src.domain.voice_speed import VOICE_SPEED, pace_update
 from src.domain.billing import REALTIME_WEB_SEARCH_CALLS, REALTIME_X_SEARCH_CALLS
 from src.domain.log_redaction import redact_for_log
 from src.domain.remote_tool_server import RemoteToolServer
