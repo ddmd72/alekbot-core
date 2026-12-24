@@ -194,6 +194,7 @@ POST /voice/auth
 POST /voice/delegate
 POST /voice/delegate/abandon
 POST /voice/inbound-status
+POST /voice/manner
 POST /voice/relay-warmup
 POST /voice/session-config
 POST /voice/status

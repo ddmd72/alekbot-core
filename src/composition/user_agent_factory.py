@@ -83,6 +83,7 @@ from ..services.history_summary_service import HistorySummaryService
 from ..agents.core.router_agent import create_router_agent
 from ..agents.fact_query_slots_agent import FactQuerySlotsAgent
 from .fact_query_slots_setup import build_search_slots_agent, search_slots_model
+from .lelik_manner_setup import lelik_manner_follows
 from .playbook_pilot_setup import user_playbook_pilot
 from ..agents.memory_search_agent import FactsMemoryAgent
 from ..agents.web_search_agent import WebSearchAgent
@@ -1240,6 +1241,7 @@ class UserAgentFactory(AgentFactoryPort):
             ),
             voice_profile=_voice_profile_for(user_id, ctx.model_settings),
             native_web_search=_lelik_xai_native_search(),
+            manner_follows_talk=lelik_manner_follows(user_id),
             mcp_servers=voice_mcp_servers(self.config),
             user_config=ctx.user_profile.config,
             system_default_language=LanguageCode.from_str(

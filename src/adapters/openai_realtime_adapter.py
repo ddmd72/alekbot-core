@@ -317,7 +317,8 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
 
     async def update_session(self, instructions: Optional[str] = None,
                              tools: Optional[Sequence[Dict[str, Any]]] = None,
-                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None,
+                             answered: bool = False) -> None:
         """The pace only (the relay owns the turns, and so the pause). Instructions and tools are not supported: interpreter mode (their only caller) runs on xAI
         only, so nothing is sent."""
         if pace is None or instructions is not None or tools is not None or pause is not None:

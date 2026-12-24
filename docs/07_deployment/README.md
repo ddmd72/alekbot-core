@@ -156,7 +156,7 @@ The Makefile maps each `*_DEV` key to a `_SUBSTITUTION`, and `cloudbuild-dev.yam
 environment and breaks OAuth and voice. A second working copy has no `.env` of its own: link the main checkout's file
 first (`ln -s ../alekbot-core/.env .env`). Before every deploy, check what will be sent:
 `make -n deploy | grep -o -- '--substitutions=[^ ]*'`. Every value must be non-empty, except the optional ones (`_DRIVE_TRANSCRIBE_USD_CAP`,
-`_VOICE_DEBUG_TRANSCRIPT_USERS`), `_VOICE_RELAY_URL` / `_INDEXER_URL` on their first passes and the sandbox render keys and
+`_VOICE_DEBUG_TRANSCRIPT_USERS`, `_LELIK_MANNER_USERS`), `_VOICE_RELAY_URL` / `_INDEXER_URL` on their first passes and the sandbox render keys and
 `_SANDBOX_LIGHT_SA` / callers before the sandbox exists (the light URL and both VPC keys are never empty: `make deploy`
 refuses).
 
@@ -174,6 +174,7 @@ refuses).
 | `PROJECT_PLAYBOOK_PILOT_DEV` | `_PROJECT_PLAYBOOK_PILOT` → `PROJECT_PLAYBOOK_PILOT` (main) | optional; empty = `1`; `0` turns the project playbook pilot off across deploys (Standing levers) |
 | `PROJECT_PLAYBOOK_RANKING_DEV` | `_PROJECT_PLAYBOOK_RANKING` → `PROJECT_PLAYBOOK_RANKING` (main) | optional; empty = `1`; `0` turns the pilot's chain ranking off across deploys, back to the selector (Standing levers) |
 | `VOICE_DEBUG_TRANSCRIPT_USERS_DEV` | `_VOICE_DEBUG_TRANSCRIPT_USERS` → `VOICE_DEBUG_TRANSCRIPT_USERS` (relay) | optional, debug only; empty = off; `;`-separated user ids (relay knob 8) |
+| `LELIK_MANNER_USERS_DEV` | `_LELIK_MANNER_USERS` → `LELIK_MANNER_USERS` (main) | optional; empty = off for everybody; `;`-separated user ids whose calls with Lelik have a manner that follows the talk (knob 9 below) |
 | `SANDBOX_RENDER_URL_DEV`, `SANDBOX_RENDER_SA_DEV`, `SANDBOX_RENDER_CALLERS_DEV` | `_SANDBOX_RENDER*` | see Sandbox render service |
 | `SANDBOX_VPC_NETWORK_DEV`, `SANDBOX_VPC_SUBNET_DEV` | `_SANDBOX_VPC_NETWORK`, `_SANDBOX_VPC_SUBNET` | **required**: the custom VPC and its subnet both sandbox services deploy onto with no egress; `make deploy` refuses when either is empty, and the sandbox deploy scripts exit 4 (see Sandbox network) |
 | `SANDBOX_LIGHT_SA_DEV`, `SANDBOX_LIGHT_URL_DEV`, `SANDBOX_LIGHT_CALLERS_MAIN_DEV`, `SANDBOX_LIGHT_CALLERS_INDEXER_DEV` | `_SANDBOX_LIGHT_*` | `SANDBOX_LIGHT_URL_DEV` is required by the deploy target (it becomes `SANDBOX_PARSE_URL` on the main service and the indexer); see Sandbox light (parse) service |
@@ -299,6 +300,12 @@ relay; only the main service needs credentials, to mint SFU sessions.
 8. **`ANTHROPIC_LOG`** (debug only, off by default; read with `os.getenv` in `src/utils/logger.py` and `claude_adapter.py`): when set, the
    `anthropic` logger writes raw HTTP request and response payloads at DEBUG into Cloud Logging. Set it only while debugging
    and unset it afterwards. The logger gets its own DEBUG handler with `propagate=False`, so the app-wide level stays INFO.
+9. **`LELIK_MANNER_USERS`** (main service, off by default; `src/composition/lelik_manner_setup.py`): user ids separated by
+   `;` whose plain calls with Lelik on xAI have a tone and role that follow the talk (`decisions/lelik_manner.md`). It is
+   the rollout and the kill switch: a user not listed gets the call as it was, and the relay needs no knob. The deploy
+   sets it from the deploy-only key `LELIK_MANNER_USERS_DEV`; to turn it off, empty the key and redeploy, or
+   `gcloud run services update <main service> --update-env-vars=LELIK_MANNER_USERS=` until the next deploy. A call already
+   running keeps following the talk to its end. Each finished turn with the caller's words costs one Decisions call.
 
 **OneDrive App Folder (user drive)** (`docs/10_rfcs/USER_DRIVE_RFC.md`). It reuses the To Do app registration
 (`MICROSOFT_TODO_CLIENT_ID` / `_SECRET`); the adapter is wired only when both are set.

@@ -51,6 +51,7 @@ ENTRY_POINTS: Dict[str, str] = {
     "drive_indexer": "create_indexer_worker_blueprint `/worker` (inactive_users): drive_sync",
     "voice_session_config": "create_voice_control_plane_blueprint POST /voice/session-config (web and phone calls)",
     "voice_delegate": "create_voice_control_plane_blueprint POST /voice/delegate",
+    "voice_manner": "create_voice_control_plane_blueprint POST /voice/manner",
     "mcp_grants": "MCPAuthorizationService: the code exchange, the refresh rotation, the drive-link grant",
     "mcp_facts_tool": "build_mcp_components get_user_context: a call on an access token already issued",
     "mcp_drive_tools": "build_drive_mcp_or_none (inactive_users): every drive tool call",
@@ -130,6 +131,7 @@ ROUTE_ROWS: Dict[Tuple[str, str], str] = {
     ("POST", "/worker"): "worker",
     ("POST", "/voice/session-config"): "voice_session_config",
     ("POST", "/voice/delegate"): "voice_delegate",
+    ("POST", "/voice/manner"): "voice_manner",
     ("POST", "/voice-notes/v1/notes"): "voice_note_upload",
     ("POST", "/api/user/inbox/<item_id>/send"): "lesson_call_send",
     ("GET", "/api/voice-notes/key"): "cabinet_sessions",
@@ -413,7 +415,7 @@ async def _indexer(w: World) -> None:
     assert indexing.calls == []
 
 
-def _voice_app(w: World, lelik: Recorder, tokens: Recorder) -> Tuple[Any, Any]:
+def _voice_app(w: World, lelik: Recorder, tokens: Recorder, manner: Optional[Recorder] = None) -> Tuple[Any, Any]:
     from src.adapters.firestore_ephemeral_store import FirestoreEphemeralStore
     from src.web.voice_control_plane_app import create_voice_control_plane_blueprint
     store = FirestoreEphemeralStore(w.db, "entry_point_voice")
@@ -427,7 +429,7 @@ def _voice_app(w: World, lelik: Recorder, tokens: Recorder) -> Tuple[Any, Any]:
     app.register_blueprint(create_voice_control_plane_blueprint(
         ephemeral_store=store, quota_service=Recorder(), prompt_content_store=Recorder(), summary_consumer=Recorder(),
         oidc_verifier=open_gate, alert_sink=Recorder(), lelik_agent_provider=lelik_of, digest_key=w.app.digest_key,
-        voice_mcp_tokens=tokens, voice_mcp_minting=True, inactive_users=w.app.inactive_users))
+        voice_mcp_tokens=tokens, voice_mcp_minting=True, inactive_users=w.app.inactive_users, manner_service=manner))
     return app.test_client(), store
 
 
@@ -452,6 +454,19 @@ async def _delegate(w: World) -> None:
                                                           "request": "what is on my list"})
     assert (response.status_code, await response.get_json()) == (403, {"error": "account locked"})
     assert lelik.calls == []
+
+
+@probe("voice_manner")
+async def _manner(w: World) -> None:
+    from src.domain.voice_manner import DEFAULT_MANNER
+    manner = Recorder()
+    client, _ = _voice_app(w, Recorder(), Recorder(), manner)
+    pair = {"tone": DEFAULT_MANNER.tone, "role": DEFAULT_MANNER.role}
+    response = await client.post("/voice/manner", json={
+        "ticket": "t-alex", "user_id": USER, "account_id": ACCOUNT, **pair, "slots": {"identity": "a", "voice": "b"},
+        "turns": [{"caller": "Tell me a riddle.", "reply": "What has keys?", **pair}]})
+    assert (response.status_code, await response.get_json()) == (403, {"error": "account locked"})
+    assert manner.calls == []
 
 
 @probe("mcp_grants")

@@ -10,7 +10,7 @@ import websockets
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
-from src.domain.voice_setting_update import SettingUpdate
+from src.domain.voice_setting_update import InstructionsUpdate, SettingUpdate
 from src.domain.voice_speed import VOICE_SPEED, pace_update
 from src.domain.billing import REALTIME_WEB_SEARCH_CALLS, REALTIME_X_SEARCH_CALLS
 from src.domain.log_redaction import redact_for_log
@@ -247,11 +247,13 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
         self._list_items: Dict[str, str] = {}
         # The call's exact tokens, held only to scrub them by value from provider text before it is logged.
         self._secrets: Tuple[str, ...] = ()
-        # Events read while open() waited for session.updated on a resume; receive_events yields them first.
+        # Events read while open() waited for session.updated on a resume, which receive_events yields first, and the second
+        # event of a message that has two.
         self._early: Deque[RealtimeSessionEvent] = deque()
         self._resumed = False
         self._pace_update = pace_update()
         self._pause_update = SettingUpdate("set_waiting_pause", PAUSE_MS, ("turn_detection", "silence_duration_ms"))
+        self._instructions_update = InstructionsUpdate()
         # MCP calls by item id: when the adapter first saw each (for the call's duration), its server label, and the
         # calls already reported finished (each is reported once, whichever event shows it first).
         self._mcp_seen: Dict[str, float] = {}
@@ -308,16 +310,20 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
 
     async def update_session(self, instructions: Optional[str] = None,
                              tools: Optional[Sequence[Dict[str, Any]]] = None,
-                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None,
+                             answered: bool = False) -> None:
         """One mid-call session.update with only what changes. New function tools keep the session's built-ins and
         MCP entries from open() beside them (a `tools` list replaces the whole list on the wire); an empty list sends
         `"tools": []` with no tool_choice. `session.updated` stays dropped; an `error` surfaces as any other. A pace
         goes under its own event id, and its `session.updated` or `error` becomes `pace_changed` or `pace_refused`; a pause
-        likewise, never in one update with a pace."""
+        likewise, never in one update with a pace; instructions likewise only when `answered`."""
         event: Dict[str, Any] = {"type": "session.update"}
         session: Dict[str, Any] = {}
         if instructions is not None:
             session["instructions"] = _strip_cache_boundary(instructions)
+            if answered:
+                event["event_id"] = self._instructions_update.event_id
+                self._instructions_update.ask(session["instructions"])
         if tools is not None:
             _refuse_builtin_names(tools)
             session_tools = self._session_tools(tools)
@@ -377,6 +383,8 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             normalized = self._normalize(json.loads(raw))
             if normalized is not None:
                 yield normalized
+            while self._early:
+                yield self._early.popleft()
 
     def _normalize(self, event: dict) -> Optional[RealtimeSessionEvent]:
         event_type = event.get("type")
@@ -465,11 +473,15 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             return done
         if event_type == "session.updated":
             pace, pause = self._pace_update.confirmed_by(event), self._pause_update.confirmed_by(event)
+            if self._instructions_update.confirmed(event, answers_another=pace is not None or pause is not None):
+                # Beside the other: one event can show that both hold (the answer to a late one never came).
+                self._early.append(RealtimeSessionEvent(type="instructions_changed", payload={}))
             if pace is not None:
                 return RealtimeSessionEvent(type="pace_changed", payload={"pace": pace})
             return RealtimeSessionEvent(type="pause_changed", payload={"pause": pause}) if pause is not None else None
         refused = event_type == "error" and next((kind for kind, update in (
-            ("pace_refused", self._pace_update), ("pause_refused", self._pause_update))
+            ("pace_refused", self._pace_update), ("pause_refused", self._pause_update),
+            ("instructions_refused", self._instructions_update))
             if update.refused_by(event.get("error"))), None)
         if refused:
             return RealtimeSessionEvent(type=refused, payload={

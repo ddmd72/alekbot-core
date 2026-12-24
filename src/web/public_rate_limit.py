@@ -63,7 +63,7 @@ ROUTE_CLASSES: Mapping[str, RouteClass] = {
         "/voice/status", "/voice/inbound-status", "/webhook/microsoft-tasks/<user_id>")},
     # OIDC (/worker, the voice control plane, the sandbox ops) or the Cabinet session, checked before any work.
     **{rule: _AUTH for rule in (
-        "/worker", "/voice/session-config", "/voice/submit-transcript", "/voice/delegate", "/voice/delegate/abandon",
+        "/worker", "/voice/session-config", "/voice/submit-transcript", "/voice/delegate", "/voice/delegate/abandon", "/voice/manner",
         "/voice/relay-warmup", "/auth/me", "/auth/link-oauth", "/auth/connect/<kind>", "/auth/connect/callback",
         "/cabinet/docs", "/cabinet/docs/", "/cabinet/docs/<path:filename>")},
     # Fixed pages, assets and health.

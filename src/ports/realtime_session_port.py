@@ -100,6 +100,8 @@ class RealtimeSessionPort(ABC):
         pace_refused (payload: message, already redacted: the provider answered that update with an error; the voice is
         as it was and the session goes on, so this is never an `error`),
         pause_changed (payload: pause - the WaitingPause) and pause_refused: the same for update_session(pause=...),
+        instructions_changed (no payload) and instructions_refused: the same for update_session(instructions=...,
+        answered=True),
         remote_tools_failed (payload: label - one of the session's `mcp_servers` labels or "unknown", reason - the
         provider's error text redacted for a log line: the provider could not list that server's tools, so the session
         runs without them; the session itself goes on)."""
@@ -119,7 +121,8 @@ class RealtimeSessionPort(ABC):
     @abstractmethod
     async def update_session(self, instructions: Optional[str] = None,
                              tools: Optional[Sequence[Dict[str, Any]]] = None,
-                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None,
+                             answered: bool = False) -> None:
         """Replace the session's instructions, its FUNCTION tools and/or its pace mid-call, in one update; what is None
         stays as it is. `instructions` must already have PROMPT_CACHE_BOUNDARY stripped by the caller (an adapter strips it
         again). `tools` are function tools in the neutral shape open() takes; `tools=[]` removes all function tools,
@@ -132,8 +135,12 @@ class RealtimeSessionPort(ABC):
         `pause` (`takes_pause` and provider-owned turns only): in the same way, never together with a pace; answered by
         `pause_changed` or `pause_refused`.
 
-        Instructions and tools are used by the interpreter (decisions/lelik_voice_modes.md). An adapter whose provider
-        never runs that mode raises NotImplementedError for them; the caller then offers no such tool on the call."""
+        `answered` (with `instructions` alone): the provider's answer comes in the same way, as `instructions_changed` or
+        `instructions_refused`. Without it no answer is reported, and an error ends the call as any other does.
+
+        Instructions are used by the interpreter's language pair (decisions/lelik_voice_modes.md) and by Lelik's manner
+        (decisions/lelik_manner.md), tools by the interpreter. An adapter whose provider never runs either raises
+        NotImplementedError for them; the call then goes on without them."""
 
     @abstractmethod
     async def request_response(self) -> None:

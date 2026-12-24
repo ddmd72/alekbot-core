@@ -7,6 +7,7 @@ about:
   src/services/call_text_file_service.py
   src/services/coaching_types/learning/tutor_call_handoff_service.py
   src/services/lelik_persona_service.py
+  src/services/lelik_manner_service.py
   src/ports/realtime_session_port.py
   src/adapters/openai_realtime_adapter.py
   src/adapters/xai_realtime_adapter.py
@@ -17,6 +18,7 @@ about:
   src/agents/alek_gateway_agent.py
   src/composition/voice_resume_setup.py
   src/composition/voice_call_summary.py
+  src/composition/lelik_manner_setup.py
   src/domain/lelik_context.py
   src/domain/voice_*.py
   src/domain/call_text_*.py
@@ -93,6 +95,13 @@ the full Alek. The other sends a request to the chat as an errand: Alek works as
 chat, while Lelik hears only that it was sent. If the caller has spoken again while a trip was running, the late answer is
 delivered in whatever way the provider can accept. If the relay stops waiting, the answer still reaches chat, exactly
 once, whichever side finishes second. A late failure never reaches chat.
+
+**A manner that follows the talk.** For the users the owner lists, Lelik's tone and role in a companion call on the
+default provider move with the conversation, as a living person's do. After each finished turn in which the caller spoke,
+the relay sends the talk to the main service, which has a ranker judge every tone and role against it and answers with
+the best pair and the persona texts of that pair. The relay puts those texts in place of the old ones, so they hold from
+the next reply. It all happens in the background: the voice never waits, and when anything fails Lelik simply stays as he
+was. Every call starts in the caller's own persona, word for word.
 
 **Modes.** The ordinary mode is the companion call. Two more modes start from their own web page. The interpreter
 translates between two languages and is given nothing that acts, on purpose: no trip to Alek, no chat, no drive, because
@@ -236,6 +245,7 @@ phrases (the project channels page tells the rest).
   [a call leaves a note only for what the caller brought](../../04_solution_strategy/decisions/lelik_call_summary_keep.md),
   [one source for spoken delivery](../../04_solution_strategy/decisions/lelik_delivery_single_source.md),
   [call opening](../../04_solution_strategy/decisions/lelik_call_opening.md),
+  [a manner that follows the talk](../../04_solution_strategy/decisions/lelik_manner.md),
   [greeting holds caller audio](../../04_solution_strategy/decisions/voice_greeting_holds_caller_audio.md).
 - [The second provider](../../04_solution_strategy/decisions/voice_xai_grok_voice_3.md) and its
   [protocol probe](../../04_solution_strategy/decisions/voice_xai_protocol_probe.md).
@@ -247,4 +257,5 @@ phrases (the project channels page tells the rest).
 - `src/ports/realtime_session_port.py`: what a speech provider must be.
 - `src/agents/lelik_agent.py`: what a call is given.
 - `src/web/voice_control_plane_app.py`: the main service's half of a call.
+- `src/domain/voice_manner.py`: Lelik's tones and roles, how they are chosen and how they enter the prompt.
 - `scripts/voice/`: the probes behind the protocol facts; read one before changing an adapter.
