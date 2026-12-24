@@ -444,6 +444,13 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    message is request-local (`Message.request_local`): Claude puts no cache breakpoint on it (nothing reads it after
    the cut) and reads the history at the last two stored user messages, where the owner's turns wrote it
    (`tests/unit/agents/test_project_fold_cache_wire.py`).
+   A type that keeps records of its own is asked what they hold now (hook 8, § 17): its text is the last block,
+   `type_records`, absent for every other project, whose request is the same byte for byte; its `handoff` says how the
+   Handoff section is stored. That is applied to every answer before the checks, so `state_max_chars` counts it, and to
+   the output before it is stored, so a re-apply by any revision, one without the hook too, writes the same bytes and the
+   pending fold gains no field. A hook that raises is logged as an ERROR and the fold runs without it
+   (such a type is in `FoldSideServices.handoff_anew`: the owner is not told that its Handoff shrank)
+   (`tests/unit/services/test_project_fold_task_records.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished). The heavy call is asked again only from the cache
@@ -1859,6 +1866,7 @@ host call site (the first six since P8):
 | 5 | `lifecycle(event, Project) -> Optional[LifecycleRefusal(reason)]` (`CREATED` · `CLOSED` · `REOPENED`) | `ProjectCommandQueues.lifecycle`: after a create's files and before its record (with the record `ProjectSessionService.new_project` built, stored after the hook), in place of a close's release, before a reopen's write; a refusal stops a reopen (`PROJECT_REOPEN_REFUSED` with its reason, nothing written) and is logged and ignored at a create and a close | Learning's part (`coaching_setup.learning_lifecycle`): a close releases the voice tutor's binding; it refuses nothing |
 | 6 | `feed(Project, name) -> Optional[Feed(block, opening, tools)]` | `VoiceCallSetupService(feed=, bound_project=)`, `name` the call's mode, asked only for the open project the voice binding names (`VoiceBoundProject`: `tutor_project` and the project store, no type named; with no feed nothing is read, a failed read runs the call unfed) | Learning's part (`coaching_setup.learning_feed`): a tutor call on a Learning project, through `TutorCallService.call_context(project)` |
 | 7 | `prompt_parts(user_id, Project) -> PromptParts(parts, holds, read_root)` | `ProjectPromptService(prompt_parts=)`, when a generation's block is built (§ 3) | the kernel's part (`coaching_setup.coaching_prompt_parts`, carried by `ProjectBasis.prompt_parts`): the no-op while no type is registered |
+| 8 | `fold_records(user_id, Project, FoldMoment(now, since, zone)) -> FoldRecords(text, handoff)` | `ProjectFoldTask` (`FoldSideServices.records`), before the fold's call (§ 4) | the kernel's part (`coaching_setup.coaching_fold_records`, over the graph's one programme reader): the no-op while no type is registered |
 
 - **Hook 1 and 2's carrier.** Smart and `UserAgentFactory` take one `ProjectRunHooks` pair (`AgentServices.project_run_hooks`,
   set by the graph). It also carries `hints_stay`, the types whose hints stay in the talk (§ 2): the kernel fills it from

@@ -66,6 +66,8 @@ Public interface:
     sitting(..., plan=True)                                     the open sitting, its plan first
     reviewed(...)                                               the sitting of a call's day, its plan and how that stands,
                                                                 for the review of the call, whose read holds no answers
+    last_held(...)                                              the last sitting, whatever its day, its plan and how that stands,
+                                                                for the fold, which has no sitting open
     wishes(...)                                                 the wishes alone, for the review of a call and a reminder
     state_reads(d, back=0) -> the reads of a chat beside the facts: the type's (`views.state`) and those of the
                               answers, the latter at least `back` days back
@@ -719,3 +721,13 @@ def reviewed(d: TypeDescriptor, facts: Facts, uncut: bool, zone: str) -> Tuple[S
     first = _joined([f"{texts.DAY_SITTING} {held.envelope.id}", f"line {_line_name(held)}", *ended])
     return (*_plan(d, held, uncut, zone), Strand((first, texts.DAY_ANSWERS_UNREAD)), *_stands(d, held, {}, uncut, zone),
             *(_due(held, uncut) if held.closed_at is None else ()))
+
+
+def last_held(d: TypeDescriptor, held: SittingRecord, uncut: bool, zone: str) -> Tuple[Strand, ...]:
+    """A sitting that has ended, with its plan and how the parts stood. The day stands first: the plan's own heading names
+    a time alone, and the sitting may be of another day than the reader's."""
+    closed = f"closed {clock_words(held.closed_at, zone)}" if held.closed_at is not None else "not closed"
+    first = _joined([f"{texts.LAST_SITTING.format(word=_word(d, held).upper())} {held.envelope.id}", _day(held.performed_on),
+                     f"line {_line_name(held)}", f"opened {clock_words(held.opened_at, zone)}", closed, _ended(held)])
+    return (Strand((first,)), *(_plan(d, held, uncut, zone) if held.plan is not None else ()),
+            *_stands(d, held, {}, uncut, zone))

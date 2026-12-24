@@ -316,8 +316,11 @@ skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-
 kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), which of
 the projects' standing rules do not hold in a course (what is taught is not proposed, explained or waited on; no reminder but one the learner asks for; a placed
 hint is weighed), what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
-has the fold carry the talk that was cut, what the learner gave and no tool call wrote, and what the tutor owes, and
-leave out what the record holds. The two box skills left are `lang-word-review` (how a first answer to a word is
+is written from its reader, the tutor of the next talk who comes in from nothing with the learner waiting: what they have
+without the fold (the record, shown anew under every message), what only the fold can see (the whole talk with its hints,
+beside `type_records`), the questions to sort it by, how to tell what happened from what was meant, and what then goes into
+Handoff: enough to go on with the lesson and nothing else. It stands in the fold's request alone, so its length is paid for
+once a fold; it holds no example. How `thread` and Handoff share the last exchange is said there too. The two box skills left are `lang-word-review` (how a first answer to a word is
 judged) and `lang-call-review` (how a call is, beside its event header). `lang-local-contacts` belongs to no box: it
 says what a talk with a real person is worth and how it is noted (`situations`, `events`, `requests`). The older ones are
 deleted: `lang-lesson` and `lang-writing-feedback` gave way to `coach-lesson`, `lang-comeback` to the day plan's comeback

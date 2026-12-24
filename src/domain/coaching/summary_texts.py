@@ -238,6 +238,7 @@ def open_points_long(planned: str, passed_by: str, needed: str) -> str:
 DAY_SITTING: Final[str] = "THE SITTING OF THE CALL'S DAY"
 DAY_ANSWERS_UNREAD: Final[str] = (
     "the day's answers were not read here, so no finished part below was checked against them")
+LAST_SITTING: Final[str] = "THE LAST {word}"
 LAST_SITTINGS: Final[str] = "the last sittings, the latest first:"
 ANSWERED_LOOSE: Final[str] = (
     "answered today outside this line's sittings, counts only once a sitting of it is opened today")
