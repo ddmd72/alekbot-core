@@ -623,7 +623,10 @@ box that keeps a plan, in the type's own word for a sitting, and for nobody else
   that said a state the one that started later wins; the same run again changes nothing, and a miss overtakes nothing;
 - **a miss** is a due state that is absent, `none` or unreadable. What was said before stays, the next message says so in
   one line, and one line is logged. A value that reads in part keeps the parts that read; the others stand as before and
-  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. `alone`
+  are named. Nothing is guessed: a `finished` with no mark, other words, or two answers for one part do not read. A bare
+  number is a part's only at the place of its id, in a value that names none by `p1`: the reply that opens a sitting says
+  the state before anything has shown it the ids. Such a value reads whole or not at all: a bare number may also count
+  the parts, and a count never names each of them once. `alone`
   and `with_help` read without `finished`, since only a finished part takes them; `not_done` alone reads so of
   a part that stood in work or finished before, and of no other: there it may mean still to do. Numbers
   joined by a comma, a slash, `and` or a space share the words after them, `to` or a dash is the whole stretch, and any

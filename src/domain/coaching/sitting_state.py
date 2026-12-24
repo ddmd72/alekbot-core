@@ -40,6 +40,12 @@ new line starts afresh, and what follows words that do not read before the next 
 the words of its neighbour. A number the plan has not, or has left out, is passed over. A value longer than any state
 (`_READ`) is not read at all: a miss.
 
+**A bare number is a part's at the place of its id alone** (`1 in work; 2 not reached`): the reply that opens a sitting is
+the first to say a state, and nothing has shown it the plan with `p1` yet. The value then names no part by its id, and the
+stretch between two semicolons is numbers with one way to stand after them, and nothing else (`_with_ids`); a number
+anywhere else is what it was, a word. Such a value reads whole or not at all: every part that stands must read by it. A
+bare number may also count (`2 finished alone; 1 in work`, two parts and one), and a count never names every part once.
+
 **Of two runs that said a state the later started wins** (`started`): one that began earlier and ended later changes
 nothing, and neither does the same run heard twice. A miss overtakes nothing: it said nothing that could be newer, so the
 state of a run that began before it is kept when it comes.
@@ -92,6 +98,10 @@ _TOGETHER = re.compile(r"[\s,/]*(?:\band\b[\s,/]*)?")    # between two numbers t
 _THROUGH = re.compile(r"\s*(?:\bto\b|[-–—])\s*")         # between the first and the last of a stretch
 _HEADS = re.compile(r":\W*$")                         # words that head what comes next, not what stands before them
 _WORD = re.compile(r"[^\W_]+")
+_WAYS = "|".join(r"[\W_]+".join(said) for said in sorted((*_SAID, _NOT_DONE), key=len, reverse=True))
+_BARE = re.compile(r"\b\d{1,4}\b")
+_BARE_SAID = rf"\d{{1,4}}(?:(?:{_THROUGH.pattern}|(?!\d){_TOGETHER.pattern})\d{{1,4}})*[^\w;,]*\b(?:{_WAYS})\b"
+_BARE_PIECE = re.compile(rf"\W*{_BARE_SAID}(?:[\s,.]+(?:and\s+)?{_BARE_SAID})*\W*")   # numbers, how they stand, no more
 
 
 @dataclass(frozen=True)
@@ -202,12 +212,25 @@ def _unnamed(text: str, part: PlanPart) -> str:
     return re.sub(rf"\b{part.id}\b[\s\W]*{re.escape(name)}(?!\w)", bare, text)
 
 
+def _with_ids(text: str, parts: Sequence[PlanPart]) -> str:
+    """`text` with `p` before each bare number that stands at the place of a part's id (module docstring)."""
+    if _NUMBER.search(text):
+        return text
+    for part in parts:                              # its own name after its number, at the head of a stretch
+        name = re.escape(" ".join(part.name.casefold().split()))
+        text = re.sub(rf"((?:^|[;,])\W*){part.id[1:]}\b[^\w;,]*{name}(?!\w)", rf"\g<1>{part.id[1:]} ", text)
+    return ";".join(_BARE.sub(lambda met: f"p{met.group()}", piece) if _BARE_PIECE.fullmatch(piece) else piece
+                    for piece in text.split(";"))
+
+
 def _read(value: str, parts: Sequence[PlanPart], tried: Set[str]) -> Dict[str, PartState]:
     """The parts a value says, by their numbers; none of one too long to be a state. `tried`: those that stood in work or
     finished before it, of which a bare `not_done` reads."""
     if len(value) > _READ:
         return {}
-    text = " ".join(value.casefold().replace("\n", ";").split())
+    said_bare = " ".join(value.casefold().replace("\n", ";").split())
+    text = _with_ids(said_bare, parts)
+    bare_numbers = text != said_bare
     for part in parts:
         text = _unnamed(text, part)
     found: Dict[str, Set[Optional[PartState]]] = {}
@@ -230,8 +253,9 @@ def _read(value: str, parts: Sequence[PlanPart], tried: Set[str]) -> Dict[str, P
                 reads = reads and (known or not words)
             ahead = []
     held = {p.id for p in parts}
-    return {number: one for number, said_of in found.items() if number in held and len(said_of) == 1
+    read = {number: one for number, said_of in found.items() if number in held and len(said_of) == 1
             for one in said_of if one is not None}
+    return {} if bare_numbers and held - set(read) else read
 
 
 def next_state(plan: SittingPlan, state: Optional[SittingState], value: Optional[str], at: datetime,

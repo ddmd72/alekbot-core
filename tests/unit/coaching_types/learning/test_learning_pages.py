@@ -152,9 +152,25 @@ async def test_an_items_page_has_its_whole_record_and_its_label_in_each_skill(co
         "ST601 order B1+ · Toy step: F02 → CD006. · items: F02 · can_dos: CD006 · reason: a toy reason"]
     await course.append(value("val-904", "learning:item_label", {"value": "shaky"}, DAY, 3, key="S01:listening"))
     sound = next(line for line in await course.lines("programme-items/sounds.md") if line.startswith("S01 "))
-    assert sound.endswith("listening: shaky, checked 2027-03-08")
+    assert sound.endswith('listening: shaky, checked 2027-03-08, why: "said so"')
     cando = (await course.lines("programme-items/cando-a1.md"))[0]
     assert "prompts: p1 a toy till; p2 a toy note" in cando
+
+
+def _because(record, why):
+    return replace(record, envelope=replace(record.envelope, why=why))
+
+
+async def test_a_shaky_label_says_why_in_short(course):
+    said = "The toy ending came right twice, the toy stem " + "slipped again " * 20
+    await course.append(
+        _because(value("val-901", "learning:item_label", {"value": "shaky"}, DAY, key="G01:writing"), said),
+        _because(value("val-902", "learning:item_label", {"value": "known_use"}, DAY, 1, key="G01:speaking"), "Always right."))
+    lines = await course.lines("programme-items/grammar-a1.md")
+    line = next(line for line in lines if line.startswith("G01 "))
+    shown = re.search(r'writing: shaky, checked 2027-03-08, why: "([^"]*)"', line).group(1)
+    assert said.startswith(shown) and shown.endswith(("slipped", "again")) and 100 < len(shown) <= 160
+    assert "Always right" not in line and all(len(each) <= VIEW_MAX_LINE_CHARS for each in lines)
 
 
 async def test_the_parts_are_listed_in_their_folder_and_a_search_of_the_root_opens_none(course):

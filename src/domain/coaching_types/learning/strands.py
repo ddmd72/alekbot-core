@@ -9,7 +9,7 @@ instruction, and names the page that holds more.
 | Section | What it says |
 |---|---|
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
-| `forms` | the checks set for a form that have come due, and the next one |
+| `forms` | the checks set for a form that have come due, and all of the nearest day to come |
 | `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
 | `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
@@ -199,6 +199,8 @@ def _check(value: ValueRecord, word: str) -> str:
 
 
 def forms(facts: Facts) -> str:
+    """The checks due by today and, of those to come, every one of the nearest day; when the read ended inside that day,
+    their number is said as the least there are."""
     checks = _checks(facts)
     if checks is None:
         return _block("FORMS", [f"checks: {_NOT_READ}"]) if facts.standing is not None else ""
@@ -206,9 +208,14 @@ def forms(facts: Facts) -> str:
     if not due and not ahead:
         return ""
     extra = _extra(facts, ITEM_LABEL)
-    count = f"{len(due)}{' or more' if not ahead and extra is not None and ITEM_LABEL in extra.cut else ''}"
+    cut = extra is not None and ITEM_LABEL in extra.cut
+    count = f"{len(due)}{' or more' if not ahead and cut else ''}"
     shown = f"checks due, {count}: {_some([_check(v, 'since') for v in due], _CHECKS_NAMED)}" if due else "no check due"
-    return _block("FORMS", [shown, f"next check: {_check(ahead[0], 'on')}" if ahead else ""], page=ITEMS_FOLDER)
+    nearest = [_check(v, "on") for v in ahead if v.fields["next_check"] == ahead[0].fields["next_check"]]
+    least = f", {len(nearest)} or more" if cut and len(nearest) == len(ahead) else ""
+    title = f"next check{'s' if len(nearest) > 1 or least else ''}{least}"
+    following = f"{title}: {_some(nearest, _CHECKS_NAMED)}" if nearest else ""
+    return _block("FORMS", [shown, following], page=ITEMS_FOLDER)
 
 
 def last_call(facts: Facts, evidence: Iterable[EvidenceRecord]) -> Optional[EvidenceRecord]:

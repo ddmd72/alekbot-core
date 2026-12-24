@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Dict, Final, List, Mapping, Optional, Tuple
+from typing import Dict, Final, FrozenSet, List, Mapping, Optional, Tuple
 
 from ...code_signal import signal_value
 from ...coaching.api import (RAN_FIELD, CheckProgress, DayRow, Facts, PartStands, PlanPart, RankedCard, SittingLine,
@@ -26,11 +26,11 @@ from .card_facts import (COMES_BACK, FRESH, GONE, away, back_on, counted, course
                          returning, round_day, said_day, stands, times, undecided, whole)
 from .card_facts import held as held_of
 from .item_clock import on_hold
-from .learning_signal import MAX_FACTS_PER_KIND, SignalKind
+from .learning_signal import MAX_FACTS_PER_KIND, SIGNAL_CARDS, SignalKind
 from .learning_signal_finders import known_words
 from .lesson_rule import CUT_SHORT, CourseThings, item_labels
 from .pages import WORDS_LEDGER
-from .strands import call_reviewed, homework_words, waiting_homework
+from .strands import WORKED, call_reviewed, homework_words, waiting_homework
 from .topic_map import BLOCK_FIELD
 from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, TASK_STEP, VERDICT
 from .word_lists import word_records
@@ -137,15 +137,29 @@ def _begun(lesson: SittingRecord) -> bool:
         p.stands is PartStands.FINISHED for p in lesson.state.parts)
 
 
+def _broke_off(facts: Facts, lesson: SittingRecord) -> bool:
+    """Whether it stopped on the line that is still at hand (`Standing.begun`), by the tutor's word or by code: one the
+    day's end or a pause closed had no end of its own, unless every part of its plan was said to be finished: then only
+    the close was forgotten."""
+    gone_through = lesson.plan is not None and lesson.state is not None and not _unfinished(lesson)
+    return facts.standing is not None and lesson in facts.standing.begun and (
+        lesson.record.get(RAN_FIELD) == CUT_SHORT or lesson.closed_by_code and not gone_through)
+
+
+def _answered(facts: Facts, lesson: SittingRecord) -> bool:
+    """Whether an answer was recorded since it was opened: then it is under way, though no part of it is finished yet."""
+    return any(e.envelope.at >= lesson.opened_at for e in evidence(facts, *WORKED) or ())
+
+
 def lesson_begins(facts: Facts) -> Optional[RankedCard]:
-    """Not of a lesson that broke off and is taken up again: its line is at hand still (`Standing.begun`)."""
+    """Not of a lesson that broke off and is taken up again, nor of one under way: what fits a learner who comes back to
+    either is another card's, ranked on the learner's own message (`picks-up-after-breaking-off`)."""
     standing, held = facts.standing, _open_today(facts)
-    if standing is None or not lesson_day(facts) or held is not None and _begun(held):
+    if standing is None or not lesson_day(facts) or held is not None and (_begun(held) or _answered(facts, held)):
         return None
     last = max((s for s in held_of(standing.sittings) if s.closed_at is not None),
                key=lambda s: (s.performed_on, s.seq), default=None)
-    if last is None or (facts.day - last.performed_on).days > GONE or (
-            last in standing.begun and last.record.get(RAN_FIELD) == CUT_SHORT):
+    if last is None or (facts.day - last.performed_on).days > GONE or _broke_off(facts, last):
         return None
     parts = _unfinished(last)
     about = str((standing.fields_of(last.line) or {}).get("what") or "") if isinstance(last.line, SittingLine) else ""
@@ -201,13 +215,29 @@ def _untried(facts: Facts, letter: str) -> Tuple[str, ...]:
     return tuple(i for i in items if i not in met and not labels & set(item_labels(i)) and not _gone_through(held, i))
 
 
+def _worked_on_before(facts: Facts) -> FrozenSet[str]:
+    """The items that a part of an earlier lesson names which was begun or gone through, by the tutor's own word on it."""
+    standing = facts.standing
+    if standing is None or standing.points is None:
+        return frozenset()
+    return frozenset(
+        i for lesson in held_of(standing.points.sittings) if lesson.closed_at is not None and lesson.plan and lesson.state
+        for part in lesson.plan.parts_ever for i in part.ids
+        if any(p.id == part.id and p.stands is not PartStands.NOT_REACHED for p in lesson.state.parts))
+
+
 def new_form(facts: Facts, belongs_to: Optional[Mapping[str, str]] = None) -> Optional[RankedCard]:
     """Practice leaves no answer on the item, only its typical mistakes by their own ids (`coach-lesson`). One of the
-    open lesson says that the form was worked on in it; `belongs_to` names the item of each."""
+    open lesson says that the form was worked on in it; `belongs_to` names the item of each. Nothing says when in a
+    lesson a form was taught, so the card comes once in one: it stays in the talk beside its turn, and only a fold, which
+    takes it from there, lets it come again."""
     held = _open_today(facts)
+    came = facts.hints_given.get(SIGNAL_CARDS[SignalKind.NEW_FORM])
+    if held is None or came is not None and came >= held.opened_at:
+        return None
     missed = {(belongs_to or {}).get(str(e.fields.get("mistake"))) for e in evidence(facts, ERROR) or ()
-              if held is not None and e.envelope.at >= held.opened_at}
-    new = [i for i in _untried(facts, _FORM) if i not in missed]
+              if e.envelope.at >= held.opened_at}
+    new = [i for i in _untried(facts, _FORM) if i not in missed | _worked_on_before(facts)]
     return counted(SignalKind.NEW_FORM, facts.day, items=", ".join(new[:5])) if new else None
 
 

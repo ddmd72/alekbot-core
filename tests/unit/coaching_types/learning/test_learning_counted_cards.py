@@ -10,7 +10,7 @@ import pytest
 from src.domain.coaching.names import RecordKind, SittingStatus
 from src.domain.coaching.records import EvidenceRecord, EvidenceSource
 from src.domain.coaching.store_calls import CommitNames, CommitWrites, SittingChange
-from src.domain.coaching_types.learning.learning_signal import SignalKind as Kind
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS, SignalKind as Kind
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from src.services.coaching import kernel_hooks
 from tests.support.coaching_store_kit import SLUG, USER, env, value
@@ -223,6 +223,37 @@ async def test_a_line_broken_off_and_taken_up_again_is_no_new_lesson(course):
     await course.wrote(turn.lesson("close", line_ran="cut_short"))
     await course.agree(*ALWAYS)
     assert Kind.LESSON_BEGINS not in await course.chat(1)
+
+
+async def test_a_lesson_is_under_way_from_its_first_answer_though_no_part_is_finished(course):
+    await course.held(0)
+    await course.chat(2)
+    await course.open(part("toy form", "G01"), part("toy talk"))
+    await stands(await course.turn(), "p1 in work; p2 not reached")
+    await course.wrote((await course.turn()).lesson("record", evidence=[
+        {"kind": "homework_done", "fields": {"outcome": "done"}}]))
+    assert Kind.LESSON_BEGINS in await course.chat(2)                              # said of the lesson before
+    await course.wrote((await course.turn()).lesson("record", evidence=[verdict("G01")]))
+    assert Kind.LESSON_BEGINS not in await course.chat(2)
+
+
+async def test_a_line_whose_lesson_the_days_end_closed_is_taken_up_again_too(course):
+    await course.chat(0)
+    await course.open(part("toy warm up", "G01"), part("toy talk", "F01"))
+    await course.wrote((await course.turn()).lesson("record", evidence=[verdict("G01")]))
+    await course.agree(*ALWAYS)
+    assert Kind.LESSON_BEGINS not in await course.chat(1)
+    assert course.lessons()[-1]["closed_by"] == "day_end"
+
+
+async def test_a_lesson_gone_through_whole_whose_close_was_forgotten_did_not_break_off(course):
+    await course.chat(0)
+    await course.open(part("toy warm up", "G01"), part("toy talk", "F01"))
+    await course.wrote((await course.turn()).lesson("record", evidence=[verdict("G01")]))
+    await stands(await course.turn(), "p1 finished alone; p2 finished with_help")
+    await course.agree(*ALWAYS)
+    assert Kind.LESSON_BEGINS in await course.chat(1)
+    assert course.lessons()[-1]["closed_by"] == "day_end"
 
 
 async def test_grammar_and_phrases_are_new_until_an_answer_a_label_or_a_word_is_there(course):
@@ -775,6 +806,33 @@ async def test_what_a_finished_part_worked_on_is_new_no_more(course):
     assert Kind.NEW_WORDS not in found and Kind.NEW_FORM in found
     await stands(await course.turn(), "p1 finished alone; p2 finished alone; p3 in work")
     assert Kind.NEW_FORM not in await course.chat(0)
+
+
+async def test_a_form_is_said_to_be_new_once_a_lesson_while_the_talk_still_shows_it(course):
+    async def with_hint(at):
+        return _facts((await course.turn(hints={SIGNAL_CARDS[Kind.NEW_FORM]: at})).start.cards)
+    await course.open(part("toy form", "G01"), part("toy talk"))
+    before, opened = course.clock.now - timedelta(hours=2), course.clock.now
+    assert Kind.NEW_FORM in await with_hint(before)                               # it came in a lesson before this one
+    course.clock.now += timedelta(minutes=10)
+    assert Kind.NEW_FORM not in await with_hint(opened + timedelta(minutes=5))
+    assert Kind.NEW_FORM in _facts((await course.turn()).start.cards)             # a fold took it from the talk
+
+
+async def test_a_form_that_a_begun_part_of_an_earlier_lesson_worked_on_is_not_new(course):
+    async def broken_off(stood):
+        await course.open(part("toy form", "G01"), part("toy talk"))
+        await stands(await course.turn(), stood)
+        await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
+    await broken_off("p1 not reached; p2 in work")
+    await course.chat(2)
+    await course.open(part("toy form", "G01"), part("toy talk"))
+    assert Kind.NEW_FORM in _facts((await course.turn()).start.cards)
+    await stands(await course.turn(), "p1 in work; p2 not reached")
+    await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
+    await course.chat(4)
+    await course.open(part("toy form", "G01"), part("toy talk"))
+    assert Kind.NEW_FORM not in _facts((await course.turn()).start.cards)
 
 
 # ----------------------------------------------------------------------------- a level that moved, a course left and opened again

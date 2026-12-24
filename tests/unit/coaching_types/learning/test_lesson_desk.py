@@ -820,7 +820,7 @@ async def test_a_call_that_names_another_line_keeps_its_answer_for_that_line(wor
     assert len(world.evidence()) == 3 and [s["status"] for s in world.lessons()] == ["open"]
     await world.wrote((await world.turn()).lesson("close", line="u1:l1", line_ran="cut_short"))
     opened = await world.wrote((await world.turn()).lesson("open", line="u1:l2"))
-    assert opened.result_str.endswith("The lesson on u1:l2 is open.")           # nothing is left to ask
+    assert opened.result_str.endswith("The lesson on u1:l2 is open. Its parts: p1.")           # nothing is left to ask
 
 
 async def test_a_record_says_it_counts_only_when_something_of_it_is_on_the_line(world):
@@ -862,7 +862,7 @@ async def test_a_plan_revised_in_the_evening_keeps_the_answers_for_the_line_that
     await world.plan(({"items": ["G04", "G05"]},))
     await world.wrote((await world.turn()).lesson("report", line="u1:l1", line_ran="cut_short"))     # the first plan's
     opened = await world.wrote((await world.turn()).lesson("open"))
-    assert opened.result_str.endswith("The lesson on u1:l1 is open.") and world.lessons()[-1]["line"]["version"] == 2
+    assert opened.result_str.endswith("The lesson on u1:l1 is open. Its parts: p1.") and world.lessons()[-1]["line"]["version"] == 2
 
 
 async def test_the_close_says_what_the_next_line_is_about_whole_and_quoted(world):

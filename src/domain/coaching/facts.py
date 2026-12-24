@@ -18,7 +18,7 @@ This module holds the frozen shapes of one concept, the facts, waiving the one-p
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Tuple
 
 from .anchors import Anchors, exit_anchor
@@ -68,6 +68,9 @@ class Facts:
     recent_sittings: Tuple[SittingRecord, ...] = ()        # of the last RECENT_DAYS days and today, oldest first
     standing: Optional["Standing"] = None                  # in a chat and the day's message
     day_message: Optional["DayMessage"] = None             # in the run of the day's message alone
+    # The hint cards the talk still shows, by path, each with the instant of the newest turn it came with; empty where
+    # the type's hints do not stay in the talk, and after a fold.
+    hints_given: Mapping[str, datetime] = field(default_factory=dict)
 
     @classmethod
     def unread(cls, day: date, source: str) -> "Facts":

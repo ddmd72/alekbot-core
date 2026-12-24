@@ -19,8 +19,14 @@ Public interface:
     storable_hints(text) -> str                 the text as stored: system-tag look-alikes in it neutralised
     keyed_hints(text, key) -> str               the stored text as the history sends it
     turn_hints_message(keyed) -> Message        the message after the turn's answer
+    hints_given(messages) -> dict               the cards that stand in a history with their text, each with the instant
+                                                the newest turn it came with was answered
 """
+from datetime import datetime, timezone
+from typing import Dict, Iterable
+
 from .llm import Message, MessagePart
+from .moment_pointer import full_cards_in
 from .system_fingerprint import wrap_system
 from .untrusted_text import neutralize_system_tag
 
@@ -40,3 +46,16 @@ def keyed_hints(text: str, key: str) -> str:
 
 def turn_hints_message(keyed: str) -> Message:
     return Message(role="user", parts=[MessagePart(text=keyed, code_note=True)], created_at=_NO_INSTANT)
+
+
+def hints_given(messages: Iterable[Message]) -> Dict[str, datetime]:
+    """By path, the cards whose text the history shows, so that code need not give again what the talk still holds. Only
+    code's own notes are read; the instant is that of the answer the note stands after, the note having none."""
+    given: Dict[str, datetime] = {}
+    answered = _NO_INSTANT
+    for message in messages:
+        answered = message.created_at or answered
+        for part in message.parts:
+            if part.code_note and part.text and answered:
+                given.update(dict.fromkeys(full_cards_in(part.text), datetime.fromtimestamp(answered, timezone.utc)))
+    return given
