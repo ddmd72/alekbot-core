@@ -551,7 +551,9 @@ task retries; after its retries it rebuilds the frame from the project's setting
 **Delta (a type's own records).** A type may keep records beside the project's files (a coaching programme). The fold task
 asks it what they hold at the fold and shows that as the message's last block, `type_records`; the type also says how the
 section Handoff is stored, because its day must be code's. No other project's request changes
-(COACHING_PLATFORM_RFC §5.7 hook 8; `decisions/coaching_status_at_the_fold.md`).
+(COACHING_PLATFORM_RFC §5.7 hook 8; `decisions/coaching_status_at_the_fold.md`). A type may also let the fold write to those
+records: its answer's optional `type_writes` is handed to the type after the files and before the cut, and a refused or
+failed record never touches the fold (hook 9; `decisions/fold_writes_type_records.md`).
 
 **The output travels through the normal answer.** The request keeps Smart's `_RESPONSE_SCHEMA` and tools, so on every
 provider the model answers the way it answers a turn: on Claude through `deliver_response`, on Grok through its

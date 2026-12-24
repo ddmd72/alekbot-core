@@ -117,10 +117,10 @@ typed line shows. After a long break (`learning:return_pace` on) the first lines
 A `plan` of kind `unit_plan`. The prose holds the final task, why this theme, the success, who the partner plays, and
 which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a message
 about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, the scene (`call` with `call_gives`, or
-`practice`) with `talk` and `pace`, and in fields of your own the shape, which items are known, the phrases of both
-sides it brings that have no id, who needs what from whom and why, never the answers the scene waits for or the facts of
-their life, and the homework: all in one write. The plan's `cites` name the goal or situation the unit is for. Do not
-date a line: a missed day only moves it.
+`practice`) with `talk` and `pace`, in `to_understand` the other side's phrases, word for word, parted by semicolons,
+and in fields of your own the shape, which items are known, the learner's phrases with no id, who needs what from
+whom and why, never the answers the scene waits for or the facts of their life, and the homework: all in one write. The
+plan's `cites` name the goal or situation the unit is for. Do not date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.

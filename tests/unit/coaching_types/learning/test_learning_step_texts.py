@@ -22,10 +22,13 @@ from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
 from src.domain.coaching_types.learning import learner_record_texts as record_tool
 from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
+from src.domain.coaching_types.learning.fold_writes import KINDS
 from src.domain.coaching_types.learning.lesson_ops import ACTIONS
 from src.domain.coaching_types.learning.lesson_rule import CUT_SHORT
 from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
 from src.domain.coaching_types.learning.pack import PACK_PARTS
+from src.domain.coaching_types.learning.word_schedule import WordResult
+from src.domain.project_fold import _TYPE_WRITE_KEYS, TYPE_WRITES
 from src.ports.security_port import SecurityPort
 from src.ports.skill_repository import SkillRepository
 from src.services.skill_service import SkillService
@@ -44,7 +47,7 @@ SIZE = {
     "coach-block-check": 9_000,
     "coach-review": 5_500,
     "coach-pause-return": 5_000,
-    "coach-lesson": 10_900,
+    "coach-lesson": 11_000,
     "coach-call-brief": 6_000,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
@@ -170,20 +173,25 @@ def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
 # Read beside the step texts: the page and the fold rules of the type, the texts of its two boxes without a lesson, and
 # the one on talks with real people.
 # The most each may weigh, in characters; the page is in the prompt of every run, the fold rules in one request a fold.
-OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 10_500, "lang-word-review": 2_300, "lang-call-review": 2_800,
+OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 2_800,
             "lang-local-contacts": 1_800}
 _PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
 OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,
              **{skill.name: skill.body for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in OWN_SIZE}}
 HOST_NAMES = {AWAITING_ANSWERS_TOOL, "status", "keep", "thread", "type_records"}   # the host's: a tool, keys of the fold's answer, a block
+# The part on what the fold writes: the key, what each object has, its kinds and their values. That code reads exactly these
+# is held by `test_fold_text_type_writes.py`; here they are only known to be no name of the course.
+FOLD_WRITES = {TYPE_WRITES, "sections", "items", *_TYPE_WRITE_KEYS, *KINDS, *(r.value for r in WordResult), "right", "wrong",
+               "alone", "with_help", "word", "meaning"}
 
 
 @pytest.mark.parametrize("name", sorted(OWN_SIZE))
 def test_a_text_of_the_type_stays_small_and_names_only_what_the_code_declares(name):
     text = OWN_TEXTS[name]
     assert len(text) <= OWN_SIZE[name]
+    known = NAMES | HOST_NAMES | (FOLD_WRITES if name == "FOLD.md" else set())
     assert not {token for token in CODE.findall(text)
-                if not (_is_page(token) if token.startswith("client/") else token in NAMES | HOST_NAMES)}
+                if not (_is_page(token) if token.startswith("client/") else token in known)}
 
 
 @pytest.mark.parametrize("name", sorted(OWN_SIZE))

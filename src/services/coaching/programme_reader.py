@@ -36,7 +36,7 @@ Public interface:
 import asyncio
 from dataclasses import replace
 from datetime import date, timedelta
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Dict, FrozenSet, List, Mapping, Optional, Protocol, Tuple
 
 from ...domain.coaching.breaks import PauseSpan, registered_break_kinds, spans_of
 from ...domain.coaching.descriptor import TypeDescriptor
@@ -65,6 +65,13 @@ from .next_line import UnitLines, unit_lines
 from .page_reads import read_state
 
 TYPE_FACTS = "type_facts"
+
+
+class ReadProgramme(Protocol):
+    """`ProgrammeReader.read`, for the parts that are given it alone."""
+
+    def __call__(self, user_id: str, slug: str, package: str, day: date, floor: date,
+                 state: bool = False) -> Awaitable[SummaryInput]: ...
 
 
 class ProgrammeReader:

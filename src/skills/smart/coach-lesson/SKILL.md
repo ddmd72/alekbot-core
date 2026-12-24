@@ -149,7 +149,8 @@ again with it.
 - A unit has one `block`, added at its first lesson, and the trial its own, named in the learner's words. When the
   unit's theme changes, `update` its `topic` and `name` before the sheet goes out: they are its heading. A phrase that
   mends a mistake goes without one. What the other side says and they must understand is added with `use` recognise; a
-  sum or a name of the scene is no phrase. A line of grammar leaves two phrases of their own made with the form.
+  sum or a name of the scene is no phrase. It passes when an answer, in any language, shows they understood it, its
+  meaning not given that day. A line of grammar leaves two phrases of their own made with the form.
 - Once, before the close, by `coaching`, step `sitting`: `learning:item_label`, key `<item>:<skill>`. What was missed
   gets a `next_check` in three or four days. It is `shaky` when a hint or a rule brought it, and until what was missed
   in it has come right; `unknown` when only the shown form did. One miss changes no label of an item they knew, nor of

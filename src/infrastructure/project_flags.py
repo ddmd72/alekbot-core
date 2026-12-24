@@ -10,6 +10,12 @@ def cache_keepalive_enabled() -> bool:
     return os.getenv("PROJECT_CACHE_KEEPALIVE", "").strip().lower() not in ("0", "false", "no", "off")
 
 
+def fold_type_writes_enabled() -> bool:
+    """`PROJECT_FOLD_TYPE_WRITES` (on unless set to 0/false/no/off), read at each fold: off, what a fold asks to be written to
+    the records of the project's type is not written, and nothing else changes (decisions/fold_writes_type_records.md)."""
+    return os.getenv("PROJECT_FOLD_TYPE_WRITES", "").strip().lower() not in ("0", "false", "no", "off")
+
+
 def playbook_pilot_enabled() -> bool:
     """`PROJECT_PLAYBOOK_PILOT` (off unless set to 1/true/yes/on): the playbook engine of the project pilot (alek-ops
     design `project_pm_concept.md`, "Pilot"). Read once, by composition (`playbook_pilot_setup.install_playbook_pilot`);

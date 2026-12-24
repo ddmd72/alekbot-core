@@ -294,7 +294,9 @@ P12's (below).
 | `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
 | `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
 | `src/domain/coaching/fold_view.py` | hook 8's texts, pure: `fold_text`, what the fold is shown of the records; `held_since`, whether a sitting was held in the folded session; `handoff`, how the Handoff section is stored under its day |
-| `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised |
+| `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised; for a type with a half of the fold also the places to look (`TypeFold.places`), before the counted facts |
+| `src/domain/coaching/extension/fold.py` | what the kernel and a type's half of the fold tell each other: `FoldTalk` (the folded turns, their client days, what each has on record, what of these days quotes a file), `FoldItem`, `FoldResult`, the protocol `TypeFold`; `result_of`, what the coaching tool's answer to one item came to |
+| `src/services/coaching/fold_writes.py` | hook 9, `FoldWriter.write`: each item checked, given to the type's half and counted; `read_talk`, which hook 8 uses too |
 | `src/services/coaching/card_count.py` | `count_cards`: the kinds of a type counted off the event loop within `CARD_SECONDS`, each failing alone; shared by hook 1 and hook 8 |
 | `src/services/workspace_service.py` | the `client/` root (`ReadRoot.pages`): `view`, `grep`, `history` for the run's project only; every other command refused `read_only`; `projects/<own slug>/client/…` is read as `client/…` in a project that has the pages, unless a live file of the project stands at that very path |
 
@@ -305,7 +307,9 @@ talk still shows, put into `Facts.hints_given`, so that a card's rule can leave 
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
 adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7 and
-`coaching_fold_records` hook 8, no-ops on the same condition.
+`coaching_fold_records` hook 8, no-ops on the same condition. `coaching_folds` builds the types' halves of the fold
+(`TypeEntry.fold`, for a descriptor with `writes_at_fold`; one without the other writes nothing and is logged) and
+`coaching_fold_writes` hook 9 over them.
 
 **In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
 holds `unit_plan`, then a key per section of the type's, and its folder line names `client/` beside the project's folder
@@ -339,6 +343,24 @@ and every fact of the type's `dues.cards` that holds now, of every kind of run (
   named above the list. An answer with nothing in the section gets no head line, so the host's check for an empty section
   refuses it and the fold is asked again. A fold that fails leaves `state.md` and the conversation as they were.
 - **Length.** The head lines count towards `state_max_chars`; nothing is cut, an answer over it is asked for again.
+
+**What the fold writes** (hook 9; `decisions/fold_writes_type_records.md`). The fold's answer asks for records of what the
+talk showed and nobody wrote down; code decides, one item at a time (`fold_writes.py`).
+
+- **The kernel checks**: the number is one of the folded turns; the words are the client's and known to have been typed; the
+  quote stands in them exactly once (for a kind of `TypeFold.answer_kinds`, in the answer). The finder (`quote.py`, the
+  coaching tool's too) looks at the words as they are read: the marks of italics, bold and code are no part of them, in the
+  text or in the quote, and are not kept with the words (`src/domain/emphasis.py`). The type's half then says what
+  the item means and writes or refuses it. The write it is handed takes observations alone.
+- **The run is the message's** (`CoachingRun.as_of`): its records carry that message's instant, client day, turn and words,
+  and the actor `role_agent:fold`. So a verdict that comes after its sitting closed lies in that sitting. No sitting is judged,
+  opened or closed, and the pointer does not move.
+- **Applied again**, the same items write nothing: an observation of the same message, kind, fields and words that stands on
+  record, whoever wrote it, is answered as already written (`PreRead.filed`), in any process. The commit looks once more in
+  its own transaction (`CommitNames.evidence_on`), so two deliveries at the same moment write it once.
+- **Failures** are lines of the log: a refused item with its reason, a read or a write that failed. Nothing is asked again.
+- **The next plan** may have been made between the talk and its fold, without these records. How many came after that day's
+  plan run is logged, and nothing is done about it.
 
 **The summary** is one turn-local part, `wrap_system`-keyed, at the end of the last user message, after the stored
 history and the thread note: never stored, uncached input on every turn. A chat run's layout: the anchor lines (an open

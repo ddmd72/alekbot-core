@@ -167,7 +167,8 @@ class ProjectSessionService:
                                 history_mark: Optional[int] = None,
                                 native: Optional[NativeItems] = None,
                                 note: Optional[ReplyNote] = None,
-                                run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
+                                run_started_at: Optional[datetime] = None, hints: str = "",
+                                spoken: Optional[bool] = None) -> Optional[ProjectTurn]:
         """Store an owner turn once per `turn_id` (the chat turn's id). Its `prompt_text` is the tool activity
         followed by the answer; `native` the turn's native items when its run kept them (NATIVE_TURN_HISTORY_RFC
         §4.2: the store keeps the text alone when they do not fit); `message_at` is the instant the turn's live user message was stamped with (None:
@@ -177,11 +178,13 @@ class ProjectSessionService:
         commit cannot hold raises `ProjectContentTooLarge` (the turn path trims tool results and stores again — later
         slice). A run that keeps the turn note passes `run_started_at` and the reply's `note` (None: it carried none):
         the store updates the latest note in the same transaction (`ProjectStorePort.append_turn`). `hints`: what the
-        turn's request carried of hints, in a type that keeps them (module docstring); "" for none."""
+        turn's request carried of hints, in a type that keeps them (module docstring); "" for none. `spoken`: whether the words came as a voice note, in a type
+        that writes to its records at the fold (`ProjectTurnDraft.spoken`); None for any other."""
         return await self._append(user_id, slug, turn_id, ProjectTurnDraft(
             kind=TurnKind.OWNER, created_at=_now(), started_at=started_at, text=text, tool_activity=tool_activity,
             answer=answer, prompt_tokens=prompt_tokens, message_at=message_at, text_parts=list(text_parts),
-            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native),
+            history_mark=history_mark, prompt_text=build_turn_prompt_text(tool_activity, answer), native=native,
+            spoken=spoken),
             note, run_started_at, hints)
 
     async def append_unanswered_owner_turn(self, user_id: str, slug: str, *, turn_id: str, started_at: datetime,

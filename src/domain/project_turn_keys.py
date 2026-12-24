@@ -19,6 +19,9 @@ mark (`ProjectSessionService`).
 `TURN_HINTS_METADATA_KEY` carries the reply's note and the hints this run's request held, as the text the talk keeps
 beside the turn (`domain/turn_hints.py`; set by Smart in a project whose type keeps them, absent otherwise): the handler and the
 notification service store it with the turn.
+`TURN_SPOKEN_METADATA_KEY` says how the owner's words of this run's turn came, in a project whose type writes to its
+records at the fold: True for a voice note's transcript, False for words the owner typed (set by Smart; absent for any other
+type and for a turn with no words of the owner's): the handler stores it with the turn (`ProjectTurn.spoken`).
 `SPOKEN_TURN_KEY` rides the context of a chat turn whose owner message holds the transcript of a voice note (True; absent
 otherwise), set by the handler where it transcribes (`decisions/voice_message_transcription.md`). Smart reads it in a
 Learning project's run: the transcript is the owner's request, never evidence of their language (the turn's note and
@@ -55,6 +58,7 @@ HISTORY_MARK_METADATA_KEY = "history_mark"         # that next seq, returned by 
 NATIVE_ITEMS_METADATA_KEY = "native_items"
 TURN_NOTE_METADATA_KEY = "turn_note"             # the reply's `ReplyNote`, project mode; absent when there was none. Also on a silent end
 TURN_HINTS_METADATA_KEY = "turn_hints"           # the note and the hints as the talk keeps them; a type that keeps them only
+TURN_SPOKEN_METADATA_KEY = "turn_spoken"         # how the owner's words came, for a type that writes at the fold
 RECORD_DAY_KEY = "run_record_day"                 # a project run's own record day, `YYYY-MM-DD` (module docstring)
 RUN_FILE_KEY = "run_file"                          # the file a run quotes: its id and text (module docstring)
 

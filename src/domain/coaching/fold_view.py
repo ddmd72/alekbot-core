@@ -9,6 +9,8 @@ moment of the fold (`fold_text`):
 - whether a sitting was held in the session, since what the fold writes is stored by that (below);
 - the sitting held last with its plan and how each part stands; an open one stands in the records' own form, below;
 - what the records show, as `client/now.md` holds it (`summary.render_summary`, uncut);
+- the places to look (`places`), when the type writes its records at the fold: what its half found in the talk with nothing on
+  record (`extension/fold.py`), in its own words;
 - every fact the type counts for a hint that holds now, of all kinds of runs. A run hands the host only the kinds whose
   facts began last (`cards.foremost`), so a fact may hold for weeks and never be shown; here none waits.
 
@@ -34,7 +36,7 @@ day's end closed, are none. Code goes by the record alone, so a talk that ran as
 as none, and the heads say no more than that.
 
 Public interface:
-    fold_text(inp, day, held, found, word, failed=()) -> str   the block's text; `failed`: the kinds that were not counted
+    fold_text(inp, day, held, found, word, failed=(), places="") -> str   the block's text; `failed`: the kinds that were not counted
     unread_text(day, word) -> str                           the same when the records could not be read
     held_since(inp, since) -> bool                          whether one was held since then
     last_sitting(inp) -> Optional[SittingRecord]             the one held last, open or closed
@@ -139,7 +141,7 @@ def _keeps(word: str) -> str:
 
 
 def fold_text(inp: SummaryInput, day: date, held: bool, found: Iterable[Found], word: str,
-              failed: Sequence[str] = ()) -> str:
+              failed: Sequence[str] = (), places: str = "") -> str:
     last = last_sitting(inp)
     parts: List[str] = [_OPENING.format(day=_day(day)),
                         _HELD.format(word=word) if held else _NOT_HELD.format(word=word, keeps=_keeps(word))]
@@ -147,6 +149,8 @@ def fold_text(inp: SummaryInput, day: date, held: bool, found: Iterable[Found], 
         parts.append("\n".join(line for strand in strands.last_held(inp.descriptor, last, True, inp.zone)
                                for line in strand.lines))
     parts.append(render_summary(inp, RunKind.CHAT, uncut=True).text)
+    if places.strip():
+        parts.append(places.strip())
     if failed:
         parts.append(_NOT_COUNTED.format(kinds=", ".join(failed)))
     facts = [f"- {signal.line()}" for f in found for signal in f.signals]

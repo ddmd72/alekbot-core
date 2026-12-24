@@ -942,6 +942,10 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   `make deploy`. The lasting form is a deploy-only `.env` key `NATIVE_APP_APPLE_ID_DEV` passed as a substitution
   (`_NATIVE_APP_APPLE_ID`) into the main step's `--set-env-vars`, added with the first TestFlight build; the `_DEV` name
   keeps the deploy side apart from any local `NATIVE_APP_APPLE_ID` (the deploy-substitution trap of the root `CLAUDE.md`).
+- **What a fold writes to a type's records.** `PROJECT_FOLD_TYPE_WRITES=off` (main service; unset = on; read at each fold in
+  `project_flags.fold_type_writes_enabled`, no deploy key) keeps the items of a fold's `type_writes` from being written; the fold,
+  its request and its stored answer stay as they are, and each fold that asked for some says so in one line of the log. Only a
+  project type that writes to its records at the fold has any (`decisions/fold_writes_type_records.md`).
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**

@@ -38,7 +38,9 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   | neither | | refused |
 
   A `file_quote` already in the record with the same file, kind, fields and words is not written again, whatever turn
-  or run reads the file now (`PreRead.filed`; `Prepared.already`). A kind with a
+  or run reads the file now (`PreRead.filed`; `Prepared.already`). So it is with an observation of the run's own turn when
+  the run speaks for an earlier message (`CoachingRun.as_of`), looked for once more in the commit itself, since two
+  processes may apply one stored fold at the same time. A kind with a
   `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
 - **note** writes a free note on a one-word topic; code reads no note.
 - **plan** writes a plan version, counted per plan kind and `for`; a unit's is refused, with every line and what to write,
@@ -94,7 +96,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import AbstractSet, Any, Callable, Dict, Final, List, Mapping, Optional, Tuple, Union
+from typing import AbstractSet, Any, Callable, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
 
 from . import coaching_tool_texts as texts
 from . import check_run, known_marks, unit_end
@@ -166,7 +168,7 @@ class PreRead:
     form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
-    a pack version (`copies`); the run's day's evidence of the kind a file's quote is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
+    a pack version (`copies`); the run's day's evidence of the kind a file's quote, or an earlier message's, is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
     it was not read (`counted`); and what a thing called known is held against, None when it was not read (`against`)."""
 
@@ -706,6 +708,19 @@ def _filed(record: EvidenceRecord, file: str) -> Optional[Tuple[Any, ...]]:
     return record.evidence_kind, normalised(fields), record.answer_text
 
 
+def _told(record: EvidenceRecord, turn: str) -> Optional[Tuple[Any, ...]]:
+    """What a stored observation of `turn` is known by when a later run speaks for that message again: as `_filed`."""
+    if record.envelope.turn is None or record.envelope.turn.id != turn:
+        return None
+    fields = {k: v for k, v in record.fields.items() if k != PACK_VERSION}
+    return record.evidence_kind, normalised(fields), record.answer_text
+
+
+def _standing(held: Iterable[EvidenceRecord], turn: str, same: Tuple[Any, ...]) -> Optional[str]:
+    """The id of the observation of `turn` among `held` that says `same`."""
+    return next((e.envelope.id for e in held if _told(e, turn) == same), None)
+
+
 def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     kind_id = str(args.get("kind") or "").strip()
@@ -759,8 +774,12 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     source_record = (EvidenceSource(kind=source, file=run.file_id, span=span) if run.file_text
                      else EvidenceSource(kind=source, modality=modality, turn_ids=turn_ids, span=span))
     asked = "" if run.file_text else cut(run.asked_text, MAX_QUOTED_TEXT)
+    same = (kind_id, normalised(values), cut(words, MAX_QUOTED_TEXT))
+    earlier = run.turn.id if run.as_of is not None and run.turn is not None and not run.file_text else ""
 
     def apply(reads: CommitReads) -> CommitWrites:
+        if earlier and (stands := _standing(reads.day_evidence, earlier, same)) is not None:
+            return CommitWrites(answer=Applied(texts.no_op(stands), label=Label(stands)))  # another process wrote it after the pre-read
         rid = record_id(RecordKind.EVIDENCE, reads.allocate(_EVIDENCE))
         frame = reads.doc(DocName(FRAME)).value() if versioned else None
         version = version_in_force(ctx.pre.copies, frame.fields.get("value") if frame is not None else None)
@@ -772,13 +791,14 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
                 + texts.evidence_note_cut(rid, len(remark), MAX_EVIDENCE_NOTE) + _unlinked(ctx, args.get("about")))
         return CommitWrites(records=(record,), answer=Applied(said, (rid,), label=Label(rid)))
 
-    names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,))
+    names = CommitNames(docs=(DocName(FRAME),) if versioned else (), counters=(_EVIDENCE,),
+                        evidence_on=ctx.day if earlier else None)
     if run.file_text:
-        same = (kind_id, normalised(values), cut(words, MAX_QUOTED_TEXT))
         return Prepared(names, apply, (Op.OBSERVE.value, run.file_id) + same,
                         already=next((e.envelope.id for e in ctx.pre.filed if _filed(e, run.file_id) == same), None))
     exact = (Op.OBSERVE.value, kind_id, normalised(values), about, normalised(quote), normalised(note))
-    return Prepared(names, apply, exact, loose=(Op.OBSERVE.value, kind_id, about))
+    return Prepared(names, apply, exact, loose=(Op.OBSERVE.value, kind_id, about),
+                    already=_standing(ctx.pre.filed, earlier, same) if earlier else None)
 
 
 def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:

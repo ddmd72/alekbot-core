@@ -122,6 +122,12 @@ leaves the old status as it stands, under its own day, and adds beneath it what 
 lost nor made to look new. If the records cannot be read just then, the conversation is condensed all the same, and the
 coach is told nothing false.
 
+The same step may also note what the coach left out. In a sitting the coach leads and notes at once, and an answer can
+stay off the record. Where a type allows it, the step names such an answer and quotes the client's own words. Code writes
+it down only when it can tell that they stand in that message once and were typed, not dictated, and when the type's own
+rules let it through; anything else is dropped. What is noted so belongs to the moment of the message: a sitting already
+closed is not judged a second time.
+
 Sittings end before everything is done, and plans change. What was planned and not reached used to live in the coach's
 memory only. Now code works it out from the records, for a type that asks for it: which things the plans named and no
 sitting settled, why each is open (never taught, never tried, tried without success, missed since it last went well,
@@ -182,6 +188,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
   piece lives, §7 the enforcement tests, §13 the build plan).
 - The decisions D1–D7: [coaching_platform_no_dual_mode.md](../../04_solution_strategy/decisions/coaching_platform_no_dual_mode.md).
 - Why the hints stay in the talk: [hints_stay_in_the_talk.md](../../04_solution_strategy/decisions/hints_stay_in_the_talk.md).
+- What the fold may write to the records, and why code decides: [fold_writes_type_records.md](../../04_solution_strategy/decisions/fold_writes_type_records.md).
 - How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).
 - The Learning type's code, what lives where: [its engineering map](../coaching_learning/ENGINEERING.md).
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,

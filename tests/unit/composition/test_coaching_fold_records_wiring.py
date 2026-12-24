@@ -39,3 +39,15 @@ def test_the_types_whose_handoff_is_written_anew_are_the_registered_ones():
             SimpleNamespace(factory=None),
             SimpleNamespace(coaching_registry=registry, coaching_store=None), SimpleNamespace(read=None))
         assert fold.side.handoff_anew == packages and fold.side.hints_stay == {"toy"}
+
+
+def test_the_switch_of_what_a_fold_writes_is_read_at_each_fold(monkeypatch):
+    container = SimpleNamespace(workspace_service=object(), workspace_store=object(), project_texts=None,
+                                project_awaiting_answers=None)
+    fold = application_graph._project_fold_task(
+        container, SimpleNamespace(store=None, packages=None, sessions=SimpleNamespace(hints_stay=frozenset())),
+        SimpleNamespace(factory=None), SimpleNamespace(coaching_registry=REGISTRY, coaching_store=None),
+        SimpleNamespace(read=None))
+    for value, on in (("off", False), ("on", True)):
+        monkeypatch.setenv("PROJECT_FOLD_TYPE_WRITES", value)
+        assert fold.side.writes_on() is on

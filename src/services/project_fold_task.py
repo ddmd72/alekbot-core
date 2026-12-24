@@ -4,7 +4,7 @@ Public interface:
     ProjectFoldTask(store, files, packages, run_fold, user_repo, notifications, agent_budget_s, side, ..., alert_sink)
         __call__(payload, headers) -> (body, status)        # a WorkerTask
     FoldAgentUnavailable                                    # raised by `run_fold` when no fold agent can be built
-    FoldSideServices(texts, awaiting_answers, records, handoff_anew, hints_stay)      # the optional services beside the files a fold reads or reaches
+    FoldSideServices(texts, awaiting_answers, records, handoff_anew, hints_stay, writes, writes_at_fold, writes_on)      # the optional services beside the files a fold reads or reaches
     RunFold = (user_id, account_id, slug, seqs, blocks, live_state, check) -> AgentResponse
 
 What a fold does. The session's turns since the last fold are condensed into the project's files — a new `state.md`,
@@ -101,6 +101,14 @@ Such a type has Handoff written anew at every fold by design (`handoff_anew`, it
 than the last is no loss there and the owner gets no notice of it; every other section, and every other type, is
 watched as before. It goes by the package and not by the hook's answer, so a re-apply says the same.
 
+What the fold writes to the type's records. A type may let the fold write to its records (`writes_at_fold`, its packages;
+hook 9, `writes`). Its hook 8 is then told the folded turns (`FoldMoment.turns`), and the items of the answer's
+`type_writes` are handed to `writes` after the files and the list landed and before the cut, so a delivery that ends
+between the two hands over the same items again, which the hook answers as already on record. A record is never worth a
+fold: an item of another shape, a refused one, a hook that raises or takes longer than `TYPE_WRITES_TIMEOUT_S` is
+logged, the cut follows, and nothing is asked or tried again. `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and
+changes neither the request nor what is stored. In every other project the items are dropped before the answer is stored.
+
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
 `subprojects/<id lowercased>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
@@ -155,7 +163,8 @@ from ..domain.project import (
     SessionCut,
     TurnKind,
 )
-from ..domain.coaching_hooks import FoldMoment, FoldRecords, FoldRecordsHook, no_fold_records
+from ..domain.coaching_hooks import (
+    FoldMoment, FoldRecords, FoldRecordsHook, FoldWritesHook, no_fold_records, no_fold_writes)
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_awaiting_answers import AskEntry
 from ..domain.project_checks import FoldCheck, FoldViolation
@@ -174,11 +183,13 @@ from ..domain.project_fold import (
     parse_thread,
     section_body,
     with_section,
+    without_type_writes,
 )
 from ..domain.project_fold_inputs import (
     archive_turns,
     render_subprojects_block,
     extra_log_lines,
+    fold_turns,
     lines_not_naming,
     next_free_ids,
     passport_heading,
@@ -255,6 +266,7 @@ ARCHIVED = "archived"     # a closed project: only its `close` fold folds
 STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "folded", "done", "abandoned", "retry"
 # Kept free of the dispatch deadline for what follows the call (the writes, the archive, the cut).
 DEADLINE_RESERVE_S = 120
+TYPE_WRITES_TIMEOUT_S = 30.0        # the longest the type's records may hold back the cut; within the reserve above
 _AGENT_FAILED_PREFIX = "Agent failed. Last error: "
 _MAX_NOTICE_LINES = 20
 _SLACK = "slack"      # a project's channel is a Slack channel (`$project` binds Slack channels only)
@@ -274,12 +286,16 @@ class FoldSideServices:
     type hold (`records`, module docstring). `handoff_anew`: the project types that have Handoff written anew at every
     fold, where its shrinking is not told to the owner. `hints_stay`: those whose turns have hints
     beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for any other type nothing
-    looks for them."""
+    looks for them. `writes`: what writes the answer's `type_writes` to the records of the types `writes_at_fold`,
+    while `writes_on`, asked at each fold, says so."""
     texts: Optional["ProjectTextService"] = None
     awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
     records: FoldRecordsHook = no_fold_records
     handoff_anew: FrozenSet[str] = frozenset()
     hints_stay: FrozenSet[str] = frozenset()
+    writes: FoldWritesHook = no_fold_writes
+    writes_at_fold: FrozenSet[str] = frozenset()
+    writes_on: Callable[[], bool] = lambda: True
 
 
 class _Answer(Exception):
@@ -317,6 +333,7 @@ class _Run:
     channel: Optional[str] = None     # the project's bound channel, read with the record: where its notices go
     calls: int = 0
     skipped_paths: int = 0
+    zone: str = "UTC"                 # the owner's time zone, as their profile says it now
 
 
 @dataclass
@@ -499,6 +516,8 @@ class ProjectFoldTask:
         self._records = side.records
         self._handoff_anew = side.handoff_anew
         self._hints_stay = side.hints_stay
+        self._writes = side.writes
+        self._writes_at_fold, self._writes_on = side.writes_at_fold, side.writes_on
         self._agent_budget_s = agent_budget_s
         self._clock = clock
         self._monotonic = monotonic
@@ -551,7 +570,7 @@ class ProjectFoldTask:
         profile = await self._users.get_user(run.user_id)
         if profile is None or not profile.is_active or not profile.account_id:
             return SKIPPED
-        run.account_id = profile.account_id
+        run.account_id, run.zone = profile.account_id, profile.config.timezone
         project = await self._store.get_project(run.user_id, run.slug)
         if project is None:
             return NO_PROJECT
@@ -601,7 +620,9 @@ class ProjectFoldTask:
                               before=before)
         live_state = shown[fold_ctx.path(STATE_FILE)]
         closing = project.archived.outcome if project.archived is not None else None
-        records = await self._type_records(run, project, FoldMoment(now, state.folded_at, profile.config.timezone))
+        writing = project.template in self._writes_at_fold
+        records = await self._type_records(run, project, FoldMoment(
+            now, state.folded_at, run.zone, fold_turns(session.turns) if writing else ()))
         if records.text.strip():
             blocks["type_records"] = records.text
         former = section_body(live_state, template, HANDOFF_HEADING) or ""
@@ -616,6 +637,8 @@ class ProjectFoldTask:
 
         result = await self._call(run, seqs, blocks, live_state, check)
         fold, output = _handoff_as_stored(result.fold, result.output, records, former)
+        if not writing:
+            fold, output = without_type_writes(fold, output)
         result = self._closing(run, replace(result, fold=fold, output=output), closing)
         application = fold_ctx.compute(result.fold, live.texts)
         if not application.ok:
@@ -1096,6 +1119,7 @@ class _Applier:
             await self._path(path)
         await self._log(order)
         await self._settle_asks()
+        await self._write_records()
         archived = await self._archive()
         await self._cut()
         try:
@@ -1127,6 +1151,32 @@ class _Applier:
         except Exception as e:
             logger.warning("[ProjectFold] %s: awaiting-answers list not settled; the next fold sweeps it: %s: %s",
                            self.project.slug, type(e).__name__, e)
+
+    async def _write_records(self) -> None:
+        """The items of the stored answer handed to the type's half (module docstring, "What the fold writes to the type's
+        records"); whatever comes of it, the fold goes on."""
+        t, fold, slug, pending = self.t, self.fold, self.project.slug, self.pending
+        if self.project.template not in t._writes_at_fold or not (fold.type_writes or fold.type_writes_dropped):
+            return
+        if fold.type_writes_dropped:
+            logger.warning("[ProjectFold] %s: %d item(s) for the type's records have no shape of one; dropped", slug,
+                           fold.type_writes_dropped)
+        if not t._writes_on():
+            logger.info("[ProjectFold] %s: %d item(s) for the type's records not written: PROJECT_FOLD_TYPE_WRITES is off",
+                        slug, len(fold.type_writes))
+            return
+        if not fold.type_writes:
+            return
+        moment = FoldMoment(pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns))
+        try:
+            done = await asyncio.wait_for(t._writes(self.user_id, self.project, moment, fold.type_writes),
+                                          TYPE_WRITES_TIMEOUT_S)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the type's records not written, or not all: %s: %s", slug, type(e).__name__,
+                         e, exc_info=True)
+            return
+        logger.info("[ProjectFold] %s: type records asked=%d written=%d already=%d refused=%d", slug,
+                    len(fold.type_writes), done.written, done.already, done.refused)
 
     async def _prepare(self) -> None:
         t, pending = self.t, self.pending

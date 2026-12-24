@@ -31,6 +31,10 @@ and normalised text alone). The ledger is
 in-process, bounded to the latest `TURNS_KEPT` turns and guarded by an asyncio.Lock, since one service serves every
 run; a run with no turn id keys on nothing.
 
+**A run for an earlier message** (`CoachingRun.as_of`: the fold's): its records carry that message's instant in place of the
+clock's, and an observation of the same message, kind, fields and words that stands on record, whoever wrote it, is
+answered as already written (`PreRead.filed`), in any process and after any restart.
+
 Public interface:
     CoachingWriteService(store, registry, after_write, clock, on_spans, on_check)
     write(run, args) -> WriteAnswer
@@ -117,7 +121,7 @@ class CoachingWriteService:
             if broken:
                 answer = ItemAnswer(item.index, op, texts.item_refused(texts.STORE_FAILED), refused=True)
             else:
-                ctx = WriteContext(entry.descriptor, run, call.step, day, self._instant(), labels, lost)
+                ctx = WriteContext(entry.descriptor, run, call.step, day, run.as_of or self._instant(), labels, lost)
                 answer, label, broken = await self._item(run, item, ctx, steps, counts)
                 if label is not None and item.label:
                     labels[item.label] = label
@@ -148,7 +152,7 @@ class CoachingWriteService:
         stale: Optional[Applied] = None
         for attempt in range(STALE_ATTEMPTS):
             if attempt:                 # what the item rests on changed: read and commit again, at a new instant
-                ctx = replace(ctx, at=self._instant())
+                ctx = replace(ctx, at=run.as_of or self._instant())
             try:
                 pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
             except Exception as e:
@@ -165,7 +169,8 @@ class CoachingWriteService:
             if problem:
                 return ItemAnswer(item.index, op, texts.item_refused(problem), refused=True), None, False
             if prepared.already is not None:
-                return (ItemAnswer(item.index, op, texts.no_op_file(prepared.already)), Label(prepared.already), False)
+                said = texts.no_op_file if run.file_text else texts.no_op
+                return (ItemAnswer(item.index, op, said(prepared.already)), Label(prepared.already), False)
             kept = await self._kept(run, prepared)
             if kept is not None:
                 return ItemAnswer(item.index, op, texts.no_op(kept.written[0])), kept.label, False

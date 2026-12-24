@@ -42,11 +42,11 @@ from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching.plan_check_task import PlanChecker
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
-from src.domain.coaching_hooks import FeedHook
+from src.domain.coaching_hooks import FeedHook, no_fold_writes
 from src.services.voice_bound_project import VoiceBoundProject
 from src.composition.coaching_checker_setup import build_plan_checker
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
-from src.composition.coaching_setup import coaching_export, coaching_fold_records, learning_feed, with_client_root
+from src.composition.coaching_setup import coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -369,7 +369,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader),
+        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader, coaching_engine),
         project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
@@ -599,14 +599,17 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
 
 
 def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents, basis: ProjectBasis,
-                       reader: ProgrammeReader) -> Optional[ProjectFold]:
-    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader; None without a workspace (the task then answers 501)."""
+                       reader: ProgrammeReader, engine: Optional[CoachingEngine] = None) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader and hook 9 over the engine's write; None without a workspace (the task then answers 501)."""
     if container.workspace_service is None or container.workspace_store is None:
         return None
+    writing = {"folds": engine.folds} if engine is not None and engine.folds else {}      # none: hook 8 alone, as before
     return build_project_fold(projects=projects, workspace=container.workspace_service,
                               workspace_store=container.workspace_store, factory=agents.factory,
                               texts=container.project_texts, awaiting_answers=container.project_awaiting_answers,
-                              records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader),
+                              records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader, **writing),
+                              writes=coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds) if engine is not None else no_fold_writes,
+                              writes_at_fold=frozenset(writing.get("folds", ())),
                               handoff_anew=frozenset(d.package for d in basis.coaching_registry.descriptors()))
 
 

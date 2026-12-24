@@ -13,6 +13,7 @@ that calls it is built.
 | `programme_lifecycle` | hook 5's kernel part: a new project of a registered type gets its programme's root, and a project without one is not reopened; the no-op until a type registers. It is joined before Learning's | `ProjectCommandService` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry`, at the switch (P18) |
+| `learning_fold` | Learning's half of the fold: the places to look and the rules of what may be written (`LearningFold`) | its `TypeEntry`, at the switch (P18) |
 | `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None until Learning is registered | `build_tutor_calls` |
 | `learning_call_mark` | how a sent call stands whose review failed (`call_unread.py`), for one the learner sends again; no call is marked until Learning is registered | `build_tutor_calls` |
 | `learning_course_cutoff` | the hour the day of a sent call's course ends at (P16g), None for a project that is no course; None itself until Learning is registered | `TutorCallReviewTask` |
@@ -27,6 +28,7 @@ that calls it is built.
 | `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None until Learning is registered | `learning_run_hooks` |
 | `coaching_prompt_parts` | hook 7: the unit's plan in force and the type's own sections in the project block (`PromptPartsReader`); the no-op until a type registers | `ProjectPromptService` |
 | `coaching_fold_records` | hook 8: what the programme's records hold at a fold, and the day code puts on the Handoff section (`FoldRecordsReader`); the no-op until a type registers | `ProjectFoldTask` |
+| `coaching_folds`, `coaching_fold_writes` | hook 9: the halves of the types that write their records at the fold (`TypeEntry.fold`), built once, and what writes the items of a fold's answer through them (`FoldWriter`); the no-op without a half | `coaching_engine_setup`, `ProjectFoldTask` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -41,6 +43,7 @@ from ..adapters.firestore_coaching_store import FirestoreCoachingStore
 from ..config.environment import EnvironmentConfig
 from ..domain.coaching.descriptor import TypeDescriptor
 from ..domain.coaching.bound_programme import BoundProgramme
+from ..domain.coaching.extension.fold import TypeFold
 from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.extension.vocabulary import EvidenceKind
 from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
@@ -59,6 +62,7 @@ from ..domain.coaching_hooks import (
     Feed,
     FeedHook,
     FoldRecordsHook,
+    FoldWritesHook,
     LifecycleEvent,
     LifecycleHook,
     LifecycleRefusal,
@@ -70,6 +74,7 @@ from ..domain.coaching_hooks import (
     ToolHandler,
     no_feed,
     no_fold_records,
+    no_fold_writes,
     no_lifecycle,
     no_prompt_parts,
 )
@@ -111,6 +116,7 @@ from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
 from ..services.coaching.fold_records import FoldRecordsReader
+from ..services.coaching.fold_writes import FoldWriter, KernelWrite
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
@@ -121,6 +127,7 @@ from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.fact_provider import LearningFacts
+from ..services.coaching_types.learning.fold_writes import LearningFold
 from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
 from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
@@ -151,12 +158,15 @@ class TypeEntry:
     called once per process with the host ports (`ServicesDeps`; None: a type with no I/O of its own). A type's own
     tools are not here: they are declared for its projects whether or not it is registered (`learning_run_hooks`), and
     what of them needs the kernel is given to them there (`learning_lessons`). `execution` is the setting its new
-    projects start on (None: every project's default, `project_setup.PROJECT_DEFAULT_EXECUTION`)."""
+    projects start on (None: every project's default, `project_setup.PROJECT_DEFAULT_EXECUTION`). `fold` is the type's half of the fold, called once
+    per process with the same ports and the type's descriptor, for a type whose descriptor says `writes_at_fold` (None, and
+    a factory that answers None: nothing is written)."""
 
     package: str
     descriptor: Callable[[TypeData], TypeDescriptor]
     services: Optional[Callable[[ServicesDeps], TypeServices]] = None
     execution: Optional[ProjectExecutionSetting] = None
+    fold: Optional[Callable[[ServicesDeps, TypeDescriptor], Optional[TypeFold]]] = None
 
 
 # What a new Learning project runs on (owner decision): Claude at
@@ -344,9 +354,29 @@ def coaching_prompt_parts(registry: CoachingRegistry, store: CoachingStorePort) 
 
 
 def coaching_fold_records(registry: CoachingRegistry, store: CoachingStorePort,
-                          reader: ProgrammeReader) -> FoldRecordsHook:
-    """Hook 8 (RFC §5.7) over the graph's one programme reader; the no-op while no type is registered."""
-    return FoldRecordsReader(store, registry, reader.read).records if registry.descriptors() else no_fold_records
+                          reader: ProgrammeReader, folds: Optional[Mapping[str, TypeFold]] = None) -> FoldRecordsHook:
+    """Hook 8 (RFC §5.7) over the graph's one programme reader, with the places to look each half of `folds` finds; the
+    no-op while no type is registered."""
+    return FoldRecordsReader(store, registry, reader.read, folds).records if registry.descriptors() else no_fold_records
+
+
+def coaching_folds(registry: CoachingRegistry, deps: ServicesDeps,
+                   types: Optional[Sequence[TypeEntry]] = None) -> Mapping[str, TypeFold]:
+    """The half of each registered type that writes its records at the fold (`TypeDescriptor.writes_at_fold`), by package
+    id, over `types` (default `COACHING_TYPES`): one instance per process. A type that says so and brings no half, or the
+    other way round, writes nothing and is logged."""
+    halves = {entry.package: entry.fold for entry in (COACHING_TYPES if types is None else types) if entry.fold is not None}
+    said = registry.writes_at_fold()
+    for package in sorted(said ^ halves.keys()):
+        logger.warning("[Coaching] %s writes nothing at the fold: its descriptor and its entry do not agree", package)
+    built = {package: build(deps, registry.entry(package).descriptor) for package, build in halves.items() if package in said}
+    return {package: half for package, half in built.items() if half is not None}
+
+
+def coaching_fold_writes(registry: CoachingRegistry, store: CoachingStorePort, reader: ProgrammeReader,
+                         write: KernelWrite, folds: Mapping[str, TypeFold]) -> FoldWritesHook:
+    """Hook 9 (RFC §5.7) over the kernel's one write and the types' halves; the no-op without a half."""
+    return FoldWriter(store, registry, reader.read, write, folds).write if folds else no_fold_writes
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,
@@ -492,6 +522,22 @@ def learning_services(deps: ServicesDeps) -> TypeServices:
     return LearningServices(LearningFacts(deps.workspace_store, deps.registry_guard.catalogues), deps.mirror_mode)
 
 
+def _course_things(descriptor: TypeDescriptor) -> CourseThings:
+    """What the packs of the record layout teach, as Learning's descriptor holds it for a lesson's open points."""
+    points = descriptor.box(LESSON).named.open_points
+    return points.rests_on if points is not None and isinstance(points.rests_on, CourseThings) else CourseThings(())
+
+
+def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[TypeFold]:
+    """Learning's half of the fold (RFC §5.7, hooks 8 and 9), the `fold` factory its `TypeEntry` names at the switch: over
+    `learner_record`'s service, the words ledger and what the packs teach; None without a workspace."""
+    words = build_words_ledger(deps.workspace_store, deps.registry_guard)
+    if words is None:
+        return None
+    services = LearningServices(LearningFacts(deps.workspace_store, deps.registry_guard.catalogues))
+    return LearningFold(words.learner_record, services.ledger, _course_things(descriptor))
+
+
 class LessonParts(NamedTuple):
     """What `learner_record` keeps a course's lesson with: the kernel's sittings, the evidence a lesson takes, and the ids
     of what the packs teach, which a lesson's plan may work on beside the unit's own."""
@@ -507,9 +553,8 @@ def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> 
         return None
     d = registry.entry(ProjectType.LEARNING.value).descriptor
     box = d.box(LESSON)
-    things = box.named.open_points.rests_on if box.named.open_points is not None else None
     return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in box.evidence_kinds),
-                       things.ids if isinstance(things, CourseThings) else ())
+                       _course_things(d).ids)
 
 
 def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,

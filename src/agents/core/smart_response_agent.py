@@ -78,7 +78,7 @@ from ...domain.project import (
     text_digest,
 )
 from ...domain.project_inbox import (
-    INBOX_SHOWN_METADATA_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
+    INBOX_SHOWN_METADATA_KEY, OWNER_TEXT_KEY, SHOW_MAX, InboxItem, InboxShown, items_from_context,
 )
 from ...domain.project_inbox_sending import is_background_run
 from ...domain.project_inbox_texts import INBOX_HEADER, inbox_lines, inbox_note
@@ -88,8 +88,8 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
+    PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, USER_MESSAGE_AT_METADATA_KEY,
+    TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, TURN_SPOKEN_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_hints import hints_given
@@ -1276,6 +1276,9 @@ class SmartResponseAgent(BaseAgent):
                     beside.append(pilot.turn_hints(pilot_trace, guidance_fields(this_turn)))
                 if any(beside):
                     metadata[TURN_HINTS_METADATA_KEY] = "\n\n".join(text for text in beside if text)
+                if (project is not None and project.project_type in self._project_run_hooks.writes_at_fold
+                        and str(message.context.get(OWNER_TEXT_KEY) or "").strip()):
+                    metadata[TURN_SPOKEN_METADATA_KEY] = bool(message.context.get(SPOKEN_TURN_KEY))
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).

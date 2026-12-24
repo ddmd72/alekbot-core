@@ -93,7 +93,7 @@ def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes()
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]
     assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "call_gives", "practice", "talk",
-            "pace"} == set(line)
+            "pace", "to_understand"} == set(line)
     assert line["size"] == {"type": "number"} and "enum" not in str(line)
     maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call")
     assert line["call"]["description"] == f"up to {maximum:g} characters"

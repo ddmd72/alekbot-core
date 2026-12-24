@@ -40,7 +40,8 @@ Public interface:
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
-                                     own language belongs to
+                                     own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
+                                     that language's packs alone
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
                                      holds the course's language
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
@@ -109,6 +110,15 @@ class CourseThings:
     def mistakes(self) -> Tuple[str, ...]:
         """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
         return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
+
+    def items_of(self, facts: Facts) -> Tuple[str, ...]:
+        """The items and spelling rules still taught by the packs of the course's language: what a verdict may name."""
+        return tuple(dict.fromkeys(i for pack in self._taught(facts) for i in (
+            *(r.id for r in pack.items if not r.retired), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
+
+    def mistakes_of(self, facts: Facts) -> Tuple[str, ...]:
+        """The typical mistakes in use of the packs of the course's language."""
+        return tuple(dict.fromkeys(e.id for pack in self._taught(facts) for e in pack.errors if not e.retired))
 
     def mistaken_items(self, facts: Facts) -> Mapping[str, str]:
         """The course item each typical mistake of the course's language belongs to, of those that belong to one. Two

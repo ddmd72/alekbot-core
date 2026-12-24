@@ -26,6 +26,11 @@ The awaiting-answers list. `awaiting_answers_outcomes` (optional, as `thread`) i
 it after the files landed (code closes the entries and cancels their check reminders). Nothing of the log enters
 `state.md`, `log.md` or the registries.
 
+The type's records. `type_writes` (optional) is what the fold asks to be written to the records of the project's type, a
+list of items `{turn, kind, quote, why, …}` (`FoldWrite`). Only a type that writes its records at the fold reads it
+(`project_fold_task`); the merge and every file ignore it. A record is never worth a fold, so nothing in this key is an
+error: an item of another shape is dropped and counted (`parse_type_writes`), and the rest of the answer stands.
+
 Violations versus warnings. A violation blocks the fold: it is something the fold output did, or a structure the new
 `state.md` must not have. A defect already in the OLD `state.md` (someone edited the file) never blocks: the fold could
 not fix it and would fail forever. The merge repairs it without losing text and reports it as a warning:
@@ -170,7 +175,11 @@ from .project_views import (
 _ITEM_ID = re.compile(r"[A-Z]{1,3}\d+")
 _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
 _OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "awaiting_answers_outcomes",
-                       "subprojects")
+                       "subprojects", "type_writes")
+TYPE_WRITES = "type_writes"
+TYPE_WRITES_MAX = 20                # the items of one answer that are read; a lesson brings a handful
+TYPE_WRITE_QUOTE_MAX = 300          # a quote longer than this is a retelling, and is dropped
+_TYPE_WRITE_KEYS = ("turn", "kind", "quote", "why")
 _CHILD_FOLD_KEYS = ("sections", "items", "status")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
@@ -266,6 +275,21 @@ class ChildFold:
 
 
 @dataclass(frozen=True)
+class FoldWrite:
+    """One item of `type_writes`, the records the fold's answer asks for: its `place` in the list (from 1), the number of
+    the `turn` it rests on, its `kind`, a word of the type's, the exact words it quotes from that turn, the reason, and
+    every other key of the item as it was sent (`fields`), which only the type reads. The host has checked the shape and
+    nothing more (`parse_type_writes`)."""
+
+    place: int
+    turn: int
+    kind: str
+    quote: str
+    why: str
+    fields: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class FoldOutput:
     """The fold JSON: regenerated section texts by heading, item edits, log lines, kept and off-topic turn numbers;
     and for a typed template the proposed status, the registry edits and the lines appended to notes by path; the
@@ -284,6 +308,8 @@ class FoldOutput:
     thread: Optional[str] = None
     awaiting_answers_outcomes: Tuple[AskVerdict, ...] = ()   # the sweep of the awaiting-answers list; applied by the fold task, not the merge
     subprojects: Mapping[str, ChildFold] = field(default_factory=dict)   # the parts of a family's fold, by child id
+    type_writes: Tuple[FoldWrite, ...] = ()             # what it asks of the type's records; written by the fold task, not the merge
+    type_writes_dropped: int = 0                        # the items of another shape, for the log
 
 
 @dataclass(frozen=True)
@@ -322,6 +348,7 @@ def parse_fold_output(raw: str) -> FoldOutput:
     for key in data:
         if key not in _FOLD_KEYS and key not in _OPTIONAL_FOLD_KEYS:
             raise ValueError(f"fold output: unknown field '{key}'")
+    writes, dropped = parse_type_writes(data.get(TYPE_WRITES))
     return FoldOutput(sections=_parse_sections(data["sections"]), items=_parse_items(data["items"]),
                       log=_parse_log(data["log"]), keep=_parse_turns(data["keep"], "keep"),
                       off_topic=_parse_turns(data["off_topic"], "off_topic"),
@@ -332,7 +359,38 @@ def parse_fold_output(raw: str) -> FoldOutput:
                       thread=parse_thread(data["thread"]) if "thread" in data else None,
                       awaiting_answers_outcomes=(parse_awaiting_answers_outcomes(data["awaiting_answers_outcomes"])
                                         if "awaiting_answers_outcomes" in data else ()),
-                      subprojects=_parse_subprojects(data["subprojects"]) if "subprojects" in data else {})
+                      subprojects=_parse_subprojects(data["subprojects"]) if "subprojects" in data else {},
+                      type_writes=writes, type_writes_dropped=dropped)
+
+
+def parse_type_writes(raw: Any) -> Tuple[Tuple[FoldWrite, ...], int]:
+    """The fold's `type_writes` as items, and how many were dropped: an item is an object with a turn number and three
+    texts that say something, its quote at most `TYPE_WRITE_QUOTE_MAX` characters, and it is one of the first
+    `TYPE_WRITES_MAX`. Its other keys are the type's to read. Never raises; a value that is no list is one dropped item."""
+    if raw is None:
+        return (), 0
+    if not isinstance(raw, list):
+        return (), 1
+    found = [write for place, item in enumerate(raw[:TYPE_WRITES_MAX], start=1)
+             if (write := _type_write(place, item)) is not None]
+    return tuple(found), len(raw) - len(found)
+
+
+def _type_write(place: int, item: Any) -> Optional[FoldWrite]:
+    if not isinstance(item, dict) or isinstance(item.get("turn"), bool) or not isinstance(item.get("turn"), int):
+        return None
+    texts = [item.get(key) for key in _TYPE_WRITE_KEYS[1:]]
+    kind, quote, why = (text.strip() if isinstance(text, str) else "" for text in texts)
+    if not (kind and quote and why) or len(quote) > TYPE_WRITE_QUOTE_MAX:
+        return None
+    return FoldWrite(place, item["turn"], kind, quote, why, {k: v for k, v in item.items() if k not in _TYPE_WRITE_KEYS})
+
+
+def without_type_writes(fold: FoldOutput, output: Mapping[str, Any]) -> Tuple[FoldOutput, Dict[str, Any]]:
+    """The answer of a project whose type takes no such item: the key is left out before it is stored, so what is stored
+    is what every revision reads."""
+    return (replace(fold, type_writes=(), type_writes_dropped=0),
+            {key: value for key, value in output.items() if key != TYPE_WRITES})
 
 
 def parse_awaiting_answers_outcomes(raw: Any) -> Tuple[AskVerdict, ...]:
