@@ -65,6 +65,7 @@ async def test_the_intakes_call_has_the_stage_from_the_moment_the_course_has_it(
     await world.stage("intake", SENTENCES)                                       # a later evening showed more
     assert await world.mode() == SENTENCES
     assert (await world.projects.get_project(USER, SLUG)).mode is None           # the call alone knows it: no unit yet
+    await world.course.acquainted()
     await world.write("goals", item("set", attribute="bound_for", value="unit_plan"))
     assert await world.mode() == SENTENCES                                       # the way to the first unit, no longer intake
 
@@ -72,6 +73,7 @@ async def test_the_intakes_call_has_the_stage_from_the_moment_the_course_has_it(
 async def test_inside_a_unit_the_stage_stays_and_with_the_next_one_the_new_one_comes(kit_db, monkeypatch):
     world = CallWorld(await LessonWorld(kit_db).begin((), bound_for="intake"), monkeypatch)
     await world.stage("intake", SENTENCES)
+    await world.course.acquainted()
     await world.write("goals", item("set", attribute="bound_for", value="unit_plan"))
     await world.unit("u1")
     assert (await world.projects.get_project(USER, SLUG)).mode == SENTENCES and await world.mode() == SENTENCES
@@ -87,6 +89,7 @@ async def test_inside_a_unit_the_stage_stays_and_with_the_next_one_the_new_one_c
 async def test_what_a_later_intake_finds_holds_from_then_on_though_the_old_unit_has_no_result(kit_db, monkeypatch):
     world = CallWorld(await LessonWorld(kit_db).begin((), bound_for="intake"), monkeypatch)
     await world.stage("intake", GRAMMAR)
+    await world.course.acquainted()
     await world.write("goals", item("set", attribute="bound_for", value="unit_plan"))
     await world.unit("u1")
     world.course.night()
@@ -94,6 +97,7 @@ async def test_what_a_later_intake_finds_holds_from_then_on_though_the_old_unit_
     assert await world.mode() == GRAMMAR
     await world.stage("intake", SENTENCES)
     assert await world.mode() == SENTENCES
+    await world.course.acquainted()
     await world.write("goals", item("set", attribute="bound_for", value="plan"))
     assert (await world.projects.get_project(USER, SLUG)).mode == GRAMMAR        # the mirror waits for the next unit
     assert await world.mode() == SENTENCES                                       # the call does not go back to the old stage

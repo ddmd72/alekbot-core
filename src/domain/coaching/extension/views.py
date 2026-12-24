@@ -26,6 +26,10 @@ among the kernel's strands and can take the place of none. What the sections nee
 turn**, so each has a window of days, a small limit, or is one file. Each fails alone: its name is in `unread`, what it
 would have shown is said to be not computed, and the turn goes on.
 
+**What a type says beside a plan line** (`Views.beside_line`): a few words that the strands put after a line they name, the
+next one, those done and those of the last sittings, where what the kernel says of the line would mislead without them; ""
+for a line there is nothing to say of. It reads the facts alone.
+
 **What the type shows in the project block** (`Views.prompt`, hook 7): the block is part of the cached prompt and frozen
 for a generation of the conversation, so it holds what the coach needs on every turn and what changes rarely. The
 kernel puts the unit's plan in force there, whole, with where the ids such a plan names are explained
@@ -43,7 +47,7 @@ from typing import Any, Callable, Mapping, Optional, Tuple
 
 from ..facts import Facts
 from .pack import PackRecords
-from ..records import EvidenceRecord, ValueRecord
+from ..records import EvidenceRecord, SittingLine, ValueRecord
 
 
 PAGE_READ_LIMIT = 2000      # keys, or rows, of one page read: above what a full course's vocabulary holds
@@ -97,13 +101,15 @@ class Page:
 class SummarySection:
     """A type's part of the summary. In the chat it stands among the kernel's strands: with no sitting open unless
     `outside` is False, and with one open only when `inside` is True (`strands.py`); there `Facts.standing.touched` tells
-    it what the sitting's plan works on."""
+    it what the sitting's plan works on. With `always` it stands in every run that speaks to the client, those too that show
+    no other section of a type: a small message of the day, and a reminder."""
 
     id: str
     budget: int                                 # bytes
     render: Callable[[Facts, str], str]         # (facts, run kind)
     outside: bool = True
     inside: bool = False
+    always: bool = False
 
 
 @dataclass(frozen=True)
@@ -142,6 +148,10 @@ class PromptView:
     sections: Tuple[PromptSection, ...] = ()
 
 
+def _nothing_beside(facts: Facts, line: SittingLine) -> str:
+    return ""
+
+
 @dataclass(frozen=True)
 class Views:
     pages: Tuple[Page, ...] = ()
@@ -151,3 +161,4 @@ class Views:
     feeds: Tuple[FeedRender, ...] = ()
     state: StateView = StateView()
     prompt: PromptView = PromptView()
+    beside_line: Callable[[Facts, SittingLine], str] = _nothing_beside      # what stands with a plan line that the strands name

@@ -175,7 +175,9 @@ async def test_the_last_failure_marks_the_call_and_the_coach_reads_one_line_of_i
 
     w = await _world(kit_db, play, [FAILED] * MAX_REVIEW_TRIES)
     assert [await w.deliver() for _ in range(MAX_REVIEW_TRIES)] == [LATER, LATER, ({"status": "unread"}, 200)]
-    assert [task[2] for task in w.queue.tasks] == list(RETRY_DELAYS_S) and 14 * 60 <= sum(RETRY_DELAYS_S) <= 16 * 60
+    *first, (_, late, wait, _) = w.queue.tasks
+    assert [task[2] for task in first] == list(RETRY_DELAYS_S) and 14 * 60 <= sum(RETRY_DELAYS_S) <= 16 * 60
+    assert late["attempt"] == MAX_REVIEW_TRIES + 1 and 3600 <= wait <= 15 * 3600        # by itself, at a waking hour
     assert kinds(w) == ["verdict", "call_unread"]
     mark = w.course.evidence()[-1]
     assert (mark["source"]["file"], mark["answer_text"], mark["on"], mark["actor"]) == (PATH, SAID[2], "2027-03-08", "code")

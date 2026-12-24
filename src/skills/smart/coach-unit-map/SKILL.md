@@ -54,8 +54,7 @@ units of its own.
 2. Then what supplies the language later units need, in the pack's order: what is built on comes first.
 3. Then what the learner needs sooner, and last what is simpler.
 Judge the load by the work and not by the number of points. A point that needs many forms or a new way of thinking
-fills three or four weeks alongside everything else, so heavy ones do not start together. Calls are the scarcest thing
-in the week: a unit that needs more of them than the rhythm gives will not finish.
+fills three or four weeks alongside everything else, so heavy ones do not start together.
 
 ## The units
 
@@ -66,6 +65,10 @@ in the week: a unit that needs more of them than the rhythm gives will not finis
   something out, small talk, arranging, telling what happened, passing on what someone said, giving a view and
   defending it, complaining, a real written message; by phone regularly once they reach A2. A prepared monologue twice
   running, or writing alone more than once in three units, leaves talk untrained.
+- **What has to be said aloud** is seen here first. The chat shows what they know when they have time; whether it comes
+  at once, to somebody who answers back, only a call trains and shows. So name for each unit, in a field of its own,
+  what of its task will be said to somebody who waits, and what the course has only seen typed so far. The unit's plan
+  draws its calls from that, from the first lessons on and not at the end.
 - `setting` says how units are led: a task unit is built backwards from one of the learner's own situations, a book
   unit follows the pack and still ends in a real task. No situation of theirs, no task unit: a made-up need is a
   theme.

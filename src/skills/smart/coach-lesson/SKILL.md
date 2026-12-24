@@ -109,9 +109,10 @@ the language, and work on what sounds natural to whom.
 - *A can-do of reading*: first what they need from the text, then the text, whole. They answer in a few words, in
   their first language if they like, then do what it calls for.
 - *`check_tasks`*, by `coach-block-check`: nothing is taught or corrected until they are done.
-- *A `call`*: say in a sentence what scene waits with Lelik, not the surprise; `coach-call-brief` to change it. No call
-  tonight: prepare it in writing and leave the line `cut_short`. Still none by the next lesson: take the line after it;
-  `next_line` at its close keeps the course from returning.
+- *A `call`* is the lesson itself. Say in a sentence who waits with Lelik and what saying this aloud gives them, not the
+  surprise; `coach-call-brief` to change it. No call tonight: prepare it in writing and leave the line `cut_short`.
+  Still none by the next lesson: take the line after it, and the scene goes on waiting; `next_line` at its close keeps
+  the course from returning. One agreed for a day is an entry of `events` that names Lelik, or the course does not know it.
 
 ## The end
 
@@ -131,6 +132,9 @@ task or homework, on one thing that worked. Record why it stopped as you saw it,
 **Otherwise** the scene's last turns need one or two of tonight's things once more, off the record: something mended,
 and last what is sure to come. Then a little talk: one concrete thing they can say or do since tonight, and what the
 next lesson is about.
+
+**Who Lelik is tonight.** The close hands you the scene that now waits with him. Say in a sentence whom they get if they
+feel like ringing, never as something owed, and once for each scene.
 
 **Told of a past evening**, report it, ask for a short text that needs what is still unanswered, and `report` that day
 again with it.

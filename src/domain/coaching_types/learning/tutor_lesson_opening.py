@@ -11,17 +11,19 @@ kept call file. A tutor call without one is not bound to a project.
 
 The task is kept for the same reason: a lesson held between the call and its review moves the course on, and the review
 judges what this call was given (`kept_call.py`). A call without one is stored as it was before calls had tasks.
+A practice (`CallTask.practice`) has a field of its own, since a revision from before practices refuses an opening whose task
+it cannot read, and the call could not be sent: it leaves out a field it does not know.
 The pace is kept because what was reported of the call's pace is told against it; a project that is no course has none.
 
-`told` is no part of the opening as it is stored: it is what the call's own record adds when it is sent, what is to be told of
-how fast Lelik spoke (`call_pace.py`), which travel to the type's call file source the one way the opening does.
+`told` and `paces` are no part of the opening as it is stored: they are what the call's own record adds when it is sent, what
+is to be told of how fast Lelik spoke and the paces themselves (`call_pace.py`), which travel to the type's call file source the one way the opening does.
 
 `from_record` refuses anything but the shape `to_record` writes (None): a stored value is never repaired. The host
 carries the opening as its neutral `CallOpening` (`domain/call_opening.py`), which `LessonOpening` implements.
 
 Public interface:
     OPENING_FIELD
-    LessonOpening(slug, words, task=None, pace=None, told=None)
+    LessonOpening(slug, words, task=None, pace=None, told=None, paces=None)
     LessonOpening.to_record() -> dict
     LessonOpening.from_record(value) -> Optional[LessonOpening]
 """
@@ -29,12 +31,13 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
 from ...voice_pace import VoicePace
-from .call_pace import PaceTold
+from .call_pace import CallPaces, PaceTold
 from .call_talk import pace_of
 from .kept_call import CallTask
 from .tutor_call_block import MustSayWord
 
 _SLUG, _WORDS, _ID, _WORD, _TASK, _PACE = "slug", "words", "id", "word", "task", "pace"
+_PRACTICE = "practice"
 
 # The call-kind record's field a tutor call bound to a Learning project carries its opening under (absent: unbound).
 OPENING_FIELD = "tutor_opening"
@@ -47,10 +50,16 @@ class LessonOpening:
     task: Optional[CallTask] = None
     pace: Optional[VoicePace] = None
     told: Optional[PaceTold] = None
+    paces: Optional[CallPaces] = None
+
+    @property
+    def call_paces(self) -> Optional[CallPaces]:
+        """The paces the review is given: those reported, else the pace the call was given; None for a call of no course."""
+        return self.paces if self.pace is None or self.paces is not None else CallPaces(self.pace)
 
     def to_record(self) -> Dict[str, Any]:
         return {_SLUG: self.slug, _WORDS: [{_ID: w.record_id, _WORD: w.word} for w in self.words],
-                **({_TASK: self.task.to_record()} if self.task is not None else {}),
+                **({_PRACTICE if self.task.practice else _TASK: self.task.to_record()} if self.task is not None else {}),
                 **({_PACE: self.pace.value} if self.pace is not None else {})}
 
     @staticmethod
@@ -65,8 +74,9 @@ class LessonOpening:
             if not (isinstance(item, dict) and isinstance(item.get(_ID), str) and isinstance(item.get(_WORD), str)):
                 return None
             out.append(MustSayWord(item[_ID], item[_WORD]))
-        task = CallTask.from_record(value[_TASK]) if _TASK in value else None
-        if task is None and _TASK in value:
+        named = next((name for name in (_TASK, _PRACTICE) if name in value), None)
+        task = CallTask.from_record(value[named]) if named is not None else None
+        if named is not None and (task is None or task.practice is not (named == _PRACTICE)):
             return None
         pace = pace_of(value.get(_PACE))
         if pace is None and _PACE in value:

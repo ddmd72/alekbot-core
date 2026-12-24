@@ -73,7 +73,8 @@ async def test_the_new_points_stand_beside_the_lessons_of_the_unit_that_brings_t
 
 
 async def test_a_unit_plan_is_not_counted(begun):
-    said = await begun.wrote("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"what": "toy line"}]))
+    said = await begun.wrote("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[
+        {"what": "toy line", "practice": "toy scene"}]))
     assert "counted by code" not in said
 
 

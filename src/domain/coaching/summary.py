@@ -16,11 +16,12 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 - **call review**: the status and today's sittings, the plan of the day's sitting and how its parts stand (while it is
   open that run says it anew, as a chat's does: `sitting_state.py`), the type's sections, and the client's open wishes, which the review
   of a call is held against;
-- **reminder** (and any other run without the owner): the status, the next line's `what` (no ids) and the client's open
-  wishes on how to be coached, since that run speaks to them;
+- **reminder** (and any other run without the owner): the status, the next line's `what` (no ids), the type's sections that
+  stand always (`SummarySection.always`) and the client's open wishes on how to be coached, since that run speaks to them;
 - **day message** (the kernel's day run, `COACHING_DAY_RUN_ORIGIN`): how the programme goes, as a chat reads it but for what
   serves a reply or a plan (`strands.py`), and today with the status and whether it is an agreed day; a small message
-  (the way back, a pause, a client gone quiet) has the dates ahead, their wishes and today alone. No anchor
+  (the way back, a pause, a client gone quiet) has the dates ahead, their wishes, today and the type's sections that stand
+  always. No anchor
   lines, progress, ids or policies: that run records nothing. The day plan's row and lines reach the run as its event
   (`day_message.day_event`), which the day task computed before it started the run, so the summary does not plan the day
   a second time; what a type's section needs of them it finds in `Facts.day_message`.
@@ -244,12 +245,20 @@ def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     if not items and not row:
         return []
     lines = [texts.progress_header(step, step == "intake"), *row]
+    untold = [(item.name, item.words) for item in items if item.state is ProgressState.UNTOLD]
+    lines += [texts.progress_untold(untold)] if untold else []
+    said = {item.shown_by for item in items}                # evidence the line of its belief speaks of already
     for item in items:
+        if item.name in said:
+            continue
         if item.exit and item.name == "placed beliefs":
             lines.append(texts.progress_exit_beliefs(item.state is ProgressState.YES))
         elif item.exit:
             words = {ProgressState.YES: texts.YES, ProgressState.NO: texts.NO}.get(item.state, texts.NOT_COMPUTED)
-            lines.append(texts.progress_exit_fact(item.name, words))
+            lines.append(texts.progress_exit_words(item.words, words) if item.words else
+                         texts.progress_exit_fact(item.name, words))
+        elif item.state is ProgressState.UNTOLD:            # said above, all of them on one line
+            continue
         elif item.state is ProgressState.DONE:
             words = value_words(item.value, inp.descriptor) if item.value is not None else item.detail
             lines.append(texts.progress_done(item.name, words))
@@ -260,7 +269,8 @@ def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
         elif item.state is ProgressState.NOT_COMPUTED:
             lines.append(texts.progress_exit_fact(item.name, texts.NOT_COMPUTED))
         else:
-            lines.append(texts.progress_open(item.name, texts.gathered(item.detail)))
+            lines.append(texts.progress_shown(item.name, item.shown_by) if item.shown_by else
+                         texts.progress_open(item.name, texts.gathered(item.detail), item.words))
     return lines
 
 
@@ -365,6 +375,11 @@ def _type_blocks(inp: SummaryInput, kind: RunKind, sections: Optional[Iterable[S
     return blocks
 
 
+def _always(inp: SummaryInput, kind: RunKind) -> List[_Block]:
+    """The type's sections for a run that shows no other of them (`SummarySection.always`)."""
+    return _type_blocks(inp, kind, (s for s in inp.descriptor.views.sections if s.always))
+
+
 def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
     return [_Block(s.lines, s.id, s.budget, row=s if s.pieces else None) for s in shown]
 
@@ -424,7 +439,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         what = inp.next_line[1].get("what") if inp.next_line else None
         if what:
             head.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
-        lines, cut = _fit([_Block(tuple(head)), *_blocks(strands.wishes(facts, uncut))], uncut)
+        lines, cut = _fit([_Block(tuple(head)), *_always(inp, kind), *_blocks(strands.wishes(facts, uncut))], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.CALL_REVIEW:
         lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))),
@@ -437,7 +452,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         moved = [_Block(tuple(_open_triggers(inp, uncut)), "open re-plan triggers", TRIGGERS_MAX), _Block(tuple(gone))] if gone else []
         if facts.day_message is not None and facts.day_message.small:
             shown = [*_blocks(strands.life(facts, uncut, ahead_only=True)), *_blocks(strands.wishes(facts, uncut))]
-            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *moved, *shown, today], uncut)
+            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *moved, *_always(inp, kind), *shown, today], uncut)
             return Summary("\n".join(lines), (), tuple(cut))
         left = [texts.NO_NEXT_LINE] if inp.unit_in_progress and inp.next_line is None else []
         lines, cut = _fit([_Block((texts.SUMMARY_HEADER, *left)), *moved, *_strand_blocks(inp, (), uncut, kind), today], uncut)

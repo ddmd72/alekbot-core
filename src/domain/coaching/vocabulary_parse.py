@@ -135,7 +135,7 @@ def _line_needs(data: Any, where: str) -> Tuple[Tuple[str, Tuple[str, ...]], ...
 
 def _plan_fields(data: Any, where: str) -> PlanFields:
     return _build(PlanFields, data, where, {"unit_kinds": _strings, "line_fields": _fields,
-                                             "line_needs": _line_needs})
+                                             "line_needs": _line_needs, "line_at_hand": _strings})
 
 
 def _origin(data: Any, where: str) -> Origin:

@@ -25,8 +25,8 @@ or how the units are led makes the checked version pointless: then write a new p
 
 Read them on the version's page in `client/plans/`, each with the evidence it names, and answer each on its own:
 - **Accept** when it is right about this plan, also when it is uncomfortable or means work. A required point with no
-  place, a unit after the date it serves, more calls than the week has, a final task that can be passed without the
-  forms it should show: these are nearly always right.
+  place, a unit after the date it serves, something to be said aloud that is only typed until the last lines, a final
+  task that can be passed without the forms it should show: these are nearly always right.
 - **Reject** when the record holds something the reader did not weigh, or the plan already does it elsewhere, or it
   asks for a course by the book against what this learner is here for. `why` names that fact. "I prefer it so" is not
   one.
@@ -34,7 +34,8 @@ Read them on the version's page in `client/plans/`, each with the evidence it na
 A finding on the first unit's plan is mended in that unit: its lines still to run, through `coach-unit-plan`. The map
 cites it all the same.
 Accepting all of them to be done with it, or rejecting all to keep the plan, both waste the check. A finding with two
-parts, one right, is accepted, with the part taken named.
+parts, one right, is accepted, with the part taken named. That a call is hard to arrange is no reason to drop one: only
+the learner's own word on calls is, or that the chat would give the same.
 
 ## The answer
 
@@ -43,10 +44,10 @@ review, in the second call too, when a reason of theirs has gone meanwhile; then
 `rejected`, last. Then the plan:
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
-  unit_plan for a unit (`coach-unit-plan`): the checked version whole, `derived_from` it, mended only where an
-  accepted finding or its consequences reach, with each accepted finding in `cites` and `in_force` true. Every line
-  with a `call` says how Lelik talks in it, `talk` and `pace` (`coach-call-brief`). Written by
-  plan_check, it would leave this step open.
+  unit_plan for a unit (`coach-unit-plan`): the checked version whole, `derived_from` it, mended only where an accepted
+  finding or its consequences reach, with each accepted finding in `cites` and `in_force` true. Every line of a unit
+  keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks in it, `talk` and `pace`
+  (`coach-call-brief`). Written by plan_check, it would leave this step open.
 - **Nothing accepted**: a map comes into force by `set` `programme_plan` to the checked version's id, the last item of
   the same call. A unit plan is saved once more as it was by unit_plan, derived from the checked one, with `in_force`;
   if it is running already marked unchecked, the answers alone settle it.

@@ -113,6 +113,11 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
     if item.kind is ChecklistKind.ENTRIES:
         open_keys = {a.key for a in _attributes(v) if a.key_kind is KeyKind.KEYED_OPEN}
         return None if item.name in open_keys and item.key is None else f"{item.name!r} is no attribute of open keys"
+    if item.kind is ChecklistKind.TOLD:
+        tellable = {a.key for a in _attributes(v) if a.key_kind in (KeyKind.LIST, KeyKind.SINGLE)}
+        if item.name not in tellable or item.key is not None:
+            return f"{item.name!r} is no list or single value the client could tell"
+        return None if item.words else f"{item.name!r} is to be told and has no words for what it is"
     if item.kind is ChecklistKind.EVIDENCE:
         kind = v.evidence_kind(item.name)
         if kind is None:

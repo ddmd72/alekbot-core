@@ -84,9 +84,10 @@ REFUSED: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
 )
 LINE = {"what": "toy line", "lineage": "u0", "kind": "toy kind", "size": 2, "success": "toy sign", "items": ["G01"],
         "can_dos": ["CD001"], "check_tasks": ["CT001"], "call": "toy call",
-        "talk": "toy way", "pace": "slow"}
+        "call_gives": "toy reason", "talk": "toy way", "pace": "slow"}
 UNIT_PLAN = {"op": "plan", "kind": "unit_plan", "for": "u1", "text": "toy prose", "outline": [LINE], "in_force": True}
-FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "toy version one", "outline": [LINE]}
+FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "toy version one", "outline": [
+    LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
 SECOND_VERSION = {**FIRST_VERSION, "text": "toy version two", "derived_from": "plan-1"}
 NOTE = {"op": "note", "topic": "toytopic", "text": "toy note text", "about": ["G01"]}
 BELIEF = {"op": "set", "as": "belief", "attribute": "patterns", "value": "toy pattern", "standing": "provisional"}

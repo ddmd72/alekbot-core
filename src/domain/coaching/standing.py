@@ -28,6 +28,7 @@ Public interface:
     PointsRead(since, plans, units, sittings, checks, programmes, programme)
     Standing(...)
         .open_sitting, .held, .whole, .done, .passed_over, .after
+        .done_lines -> each line of `done` as the sitting that finished it ran it, with its words
         .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
         .ahead -> the lines in force from the one at hand on, each (id, fields); none with no line at hand
         .fields_of(line) -> its fields, None: not found         .id_now(line) -> its id in the plan in force, or None
@@ -153,9 +154,13 @@ class Standing:
     def done(self) -> Tuple[str, ...]:
         """What was done of the unit, each line's words once, in the order done; a line whose version was not found
         goes by its id."""
-        found: Dict[Tuple[str, str], str] = {}
+        return tuple(words for _, words in self.done_lines)
+
+    @property
+    def done_lines(self) -> Tuple[Tuple[SittingLine, str], ...]:
+        found: Dict[Tuple[str, str], Tuple[SittingLine, str]] = {}
         for line in self._done_lines():
-            found.setdefault((self.id_now(line) or "", line_versions.same_words(self._words(line))), self._words(line))
+            found.setdefault((self.id_now(line) or "", line_versions.same_words(self._words(line))), (line, self._words(line)))
         return tuple(found.values())
 
     def _done_lines(self) -> Tuple[SittingLine, ...]:

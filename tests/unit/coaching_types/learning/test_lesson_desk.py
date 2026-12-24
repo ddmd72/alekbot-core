@@ -651,8 +651,17 @@ async def test_a_report_of_another_line_is_that_lines_own_and_closes_nothing_tha
     assert "Today's lesson on u1:l1 is still open" in told.result_str
     assert [(s["line"]["line"], s["status"]) for s in world.lessons()] == [("u1:l1", "open"), ("u1:l2", "closed")]
     shut = await world.wrote(turn.lesson("close", line="u1:l1", line_ran="yes"))
-    assert "is closed: done. The next line is u1:l2. u1:l2 was taught to its end on 2027-03-08 already" in shut.result_str
+    assert "is closed: done. The next line is u1:l3." in shut.result_str
     assert (await turn.lesson("report", line="u1:l2")).result_str.endswith(texts.NOTHING_TO_ADD)
+
+
+async def test_a_next_line_named_by_the_coach_is_said_to_have_been_taught_already(world):
+    turn = await world.turn()
+    await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
+    turn = await world.turn()
+    await world.wrote(turn.lesson("report", line="u1:l2", line_ran="yes", evidence=[verdict("G04"), verdict("G05")]))
+    shut = await world.wrote(turn.lesson("close", line="u1:l1", line_ran="yes", next_line="u1:l2"))
+    assert "The next line is u1:l2. u1:l2 was taught to its end on 2027-03-08 already" in shut.result_str
 
 
 @pytest.mark.parametrize("action", ["record", "close"])

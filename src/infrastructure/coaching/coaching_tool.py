@@ -66,7 +66,8 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
         for _, specs in attribute.part_fields:
             add(specs)
     for kind in descriptor.vocabulary.evidence_kinds:
-        add(spec for spec in kind.fields if spec.name != PACK_VERSION)      # code's, and the coach's own is refused
+        if not kind.by_code:
+            add(spec for spec in kind.fields if spec.name != PACK_VERSION)      # code's, and the coach's own is refused
     return {name: shape(specs) for name, specs in sorted(owners.items())}
 
 

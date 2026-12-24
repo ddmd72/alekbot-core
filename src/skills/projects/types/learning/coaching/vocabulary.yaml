@@ -188,10 +188,16 @@ evidence_kinds:
       - {name: text}
       - {name: value, kind: enum, values: [very_slow, slow, unhurried, natural]}
     sources: [file_quote]
-  # Code's mark that a sent call was not read to its end: its review failed for good (`call_unread.py`).
+  # Code's mark of a sent call whose review failed; the newest one of a call says how it stands (`call_unread.py`): `until`, the
+  # last day the bot tries it again by itself; `outcome`, once it was read after all or the last try failed too; `line`, the
+  # plan line the call was held for.
   - id: "learning:call_unread"
-    fields: []
+    fields:
+      - {name: line}
+      - {name: until, kind: date}
+      - {name: outcome, kind: enum, values: [read, given_up]}
     sources: [file_quote]
+    by_code: true
 
 plan_fields:
   unit_kinds: [book, task]
@@ -200,13 +206,18 @@ plan_fields:
     - {name: items, kind: ids}
     - {name: can_dos, kind: ids}
     - {name: check_tasks, kind: ids}
-    # The line's part for a call with the voice partner, and how he talks in it. The lengths are `call_talk.py`'s, the
-    # paces its `PACES`; a test holds them together.
+    # The line's scene for the voice partner, `call` or `practice` (`plan_scenes.py` says which a line has), what a `call`
+    # gives that the chat cannot (the coach's own reason, which he never gets), and how he talks in it. The lengths are
+    # `call_talk.py`'s, the paces its `PACES`; a test holds them together.
     - {name: call, maximum: 800}
+    - {name: call_gives, maximum: 300}
+    - {name: practice, maximum: 800}
     - {name: talk, maximum: 300}
     - {name: pace, kind: enum, values: [very_slow, slow, unhurried, natural]}
   line_needs:
     call: [talk, pace]
+    practice: [talk, pace]
+  line_at_hand: [call, call_gives, practice, talk, pace]
 
 frame_values: [A1, A2, B1, B2]
 setting_values: [book_led, mixed, task_led]

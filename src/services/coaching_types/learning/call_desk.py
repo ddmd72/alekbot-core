@@ -38,7 +38,7 @@ Public interface:
 """
 from typing import Any, List, Mapping, Optional, Tuple
 
-from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingInterface, SittingLine,
+from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingAnswer, SittingInterface, SittingLine,
                                          SittingRecord, SittingStanding, WriteAnswer)
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
@@ -142,6 +142,10 @@ class CallDesk(LessonDesk):
         at = standing.pointer
         return at is not None and (at.plan, at.version, at.attempt, at.line) == (
             line.plan, line.version, line.attempt, line.line)
+
+    def _scene(self, done: SittingAnswer, standing: SittingStanding, amended: bool) -> str:
+        """Whom they get when they ring next is the word of a lesson's end, not of a call's review."""
+        return ""
 
     def _still_open(self, line: str) -> str:
         return texts.call_beside_open(line)

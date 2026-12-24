@@ -1772,7 +1772,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   appended as the file's last part (`with_must_say`: `**must_say_today at the call's start**`, one `- <id>: "<word>"`
   line per word, `(none)` when nothing was due). The file is kept first as `projects/<slug>/calls/<name>`
   (`WorkspaceService.write_background`, origin `tutor_call`): the call's own file already there (`REUSED`) means it was
-  sent, and nothing is posted or reviewed again. Then it is uploaded in the project's channel (`notify_file_bytes`;
+  sent, and nothing is posted or reviewed again (a course's call whose review failed gets a new try). Then it is uploaded in the project's channel (`notify_file_bytes`;
   nothing posted is 502 `failed`, and the kept file is taken back, `WorkspaceService.delete_background`, so the next
   press posts it; a file that cannot be taken back is alerted), and one `tutor_call_review` worker task is queued
   (`docs/07_deployment/SCHEDULERS.md`; dedup key `<user>:<path>`). Each place answers in seconds: the wait, the write,

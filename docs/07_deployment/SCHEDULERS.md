@@ -565,8 +565,8 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   seconds and the review, which takes minutes, runs here (Cloud Run throttles the CPU once a response is sent). Body
   `{user_id, slug, path}`, never the account (the runner reads it from the fresh profile); dedup key
   `<user_id>:<path>`, where the name is the call's start minute and a digest of its entries
-  (`call_text_markdown.call_project_filename`); a call already kept is never posted or reviewed again, so the key only
-  backs that up. A file not kept, or a failed enqueue, after the post is logged at ERROR and ops-alerted; the send
+  (`call_text_markdown.call_project_filename`); a call already kept is never posted again, and reviewed again only when a
+  course's review of it failed (below), so the key only backs that up. A file not kept, or a failed enqueue, after the post is logged at ERROR and ops-alerted; the send
   still counts as done. The runner answers 400 on
   a body that names no file directly in the project's `calls/` folder; 200 `skipped` (no active profile with an
   account, the project gone or closed since the press), 200 `gone` (the kept file is not there, logged at ERROR), 503
@@ -584,8 +584,12 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   task whose create landed and answered an error). A try whose deliveries broke off `MAX_TRY_DELIVERIES` (3)
   times runs nothing more and hands over to the next one, also when the store still cannot be read, whatever project
   the call is of: the queue uses up its own retries within seconds. The next run is given what the earlier one recorded, so no
-  judgement is written twice. After the last try the runner marks the call in the course (`learning:call_unread`) and
-  answers 200 `unread`; a mark that could not be written raises
+  judgement is written twice. After the third try the runner queues a late one, marks the call in the course
+  (`learning:call_unread`) and answers 200 `unread`; a mark that could not be written raises. The late tries are attempts 4 to
+  6 of the same body, by the task's schedule time at the next of 08:00, 13:00 and 18:00 on the learner's clock an hour away or
+  more; the last failed one marks the call given up. A try of a call read meanwhile answers 200 `read_already`; one that meets a run of the same
+  call runs nothing and answers 200 `being_read`, a late one after it queued the next late one (503 when it could not). The learner's
+  second send of an unread call queues attempt 3 at once (dedup key `<user_id>:<path>:sent-again-<five-minute bucket>`)
   (`docs/05_building_blocks/coaching_learning/ENGINEERING.md`, "How a call of a course goes").
 - **`geo_mark_turn`** is enqueued by `GeoMarkService.redeem_link` (`POST /geo/<link_id>`) when the owner wrote text after
   `$geo`; a failed enqueue appends the question and the mark to the session instead. `GeoMarkTurnTask` hands the payload

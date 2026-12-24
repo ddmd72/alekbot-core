@@ -13,7 +13,7 @@ from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT
 from tests.support.coaching_store_kit import at
 from tests.unit.coaching.write_world import DAY, item
 from tests.unit.coaching_types.learning.day_course import DayCourse
-from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import TOLD, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_learning_strands import _ago, _evidence, _facts
 
 
@@ -72,7 +72,7 @@ async def test_the_intake_is_not_over_while_listening_has_neither_a_level_nor_no
     """Left for later, not left out: its text has it written down as `not_shown`, and the exit holds it to that."""
     course = await LessonWorld(kit_db).begin((), bound_for="intake")
     turn = await course.turn()
-    await course.wrote(turn.coaching("intake", item("set", attribute="learning:first_language", fields={"value": "other"}), *(
+    await course.wrote(turn.coaching("intake", item("set", attribute="learning:first_language", fields={"value": "other"}), *TOLD, *(
         item("set", attribute="learning:level", key=skill, fields={"value": "A1"}) for skill in ASKED_SKILLS)))
     over = item("set", attribute="bound_for", value="goals")
     refused = await turn.coaching("intake", over)

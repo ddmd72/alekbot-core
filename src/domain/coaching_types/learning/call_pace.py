@@ -14,6 +14,12 @@ about the call and never a mark against the learner.
    as no other one is (`views.py`). Where the coach names no pace, code goes by it too (`call_course.py`). So a learner who
    is more at ease with another pace says so once and not in every call.
 
+**What the review itself is given** (`CallPaces`) is another thing: the pace the call began at and every pace asked for in it, by
+their names, in a part of their own (`with_paces`) above the one of `with_pace`. A learner's "slower" means a pace only
+against the one it was said at, and a review that does not know it may write down a pace that is faster. The part stands in every
+call of a course, also when there is nothing to tell the coach; where the voice side reported nothing, it has the pace the
+call was given (`LessonOpening.pace`). It is text for the review and is never read back.
+
 What the words hold to:
 - The pace is measured against the one the call's block named (`LessonOpening.pace`), not against the one the call started
   at: a call dialled again after it was cut off may start at the pace the learner had by then.
@@ -23,7 +29,11 @@ What the words hold to:
 
 Public interface:
     ReportedChange, ReportedPace            what is read of the voice side's report, by shape
-    PACE_HEADING, PACE_IN_REVIEW
+    PACE_HEADING, PACE_IN_REVIEW, PACES_HEADING, PACES_IN_REVIEW
+    CallPaces(began, asked_for)             `asked_for`: a line for each pace asked for, in order
+    paces_of(reported, started) -> Optional[CallPaces]      None: the voice side reported none
+    with_paces(text, paces) -> str          the file with them, before `with_pace`
+    paces_in(text) -> bool
     PaceTold(words, asked_for)              `asked_for`: None when no wish of the learner's own is known
     pace_told(asked, reported, started) -> Optional[PaceTold]   None: nothing to tell; `started`: when the call began
     with_pace(text, told) -> str
@@ -35,7 +45,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Final, List, Optional, Protocol, Sequence
+from typing import Final, List, Optional, Protocol, Sequence, Tuple
 
 from ...voice_pace import VoicePace
 from .call_talk import PACES, pace_of
@@ -68,6 +78,18 @@ class PaceTold:
     asked_for: Optional[VoicePace] = None
 
 
+@dataclass(frozen=True)
+class CallPaces:
+    began: VoicePace
+    asked_for: Tuple[str, ...] = ()
+
+
+PACES_HEADING: Final[str] = "**The pace the call began at, and those asked for in it**"
+PACES_IN_REVIEW: Final[str] = (
+    f"The part under {PACES_HEADING} is code's too, and names the paces from the slowest up: "
+    f"{', '.join(pace.value for pace in VoicePace)}. What the learner said of the pace is said of the one Lelik spoke at then, "
+    "so a wish you record names the pace it means by that name, and is never for a faster one when they asked for slower: below "
+    f"{VoicePace.VERY_SLOW.value} there is none, and such a wish asks for more pauses or shorter lines. ")
 PACE_HEADING: Final[str] = "**How fast Lelik spoke**"
 PACE_IN_REVIEW: Final[str] = (
     f"The part under {PACE_HEADING} is code's own count, of the pace the course asked for and what became of it in the call. "
@@ -116,6 +138,26 @@ def pace_told(asked: Optional[VoicePace], reported: Optional[ReportedPace], star
         told.append(f"{whose} for {_WISHED.get(last.wish.value, 'another pace')} in minute {_minute(last, started)} "
                     f"{_NOT_MET[last.outcome.value]}")
     return PaceTold("; ".join(told), _asked_for(reported)) if told else None
+
+
+def paces_of(reported: Optional[ReportedPace], started: datetime) -> Optional[CallPaces]:
+    if reported is None:
+        return None
+    return CallPaces(reported.started, tuple(
+        f"{c.after.value}, as {_WISHED.get(c.wish.value, 'another pace')}, in minute {_minute(c, started)}"
+        f"{', by the learner' if c.by_caller else ''}{'; it ' + _NOT_MET[c.outcome.value] if c.outcome.value in _NOT_MET else ''}"
+        for c in reported.changes))
+
+
+def with_paces(text: str, paces: Optional[CallPaces]) -> str:
+    if paces is None:
+        return text
+    return "\n".join([text.rstrip("\n"), "", "---", "", PACES_HEADING, "", f"- began at: {paces.began.value}",
+                      *(f"- asked for: {line}" for line in paces.asked_for)]) + "\n"
+
+
+def paces_in(text: str) -> bool:
+    return f"{_RULE}\n{PACES_HEADING}\n" in text
 
 
 def with_pace(text: str, told: Optional[PaceTold]) -> str:

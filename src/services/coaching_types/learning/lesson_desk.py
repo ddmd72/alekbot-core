@@ -37,6 +37,7 @@ while the close itself is refused or fails, both are said.
 - A lesson is closed on the word of a call about its own line, never of one that names another.
 - An answer to a thing that neither the lesson's line nor its plan names is said to be beside it, with the line that
   names it; an id is the plan's own when it differs by its case alone.
+- A close of today's lesson hands over the scene that now waits with Lelik (`scene_handed.py`), once for each scene.
 - What the summary shows under the next message, the plan, what the line still lacks, the days it was begun on, is not
   repeated in an answer; a close names what is lacking, since that is why the line stays.
 - One lesson is open at a time, and none is opened a second time by the same turn run again on another provider.
@@ -68,6 +69,7 @@ from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
 from ....domain.coaching_types.learning.lesson_ops import (CLOSE, HOMEWORK_PARAM, OPEN, RECORD, LessonCall, homework_set, names_none,
                                                            lesson_evidence, parse_lesson)
 from ....domain.coaching_types.learning.lesson_rule import LESSON_THINGS, SHEET, TUTOR, beside, counts
+from ....domain.coaching_types.learning.scene_handed import scene_handed
 from ....utils.logger import logger
 
 _CHAT, _INTAKE, _FALLBACK = "chat", "intake", "fallback"
@@ -122,6 +124,7 @@ class LessonDesk:
         self._known = known
         self._run = programme.run
         self._write = programme.write
+        self._programme = programme
         self._present = learner_present
 
     # ------------------------------------------------------------------------- the op
@@ -368,7 +371,19 @@ class LessonDesk:
         return texts.closed(
             _named(record), record.outcome.value if record.outcome is not None else "unknown", amended=amended,
             ran=record.record.get(RAN_FIELD), missing=lacks, nothing_tonight=not LESSON_THINGS.ids(record.record),
-            spoken=self._run.modality.value == SPOKEN, pointer=after) + self._beside_line(record, view, written, standing)
+            spoken=self._run.modality.value == SPOKEN, pointer=after + self._scene(done, standing, amended)) + self._beside_line(
+                record, view, written, standing)
+
+    def _scene(self, done: SittingAnswer, standing: SittingStanding, amended: bool) -> str:
+        """The scene that waits with Lelik now. The lesson is closed already, so a failure costs these words alone."""
+        now = done.pointer or standing.pointer
+        if now is None or done.view is None:
+            return ""
+        try:
+            return scene_handed(self._programme.facts, standing, done.record, done.view.line_fields, now.line, amended)
+        except Exception as e:
+            self._failed("told of the scene that waits", e)
+            return ""
 
     def _still_open(self, line: str) -> str:
         return texts.still_open(line)

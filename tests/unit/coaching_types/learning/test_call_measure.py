@@ -51,7 +51,8 @@ def test_every_call_of_the_intake_is_a_first_sample_whatever_the_day_held():
     assert call_course(facts(INTAKE), True, None, (LINE, {"call": "Toy task"}), True).task == asked      # the trial's day
     assert call_course(facts(INTAKE), False, None, None, False).task is None                            # paused: practice
     later = value("b1", "bound_for", {"value": "goals"})
-    assert call_course(facts(later), True, None, None, False).task is None
+    after = call_course(facts(later), True, None, None, False).task                                     # over, no unit planned
+    assert after.practice and after.measure is None
 
 
 def test_the_intakes_task_names_the_soonest_situation_still_ahead():
@@ -137,6 +138,7 @@ async def test_a_call_of_the_stored_intake_and_after_the_stored_units_last_line(
     world = await LessonWorld(kit_db).begin((), bound_for="intake")
     of = _course_of(world, monkeypatch)
     assert (await of(USER, SLUG, ZONE)).task == CallTask(INTAKE_TASK, None, Measure.INTAKE)
+    await world.acquainted()
     turn = await world.turn()
     await world.wrote(turn.coaching("goals", item("set", attribute="bound_for", value="unit_plan")))
     await world.wrote(turn.coaching("goals", item("set", attribute="frame", fields={"value": "A1"})))
@@ -157,9 +159,9 @@ async def test_a_call_of_the_stored_intake_and_after_the_stored_units_last_line(
     await world.kit.append(value("val-map", "programme_plan", {"plan": plan, "version": 1}, on=world.today()))
     world.kit.meter.take()
     assert (await of(USER, SLUG, ZONE)).task == CallTask(UNIT_TASK + "Toy final task", None, Measure.UNIT)
-    assert world.kit.meter.take() <= 35
+    assert world.kit.meter.take() <= 36                     # the interests among them, for the talk of a course with no unit
     await world.wrote(turn.coaching("unit_end", item("set", attribute="unit_result", fields={"result": "met"})))
-    assert (await of(USER, SLUG, ZONE)).task is None                            # the unit is judged: nothing to sample
+    assert (await of(USER, SLUG, ZONE)).task == CallTask("Toy call one", None, practice=True)   # judged: practice
 
 
 async def _review(world, task):

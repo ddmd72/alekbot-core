@@ -324,8 +324,12 @@ class Walk:
             self._need(after == before, "the pointer leaves only a line just gone through")
         else:
             lines = [f"{line.unit}:l{n + 1}" for n in range(self._size(line.plan))] + [None]
-            self._need(after.line == (named or lines[lines.index(line.line) + 1]),
-                       "the pointer goes to the next line, or is empty after the last")
+            done = {s.line.line for s in self.sittings.values() if s.envelope.id != record.envelope.id
+                    and s.outcome is Outcome.DONE and isinstance(s.line, SittingLine) and s.line.plan == line.plan}
+            passed = done if line.line not in done else set()       # one gone back to is followed by the next as it was
+            following = [i for i in lines[lines.index(line.line) + 1:] if i not in passed]
+            self._need(after.line == (named or following[0]),
+                       "the pointer goes to the next line not done yet, or is empty after the last")
 
     def _size(self, plan: str) -> int:
         return next(len(p.outline) for p in self.plans if p.envelope.id == plan)

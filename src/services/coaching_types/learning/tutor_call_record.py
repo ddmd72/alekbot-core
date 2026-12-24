@@ -1,37 +1,54 @@
 """What the review task keeps and asks of a sent call in the course's record (COACHING_PLATFORM_RFC §5.6.2): the evidence an
-earlier, failed review of the call left, code's mark that the call was not read, and what code counted of its pace.
+earlier, failed review of the call left, code's marks of how a call stands that was not read, and what code counted of its pace.
 
-The mark is evidence of the kind `learning:call_unread`, the pace of the kind `learning:call_pace`, each written by code through
+A mark is evidence of the kind `learning:call_unread` (what its fields say, and that the newest one counts: `call_unread.py`),
+the pace of the kind `learning:call_pace`, each written by code through
 the kernel's own write, dated by the call's day and quoting the line that stands for the call (`kept_call.longest_line`).
 The kernel knows a quote of a file it holds, so the same mark sent again writes nothing. A call in which the learner said
 nothing has no line to quote and nothing that could be lost: it is not marked, and its pace is not kept.
 
 Public interface:
+    call_mark(evidence_since, user_id, slug, path) -> Optional[CallMark]  how the call stands; None: it never failed
     TutorCallRecord(evidence_since, write, clock)
         .held(user_id, slug, path, day) -> Tuple[HeldPiece, ...]          the evidence quoted from the call's file
-        .mark_unread(user_id, slug, zone, path, lines, day) -> bool       False: nothing to mark. Raises when not written
+        .on_record(user_id, slug, path, day) -> (the same, the call's newest mark or None), over one read
+        .mark(user_id, slug, zone, path, lines, day, line=None, until=None, outcome="") -> bool
+                                                                          False: nothing to mark. Raises when not written
         .keep_pace(user_id, slug, zone, path, lines, day, told) -> bool   the same, of the pace (`call_pace.py`)
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Tuple
 
-from ....domain.coaching.api import CoachingRun, EvidenceRecord, WriteAnswer
+from ....domain.call_text_markdown import call_project_file_day
+from ....domain.coaching.api import CoachingRun, EvidenceRecord, SittingLine, WriteAnswer
 from ....domain.coaching_types.learning.call_evidence import HeldPiece
 from ....domain.coaching_types.learning.call_pace import PaceTold
-from ....domain.coaching_types.learning.kept_call import longest_line
+from ....domain.coaching_types.learning.call_unread import READ, CallMark, newest_mark
+from ....domain.coaching_types.learning.kept_call import line_words, longest_line
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ....domain.coaching_types.learning.vocabulary import CALL_PACE, CALL_UNREAD, PACKAGE
 
 _BY_CODE, _STEP = "code", "sitting"                # the kernel's actor of what code writes; the step a call's evidence is of
-_WHY = "the review of this call failed for good, so what was said in it may not be on record"
+_WHY = "the review of this call failed, so what was said in it may not be on record"
+_WHY_READ = "the call was read after all, by a later try of its review"
 _PACE_WHY = "how fast Lelik spoke, as the voice side counted it"
 
 
 class _Records(Protocol):
     @property
     def records(self) -> Tuple[EvidenceRecord, ...]: ...
+
+
+EvidenceSince = Callable[[str, str, date], Awaitable[_Records]]
+
+
+async def call_mark(evidence_since: EvidenceSince, user_id: str, slug: str, path: str) -> Optional[CallMark]:
+    """The course's day of a call is the calendar day of its start or the one before, so the log is read from that day on."""
+    day = call_project_file_day(path.rsplit("/", 1)[-1])
+    since = day - timedelta(days=1) if day is not None else date.min
+    return newest_mark((await evidence_since(user_id, slug, since)).records, path)
 
 
 def _utc_now() -> datetime:
@@ -41,7 +58,7 @@ def _utc_now() -> datetime:
 class TutorCallRecord:
     """See the module docstring."""
 
-    def __init__(self, evidence_since: Callable[[str, str, date], Awaitable[_Records]],
+    def __init__(self, evidence_since: EvidenceSince,
                  write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]],
                  clock: Callable[[], datetime] = _utc_now) -> None:
         self._evidence_since = evidence_since
@@ -49,11 +66,20 @@ class TutorCallRecord:
         self._clock = clock
 
     async def held(self, user_id: str, slug: str, path: str, day: Optional[date]) -> Tuple[HeldPiece, ...]:
-        found = (await self._evidence_since(user_id, slug, day or date.min)).records
-        return tuple(HeldPiece(e.evidence_kind, e.fields, e.answer_text) for e in found if e.source.file == path)
+        return (await self.on_record(user_id, slug, path, day))[0]
 
-    async def mark_unread(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date]) -> bool:
-        return await self._written(user_id, slug, zone, path, lines, day, {"kind": CALL_UNREAD, "why": _WHY})
+    async def on_record(self, user_id: str, slug: str, path: str,
+                        day: Optional[date]) -> Tuple[Tuple[HeldPiece, ...], Optional[CallMark]]:
+        found = (await self._evidence_since(user_id, slug, day or date.min)).records
+        return (tuple(HeldPiece(e.evidence_kind, e.fields, e.answer_text) for e in found
+                      if e.source.file == path and e.evidence_kind != CALL_UNREAD), newest_mark(found, path))
+
+    async def mark(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
+                   line: Optional[SittingLine] = None, until: Optional[date] = None, outcome: str = "") -> bool:
+        fields = {**({"line": line_words(line)} if line is not None else {}),
+                  **({"until": until.isoformat()} if until is not None else {}), **({"outcome": outcome} if outcome else {})}
+        return await self._written(user_id, slug, zone, path, lines, day, {
+            "kind": CALL_UNREAD, "fields": fields, "why": _WHY_READ if outcome == READ else _WHY})
 
     async def keep_pace(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                         told: PaceTold) -> bool:

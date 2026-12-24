@@ -14,6 +14,7 @@ that calls it is built.
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry`, at the switch (P18) |
 | `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None until Learning is registered | `build_tutor_calls` |
+| `learning_call_mark` | how a sent call stands whose review failed (`call_unread.py`), for one the learner sends again; no call is marked until Learning is registered | `build_tutor_calls` |
 | `learning_course_cutoff` | the hour the day of a sent call's course ends at (P16g), None for a project that is no course; None itself until Learning is registered | `TutorCallReviewTask` |
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
@@ -74,6 +75,7 @@ from ..domain.coaching_hooks import (
 )
 from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
+from ..domain.coaching_types.learning.call_scene import UnitPlan
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
@@ -119,9 +121,11 @@ from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.fact_provider import LearningFacts
+from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
 from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
-from ..services.coaching_types.learning.tutor_call_service import CourseOf, TutorCallService
+from ..services.coaching_types.learning.tutor_call_record import call_mark
+from ..services.coaching_types.learning.tutor_call_service import CourseOf, MarkOf, none_marked, TutorCallService
 from ..services.coaching_types.learning.type_services import LearningServices, MirrorMode
 from ..services.coaching_types.learning.words_ledger_service import WordsLedgerService
 from ..services.project_registry_guard import ProjectRegistryGuard
@@ -426,9 +430,11 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
     return feed
 
 
-def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort) -> Optional[CourseOf]:
+def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
+                         kept: Optional[KeptCallScenes] = None) -> Optional[CourseOf]:
     """What a tutor call takes from its course, once Learning is a registered coaching type; None before (a call then
-    reads nothing of the kernel's). A project with no programme record answers None after one read."""
+    reads nothing of the kernel's). A project with no programme record answers None after one read. `kept`: the scenes the
+    calls not sent opened with; None without an owner inbox."""
     package = ProjectType.LEARNING.value
     if not registry.is_coaching(package):
         return None
@@ -438,13 +444,22 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort) -
         now = await reader.read(user_id, slug, package, zone, LESSON, CALL_ATTRIBUTES)
         if now is None:
             return None
-        named = now.coming is not None and now.coming.fields.get("items")
+        named = any(line is not None and line.fields.get("items") for line in (now.today, now.coming, *now.unit.lines))
         phrases = await reader.part(user_id, slug, now.facts, PHRASES_PART) if named else ()
         today, coming = ((line.at, line.fields) if line is not None else None for line in (now.today, now.coming))
         spent = (now.spent.entry, now.spent.outline) if now.spent is not None else None
-        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent, now.running)
+        last = ((now.unit.last[0].at, now.unit.last[0].fields), now.unit.last[1]) if now.unit.last is not None else None
+        unit = UnitPlan(now.unit.on, tuple((line.at, line.fields) for line in now.unit.lines), now.unit.ran, now.unit.cites, last)
+        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent, now.running, unit,
+                           await kept.of(user_id, slug) if kept is not None else ())
 
     return course
+
+
+def learning_call_mark(registry: CoachingRegistry, store: CoachingStorePort) -> MarkOf:
+    """How a sent call stands whose review failed, for a call the learner sends again; before Learning is a registered
+    coaching type no call is marked."""
+    return partial(call_mark, store.evidence_since) if registry.is_coaching(ProjectType.LEARNING.value) else none_marked
 
 
 def learning_course_cutoff(registry: CoachingRegistry,

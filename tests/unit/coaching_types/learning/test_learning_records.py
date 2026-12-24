@@ -24,7 +24,9 @@ from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, 
 from tests.support.shipped_coaching_types import shipped_descriptors
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
 
-LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
+# The shipped type without its rule of a unit's lines: the plans here, and of the tests that import this, are of other things
+# and have no scene for Lelik. The rule is tested over the type as it ships in `test_plan_scenes.py` and `test_call_waiting.py`.
+LEARNING = replace(next(d for d in shipped_descriptors() if d.package == "learning"), unit_plan_rule=None)
 TEXTS = frozenset(use.skill for use in LEARNING.steps.uses) | {t for box in LEARNING.boxes for t in box.texts}
 REGISTRY = CoachingRegistry.build([TypeRegistration(LEARNING, TypeAssets(TEXTS, TEXTS))])
 ANSWER = "Respuesta número uno."
@@ -90,7 +92,8 @@ def test_a_field_whose_owners_take_the_same_few_words_says_them():
 def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes():
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]
-    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "talk", "pace"} == set(line)
+    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "call_gives", "practice", "talk",
+            "pace"} == set(line)
     assert line["size"] == {"type": "number"} and "enum" not in str(line)
     maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call")
     assert line["call"]["description"] == f"up to {maximum:g} characters"
@@ -130,7 +133,8 @@ async def test_a_level_is_provisional_from_the_intake_and_confirmed_by_the_early
     def placed(half, standing):
         return item("set", attribute="learning:level", key="reading", value=half, standing=standing)
 
-    await course.write("start", item("set", attribute="bound_for", value="intake"))
+    opened = await course.write("learning:level_change", item("set", attribute="bound_for", value="intake"))
+    assert not opened.failed, opened.text
     first = await course.write("intake", placed("A2", "measured"))
     assert not first.failed, first.text
     level = await course.value("learning:level", "reading")

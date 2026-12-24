@@ -8,6 +8,7 @@ call asks of the next lesson, by their ids, and each points to the page that hol
 | What | Its record |
 |---|---|
 | whether the task was held to its end | `learning:call_task`, written by the call's desk whatever became of that day's lesson |
+| what happened in its scene: who Lelik was, what was settled, what the learner told of himself | the `note` of a sample of the call (of another piece that is no mistake, when no sample has one), as the review is asked to write it (`lang-call-review`) |
 | how fast Lelik spoke, when it was not as asked or a wish about it was not met | `learning:call_pace`, written by code once the review is over (`call_pace.py`) |
 | what went wrong | the evidence quoted from the call's file: an error, a wrong verdict, an attempt not managed; one of each id |
 | the phrases missed | the words file: a miss on the call's calendar day, not answered since. The file keeps a day's first answer and not where it was given, so the line speaks of the day and says that it may have been outside the call |
@@ -15,7 +16,11 @@ call asks of the next lesson, by their ids, and each points to the page that hol
 **Which call**: the one reviewed last, by its newest evidence (`strands.last_call`); of two calls between two lessons only
 the later is told of here, though a phrase missed in either on that day is named.
 
-**How long**: until a lesson was opened after the review, or the next call is reviewed, and never longer than the
+**What happened stays longer and is told to more.** The story goes on in the lessons and in the day's message, and a person the
+learner has met is not to be met anew, so that line stands also in an open lesson, on an ordinary day's message and in the
+planning run, until the next call is reviewed or the recent days are over. The others are for the next lesson alone.
+
+**How long** those stand: until a lesson was opened after the review, or the next call is reviewed, and never longer than the
 kernel's recent days. A lesson open while the review ran has not taken it up; nor has one that code opened for a phrase
 and nobody held, the record a call leaves of itself, or a lesson told of later that was held before the call.
 
@@ -32,17 +37,19 @@ from typing import Any, Dict, Final, Iterable, List, Optional, Sequence, Tuple
 
 from ...call_text_markdown import call_project_file_day
 from ...code_signal import cut_at_word, signal_value
-from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, SummarySection
+from ...coaching.api import MAX_EVIDENCE_NOTE, RECENT_DAYS, DayRow, EvidenceRecord, Facts, RunKind, SummarySection
 from .boxes import LESSON, SENT_CALL
 from .learning_signal_finders import known_records
 from .pages import WORDS_LEDGER
 from .strands import WORKED, last_call
-from .vocabulary import CALL_PACE, CALL_TASK, ERROR, TASK_DONE
+from .vocabulary import CALL_PACE, CALL_TASK, ERROR, SAMPLE, TASK_DONE
 from .word_lists import word_records
 from .word_schedule import WordResult
 
-FOUND_BUDGET: Final[int] = 1100
-_CHAT: Final[str] = "chat"                  # the kernel's run kind, as `render` receives it
+FOUND_BUDGET: Final[int] = 1900             # a story in Cyrillic takes two bytes a letter
+_CHAT: Final[str] = RunKind.CHAT.value      # the kernel's run kind, as `render` receives it
+_PLANNING, _DAY = RunKind.PLANNING.value, RunKind.DAY_MESSAGE.value
+_STORIES: Final[int] = 2                    # the notes told of what happened, when more than one piece has one
 _WENT_WRONG, _MISSED = 4, 4                 # how many of each are named; the rest is a count
 _QUOTE_CAP: Final[int] = 48
 _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task", "mistake")      # a mistake of no item goes by its own id
@@ -75,7 +82,7 @@ def _went_wrong(evidence: Iterable[EvidenceRecord]) -> List[str]:
     found: Dict[Any, str] = {}
     for e in sorted(evidence, key=lambda e: (e.evidence_kind != ERROR, e.envelope.at, e.envelope.id)):
         thing = next((str(e.fields[name]) for name in _NAMED if e.fields.get(name)), "")
-        if thing and (e.evidence_kind == ERROR or any(e.fields.get(name) == bad for name, bad in _FAILED)):
+        if thing and _failed(e):
             mistake = f" ({e.fields['mistake']})" if e.fields.get("mistake") not in (None, "", thing) else ""
             found.setdefault(thing, f"{thing}{mistake} {_quoted(e.answer_text)}")
     return list(found.values())
@@ -91,13 +98,37 @@ def _missed(facts: Facts, day: date) -> Optional[List[str]]:
             and w.clock.history[-1].result is WordResult.FAIL]
 
 
+def _failed(e: EvidenceRecord) -> bool:
+    return e.evidence_kind == ERROR or any(e.fields.get(name) == bad for name, bad in _FAILED)
+
+
+def _happened(evidence: Iterable[EvidenceRecord]) -> str:
+    """What the review noted of the call's story (module docstring)."""
+    noted = [e for e in sorted(evidence, key=lambda e: (e.envelope.at, e.envelope.id)) if e.note.strip() and not _failed(e)]
+    told = [e for e in noted if e.evidence_kind == SAMPLE] or noted
+    return " · ".join(dict.fromkeys(signal_value(e.note, MAX_EVIDENCE_NOTE) for e in told[:_STORIES]))
+
+
+def _told_in(facts: Facts, run_kind: str) -> bool:
+    return run_kind in (_CHAT, _PLANNING) or (run_kind == _DAY and facts.day_message is not None
+                                              and facts.day_message.row is DayRow.PRACTICE)
+
+
 def call_found(facts: Facts, run_kind: str) -> str:
-    if run_kind != _CHAT or facts.standing is None:
+    if facts.standing is None or not _told_in(facts, run_kind):
         return ""
     evidence = _evidence(facts)
     call = last_call(facts, evidence or ())
-    if call is None or call.envelope.on < facts.day - timedelta(days=RECENT_DAYS) or _taken_up(facts, call):
+    if call is None or call.envelope.on < facts.day - timedelta(days=RECENT_DAYS):
         return ""
+    happened = _happened(e for e in evidence or () if e.source.file == call.source.file)
+    day = f"{call.envelope.on.strftime('%a')} {call.envelope.on.isoformat()}"
+    story = f"WHAT HAPPENED IN THE LAST CALL, {day}, as its review noted it; the learner knows it, so go on from it: {happened}" if happened else ""
+    left = _for_the_lesson(facts, call, evidence) if run_kind == _CHAT and not _taken_up(facts, call) else ""
+    return "\n".join(line for line in (left, story) if line)
+
+
+def _for_the_lesson(facts: Facts, call: EvidenceRecord, evidence: Optional[List[EvidenceRecord]]) -> str:
     file, on, task = call.source.file or "", call.envelope.on, facts.latest_evidence.get(CALL_TASK)
     held = task.fields.get("outcome") if task is not None and task.source.file == file else None
     pace = facts.latest_evidence.get(CALL_PACE)

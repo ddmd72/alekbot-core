@@ -11,7 +11,7 @@ Public interface:
 """
 from __future__ import annotations
 
-from typing import Final, Iterable, Sequence
+from typing import Final, Iterable, Sequence, Tuple
 
 from .names import PAUSE, RETURN_ENTRY
 
@@ -308,9 +308,9 @@ def section_cut(section: str, budget: int, unit: str = "bytes") -> str:
 
 
 def progress_header(step: str, intake: bool) -> str:
-    window = " in the current epoch" if intake else ""
-    return (f"progress of `{step}`: what the records hold since its last exit{window}, computed by code, written by "
-            "no one. An item is done once its write is recorded:")
+    window = " in this epoch" if intake else ""
+    return (f"progress of `{step}`, counted by code from the records since its last exit{window}. An item is done once its "
+            "write is recorded:")
 
 
 def progress_exit_beliefs(done: bool) -> str:
@@ -329,6 +329,15 @@ def progress_exit_fact(fact: str, state: str) -> str:
     return f"- exit: `{fact}`: {state}"
 
 
+def progress_exit_words(words: str, state: str) -> str:
+    return f"- exit: {words}: {state}"
+
+
+def progress_untold(items: Sequence[Tuple[str, str]]) -> str:
+    """What only the client can say and has not been written: each by its attribute and in words."""
+    return f"- exit: only they can say, not written yet: {'; '.join(f'{words} (`{name}`)' for name, words in items)}"
+
+
 def progress_done(name: str, value: str) -> str:
     return f"- {name}: done ({value})" if value else f"- {name}: done"
 
@@ -341,8 +350,13 @@ def progress_none_yet(name: str) -> str:
     return f"- {name}: none yet"
 
 
-def progress_open(name: str, gathered: str) -> str:
-    return f"- {name}: open, {gathered}" if gathered else f"- {name}: open, nothing gathered yet"
+def progress_open(name: str, gathered: str, until: str = "") -> str:
+    return f"- {name}: open{f' until {until}' if until else ''}{f', {gathered}' if gathered else ''}"
+
+
+def progress_shown(name: str, evidence: str) -> str:
+    """A belief still open whose `evidence` (a checklist item's name, `kind:key`) is there."""
+    return f"- {name}: open, though the {evidence.split(':')[-2]} is in"
 
 
 def gathered(count: str) -> str:

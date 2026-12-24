@@ -45,6 +45,39 @@ hears that they are invented.
    exact names): many forms are named by no can-do, so those alone leave holes. Phrases for the moment come as wholes,
    before their grammar.
 
+## What has to be said aloud
+
+You write and cannot ring anybody, so a call looks to you like an extra, or a last test. It is neither. Typing, the
+learner has time to think, look back and mend before sending: a right answer shows that they know it, not that it comes
+while somebody waits. In a live talk the words must come at once, to a person who says what nobody prepared them for;
+the learner has to ask again, gain time, slow somebody down, find another way when they are not understood. Typing
+trains little of that. And only a call shows you what comes unhelped, what falls apart under pressure, what is used in
+talk and not just known on paper, which word is not understood from their mouth.
+
+The chat is better where time and sight help: meeting something new, seeing how a form is built, careful mending,
+reading, writing, bringing words back. A call spent on that, or on going through a list, is wasted.
+
+So take the final task step by step and ask how each happens in life:
+- What will be said to somebody who waits is said aloud in the unit first, and soon: once the chat has given the phrases
+  for a small exchange, the next line can be the call that needs them, long before the whole task.
+- What exists only in talk gets its words in the chat and is then tried in a call, not in another typed line.
+- What a call shows has to reach the lines after it: near the end it finds the trouble when no line is left to mend it.
+  Before a talk with a date there is more than one, days apart.
+- What they have only typed so far, and what the last calls left unmended, is what the next one is for, also when the
+  final task is a written one.
+
+Such a line has `call`, and `call_gives` says in a sentence what this call will show or train that the chat cannot,
+about these phrases or this skill. If the sentence would do for any call, the reason is not found yet.
+
+Code turns back a plan with three lines running and no `call` among them. That is a floor, not the reason. It gives way
+only to the learner's own recorded word, named in `cites`, that they do not want calls or cannot take them. That Lelik
+is not bound yet is no such word: he is offered in the next lesson.
+
+**`practice`**: every other line has a scene for a short call beside the lesson, so that whenever they feel like ringing
+there is something to talk about. No later line leans on it, and nobody asks after one that was not made.
+
+Both have `talk` and `pace` beside them; load `coach-call-brief` before you write either.
+
 ## The lines
 
 - A line has one main thing, met in use before it is explained, and is never all new. It is done only when all it
@@ -63,9 +96,6 @@ hears that they are invented.
   the latest in the rehearsal; the rest is no debt and may be let go (`let_go`).
 - **Balance, read over the lines**: understanding something read, speaking or writing to get something done, work on
   form, and growing quick with what is known.
-- **Calls** are where speaking is real. A call line has the scene for Lelik (`call`) and how he talks in it (`talk`,
-  `pace`): load `coach-call-brief` before you write them. What can only be shown in talk is planned for a call, and
-  nothing that comes after depends on it if calls are rare.
 - **Checks** that fall within the unit, one that is due and the evidence it needs, have lines of their own: the tasks
   by id in `check_tasks`, on prompts the lessons never used; speaking needs a call. A skill check due before the unit
   begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level check's tasks.
@@ -77,19 +107,20 @@ hears that they are invented.
   screen: no line takes one, and it stays open. What they brought (`material`, `interests`) goes first.
 - Homework: small, out of the line's own work, ready for the next lesson's opening.
 
-**Fit it to this person and this week.** Count the agreed lesson days up to a dated situation and put the lines it
-needs into fewer than that: a day will be missed. What does not fit comes after the date; if even the essential does
-not, teach the few phrases that carry the day. After a long break (`learning:return_pace` on) the first lines bring
-back rather than add.
+**Fit it to this person and this week.** Count the agreed lesson days up to a dated situation and put the lines it needs
+into fewer than that: a day will be missed. What does not fit comes after the date; if even the essential does not,
+teach the few phrases that carry the day. When days fall away, a call is not the first to go: what it was to show, no
+typed line shows. After a long break (`learning:return_pace` on) the first lines bring back rather than add.
 
 ## Writing it
 
 A `plan` of kind `unit_plan`. The prose holds the final task, why this theme, the success, who the partner plays, and
-which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a
-message about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, `call` where there is one, and in
-fields of your own the shape, which items are known, the phrases of both sides it brings that have no id, who needs
-what from whom and why, never the answers the scene waits for or the facts of their life, and the homework: all in one
-write. The plan's `cites` name the goal or situation the unit is for. Do not date a line: a missed day only moves it.
+which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a message
+about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, the scene (`call` with `call_gives`, or
+`practice`) with `talk` and `pace`, and in fields of your own the shape, which items are known, the phrases of both
+sides it brings that have no id, who needs what from whom and why, never the answers the scene waits for or the facts of
+their life, and the homework: all in one write. The plan's `cites` name the goal or situation the unit is for. Do not
+date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.

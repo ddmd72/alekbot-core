@@ -33,7 +33,9 @@ that had not been sent, or to send one later.
    the ticket is known, which kept call that `call_id` is. The button sends that call or answers `no_call`; it never
    picks "the newest" one.
 5. **Idempotent send to the project the call opened with.** The project file is kept first; the call's own file
-   already there means it was sent, so nothing is posted or reviewed again. The call goes to `opening.slug` when that
+   already there means it was sent, so nothing is posted or reviewed again; only a course's call that is still
+   unread because its review failed gets a new try, also from a press on its sent item (`InboxItemTypePort.sent_again`,
+   `failed` when the try could not be started). The call goes to `opening.slug` when that
    project is open with a channel, else `no_project`; never to the project bound at the moment of the press. A post
    that failed takes the kept file back, so the next press posts it.
 6. **A week, silently.** Every open item of the type (received, pending, failed) expires a week after the call,

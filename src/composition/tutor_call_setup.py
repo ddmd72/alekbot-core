@@ -17,9 +17,11 @@ from typing import Any, Awaitable, Callable, Optional
 from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.ephemeral_store import EphemeralStore
+from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
+from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
@@ -27,13 +29,14 @@ from ..services.coaching_types.learning.tutor_call_service import CallDelivery, 
 from ..services.task_dispatch_service import TaskDispatchService
 from ..services.user_notification_service import UserNotificationService
 from .coaching_engine_setup import CoachingEngine
-from .coaching_setup import learning_call_course, learning_course_cutoff
+from .coaching_setup import learning_call_course, learning_call_mark, learning_course_cutoff
 from .project_setup import ProjectBasis, Projects
 
 
 def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis, user_repo: UserRepository,
                       notifications: UserNotificationService, task_queue: TaskQueue,
-                      alerts: Optional[AlertSinkPort]) -> Optional[TutorCallService]:
+                      alerts: Optional[AlertSinkPort], inbox: Optional[OwnerInboxRepository] = None) -> Optional[TutorCallService]:
+    """`inbox`: where the calls not sent are kept; without it no call is told that its scene was played before."""
     if container.workspace_store is None or container.workspace_service is None or projects.tutor_binding is None:
         return None
     return TutorCallService(
@@ -41,7 +44,9 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
         template_of=basis.registry_guard.catalogues, workspace=container.workspace_store, users=user_repo,
         delivery=CallDelivery(notifications=notifications, files=container.workspace_service, queue=task_queue,
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts),
-        course=learning_call_course(basis.coaching_registry, basis.coaching_store))
+        course=learning_call_course(basis.coaching_registry, basis.coaching_store,
+                                    KeptCallScenes(inbox) if inbox is not None else None),
+        marked=learning_call_mark(basis.coaching_registry, basis.coaching_store))
 
 
 def tutor_review_cutoff(coaching: Optional[CoachingEngine]) -> Optional[Callable[[str, str], Awaitable[Optional[int]]]]:

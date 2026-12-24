@@ -322,6 +322,8 @@ value:learning:call_pace.value unhurried
 value:learning:call_pace.value very_slow
 value:learning:call_task.outcome done
 value:learning:call_task.outcome partly
+value:learning:call_unread.outcome given_up
+value:learning:call_unread.outcome read
 value:learning:can_do.value alone
 value:learning:can_do.value not_done
 value:learning:can_do.value with_help
@@ -576,6 +578,9 @@ field:learning:call_pace text
 field:learning:call_pace value
 field:learning:call_result task
 field:learning:call_task outcome
+field:learning:call_unread line
+field:learning:call_unread outcome
+field:learning:call_unread until
 field:learning:can_do excused
 field:learning:can_do value
 field:learning:can_do_attempt can_do
@@ -634,10 +639,12 @@ field:learning:verdict skill
 field:learning:verdict verdict
 field:let_go thing
 field:line call
+field:line call_gives
 field:line can_dos
 field:line check_tasks
 field:line items
 field:line pace
+field:line practice
 field:line talk
 field:material text
 field:note about

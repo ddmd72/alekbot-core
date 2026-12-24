@@ -142,8 +142,11 @@ class Learner:
         ran = sorted(k for k, s in now.items() if s["status"] == "closed" and s["line"]["plan"] == before["plan"]
                      and s["line"]["line"] == before["line"])
         if moved and after["line"] != named:
-            assert moved == 1, "a line is passed over, or given again unasked"
             last = max(k for k in ran if now[k]["outcome"] == "done")
+            done = {s["line"]["line"] for k, s in now.items() if s["line"]["plan"] == before["plan"] and s["outcome"] == "done"
+                    and k != last}
+            due = [i for i in order[order.index(before["line"]) + 1:] if before["line"] in done or i not in done]
+            assert after["line"] == due[0], "a line is passed over, or given again unasked"
             assert self._together(ran, last, now) == BOTH and last in self.said_yes, "a line not gone through is passed"
         elif not moved and key in ran and key in self.said_yes and self.shown[key] and named != before["line"] and (
                 held.get(key, {}).get("outcome") != "done"):

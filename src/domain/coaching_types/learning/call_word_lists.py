@@ -7,20 +7,27 @@
 | a word to say, due today and not answered today | being said aloud is what it trains | since the day it fell due |
 | a phrase on hold (`item_clock`): said wrongly once and given right | only a call ends its hold | since its last answer or its correction, whichever is later |
 
-They stand in one order, the longest waiting first, a due word first on equal days, then by id, and the first
-`MUST_SAY_CAP` are the call's. A phrase on hold is here whatever its `use`, and also on a day a round has answered it
+They stand in one order: when the call has the scene of a plan line, the phrases that belong to it first
+(`call_scene.Scene`, by exact names alone); then the longest waiting, a due word first on equal days, then by id. The first
+`MUST_SAY_CAP` are the call's, and the rest wait as they did: nothing marks a phrase as passed over. **A scene with fewer
+phrases of its own is filled up in the old order**, not left short: a hold ends in a call and nowhere else, so a course whose
+every call has a scene would else keep the holds of its past scenes for ever, and the room would go to the latest lesson's
+phrases, which get no result. **Nor may scenes that are full keep a hold waiting for ever**: when the scene's own phrases take
+every place, the last of them goes to the oldest hold that stood before the last call on record already, so a call passes a
+hold over once and not always. A word that is due needs no such place, since a round in the chat asks it too. A phrase on hold is here whatever its `use`, and also on a day a round has answered it
 right: the review keeps the call's pass (`said_after_the_round`) and gives no second result. Left out are a phrase out of
 the rounds, one missed today (that day's answer stands) and one corrected today (a phrase given today is repeated, not
 recalled).
 
 **What the learner can ask for** is `word_lists.py`'s three lists, each a call-local tool of its own name, so that a
 phrase that holds, one still being learnt and one not taught yet are never told as one: `learnt_phrases`,
-`phrases_under_review`, `next_phrases`. None of them hands out a phrase of must_say_today: the call is judged on those.
+`phrases_under_review`, `next_phrases`. The last names no phrase the learner's list holds already, a dropped one included:
+when nothing is left, it says what the line is about. None of them hands out a phrase of must_say_today: the call is judged on those.
 The first two give the weakest first. Nothing is recorded by any of them.
 
 Public interface:
     UNDER_REVIEW_PHRASES, NEXT_PHRASES
-    course_must_say(words, words_text, today) -> Tuple[MustSayWord, ...]
+    course_must_say(words, words_text, today, scene=Scene(), last_call=None) -> Tuple[MustSayWord, ...]
     course_tools(words, words_text, blocks, blocks_text, today, must_say, course) -> Tuple[ServeList, ...]
 """
 from __future__ import annotations
@@ -34,12 +41,13 @@ from ...code_signal import cut_at_word
 from ...project_registry import read_registry
 from ...project_template import LedgerFile
 from .call_course import CallCourse
+from .call_scene import Scene
 from .item_clock import on_hold
 from .topic_map import Phrase, read_blocks, read_phrases
 from .tutor_call_block import MUST_SAY_CAP, MustSayWord
 from .voice_learnt_phrases import (ANSWER_CAP, BAD_DAYS, DAYS_PARAM, LEARNT_CAP, LEARNT_PHRASES, MORE_LEFT, NONE_LEFT,
                                    TOPIC_PARAM)
-from .word_lists import learnt, under_review
+from .word_lists import learnt, same_phrase, under_review
 from .word_schedule import USE_SAY, WordResult
 
 UNDER_REVIEW_PHRASES: Final[str] = "phrases_under_review"
@@ -62,9 +70,10 @@ _UNDER_REVIEW_DESCRIPTION = (
     "they get no result from this call. Call it when the learner asks what they are still working on, or wants to go "
     "over more than they have learnt. It answers at once, and asking again in this call brings the next ones.")
 _NEXT_DESCRIPTION = (
-    "Returns what the learner's next lesson in their course brings: its phrases, or what it is about when it names "
-    "none. The learner was not taught them yet, so they are for telling what comes next and not for asking the "
-    "learner to know them; they get no result from this call. Call it when the learner asks what comes next.")
+    "Returns what the learner's next lesson in their course brings: its phrases as the plan words them, or what it is about "
+    "when none is new. None of them was given to the learner in the course before, so they are for telling what comes next and "
+    "not for asking the learner to know them; they get no result from this call. An entry may be the plan's note on what will be "
+    "said and no phrase of the language: tell what it means, and never say it as a phrase. Call it when the learner asks what comes next.")
 _TOPIC_ABOUT = ("The area's name as the learner's course writes it. topics lists only the open areas; phrases of other "
                 "areas exist too. Leave it out for every area.")
 _DAYS_ABOUT = ("Only phrases added to the course within this many days: it counts from that day, not from when a phrase "
@@ -94,8 +103,8 @@ _NEXT_GIVEN = "Tool note: every phrase of the next lesson was given earlier in t
 
 
 def next_about(about: str) -> str:
-    """The answer when the next line names no phrase: what it is about, as data."""
-    return (f"Tool note: the next lesson names no phrase of its own. What it is about, as the course's plan has it: "
+    """The answer when the next line names no phrase, or none that is new: what it is about, as data."""
+    return (f"Tool note: the next lesson names no phrase that is new. What it is about, as the course's plan has it: "
             f"{json.dumps(about, ensure_ascii=False)}.")
 
 
@@ -118,17 +127,25 @@ def _waiting(phrase: Phrase, use: str, today: date) -> Optional[Tuple[date, bool
     return max(clock.history[-1].day, clock.corrected) if clock.history else clock.corrected, True
 
 
-def course_must_say(words: LedgerFile, words_text: str, today: date) -> Tuple[MustSayWord, ...]:
-    """The phrases a call of `today` is judged on (module docstring)."""
+def course_must_say(words: LedgerFile, words_text: str, today: date, scene: Scene = Scene(),
+                    last_call: Optional[date] = None) -> Tuple[MustSayWord, ...]:
+    """The phrases a call of `today` is judged on (module docstring); `last_call`: the day of the last one on record."""
     fields = {r.record_id: r.fields for r in read_registry(words_text, words) if r.fields is not None}
-    found: List[Tuple[Tuple[date, bool, int], MustSayWord]] = []
+    found: List[Tuple[Tuple[bool, date, bool, int], MustSayWord]] = []
+    passed: List[Tuple[date, int, MustSayWord]] = []
     for phrase in read_phrases(words, words_text):
         held = fields[phrase.record_id]
         since = _waiting(phrase, held.get("use", "").strip().lower(), today)
         if since is not None:
-            found.append(((*since, _id_number(phrase.record_id)),
-                          MustSayWord(phrase.record_id, phrase.word, held.get(_MEANING, ""))))
-    return tuple(word for _, word in sorted(found, key=lambda item: item[0])[:MUST_SAY_CAP])
+            word, number = MustSayWord(phrase.record_id, phrase.word, held.get(_MEANING, "")), _id_number(phrase.record_id)
+            of_scene, corrected = scene.holds(phrase.record_id, phrase.word), phrase.clock.corrected
+            found.append(((not of_scene, *since, number), word))
+            if not of_scene and last_call is not None and on_hold(phrase.clock) and corrected and corrected < last_call:
+                passed.append((corrected, number, word))
+    first = sorted(found, key=lambda item: item[0])[:MUST_SAY_CAP]
+    if passed and len(first) == MUST_SAY_CAP and not any(elsewhere for (elsewhere, *_), _ in first):
+        return (*(word for _, word in first[:-1]), min(passed, key=lambda item: item[:2])[2])
+    return tuple(word for _, word in first)
 
 
 def _text(text: str) -> str:
@@ -162,18 +179,22 @@ def _phrases_tool(name: str, description: str, none: str, phrases: Sequence[Phra
         cap=ANSWER_CAP, texts={"none": none, "all_given": _ALL_GIVEN, "more_left": MORE_LEFT, "none_left": NONE_LEFT})
 
 
-def _next_tool(course: CallCourse, must_say: Sequence[MustSayWord], today: date) -> ServeList:
+def _next_tool(course: CallCourse, must_say: Sequence[MustSayWord], given: Sequence[str], today: date) -> ServeList:
+    """`given`: every phrase of the learner's list, whatever became of it."""
     said = {fold(w.word) for w in must_say}
     coming = course.next_up
+    judged = bool(coming.phrases) and all(fold(p) in said for p in coming.phrases)
+    about = coming.about or course.next_about
     if not course.read:
         none = NEXT_UNREAD
-    elif coming.about:
-        none = next_about(_text(coming.about))
+    elif about and not judged:
+        none = next_about(_text(about))
     else:
         none = NEXT_IN_MUST_SAY if coming.phrases else NO_NEXT
     return ServeList(
         declaration=_declaration(NEXT_PHRASES, _NEXT_DESCRIPTION, {}), day=today,
-        items=tuple(ListItem(_text(p), ((_WORD, _text(p)),)) for p in coming.phrases if fold(p) not in said),
+        items=tuple(ListItem(_text(p), ((_WORD, _text(p)),)) for p in coming.phrases
+                    if not any(same_phrase(p, word) for word in given)),
         shown=(_WORD,), filters=(), cap=ANSWER_CAP,
         texts={"none": none, "all_given": _NEXT_GIVEN, "more_left": MORE_LEFT, "none_left": NONE_LEFT})
 
@@ -183,10 +204,10 @@ def course_tools(words: LedgerFile, words_text: str, blocks: Optional[LedgerFile
     """The three lists as the relay answers them (module docstring)."""
     judged = {w.record_id for w in must_say}
     phrases = tuple(p for p in read_phrases(words, words_text) if p.record_id not in judged)
-    meanings = {r.record_id: r.fields.get(_MEANING, "") for r in read_registry(words_text, words)
-                if r.fields is not None}
+    held = {r.record_id: r.fields for r in read_registry(words_text, words) if r.fields is not None}
+    meanings = {record_id: fields.get(_MEANING, "") for record_id, fields in held.items()}
     topics = {b.record_id: b.topic for b in read_blocks(blocks, blocks_text)} if blocks is not None else {}
     return (_phrases_tool(LEARNT_PHRASES, _LEARNT_DESCRIPTION, NONE_LEARNT, learnt(phrases), meanings, topics, today),
             _phrases_tool(UNDER_REVIEW_PHRASES, _UNDER_REVIEW_DESCRIPTION, NONE_UNDER_REVIEW, under_review(phrases),
                           meanings, topics, today),
-            _next_tool(course, must_say, today))
+            _next_tool(course, must_say, [w.word for w in must_say] + [f.get(_WORD, "") for f in held.values()], today))

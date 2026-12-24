@@ -13,11 +13,11 @@ the kernel sets among its strands:
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:lesson` | the chat, a lesson open | the homework the line names while none is set, the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
-| `learning:call_found` | the chat | what the last reviewed call left for the next lesson, until one took it up (`call_found.py`) |
-| `learning:call_unread` | the chat | a sent call whose review failed for good (`call_unread.py`) |
+| `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
+| `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
 
 The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
-them there; and on the way back or in a pause none but the first stands, since what waits is no part of that one small
+them there; and on the way back or in a pause none but the first and the unread calls stand, since what waits is no part of that one small
 thing. What the homework was stands in the chat with the lesson that set it, and in an open lesson beside its state.
 What the chat and the day's message read for them beside the facts, on every run
 (`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items, and the evidence
@@ -41,7 +41,8 @@ from typing import Callable, Final, Iterable, Tuple
 from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, StateView, SummarySection, Views
 from . import strands
 from .call_found import CALL_FOUND
-from .call_unread import UNREAD_CALL
+from .call_scene import scene_text
+from .call_unread import UNREAD_CALL, beside_line
 from .lesson_rule import CourseThings
 from .pages import pages
 from .typical_mistakes import Cover, prompt_view
@@ -74,16 +75,18 @@ class _In:
 
 
 def _planned_before(facts: Facts, asked: EvidenceRecord) -> str:
-    """The lines with a `call` whose `pace` was planned before the learner asked for another, those still to come; with none
-    left, the last of them, which the unit's final task takes its way of talking from (`call_course`). A call goes by its
+    """The lines with a scene whose `pace` was planned before the learner asked for another, those still to come; with none
+    left, the one the unit's final task takes its way of talking from (`call_course`), the last with a `call` before the last with a
+    `practice`. A call goes by its
     line, so nothing but a new version of the plan brings the wish into it. A version saved since is the coach's own word."""
     standing = facts.standing
     plan = standing.plan if standing is not None and standing.unit else None
     if standing is None or plan is None or plan.envelope.at >= asked.envelope.at:
         return ""
-    calls = [(f"{plan.for_}:l{n}", line) for n, line in enumerate(plan.outline, start=1) if line.get("call")]
+    scenes = [(f"{plan.for_}:l{n}", line) for n, line in enumerate(plan.outline, start=1) if scene_text(line)]
     ahead = {line_id for line_id, _ in standing.ahead}
-    coming = [of for of in calls if of[0] in ahead] if ahead or standing.open_sitting is not None else calls[-1:]
+    last = [of for of in scenes if of[1].get("call")] or scenes
+    coming = [of for of in scenes if of[0] in ahead] if ahead or standing.open_sitting is not None else last[-1:]
     other = [f"{line_id} {line['pace']}" for line_id, line in coming if line.get("pace") not in (None, "", asked.fields["value"])]
     return (f"; planned before that with another pace: {', '.join(other)}; a call begins at its line's pace until a new "
             "version of the unit's plan changes it (coach-call-brief)") if other else ""
@@ -126,4 +129,4 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
     return Views(pages=pages(layers), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL), page_by="skill",
-                 state=StateView(reads=strands.READS), prompt=prompt_view(covers))
+                 state=StateView(reads=strands.READS), prompt=prompt_view(covers), beside_line=beside_line)

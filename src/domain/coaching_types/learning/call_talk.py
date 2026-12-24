@@ -7,8 +7,8 @@ this learner can follow tonight. So every call of a course is given a way of tal
   he uses, how hard he presses.
 - **`pace`**, one of `PACES`, which code can read as well as he can: how fast he speaks the language being learnt.
 
-The coach writes both beside a plan line's `call`, from the learner as heard so far. Either may be missing: the line has
-no `call`, its plan is older than these fields or was saved with the gap its answer named, or the call is of no line. Code
+The coach writes both beside a plan line's scene, its `call` or its `practice`, from the learner as heard so far. Either may be missing: the line has
+no scene, its plan is older than these fields or was saved with the gap its answer named, or the call is of no line. Code
 then fills it in, and a call without a way of talking does not exist.
 
 - The words are the stage's, with the learner's own wishes named as what comes first.
@@ -27,7 +27,8 @@ then fills it in, and a call without a way of talking does not exist.
   4. `very_slow`.
 
 Public interface:
-    CALL_MAX, TALK_MAX                      characters of a plan line's `call` and `talk` (`coaching/vocabulary.yaml`)
+    CALL_MAX, GIVES_MAX, TALK_MAX           characters of a plan line's scene (`call`, `practice`), of its `call_gives` and
+                                            of its `talk` (`coaching/vocabulary.yaml`)
     PACES                                   the paces a plan line may name, from the slowest up
     LEVEL_PACE                              level -> pace;  level_pace(levels) -> Optional[VoicePace], of the lowest
     STAGE_TALK                              stage -> CallTalk, what code fills in; UNKNOWN_STAGE_TALK with no stage
@@ -44,6 +45,7 @@ from ...code_signal import cut_at_word
 from ...voice_pace import VoicePace
 
 CALL_MAX: Final[int] = 800
+GIVES_MAX: Final[int] = 300
 TALK_MAX: Final[int] = 300
 PACES: Final[Tuple[VoicePace, ...]] = (VoicePace.VERY_SLOW, VoicePace.SLOW, VoicePace.UNHURRIED, VoicePace.NATURAL)
 # The values of `learning:level`, from the lowest up.

@@ -43,7 +43,7 @@ def test_the_lengths_and_the_paces_the_plan_takes_are_the_codes():
     assert FIELDS["pace"].values == tuple(pace.value for pace in PACES)
     [asked_for] = [f for f in LEARNING.vocabulary.evidence_kind("learning:call_pace").fields if f.name == "value"]
     assert asked_for.values == FIELDS["pace"].values
-    assert dict(PLAN.line_needs) == {"call": ("talk", "pace")}
+    assert dict(PLAN.line_needs) == {"call": ("talk", "pace"), "practice": ("talk", "pace")}
 
 
 def test_every_stage_a_course_may_have_has_its_own_way_of_talking():
@@ -256,5 +256,6 @@ def test_a_need_of_a_field_nobody_declares_fails_at_the_start():
 def test_the_tool_says_of_each_what_it_takes_and_that_a_call_has_it():
     line = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]["outline"][
         "items"]["properties"]
-    assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too"
-    assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too"}
+    assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too; a line with practice has it too"
+    assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too; " \
+        "a line with practice has it too"}

@@ -14,14 +14,17 @@ call's task, when it had one, then the words due (`tutor_call_review_texts.with_
   line after everything said in the call, so no words of a call can form it.
 
 A task may be a measure (`call_measure.py`); a check's also names the check tasks of its line, which the review scores. A
-task of no plan line is always one.
+task of no plan line is one, or a `practice`: a scene the learner plays at their own will beside the lessons, evidence and
+never a lesson. A revision from before practices reads a file with one as a call without a task, which is what it is to the
+course.
 
 Public interface:
     TASK_MAX, TASK_FIELD                    TASK_FIELD: where a run's file carries the task (`RunFile.about`)
-    CallTask(text, line, measure=None, checks=())   `line` None: a task of no plan line
+    CallTask(text, line, measure=None, checks=(), practice=False)   `line` None: a task of no plan line
                                 .to_record() -> dict, CallTask.from_record(value) -> Optional[CallTask]
     with_task(text, task) -> str
     task_of(text) -> Optional[CallTask]
+    line_words(line) -> str, line_from(words) -> Optional[SittingLine]       how a file, and code's mark of it, name a plan line
     learner_lines(text) -> str
     longest_line(lines) -> str                  the line of `learner_lines` that stands for the call as a whole
 """
@@ -42,10 +45,12 @@ TASK_FIELD: Final[str] = "task"
 _RULE = "\n---\n"
 _SAID = "> "
 _NO_LINE = "of no plan line"
-_TASK_LINE = re.compile(r"- (?:(?P<line>\S+) \((?P<plan>\S+), version (?P<version>\d+), attempt (?P<attempt>\d+)\)"
-                        rf"|{_NO_LINE}): (?P<text>\".*\")(?:\n- a measure, (?P<measure>\S+): (?P<checks>\[.*\]))?")
+_PRACTICE_LINE = f"{_NO_LINE}, a practice"
+_PLAN_LINE = r"(?P<line>\S+) \((?P<plan>\S+), version (?P<version>\d+), attempt (?P<attempt>\d+)\)"
+_TASK_LINE = re.compile(rf"- (?:{_PLAN_LINE}|{_NO_LINE}(?P<practice>, a practice)?): (?P<text>\".*\")"
+                        r"(?:\n- a measure, (?P<measure>\S+): (?P<checks>\[.*\]))?")
 _TEXT, _LINE, _PLAN, _VERSION, _ATTEMPT = "text", "line", "plan", "version", "attempt"
-_MEASURE, _CHECKS = "measure", "checks"
+_MEASURE, _CHECKS, _PRACTICE = "measure", "checks", "practice"
 
 
 def _stamped(line: str, plan: str, version: int, attempt: int) -> SittingLine:
@@ -61,12 +66,13 @@ class CallTask:
     line: Optional[SittingLine]
     measure: Optional[Measure] = None
     checks: Tuple[str, ...] = ()
+    practice: bool = False
 
     def to_record(self) -> Dict[str, Any]:
         of_line = {_LINE: self.line.line, _PLAN: self.line.plan, _VERSION: self.line.version,
                    _ATTEMPT: self.line.attempt} if self.line is not None else {}
         measure = {_MEASURE: self.measure.value, _CHECKS: list(self.checks)} if self.measure is not None else {}
-        return {_TEXT: self.text, **of_line, **measure}
+        return {_TEXT: self.text, **of_line, **measure, **({_PRACTICE: True} if self.practice else {})}
 
     @staticmethod
     def from_record(value: Any) -> Optional["CallTask"]:
@@ -84,6 +90,8 @@ class CallTask:
             if type(version) is not int or type(attempt) is not int:
                 return None
             held = _stamped(line, plan, version, attempt)
+        if value.get(_PRACTICE) is True:
+            return CallTask(text, None, practice=True) if set(value) == {_TEXT, _PRACTICE} else None
         if _MEASURE not in value and _CHECKS not in value:
             return CallTask(text, held) if held is not None else None
         return _measured(CallTask(text, held), value.get(_MEASURE), value.get(_CHECKS))
@@ -97,12 +105,26 @@ def _measured(task: CallTask, measure: Any, checks: Any) -> Optional[CallTask]:
     return CallTask(task.text, task.line, Measure(measure), tuple(checks))
 
 
+def line_words(line: SittingLine) -> str:
+    return f"{line.line} ({line.plan}, version {line.version}, attempt {line.attempt})"
+
+
+def line_from(words: str) -> Optional[SittingLine]:
+    """The plan line `line_words` wrote; None for any other text."""
+    found = re.fullmatch(_PLAN_LINE, words)
+    return _of_match(found) if found is not None else None
+
+
+def _of_match(found: "re.Match[str]") -> SittingLine:
+    return _stamped(found["line"], found["plan"], int(found["version"]), int(found["attempt"]))
+
+
 def with_task(text: str, task: Optional[CallTask]) -> str:
     """The call file with the task's part under it; the file as it is without one."""
     if task is None:
         return text
     held = task.line
-    of = (f"{held.line} ({held.plan}, version {held.version}, attempt {held.attempt})" if held is not None else _NO_LINE)
+    of = line_words(held) if held is not None else _PRACTICE_LINE if task.practice else _NO_LINE
     part = [f"- {of}: {json.dumps(' '.join(task.text.split()), ensure_ascii=False)}"]
     if task.measure is not None:
         part.append(f"- a measure, {task.measure.value}: {json.dumps(list(task.checks), ensure_ascii=False)}")
@@ -118,10 +140,11 @@ def task_of(text: str) -> Optional[CallTask]:
     found = _TASK_LINE.fullmatch(part.strip("\n")) if heading else None
     if found is None:
         return None
-    line = (_stamped(found["line"], found["plan"], int(found["version"]), int(found["attempt"]))
-            if found["line"] is not None else None)
+    line = _of_match(found) if found["line"] is not None else None
     try:
-        task = CallTask(json.loads(found["text"]), line)
+        task = CallTask(json.loads(found["text"]), line, practice=found["practice"] is not None)
+        if task.practice:
+            return task if found["measure"] is None else None
         if found["measure"] is None:
             return task if line is not None else None
         return _measured(task, found["measure"], json.loads(found["checks"]))

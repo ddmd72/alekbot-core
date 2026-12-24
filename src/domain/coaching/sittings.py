@@ -19,6 +19,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | how the plan's parts stand is said (`sitting_state.py`) | the state put on its record, or on that of one closed already: nothing is judged again | stays | same |
 | record (evidence) | nothing is written in it; the evidence of its day is its own up to its close, but for what a sitting of the box closed before its opening that day had taken; and that of the turns that open, close and amend it | stays | same |
 | close by the type's closer, `done` | closed, judged, with what was reported | on its own line: the next line, or none left, as `advance` names it | done |
+| the same, a line after it done already (told of while this one was missed) | closed, judged | past every such line to the first not done; a line run again after its own `done` is followed by the next, whatever it was | done |
 | the same, `partial` or `unknown` | closed, judged, with what was reported | stays | begun (`partial`), and the evening counts toward the line; `unknown` counts for nothing |
 | the same, the report naming `next_line` | as its outcome says | from any line of the plan in force to the line named, unless a later day of the box has run | as its outcome says |
 | the day ends | closed `day_end`, judged with no report | as a close by its outcome, and no line is named | as judged |
@@ -93,7 +94,7 @@ Public interface:
     amended(record, box, amendment, act, read) -> Judged | tuple of problems
     line_problem(line, plan) -> str
     next_line_problem(report, line, read) -> str
-    advance(rule, pointer, judged, was, sittings) -> Optional[PointerMark]
+    advance(rule, pointer, judged, was, sittings, versions) -> Optional[PointerMark]
 """
 from __future__ import annotations
 
@@ -459,10 +460,18 @@ def next_line_problem(report: Mapping[str, Any], line: Union[SittingLine, str], 
     return "" if named in lines else f"{NEXT_LINE_FIELD} names a line of the unit plan: {', '.join(lines)}"
 
 
+def _done_already(record: SittingRecord, line: SittingLine, sittings: Iterable[SittingRecord],
+                  versions: Sequence[PlanRecord]) -> bool:
+    """Whether another sitting of the box brought `line` to `done`."""
+    return any(s.box == record.box and s.envelope.id != record.envelope.id and s.outcome is Outcome.DONE
+               and isinstance(s.line, SittingLine) and same_line(s.line, line, versions) for s in sittings)
+
+
 def advance(rule: Optional[SittingRule], pointer: Optional[PointerMark], judged: Judged, was: Optional[Outcome],
-            sittings: Iterable[SittingRecord] = ()) -> Optional[PointerMark]:
+            sittings: Sequence[SittingRecord] = (), versions: Sequence[PlanRecord] = ()) -> Optional[PointerMark]:
     """The one place the pointer moves by a sitting: where it goes, or None when it stays (the table above). `was` is
-    the outcome before an amendment, None for a close; `sittings` the read window's, for a later day of the box."""
+    the outcome before an amendment, None for a close; `sittings`, the read window's, tell of a later day of the box and
+    of the lines done already, one of an older of the plan's `versions` among them."""
     record, view = judged.record, judged.view
     line = record.line
     if rule is None or pointer is None or not isinstance(line, SittingLine) or line.line not in view.lines:
@@ -476,7 +485,11 @@ def advance(rule: Optional[SittingRule], pointer: Optional[PointerMark], judged:
     by_the_coach = view.closer is not None and view.closer not in _KERNEL_CLOSERS and not later
     if not (named and by_the_coach) and not (taught and pointer.line == line.line):
         return None
-    following = view.lines[view.lines.index(line.line) + 1:][:1]
-    if proposed is not None and not named and proposed not in following:
-        return None                                     # no line of the plan, or one that passes another
+    following = view.lines[view.lines.index(line.line) + 1:]
+    if proposed is not None and not named:
+        if proposed not in following[:1]:
+            return None                                 # no line of the plan, or one that passes another
+        if not _done_already(record, line, sittings, versions):     # one gone back to is followed by the next as it was
+            proposed = next((i for i in following
+                             if not _done_already(record, replace(line, line=i), sittings, versions)), None)
     return replace(pointer, line=proposed) if proposed != pointer.line else None
