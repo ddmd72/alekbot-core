@@ -153,7 +153,9 @@ Rules the write path keeps:
   the next thing known of it and no second value: it is written on the day the entry was noted too, with no such reason,
   and supersedes nothing. An outcome changed, or another field changed with the first one, is held to I2. So it is with
   a pause whose client says later that day what its entry left open (`completes_pause`: a field that held nothing, or a
-  contact `unsaid`); a day or a word it held already changes only by a correction.
+  contact `unsaid`); a day or a word it held already changes only by a correction. And so with `phase` and `bound_for` when a
+  check is answered (`after_check`): the step that made the checked plan mends it, on the same day as a rule, and may say
+  once more where the course stands, for each time `plan_check` wrote that attribute after it.
 - **A refusal tells every reason that needs no read**, with the words or fields that are taken, so that one more try is
   enough; what only the commit sees (I2, a span that overlaps, an entry that is gone) comes when these hold. The tool's
   own declaration names the words of a field whose owners all take the same few.
@@ -654,7 +656,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 |---|---|
 | `src/domain/coaching/plan_due.py` | `plan_due(facts, descriptor)`: findings, map, unit or the review a trigger asks for, and the record the need rests on; `PlanDue.lines_move`, whether the running unit's lines wait for it; `DUE_ATTRIBUTES`, what a caller with no facts reads for it |
 | `src/domain/coaching/plan_run.py` | the mark's states, their lifetimes and the moves `queued`, `taken`, `left` |
-| `src/domain/coaching/still_to_tell.py` | what was decided with the client away and no sitting has told them yet: the way's length, what a review changed |
+| `src/domain/coaching/still_to_tell.py` | what was decided with the client away and no sitting has told them yet: the way's length, where a new unit leads, what a review changed |
 | `src/domain/coaching/plan_run_texts.py` | the run's frame and event, the refusal of a sitting and of a unit plan under one |
 | `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings), `look_again`, `before_day` |
 | `src/services/coaching/plan_run_task.py` | `PlanRunTask` (`coaching_plan_run`): whether it runs, the run through `notify(post=False)`, what came of it |
@@ -677,6 +679,14 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   binding would move on alone and the lines never be due again.
 - **An open trigger is not a sign by itself** (a request, a skill that stands still and a goal that is gone are one attribute):
   the summary's `REASON_GONE` says what holds if it is the last, and the coach reads which it is.
+- **Findings wait for the end of a sitting** as a triggered review does (`PlanDue.after_sitting`): in its chat `plan_check` is
+  no step at work, and the run that closes it asks for the plan run. The write is held too, by hook 1 (`_plan_waits`,
+  `plan_work`) for the whole of a chat that began with a run under way or with that sitting open: a coach whose own note says
+  "then answer the findings" would else do it in the reply that ends the sitting, and the client waits minutes for a goodbye.
+  What binds and plans within one chat that began with nothing due is not held. Findings that land while that closing reply is
+  made find the sitting open and their own ask refused, so a run that began in a sitting with a check awaited asks at its end
+  too; when nothing came by then, the task reads the records and ends without a model call. Only a chat drops the step: the plan run keeps it
+  beside a sitting that code alone opened, which does not hold that run back.
 - **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
 
 ## The toy type and the kernel suite

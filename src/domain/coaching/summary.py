@@ -29,13 +29,15 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 While that run is under way (`SummaryInput.plan_ahead`), a chat's planning steps (`MADE_AHEAD`) are not at work in it: one
 line says who makes the plan and what the client can do meanwhile, in place of their anchor lines and progress. A unit in
 progress goes on only while a check's findings are answered; what else is planned moves its lines (`PlanDue.lines_move`),
-so no sitting opens on the old ones. While a sitting is open, a review that a re-plan trigger asks for is no step at work:
-the sitting is not cut, and that review is made once it has ended.
+so no sitting opens on the old ones. While a sitting is open, a review that a re-plan trigger asks for and the answers to a
+check's findings (`PlanDue.after_sitting`) are no step at work in a chat, and one line says so: the client's message is
+answered, the sitting is not cut, and the plan run does that work once it has ended. When that run fails or never comes, the step is at work again in the next
+chat with no sitting open: what is due is read from the records, so nothing is lost by the wait.
 **A reason that is gone:** while a re-plan trigger is open and a line is ahead, a chat with no sitting open and the day's message
 are told that a line made for that reason alone is not opened, or named, as if it still counted. Which trigger says so is
 the coach's to read: the records do not mark it.
-**Still to tell** (`still_to_tell.py`), in a chat with no sitting open and no plan being made: how long the way is and what a
-review changed, until a sitting opened after it.
+**Still to tell** (`still_to_tell.py`), in a chat with no sitting open and no plan being made: how long the way is, where
+a new unit leads and what a review changed, until a sitting opened after it.
 The agenda joins the chat row with its due kinds (P19).
 
 Values the coach or the client wrote are quoted (`value_words`: one line, capped at `signal_value`'s cap): data, never
@@ -74,7 +76,7 @@ from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, PLAN
                     PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
 from .plan_check import CheckState
-from .plan_due import PlanDue, PlanNeed, plan_due
+from .plan_due import PlanDue, plan_due
 from .records import EvidenceRecord, SittingRecord
 from .run_kind import RunKind
 from .sitting_day import SITTINGS_PART, agreed_on
@@ -201,15 +203,17 @@ def _reason_gone(inp: SummaryInput, text: str) -> List[str]:
     return [text] if held and inp.unit_in_progress and inp.next_line is not None else []
 
 
-def _review_after(inp: SummaryInput) -> bool:
-    """Whether the review is one that a trigger asks for, made by a run of its own once the open sitting has ended."""
-    due = plan_due(inp.facts, inp.descriptor)
-    return due is not None and due.need is PlanNeed.REVIEW
+def _after_sitting(inp: SummaryInput) -> Optional[str]:
+    """The step that a run of its own does once the open sitting has ended (module docstring), or None."""
+    due = plan_due(inp.facts, inp.descriptor) if inp.open_sittings else None
+    return due.after_sitting if due is not None else None
 
 
 def _still_to_tell(inp: SummaryInput, uncut: bool) -> List[str]:
     told = still_to_tell(inp.facts, inp.descriptor)
     lines = [texts.way_to_tell(told.way.envelope.on.isoformat())] if told.way is not None else []
+    if told.unit is not None:
+        lines.append(texts.unit_to_tell(str(told.unit.fields.get("id") or ""), told.unit.envelope.on.isoformat()))
     if told.change is not None:
         lines.append(texts.change_to_tell(told.change.envelope.on.isoformat(), _quoted(told.change.fields["changed"], uncut)))
     return [texts.STILL_TO_TELL, *lines] if lines else []
@@ -442,15 +446,18 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     span = status_span(facts.spans, facts.day)          # while one covers the day, no step is at work: they wait
     steps = () if span is not None else steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                                       str(bound) if bound else None, inp.descriptor)
+    later = _after_sitting(inp) if inp.plan_ahead is None and kind is RunKind.CHAT else None
     if inp.plan_ahead is not None:
         steps = tuple(s for s in steps if s not in MADE_AHEAD)
-    elif inp.open_sittings and _review_after(inp):
-        steps = tuple(s for s in steps if s != REVIEW)
+    elif later is not None:
+        steps = tuple(s for s in steps if s != later)
     anchors = [] if uncut else _anchor_lines(inp, steps)
     first = [texts.sitting_anchor_line(a.name.removeprefix("box:"), a.skill, a.shown) if a.name.startswith("box:")
              else texts.anchor_line(a.name, a.skill, a.shown) for a in anchors]
     if span is not None and not uncut:
         first.append(_steps_wait(inp, span, _status(inp), facts.day))
+    if later is not None and not uncut:
+        first.append(texts.PLAN_AFTER_SITTING)
     lines_stand = inp.unit_in_progress and inp.next_line is not None        # lines to go on with, or to be redrawn
     lines_wait = inp.plan_ahead is not None and not (lines_stand and (inp.open_sittings or not inp.plan_ahead.lines_move))
     if inp.plan_ahead is not None:

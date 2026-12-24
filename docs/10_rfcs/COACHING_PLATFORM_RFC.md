@@ -487,7 +487,8 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
     code-read attribute by the same step on the same client day** unless it supersedes the first with
     `why: correction` (I2; the first `outcome` of a list entry, the next thing known of it, is no second value, nor is
-    what a pause's entry left open and the client says later that day). A refusal gives every reason that needs no read;
+    what a pause's entry left open and the client says later that day, nor the first `phase` or `bound_for` a step writes
+    after the step `plan_check` answered a check's findings that day: the checked plan's mend). A refusal gives every reason that needs no read;
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
   - *kept, not applied*: a standing from a non-concluder → provisional;
   - *no-op*: an identical item in the same turn, any attempt; a quote of a file already in the record with the same
@@ -1121,9 +1122,16 @@ to be made while the client waited for a reply. They are made after it, by a run
   last left); then the mark says `failed` over the record the need rests on, and the chat plans, as it does whenever no run
   is under way. A new binding or new findings are another need.
 - **The client writes meanwhile.** The chat's summary drops the planning steps' lines and says that the plan is being made:
-  plan nothing, answer no finding; with no unit in progress, recall and talk; with one, its lines go on while a check's
+  plan nothing, answer no finding (the write is refused); with no unit in progress, recall and talk; with one, its lines go on while a check's
   findings are answered, and wait for a few minutes while anything else is planned, since that moves them. A message being
   answered holds the run back for up to four looks, 30 seconds apart.
+- **Findings that come during a sitting** wait for its end: the check's own ask is refused while it is open, so answering
+  them is no step at work in the chat's summary, one line says that a run does it, and the turn that closes the sitting asks
+  for that run, also when they land while it is being answered. If the sitting is closed by code, or that run does not come or fails, they are the day task's or the next chat's.
+- **The chat cannot start that work.** While a run is under way, or stands ready for the end of the sitting the chat began
+  in, a call of the chat's that answers a finding, makes a plan or brings one into force, or closes a review is refused with a word
+  that it is done after the reply (`plan_due.plan_work`). Talk of the plan, and what the client wants of it, is recorded as
+  always. With no queue, or after that need's runs failed, nothing is refused.
 - **The day's message** waits for the plan as it waits for a talk: with a run under way, no line ahead (or one that is being redrawn) and another hourly tick
   before the latest hour, the claim goes to `released`. For a run the day task itself asked for it waits once: when that one
   came to nothing by the next tick, another is asked for and the message goes out.
@@ -1140,8 +1148,10 @@ to be made while the client waited for a reply. They are made after it, by a run
   the step `unit_plan` of the run binds nothing either: moved on without the plan that is refused, the lines would never be due again.
 - **What the client is still to hear** (`still_to_tell.py`). The run's note ends with the next stored reply, so a day's message
   or a short talk would use it up. A chat's summary therefore says from the records that the programme plan came into force,
-  or that a review changed something, and that no sitting was opened since: how long the way is and what changes for them are
-  told at the start of the next one. It ends with that sitting; nothing is stored for it.
+  that a unit was planned of which no sitting was held, or that a review changed something, and that no sitting was opened since:
+  how long the way is, where the unit leads and what changes for them are told at the start of the next one. Whether it was
+  told code cannot know: it ends with that sitting, or gives way to a newer plan; nothing is stored for it. The unit is not named while a
+  plan waits for its check or the answers to it. What else that note held (a question to ask, an offer) goes with the note.
 - **Open.** A hint that code places for this run is a card kind that names `RunKind.PLANNING`; none does yet.
 
 ### 5.5 The extension points as code

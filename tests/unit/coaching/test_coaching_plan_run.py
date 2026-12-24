@@ -5,16 +5,24 @@ and the checker are scripted and the test delivers the tasks (`plan_run_world.py
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching import plan_run_texts, summary_texts
+from src.domain.coaching.facts import Facts
+from src.domain.coaching.names import TRIAL_LINE
 from src.domain.coaching.plan_run import RUNNING_FOR, WAITING_FOR
+from src.domain.coaching.still_to_tell import still_to_tell
+from src.domain.coaching_hooks import RunEnd
+from src.domain.llm import ToolCall
 from src.domain.project import ProjectArchive
 from src.services.coaching.plan_run_queue import LOOK_WAIT_S
 from src.services.coaching.plan_run_task import MAX_LOOKS, MAX_RUN_DELIVERIES
-from tests.support.coaching_store_kit import PROJECTS, SLUG, USER
+from tests.fixtures.coaching_types import toy
+from tests.support.coaching_store_kit import PROJECTS, SLUG, USER, at, sitting, value
 from tests.unit.coaching.day_world import ACCOUNT, DAY, DEADLINE, MORNING
 from tests.unit.coaching.plan_run_world import BOUND_PLAN, MAP, UNIT, UNIT_PLAN, PlanWorld, toy_with_planning
 from tests.unit.coaching.write_world import item, programme_item
@@ -141,6 +149,118 @@ async def test_while_a_sitting_is_open_nothing_is_asked_for_and_nothing_runs(wor
     assert len(world.tasks()) == 1                          # the check asked, and the open sitting said no
     await world.task({"user_id": USER, "slug": SLUG, "key": "toy", "look": 1}, {})
     assert len(world.coach.calls) == 1
+
+
+async def _closes(world) -> str:
+    """The client's goodbye: a chat turn that begins with the sitting open and closes it; its summary."""
+    start = await world.begins()
+    answer = await world.kernel.sittings.close(start.programme.run, toy.SESSION, "toy:close", {})
+    assert not isinstance(answer, str), answer
+    await start.finish(RunEnd())
+    return start.summary[0]
+
+
+async def test_findings_that_come_during_a_sitting_are_no_work_in_it_and_the_run_after_it_answers_them(world):
+    await _planned(world)
+    await world.sits()
+    assert "toy-check" in await world.chat()                # the check is awaited, as ever
+    await world.findings("toy finding")
+    seen = await world.chat()
+    assert "toy-check" not in seen and "0 of 1" not in seen and len(world.tasks()) == 1
+    assert "toy-check" not in await _closes(world)          # the goodbye is answered, and the run comes after it
+    assert len(world.tasks()) == 2 and await world.state() == "waiting"
+    world.coach.runs = [[("plan_check", [item("set", attribute="finding", key="find-1", value="accepted")]),
+                         ("plan", [programme_item(derived_from="plan-1", cites=["find-1"], in_force=True,
+                                                  text="toy mended plan")])]]
+    assert await world.deliver() == ({"planned": "findings"}, 200)
+    assert "toy-check" in world.coach.starts[-1].summary[0]
+    assert (await world.plan("programme_plan"))["version"] == 2
+
+
+async def test_findings_no_run_answered_after_the_sitting_are_the_next_chats(world):
+    await _planned(world)
+    await world.sits()
+    await world.findings("toy finding")
+    world.dispatch.fail = True
+    await _closes(world)
+    assert len(world.tasks()) == 1 and await world.state() == "done"        # the queue refused the run
+    world.dispatch.fail = False
+    seen = await world.chat()
+    assert "toy-check" in seen and "0 of 1" in seen
+    assert len(world.tasks()) == 2                          # and the run is asked for again
+
+    world.coach.runs = [RuntimeError("toy provider down")] * MAX_RUN_DELIVERIES
+    for n in range(MAX_RUN_DELIVERIES):
+        await world.deliver(retries=n)
+    assert await world.state() == "failed"
+    await world.sits()
+    assert "toy-check" not in await world.chat()
+    await _closes(world)
+    assert len(world.tasks()) == 2 and "0 of 1" in await world.chat()       # no run comes any more: the chat's
+
+
+ANSWERS = ("plan_check", [item("set", attribute="bound_for", value="sitting"),
+                          item("set", attribute="finding", key="find-1", value="accepted")])
+MENDED = ("plan", [programme_item(derived_from="plan-1", cites=["find-1"], in_force=True, text="toy mended plan")])
+
+
+async def _tries(start, call) -> str:
+    return (await start.handlers[texts.COACHING_TOOL](ToolCall(name=texts.COACHING_TOOL, args={
+        "step": call[0], "records": call[1]}))).result_str
+
+
+async def test_the_goodbye_cannot_start_the_work_the_run_after_it_does(world):
+    """The coach closes the sitting and goes on to the findings in the same reply: every road to them is turned back."""
+    await _planned(world)
+    await world.sits()
+    await world.findings("toy finding")
+    start = await world.begins()
+    assert summary_texts.PLAN_AFTER_SITTING in start.summary[0]
+    await world.kernel.sittings.close(start.programme.run, toy.SESSION, "toy:close", {})
+    for call in (ANSWERS, MENDED, UNIT, ("sitting", ANSWERS[1]), ("client_message", MENDED[1])):
+        assert plan_run_texts.PLAN_AFTER_REPLY in await _tries(start, call)
+    wish = ("client_message", [item("add", attribute="replan_trigger", fields={"text": "toy: more of the sway"})])
+    assert "1 of 1 items written" in await _tries(start, wish)           # what they want of the plan is taken as ever
+    await start.finish(RunEnd())
+    assert len(world.kit.raw("coaching_plans")) == 2 and len(world.tasks()) == 2
+
+    world.coach.runs = [[ANSWERS, MENDED]]
+    assert await world.deliver() == ({"planned": "findings"}, 200)
+    assert (await world.plan("programme_plan"))["version"] == 2
+
+
+async def test_a_chat_beside_a_run_under_way_cannot_start_its_work_and_one_after_failed_runs_can(world):
+    await _planned(world)
+    await world.findings("toy finding")
+    start = await world.begins()
+    assert plan_run_texts.PLAN_AFTER_REPLY in await _tries(start, ANSWERS)
+    await start.finish(RunEnd())
+    world.coach.runs = [RuntimeError("toy provider down")] * MAX_RUN_DELIVERIES
+    for n in range(MAX_RUN_DELIVERIES):
+        await world.deliver(retries=n)
+    assert "toy-check" in await world.chat(ANSWERS, MENDED)
+    assert (await world.plan("programme_plan"))["version"] == 2
+
+
+async def test_after_failed_runs_the_reply_that_ends_the_sitting_may_do_the_work(world):
+    await _planned(world)
+    await world.findings("toy finding")
+    world.coach.runs = [RuntimeError("toy provider down")] * MAX_RUN_DELIVERIES
+    for n in range(MAX_RUN_DELIVERIES):
+        await world.deliver(retries=n)
+    await world.sits()
+    await world.chat(ANSWERS, MENDED)
+    assert (await world.plan("programme_plan"))["version"] == 2
+
+
+async def test_a_sitting_the_client_left_open_leaves_the_findings_to_the_day_task(world, monkeypatch):
+    monkeypatch.setattr(world.day_task, "_settle", world.kernel.sittings.settle)
+    await _planned(world)
+    await world.sits()
+    await world.findings("toy finding")
+    world.clock.now = MORNING + timedelta(days=1)
+    await world.run_day(DAY + timedelta(days=1))            # it closes the sitting and asks for the run
+    assert len(world.tasks()) == 2 and await world.state() == "waiting"
 
 
 async def test_a_unit_plan_never_comes_into_force_under_a_sitting_that_opened_meanwhile(world):
@@ -342,3 +462,88 @@ async def test_the_days_message_goes_out_when_the_plan_cannot_be_asked_for(world
     await world.claimed()
     answer, _ = await world.day_task(world.payload(), {})
     assert answer != {"skipped": "held"} and world.claim()["state"] != "released"
+
+
+# ----------------------------------------------------------------------------- where the new unit leads
+
+
+def _leads(unit: str, day=DAY) -> str:
+    return summary_texts.unit_to_tell(unit, day.isoformat())
+
+
+async def test_where_a_new_unit_leads_outlives_talk_and_the_days_message_until_its_first_sitting(world):
+    await world.chat(("toy:shift", [item("set", attribute="frame", value="toy:first_stand")]))
+    await _planned(world)
+    assert _leads("u1") not in await world.chat()           # its map is at the check, which may move it
+    await world.findings()
+    world.coach.runs = [[("plan_check", [item("set", attribute="programme_plan", value="plan-1")])]]
+    await world.deliver()
+    assert _leads("u1") in await world.chat()
+    await world.run_day(DAY + timedelta(days=1))
+    world.clock.now += timedelta(hours=1)
+    await world.chat(("intake", [item("note", topic="footing", text="toy note")]))
+    assert _leads("u1") in await world.chat()               # neither the talk nor the day's message used it up
+    await world.sits()
+    assert _leads("u1") not in await world.chat()
+    await _closes(world)
+    assert summary_texts.STILL_TO_TELL not in await world.chat()
+
+    world.clock.now += timedelta(days=1)
+    await world.chat(("unit_plan", [dict(UNIT_PLAN, outline=[{"drill": "toy sway"}])]))
+    assert summary_texts.STILL_TO_TELL not in await world.chat()            # its lines redrawn: no new unit
+
+
+async def test_a_newer_unit_takes_the_place_of_one_that_was_never_told(world):
+    await _planned(world)
+    await world.findings()
+    world.coach.runs = [[("plan_check", [item("set", attribute="programme_plan", value="plan-1")])]]
+    await world.deliver()
+    world.clock.now += timedelta(days=1)
+    await world.chat(("unit_plan", [dict(UNIT_PLAN, **{"for": "u2"})]))
+    seen = await world.chat()
+    assert _leads("u2", DAY + timedelta(days=1)) in seen and _leads("u1") not in seen
+
+
+def _unit(minute: int, id: str = "u1"):
+    return {"unit_plan": (value("val-1", "unit_plan", {"plan": "plan-1", "version": 1}, minute=minute),),
+            "unit": (value("val-2", "unit", {"id": id, "attempt": 1}, minute=minute),)}
+
+
+@pytest.mark.parametrize("held, told", [
+    (sitting(), True),                                          # of this unit, under the version before
+    (replace(sitting(), line=TRIAL_LINE), False),               # the intake's trial, before the unit was planned
+    (replace(sitting(), line=replace(sitting().line, attempt=2)), False),
+    (replace(sitting(), opened_at=at(DAY, 50)), True),          # any sitting after the plan
+])
+def test_where_the_unit_leads_is_told_by_a_sitting_of_it_or_after_it(held, told):
+    facts = Facts(day=DAY, values=_unit(40), recent_sittings=(held,))
+    assert (still_to_tell(facts, toy.descriptor()).unit is None) is told
+
+
+# ----------------------------------------------------------------------------- what comes due within one chat
+
+
+async def test_findings_that_land_while_the_goodbye_is_answered_are_asked_for_by_that_reply(world):
+    await _planned(world)
+    await world.sits()
+    start = await world.begins()                            # it reads the records before the findings are in
+    await world.findings("toy finding")
+    assert len(world.tasks()) == 1                          # the check's own ask: the sitting is still open
+    await world.kernel.sittings.close(start.programme.run, toy.SESSION, "toy:close", {})
+    await start.finish(RunEnd())
+    assert len(world.tasks()) == 2
+    world.coach.runs = [[ANSWERS, MENDED]]
+    assert await world.deliver() == ({"planned": "findings"}, 200)
+
+
+async def test_a_reply_beside_a_check_with_no_result_costs_no_run_of_the_coach(world):
+    await _planned(world)
+    await world.sits()
+    await world.chat()
+    assert len(world.tasks()) == 1                          # in the middle of the sitting nothing is queued
+    await _closes(world)
+    runs = len(world.coach.calls)
+    assert await world.deliver() == ({"skipped": "nothing_due"}, 200)
+    assert len(world.coach.calls) == runs and await world.state() == "done"
+    await world.findings("toy finding")
+    assert len(world.tasks()) == 3 and await world.state() == "waiting"

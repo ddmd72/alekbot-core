@@ -129,8 +129,8 @@ from .run import CoachingRun
 from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
-from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, coerce_fields, completes_pause, cut, epoch_steps,
-                          first_outcome, is_code_read, is_correction, kept_fields, line_ids, normalised,
+from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, after_check, coerce_fields, completes_pause, cut,
+                          epoch_steps, first_outcome, is_code_read, is_correction, kept_fields, line_ids, normalised,
                           placed_beliefs, registered_sets, same_day_record, topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
@@ -508,7 +508,8 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
                 if is_correction(why):
                     supersedes = same
                 elif ends or not (first_outcome(attribute, before, values)
-                                  or completes_pause(attribute, before, values)):
+                                  or completes_pause(attribute, before, values)
+                                  or after_check(attribute, doc, ctx.step)):
                     return _refused(texts.same_day(ctx.step, name, same))
         due = day_answered(attribute, before, values, ctx.day)
         settled = due is not None and known_marks.known_mark(ctx.descriptor, name, values) is not None

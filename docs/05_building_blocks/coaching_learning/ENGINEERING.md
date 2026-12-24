@@ -392,7 +392,7 @@ rules the texts share:
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
   the answers it would leave that step at work.
 - **`bound_for` stays `plan_check` while a level's first map is checked**, so that the summary shows the findings when
-  they arrive; the first unit is planned and run meanwhile.
+  they arrive (with a lesson open they wait for the plan run after it, RFC §5.4.8); the first unit is planned and run meanwhile.
 - **The map and a unit's plan are made after the reply** (RFC §5.4.8): the texts that end the intake and a unit bind the
   course for the next step and leave the plan to the plan run, which loads the map's or the unit plan's text itself.
 - **A reason that is gone** (a goal or situation the plan rests on) is a `replan_trigger` with `bound_for` review: the

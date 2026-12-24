@@ -11,7 +11,7 @@ import pytest
 from src.domain.coaching.breaks import registered_break_kinds, spans_of
 from src.domain.coaching.facts import Facts
 from src.domain.coaching.names import PAUSES, PLAN_RUN_FIELDS
-from src.domain.coaching.plan_due import PlanDue, PlanNeed, plan_due
+from src.domain.coaching.plan_due import PlanDue, PlanNeed, plan_due, plan_work
 from src.domain.coaching.plan_run import (RUNNING_FOR, WAITING_FOR, PlanRunMark, RunState, left, queued, taken, under_way)
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, CoachingStoreKit, value
@@ -153,3 +153,22 @@ def test_a_check_whose_result_never_came_holds_no_review_back():
 
 def test_all_but_a_checks_findings_move_the_lines_still_to_run():
     assert {need for need in PlanNeed if not PlanDue(need, "val-b").lines_move} == {PlanNeed.FINDINGS}
+
+
+@pytest.mark.parametrize("step, record, work", [
+    ("plan_check", {}, True), ("plan", {}, True), ("unit_plan", {}, True),
+    ("sitting", {"op": "plan", "kind": "unit_plan"}, True),
+    ("sitting", {"op": "set", "attribute": "finding"}, True),
+    ("client_message", {"op": "set", "attribute": "programme_plan"}, True),
+    ("review", {"op": "set", "attribute": "last_replan"}, True),
+    ("plateau", {"op": "set", "attribute": "last_replan"}, False),
+    ("review", {"op": "set", "attribute": "bound_for"}, False),
+    ("client_message", {"op": "add", "attribute": "replan_trigger"}, False),
+])
+def test_which_calls_are_work_on_the_plan(step, record, work):
+    assert plan_work({"step": step, "records": [record]}) is work
+
+
+@pytest.mark.parametrize("args", [{}, {"step": "sitting", "records": "toy"}, {"step": "sitting", "records": ["toy", None]}])
+def test_a_call_that_does_not_parse_is_left_to_the_tool(args):
+    assert plan_work(args) is False
