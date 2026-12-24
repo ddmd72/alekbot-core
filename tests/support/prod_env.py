@@ -109,6 +109,7 @@ FAKE_SUBSTITUTIONS: Dict[str, Substitution] = {
     "_VOICE_RELAY_URL": Substitution("wss://alek-voice-relay-dev.test.example", "Makefile: patsubst https:// -> wss:// of VOICE_RELAY_URL_DEV"),
     "_INDEXER_URL": Substitution("https://alek-bot-indexer-dev.test.example", "Makefile: INDEXER_URL_DEV, non-empty as `make deploy` requires"),
     "_DRIVE_TRANSCRIBE_USD_CAP": Substitution("", "Makefile: DRIVE_TRANSCRIBE_USD_CAP_DEV, empty = the $20 maximum"),
+    "_LELIK_MANNER_USERS": Substitution("", "Makefile: LELIK_MANNER_USERS_DEV, empty = nobody's calls follow the talk"),
     "_SANDBOX_RENDER_URL": Substitution("https://alek-sandbox-render.test.example", "Makefile: SANDBOX_RENDER_URL_DEV, a fake, non-empty (DOCX/PDF render only in the sandbox, §4.12)"),
     "_SANDBOX_LIGHT_URL": Substitution("https://alek-sandbox-light.test.example", "Makefile: SANDBOX_LIGHT_URL_DEV, a fake, non-empty"),
     "_GCS_MEDIA_BUCKET": Substitution("p9-test-media-bucket", "Makefile deploy: GCS_MEDIA_BUCKET_DEV, a fake, non-empty as `make deploy` requires"),
