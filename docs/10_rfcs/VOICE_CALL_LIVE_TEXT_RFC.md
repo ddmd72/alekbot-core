@@ -83,6 +83,11 @@ stream (`voice_session_service.py:393-396`). Text is timed against the same coun
   offset at which its audio starts = `item_start_bytes + start_time × bytes_per_ms` when the provider gives an offset
   (xAI), else `playback.sent_bytes` at the delta's arrival (OpenAI, any provider without offsets: the text then leads
   by at most the audio still queued for that one phrase).
+- In a reply spoken slower or faster than usual (`decisions/lelik_voice_modes.md` § The speed of his voice) it is not known
+  whether xAI's offsets are stretched with the voice, so the anchor is held between two certain bounds: not before
+  `playback.sent_bytes` at the delta's arrival (a phrase comes with or before its own audio), and, once the reply has
+  ended, not after its last byte. So nothing whose audio had not come is shown or kept as heard. At the usual speed the
+  offset is taken as it is.
 - A pacer task in `VoiceSessionService` (the `_play_cue` pattern, `voice_session_service.py:553-586`; 100 ms tick)
   releases every phrase whose anchor ≤ `playback.played_bytes`, coalesced into one message per tick.
 - Granularity is the phrase (subtitle-like: a phrase appears when its first word is played). Word-by-word reveal is

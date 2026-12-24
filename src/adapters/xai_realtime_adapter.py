@@ -10,11 +10,15 @@ import websockets
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
+from src.domain.voice_setting_update import SettingUpdate
+from src.domain.voice_speed import VOICE_SPEED, pace_update
 from src.domain.billing import REALTIME_WEB_SEARCH_CALLS, REALTIME_X_SEARCH_CALLS
 from src.domain.log_redaction import redact_for_log
 from src.domain.remote_tool_server import RemoteToolServer
 from src.domain.voice_audio_format import MULAW_8K, AudioFormat
 from src.domain.voice_audio_frame import AudioFrame
+from src.domain.voice_pace import VoicePace
+from src.domain.voice_pause import PAUSE_MS, WaitingPause
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.realtime_session_port import RealtimeSessionEvent, RealtimeSessionPort
 from src.utils.logger import logger
@@ -24,8 +28,9 @@ _CACHE_BOUNDARY = "<!-- CACHE_BOUNDARY -->"
 # Male, multilingual (GET /v1/tts/voices, 2026-09-29). The call's VoiceSessionSpec picks the voice.
 _VOICE = "rex"
 # xAI has no semantic_vad; server_vad ends a turn on silence. 700 ms held in the probe
-# (decisions/voice_xai_protocol_probe.md); a UAT knob if mid-thought pauses cut the caller off.
-_SILENCE_DURATION_MS = 800
+# (decisions/voice_xai_protocol_probe.md). Every call opens with it; a caller who is cut off in mid-thought has it changed
+# in the call (`voice_pause_tool.py`).
+_SILENCE_DURATION_MS = PAUSE_MS[WaitingPause.USUAL]
 # xAI replies and stops on interruption by itself, and ignores create_response=false anyway
 # (probe, 2026-09-29), so the adapter implements PROVIDER turn ownership only.
 _TURN_DETECTION = {
@@ -213,6 +218,11 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
     # Live probe: after the caller spoke since the call, Grok repeated its last line over a late answer sent as a system
     # note and spoke the same answer sent as the call's function_call_output (VOICE_COMPANION_RFC §4.7 amendment).
     late_tool_result_after_caller_turn = True
+    # Its page says nothing of a change in mid-call; the probe (scripts/voice/pace_probe.py) has one answered with
+    # `session.updated` naming the new speed.
+    takes_pace = True
+    # Likewise unsaid by its page and answered in the probe, with the whole turn_detection object sent.
+    takes_pause = True
 
     def __init__(self, api_key: str, model: str = _MODEL, voice: str = _VOICE,
                  ws_connect: Callable = websockets.connect, audio_format: AudioFormat = MULAW_8K,
@@ -240,6 +250,8 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
         # Events read while open() waited for session.updated on a resume; receive_events yields them first.
         self._early: Deque[RealtimeSessionEvent] = deque()
         self._resumed = False
+        self._pace_update = pace_update()
+        self._pause_update = SettingUpdate("set_waiting_pause", PAUSE_MS, ("turn_detection", "silence_duration_ms"))
         # MCP calls by item id: when the adapter first saw each (for the call's duration), its server label, and the
         # calls already reported finished (each is reported once, whichever event shows it first).
         self._mcp_seen: Dict[str, float] = {}
@@ -260,7 +272,8 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
         return self._resumed
 
     async def open(self, instructions: str, reasoning_effort: str, tools: List[dict],
-                   resume_handle: Optional[str] = None, mcp_servers: Sequence[RemoteToolServer] = ()) -> None:
+                   resume_handle: Optional[str] = None, mcp_servers: Sequence[RemoteToolServer] = (),
+                   pace: Optional[VoicePace] = None) -> None:
         url = f"wss://api.x.ai/v1/realtime?model={self._model}"
         if resume_handle:
             url += f"&conversation_id={quote(resume_handle, safe='')}"
@@ -276,6 +289,8 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             "reasoning": {"effort": reasoning_effort},
             "resumption": {"enabled": True},
         }
+        if pace is not None:
+            session["audio"]["output"]["speed"] = VOICE_SPEED[pace]
         _refuse_builtin_names(tools)
         # Built-ins go bare; our own tools are functions; remote MCP servers are `mcp` entries. tool_choice is sent
         # even with built-ins alone. Nothing here is logged: the mcp entries carry the call's bearer tokens.
@@ -292,10 +307,14 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             await self._read_until_session_updated()
 
     async def update_session(self, instructions: Optional[str] = None,
-                             tools: Optional[Sequence[Dict[str, Any]]] = None) -> None:
+                             tools: Optional[Sequence[Dict[str, Any]]] = None,
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
         """One mid-call session.update with only what changes. New function tools keep the session's built-ins and
         MCP entries from open() beside them (a `tools` list replaces the whole list on the wire); an empty list sends
-        `"tools": []` with no tool_choice. `session.updated` stays dropped; an `error` surfaces as any other."""
+        `"tools": []` with no tool_choice. `session.updated` stays dropped; an `error` surfaces as any other. A pace
+        goes under its own event id, and its `session.updated` or `error` becomes `pace_changed` or `pace_refused`; a pause
+        likewise, never in one update with a pace."""
+        event: Dict[str, Any] = {"type": "session.update"}
         session: Dict[str, Any] = {}
         if instructions is not None:
             session["instructions"] = _strip_cache_boundary(instructions)
@@ -305,10 +324,19 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             session["tools"] = session_tools
             if session_tools:
                 session["tool_choice"] = "auto"
+        if pace is not None:
+            session["audio"] = {"output": {"speed": VOICE_SPEED[pace]}}
+            event["event_id"] = self._pace_update.event_id
+            self._pace_update.ask(pace)
+        if pause is not None:
+            # The whole object: whether a part of it is merged or replaces the rest is not known.
+            session["turn_detection"] = {**_TURN_DETECTION, "silence_duration_ms": PAUSE_MS[pause]}
+            event["event_id"] = self._pause_update.event_id
+            self._pause_update.ask(pause)
         if not session:
             return
         # Never logged: the tools list carries the mcp entries' bearer tokens.
-        await self._socket.send(json.dumps({"type": "session.update", "session": session}))
+        await self._socket.send(json.dumps({**event, "session": session}))
 
     def _session_tools(self, tools: Sequence[dict]) -> List[Dict[str, Any]]:
         return [*self._builtins, *({"type": "function", **tool} for tool in tools), *self._mcp_entries]
@@ -435,6 +463,17 @@ class XaiRealtimeAdapter(RealtimeSessionPort):
             if event_type in _ITEM_EVENTS:
                 self._remember_list_item(item)
             return done
+        if event_type == "session.updated":
+            pace, pause = self._pace_update.confirmed_by(event), self._pause_update.confirmed_by(event)
+            if pace is not None:
+                return RealtimeSessionEvent(type="pace_changed", payload={"pace": pace})
+            return RealtimeSessionEvent(type="pause_changed", payload={"pause": pause}) if pause is not None else None
+        refused = event_type == "error" and next((kind for kind, update in (
+            ("pace_refused", self._pace_update), ("pause_refused", self._pause_update))
+            if update.refused_by(event.get("error"))), None)
+        if refused:
+            return RealtimeSessionEvent(type=refused, payload={
+                "message": redact_for_log(str(event.get("error")), secrets=self._secrets)})
         if event_type == "error":
             # xAI may echo what it was sent (the session payload with the mcp entries' tokens): redacted, never raw.
             message = redact_for_log(event.get("error", event), secrets=self._secrets)

@@ -30,7 +30,7 @@ routes are typed by.
 
 Public interface:
     TutorCallHandoff(store, inbox, *, digest_key, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
-    call_ended(user_id, account_id, ticket, kind_record, turns, send_requested) -> None   raises on a malformed or
+    call_ended(user_id, account_id, ticket, kind_record, turns, send_requested, pace=None) -> None   raises on a malformed or
                                                                                            oversized report or a store
                                                                                            error (the route alerts)
     page_call_ended(user_id, call_id, ticket) -> None                                     never raises
@@ -48,6 +48,7 @@ from ....domain.coaching_types.learning.lesson_call import (
 )
 from ....domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
 from ....domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
+from ....domain.voice_call_pace import CallPace
 from ....domain.voice_mode import VoiceMode
 from ....domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
 from ....ports.ephemeral_store import EphemeralStore
@@ -99,7 +100,7 @@ class TutorCallHandoff:
         return item_id_for(user_id, LESSON_CALL_TYPE_ID, source_id)
 
     async def call_ended(self, user_id: str, account_id: str, ticket: str, kind_record: Optional[Dict[str, Any]],
-                         turns: Any, send_requested: bool) -> None:
+                         turns: Any, send_requested: bool, pace: Optional[CallPace] = None) -> None:
         """Keep the bound tutor call that just ended for its project, and send it now when the learner asked Lelik to."""
         entries = entries_from_turns(turns)      # a malformed report raises here, before anything is written
         if not entries:
@@ -113,7 +114,7 @@ class TutorCallHandoff:
             logger.info("[TutorCallHandoff] %s: the call opened with no bound project; nothing kept", user_id[:8])
             return
         started, duration = call_span(turns, self._now())
-        payload = lesson_call_payload(turns, opening, started, duration)    # an oversized call raises: alerted
+        payload = lesson_call_payload(turns, opening, started, duration, pace)    # an oversized call raises: alerted
         if self._inbox is None:
             logger.error("[TutorCallHandoff] %s: no owner inbox in this process; the call is not kept", user_id[:8])
             return

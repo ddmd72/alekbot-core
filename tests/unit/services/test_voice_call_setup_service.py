@@ -83,7 +83,9 @@ async def test_prepare_without_a_configured_lelik_fails_closed():
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD, Collect, tool_from_config  # noqa: E402
 from src.domain.coaching_hooks import Feed  # noqa: E402
+from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD  # noqa: E402
 from src.domain.voice_mode import VoiceMode  # noqa: E402
+from src.domain.voice_pace import VoicePace  # noqa: E402
 from tests.unit.web.test_voice_web_call_app import MemoryStore  # noqa: E402
 
 _NOTE_TOOL = Collect(declaration={"name": "jot_note", "description": "Jot one line down.",
@@ -231,3 +233,33 @@ async def test_without_a_feed_the_binding_is_never_read():
                                     bound_project=bound_project)
     await service.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
     assert store.data[ticket_key("t1")]["instructions"] == "base" and agent.asked == [(VoiceMode.TUTOR, False)]
+
+
+# -- how fast Lelik starts (decisions/lelik_voice_modes.md § The speed of his voice) ---------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, feed_pace, stored, on_ticket, remembers", [
+    pytest.param(VoiceMode.TUTOR, None, VoicePace.SLOW, {"start": "slow", "remembered": True}, True, id="tutor"),
+    pytest.param(VoiceMode.TUTOR, None, None, {"start": None, "remembered": True}, True, id="tutor-never-changed"),
+    pytest.param(VoiceMode.TUTOR, VoicePace.UNHURRIED, VoicePace.SLOW,
+                 {"start": "unhurried", "usual": "unhurried", "remembered": False}, False, id="the-courses-own-pace-wins"),
+    pytest.param(VoiceMode.LELIK, None, VoicePace.SLOW, None, False, id="lelik"),
+    pytest.param(VoiceMode.INTERPRETER, None, VoicePace.SLOW, None, False, id="interpreter"),
+])
+async def test_the_pace_a_call_starts_at_and_whether_a_change_is_kept(mode, feed_pace, stored, on_ticket, remembers):
+    async def feed(project, name):
+        return Feed(block="b", pace=feed_pace) if feed_pace is not None else None
+
+    async def bound_project(user_id):
+        return SimpleNamespace(user_id=user_id, slug="garden-shed", template="toy")
+
+    async def remembered_pace(user_id):
+        return stored
+    store = MemoryStore()
+    service = VoiceCallSetupService(store, AsyncMock(), AsyncMock(return_value=_ModeAgent()), digest_key=b"k" * 32,
+                                    feed=feed, bound_project=bound_project, remembered_pace=remembered_pace)
+
+    await service.prepare("t1", "u1", "a1", "web", mode)
+
+    assert store.data[ticket_key("t1")].get(PACE_CONFIG_FIELD) == on_ticket
+    assert (PACE_REMEMBERED_FIELD in store.data[call_kind_key("t1")]) is remembers

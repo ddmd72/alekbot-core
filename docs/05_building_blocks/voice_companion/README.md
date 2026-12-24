@@ -3,12 +3,15 @@ about:
   relay_main.py
   src/services/voice_session_service.py
   src/services/voice_resume_service.py
+  src/services/tutor_pace_service.py
   src/services/call_text_file_service.py
   src/services/coaching_types/learning/tutor_call_handoff_service.py
   src/services/lelik_persona_service.py
   src/ports/realtime_session_port.py
   src/adapters/openai_realtime_adapter.py
   src/adapters/xai_realtime_adapter.py
+  src/domain/voice_speed.py
+  src/domain/voice_setting_update.py
   src/agents/lelik_agent.py
   src/agents/lelik_summarizer_agent.py
   src/agents/alek_gateway_agent.py
@@ -93,12 +96,29 @@ once, whichever side finishes second. A late failure never reaches chat.
 
 **Modes.** The ordinary mode is the companion call. Two more modes start from their own web page. The interpreter
 translates between two languages and is given nothing that acts, on purpose: no trip to Alek, no chat, no drive, because
-a tool that only translates must have nothing that a mistranslated phrase could act on. Its one exception is offered
-only while the owner is setting the language pair, and it changes that pair and nothing else. A call opens with a
+a tool that only translates must have nothing that a mistranslated phrase could act on. It has two
+exceptions. One is offered only while the owner is setting the language pair, and it changes that pair and nothing else.
+The other is his own manner of speaking, its speed and the pause before he answers, below. A call opens with a
 default pair that code resolves: the owner's language from the Cabinet (else the conversation language), and the
 language to translate into from the place the caller is in, then the Cabinet, then English; saying a pair by voice
 replaces it for that call. The tutor is the same session with another persona. Both are limited to one
 provider, produce no summary note and are not changed by the owner's language setting.
+
+**How fast he speaks.** Asked to slow down, a speech model only shortens its sentences, while the voice runs on as before.
+So in every mode Lelik has a tool that changes the speed of his own voice: a step slower or faster, or all the way at
+once. The provider makes the change between two replies, and he tells the caller only what the provider confirmed; if it
+could not be done, he says so, and the call goes on. While he interprets, either side may ask, since both hear his voice;
+the request is translated as well, because it may have been meant for the other person.
+Where a call starts depends on who knows best. A course names the pace for its learner. An ordinary tutor call starts
+the way the owner last asked for. Every other call starts at the usual speed. What was asked for during a call goes into
+the call's record, so a course can take it into account. More: [voice modes](../../04_solution_strategy/decisions/lelik_voice_modes.md).
+
+**How long he waits.** A short silence is what ends the caller's turn, so somebody looking for a word gets an answer in the
+middle of a sentence, and a promise not to interrupt cannot help. A second tool lets Lelik wait longer in this call when he
+is asked to hear the caller out, one step or the longest at once, and go back to the usual when asked. The price is that
+every answer then comes later by as much, so he never does it unasked. Every call starts with the usual pause and nothing
+is remembered, except that a dropped line dialled again is the same talk. Where the provider starts the replies it is told
+to wait; where our relay does, the relay waits.
 
 **The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher
 leading a short lesson, and gets the phrases due today with their meanings. The lesson role leads the call through a

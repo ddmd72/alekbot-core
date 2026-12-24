@@ -350,6 +350,11 @@ class UserBotConfig(BaseModel):
     interpreter_my_language: Optional[str] = None
     interpreter_target_language: Optional[str] = None
 
+    # How fast Lelik spoke when the caller last changed it in an ordinary tutor call (a `VoicePace` value; None = his
+    # usual speed): where the next such call starts. Written by the pace tool alone (`TutorPaceService`), never by a call
+    # of a course. A plain string, so a name this revision does not know never fails the config load.
+    tutor_pace: Optional[str] = None
+
     # Gmail auto-indexing schedule
     # gmail_auto_index: enable daily incremental indexing via Cloud Scheduler
     # gmail_auto_index_hour: local hour (0-23) in user's timezone when indexing fires

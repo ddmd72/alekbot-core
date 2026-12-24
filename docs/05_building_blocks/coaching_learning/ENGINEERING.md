@@ -276,7 +276,8 @@ paths (a host service they name is imported under `TYPE_CHECKING` only, as befor
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
   `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
-- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type.
+- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type. Its call carries `pace` (`CallPace`): how fast Lelik
+  spoke and what the learner asked for; absent when nothing departed from the usual speed.
 - `words_ledger_service.py` (P8): `learner_record`'s writes and reads (`WordsLedgerService.learner_record`: a word or a
   block written by kind, `due_today` with each word's asking direction from the project's mode, `topic_map`,
   `send_sheet` on a chat turn only), cut unchanged from `WorkspaceService`. It repeats the workspace's registry write

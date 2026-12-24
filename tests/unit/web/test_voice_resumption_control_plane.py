@@ -161,3 +161,48 @@ async def test_a_failing_resume_read_still_serves_the_call_fresh():
     store.get = get
 
     assert "resume" not in await _redeem(_app(store))
+
+
+_CHANGED = {"started": "natural", "changes": [{"at": "2026-03-02T09:52:00+00:00", "wish": "much_slower",
+                                               "before": "natural", "after": "very_slow", "outcome": "now",
+                                               "by_caller": True}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ticket_pace, resumed_pace", [
+    (None, {"start": "very_slow", "remembered": False}),
+    # A course's call: "as before" still means the pace its block named.
+    ({"start": "unhurried", "usual": "unhurried", "remembered": False},
+     {"start": "very_slow", "usual": "unhurried", "remembered": False}),
+])
+async def test_a_resumed_call_goes_on_at_the_pace_and_with_the_pause_the_caller_had_asked_for(ticket_pace, resumed_pace):
+    ticket = {**_ticket_record(), **({"voice_pace": ticket_pace} if ticket_pace else {})}
+    store = _store_with_kind(**{ticket_key("t1"): ticket})
+    app = _app(store)
+
+    await _submit(app, resume_handle=HANDLE, resume_provider="xai", pace=_CHANGED, voice_pause="long")
+    config = await _redeem(app)
+
+    assert config["resume"] == {"handle": HANDLE} and config["voice_pace"] == resumed_pace
+    assert config["voice_pause"] == "long"
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_does_not_resume_keeps_the_pace_of_its_ticket():
+    store = _Store({ticket_key("t1"): _ticket_record("interpreter"), "voice_resume:usr-1": {
+        "handle": HANDLE, "mode": "lelik", "provider": "xai", "pace": "very_slow", "pause": "long"}})
+
+    config = await _redeem(_app(store))
+
+    assert "resume" not in config and "voice_pace" not in config and "voice_pause" not in config
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_resumed_and_dropped_again_still_goes_on_at_its_pace():
+    """The second call reports its start alone: nobody asked for anything in it."""
+    store = _store_with_kind(**{ticket_key("t1"): _ticket_record()})
+    app = _app(store)
+
+    await _submit(app, resume_handle=HANDLE, resume_provider="xai", pace={"started": "slow", "changes": []})
+
+    assert (await _redeem(app))["voice_pace"] == {"start": "slow", "remembered": False}

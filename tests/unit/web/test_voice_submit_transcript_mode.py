@@ -239,3 +239,64 @@ async def test_a_failed_tutor_handoff_whose_alert_fails_too_is_logged_and_the_ma
     assert response.status_code == 200 and (await response.get_json()) == {"ok": True}
     assert "voice_one_call:u1" not in store.data
     assert any("tutor handoff failure alert failed" in r.getMessage() for r in caplog.records)
+
+
+# decisions/lelik_voice_modes.md § The speed of his voice: the pace the caller asked for is kept for the next ordinary
+# tutor call (its kind record says so), and a bound call's pace goes on with the call.
+
+_ASKED_SLOWER = {"started": "natural", "changes": [{"at": "2026-03-02T09:52:00+00:00", "wish": "slower",
+                                                    "before": "natural", "after": "unhurried", "outcome": "next_call",
+                                                    "by_caller": True}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind, pace, kept", [
+    ({"mode": "tutor", "pace_remembered": True}, _ASKED_SLOWER, "unhurried"),
+    ({"mode": "tutor", "pace_remembered": True}, {"started": "slow", "changes": []}, "very_slow"),   # nothing asked
+    ({"mode": "tutor", "pace_remembered": True}, None, "very_slow"),                                 # an older relay
+    ({"mode": "tutor"}, _ASKED_SLOWER, "very_slow"),                                                 # a course's call
+    ({"mode": "interpreter"}, _ASKED_SLOWER, "very_slow"),
+    ({"mode": "lelik"}, _ASKED_SLOWER, "very_slow"),
+])
+async def test_only_a_wish_in_an_ordinary_tutor_call_is_kept_for_the_next_one(kind, pace, kept):
+    from src.services.tutor_pace_service import TutorPaceService
+    from tests.unit.services.test_tutor_pace_service import users
+    repo = await users("very_slow")
+    store = _Store({"call_kind": "web", **kind})
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_control_plane_blueprint(
+        ephemeral_store=store, quota_service=AsyncMock(), prompt_content_store=AsyncMock(),
+        summary_consumer=AsyncMock(), oidc_verifier=AsyncMock(return_value=True), alert_sink=AsyncMock(),
+        digest_key=DIGEST_KEY, tutor_pace=TutorPaceService(repo)))
+
+    response = await _submit_tutor(app, [], **({"pace": pace} if pace else {}))
+
+    assert response.status_code == 200 and "voice_one_call:u1" not in store.data
+    assert (await repo.get_user("u1")).config.tutor_pace == kept
+
+
+@pytest.mark.asyncio
+async def test_a_pace_that_cannot_be_kept_does_not_lose_the_call(caplog):
+    pace_service = AsyncMock()
+    pace_service.remember.side_effect = RuntimeError("the store is down")
+    store = _Store({"call_kind": "web", "mode": "tutor", "pace_remembered": True})
+    app = Quart(__name__)
+    app.register_blueprint(create_voice_control_plane_blueprint(
+        ephemeral_store=store, quota_service=AsyncMock(), prompt_content_store=AsyncMock(),
+        summary_consumer=AsyncMock(), oidc_verifier=AsyncMock(return_value=True), alert_sink=AsyncMock(),
+        digest_key=DIGEST_KEY, tutor_pace=pace_service))
+
+    response = await _submit_tutor(app, [], pace=_ASKED_SLOWER)
+
+    assert response.status_code == 200 and "voice_one_call:u1" not in store.data
+    assert "the tutor's pace was not kept for u1" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_bound_calls_pace_is_kept_with_the_call():
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world = LessonCallWorld()
+
+    await _submit_tutor(_world_app(world), turns("Guten Morgen"), pace=_ASKED_SLOWER)
+
+    assert (await world.item("t1")).payload["pace"] == _ASKED_SLOWER

@@ -9,3 +9,5 @@ class VoicePace(str, Enum):
     SLOW = "slow"
     UNHURRIED = "unhurried"
     NATURAL = "natural"
+    # Above the usual speed: a caller's own wish in a call (`voice_pace_tool.py`), never a pace a course names.
+    QUICK = "quick"

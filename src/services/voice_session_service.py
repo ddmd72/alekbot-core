@@ -4,7 +4,7 @@ import json
 import random
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Dict, List, NamedTuple, Optional, Sequence, Set
+from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 from src.domain.llm import build_persona_anchor
 from src.domain.log_redaction import redact_exception, redact_for_log
@@ -35,13 +35,23 @@ from src.domain.voice_listening_tools import (
 )
 from src.domain.voice_live_text_pacer import LiveTextPacer
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
+from src.domain.voice_call_pace import PACE_CONFIG_FIELD, CallPace, PaceChange, PaceOutcome, PaceWish, pace_of
 from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
 from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
+from src.domain.voice_pace import VoicePace
+from src.domain.voice_pace_tool import (
+    PACE_TOOL_BAD, SET_SPEAKING_PACE, pace_tool_answer, pace_tool_declaration, parse_pace_wish, step as pace_step,
+)
+from src.domain.voice_pause import PAUSE_FIELD, WaitingPause, added_s, pause_of
+from src.domain.voice_pause_tool import (
+    PAUSE_TOOL_BAD, SET_WAITING_PAUSE, PauseWish, parse_pause_wish, pause_step, pause_tool_answer, pause_tool_declaration,
+)
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
 from src.domain.voice_resume import RESUME_CONFIG_FIELD
 from src.domain.voice_session_spec import VoiceSessionSpec
+from src.domain.voice_tools_in_translation import WISH_IN_TRANSLATION, with_translation
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.alert_sink import AlertSinkPort
 from src.ports.call_control_plane_port import CallControlPlanePort
@@ -135,6 +145,9 @@ _CANCELLED_TOOL_CALL = "Not run: the caller interrupted before this request was 
 # The provider runs remote MCP calls itself and normally reports each one finished; a call it never reports must not
 # leave its result unspoken for good. Our MCP servers answer in seconds.
 _REMOTE_TOOL_WAIT_S = 15.0
+# How long a change of the pace or the pause waits for the provider's answer before Lelik is told that it was not made.
+# The caller hears nothing meanwhile, so it is short; the probe (scripts/voice/pace_probe.py) is answered well within it.
+_CHANGE_ANSWER_WAIT_S = 2.0
 
 
 def _config_secrets(config: object) -> tuple:
@@ -157,6 +170,13 @@ class _Answer(NamedTuple):
     output: str
     dispatched_at: int  # caller_turns at dispatch: "interrupted" is judged when injected, not when queued.
     request: str  # A system note has no call_id, so it names the request it answers.
+
+
+class _VoiceWish(NamedTuple):
+    call_id: str
+    wish: Union[PaceWish, PauseWish]
+    at: datetime
+    by_caller: bool
 
 
 @dataclass
@@ -299,6 +319,31 @@ class _CallState:
     pair_followup_started: bool = False
     # The provider session cannot change its tools mid-call: the tool is never offered on this call.
     pair_unsupported: bool = False
+    # The speed of Lelik's voice (decisions/lelik_voice_modes.md § The speed of his voice). `pace_tool`: this call's
+    # provider can change it, so the tool is declared and answered here. `pace` is where the next step is taken from,
+    # `voice_pace` what the provider has confirmed: they part only when a change was kept for the next call
+    # (`pace_remembered`) and not made in this one.
+    pace_tool: bool = False
+    pace_remembered: bool = False
+    pace_started: VoicePace = VoicePace.NATURAL
+    # What "as before" goes back to: the pace a course's block named (also in a call that resumed at another), else natural.
+    pace_usual: VoicePace = VoicePace.NATURAL
+    pace: VoicePace = VoicePace.NATURAL
+    voice_pace: VoicePace = VoicePace.NATURAL
+    # The pause before Lelik answers (the same record, § The pause before he answers). Where the relay owns the turns it
+    # waits the added time itself (`pause_reply`, the reply being held back), else the provider does.
+    pause_tool: bool = False
+    pause: WaitingPause = WaitingPause.USUAL
+    pause_reply: Optional[asyncio.Task] = None
+    # The wishes about either still to be tried, in call order, and the one out at the provider with its aim: one at a
+    # time, answered by the provider's event or by the deadline, whichever comes first.
+    voice_wishes: List[_VoiceWish] = field(default_factory=list)
+    voice_asked: Optional[Tuple[_VoiceWish, Union[VoicePace, WaitingPause]]] = None
+    voice_deadline: Optional[asyncio.Task] = None
+    pace_changes: List[PaceChange] = field(default_factory=list)
+    # Whether the running response is the first since the caller spoke: a wish in it is taken for theirs.
+    reply_to_caller: bool = False
+    caller_turns_replied: int = 0
     # Debug only (`VoiceRelayCallOptions.debug_transcript_users`): this call logs `voice debug` lines, timed from `debug_t0` (loop time).
     debug: bool = False
     debug_t0: float = 0.0
@@ -504,6 +549,13 @@ class VoiceSessionService:
             # An interpreter call always has the latch: every utterance it does not mark for Lelik gets the
             # translate note, button or not (the control channel may be off).
             interpreter = config.get("mode") == VoiceMode.INTERPRETER.value
+            start_pace = self._take_pace(session, config.get(PACE_CONFIG_FIELD), state)
+            state.pause_tool = getattr(session, "takes_pause", False) is True
+            # Every call, whatever its mode (owner, 2026-12-23): declared here, where the voice is.
+            own_tools = [*([pace_tool_declaration()] if state.pace_tool else []),
+                         *([pause_tool_declaration()] if state.pause_tool else [])]
+            if own_tools:
+                config = {**config, "tools": [*config.get("tools", []), *own_tools]}
             if interpreter:
                 state.ask = AskLatch(self._ask_clock or asyncio.get_running_loop().time, translate_unmarked=True)
                 state.pair_base_instructions = config["instructions"]
@@ -559,7 +611,10 @@ class VoiceSessionService:
                                    reasoning_effort=self._reasoning_effort or spec.reasoning_effort,
                                    tools=config.get("tools", []),
                                    **({"resume_handle": resume_handle} if resume_handle else {}),
-                                   **({"mcp_servers": mcp_servers} if mcp_servers else {}))
+                                   **({"mcp_servers": mcp_servers} if mcp_servers else {}),
+                                   # Said on a resume too: which speed the earlier connection left there is not known.
+                                   **({"pace": start_pace} if state.pace_tool and (
+                                       resume_handle or start_pace is not VoicePace.NATURAL) else {}))
             except Exception as exc:
                 # Type and a redacted message: an exception text may carry a URL, a header or a token (§5.4).
                 logger.error(f"voice call {fingerprint(ticket)}: failed to open realtime session: "
@@ -567,6 +622,9 @@ class VoiceSessionService:
                 raise
             state.session = session
             state.session_open.set()
+            kept_pause = pause_of(config.get(PAUSE_FIELD))
+            if kept_pause is not None and state.pause_tool:
+                await self._keep_pause(session, state, kept_pause)
             if state.ask is not None:
                 # From here the language pair tool can be offered; a press made while the session opened is offered now.
                 state.pair_session = session
@@ -644,6 +702,7 @@ class VoiceSessionService:
                 loops.append(state.pending_barge_in)
             if state.remote_tools_deadline is not None:
                 loops.append(state.remote_tools_deadline)
+            loops += [task for task in (state.voice_deadline, state.pause_reply) if task is not None]
             await self._cancel_all(ticket, loops, secrets=secrets)
             # The live text closes cleanly: what was played is shown, the rest dropped, the lines ended (the page's
             # after-call copy and save), before the ask release and the `bye`.
@@ -693,6 +752,10 @@ class VoiceSessionService:
                     **({"call_place": call_place} if call_place else {}),
                     # Only a call the learner asked to send to their project adds it (likewise).
                     **({"send_to_project": True} if state.send_to_project else {}),
+                    # Only a call that started at another pace than the usual, or was asked for one, adds it (likewise).
+                    **({"pace": CallPace(state.pace_started, tuple(state.pace_changes))}
+                       if state.pace_changes or {state.pace_started, state.pace_usual} != {VoicePace.NATURAL} else {}),
+                    **({"pause": state.pause} if state.pause is not WaitingPause.USUAL else {}),
                 )
 
     async def _wait_for_web_listener(self, ticket: str, link: Optional["CallControlLink"],
@@ -877,6 +940,9 @@ class VoiceSessionService:
         elif step.insert_translate_note:
             # Once the caller set the pair, every translate note names it, so the direction never depends on guessing.
             note = state.language_pair.note() if state.language_pair is not None else _TRANSLATE_NOTE
+            if state.pace_tool:
+                # The note alone ("for translation only") would keep him from the tools for his own voice.
+                note = f"{note.removesuffix(']')}{WISH_IN_TRANSLATION}]"
             await self._mid_call_note(session, state, note)
             # Every utterance of an interpreter call: DEBUG, not INFO.
             logger.debug(f"voice call {fingerprint(state.ticket)}: ask: translate note inserted")
@@ -896,9 +962,9 @@ class VoiceSessionService:
     def _note_kind(state: _CallState, text: str) -> str:
         if text == _ASK_NOTE:
             return "ask"
-        if text == _TRANSLATE_NOTE:
+        if text.startswith(_TRANSLATE_NOTE.removesuffix("]")):
             return "translate"
-        if state.language_pair is not None and text == state.language_pair.note():
+        if state.language_pair is not None and text.startswith(state.language_pair.note().removesuffix("]")):
             return "pair"
         if text in (_PICKUP_NOTE, _WEB_PICKUP_NOTE):
             return "pickup"
@@ -1152,6 +1218,143 @@ class VoiceSessionService:
         logger.info(f"voice call {fingerprint(state.ticket)}: {tool.name} answered with {len(given)} ({call_id})")
         await self._reply_or_owe(session, state)
 
+    # ------------------------------------------------------------------ the speed of Lelik's voice, the pause before he answers
+
+    @staticmethod
+    def _take_pace(session: RealtimeSessionPort, named: object, state: _CallState) -> VoicePace:
+        """Read what the ticket says of the call's pace (`PACE_CONFIG_FIELD`) into `state`; answers with the pace the
+        call opens at. On a provider whose voice has one speed the call has no pace tool and reports none."""
+        state.pace_tool = getattr(session, "takes_pace", False) is True
+        if not state.pace_tool or not isinstance(named, dict):
+            return VoicePace.NATURAL
+        state.pace_remembered = named.get("remembered") is True
+        state.pace_usual = pace_of(named.get("usual")) or VoicePace.NATURAL
+        state.pace_started = state.pace = state.voice_pace = pace_of(named.get("start")) or VoicePace.NATURAL
+        return state.pace_started
+
+    async def _handle_voice_wish(self, session: RealtimeSessionPort, state: _CallState, payload: dict) -> None:
+        """A `set_speaking_pace` or `set_waiting_pause` call: queued for the provider, and answered when the provider
+        has answered (or did not in time), so Lelik never tells the caller of a change that was not made. Also when the caller cut the response
+        that made the call: the wish stands. A call that cannot be read is answered at once."""
+        call_id = str(payload.get("call_id") or "")
+        of_pause = payload.get("name") == SET_WAITING_PAUSE
+        wish = (parse_pause_wish if of_pause else parse_pace_wish)(payload.get("arguments"))
+        if wish is None:
+            logger.info(f"voice call {fingerprint(state.ticket)}: {payload.get('name')} refused (bad arguments)")
+            bad = PAUSE_TOOL_BAD if of_pause else PACE_TOOL_BAD
+            await self._answer_change(session, state, call_id,
+                                      bad if state.ask is None else with_translation(bad, done=False))
+            await self._reply_or_owe(session, state)
+            return
+        state.voice_wishes.append(_VoiceWish(call_id, wish, datetime.now(timezone.utc), state.reply_to_caller))
+        await self._ask_next_change(session, state)
+
+    async def _ask_next_change(self, session: RealtimeSessionPort, state: _CallState, answered: bool = False) -> None:
+        """Send the next waiting wish to the provider, once no response is active (a provider may take a speed between
+        replies only) and the wish before it is answered. One that would change nothing is answered here. When none is
+        left and one was `answered`, Lelik goes on speaking: only then, since a reply would hold up the wishes behind it."""
+        while state.voice_wishes and state.voice_asked is None:
+            asked = state.voice_wishes[0]
+            after: Union[VoicePace, WaitingPause]
+            if isinstance(asked.wish, PauseWish):
+                after = pause_step(state.pause, asked.wish)
+                settled = (PaceOutcome.AT_LIMIT if after is state.pause else
+                           PaceOutcome.NOW if state.turn_ownership is TurnOwnership.RELAY else None)
+            else:
+                after = pace_step(state.pace, asked.wish, state.pace_usual)
+                settled = PaceOutcome.AT_LIMIT if after is state.pace and after is state.voice_pace else None
+            if settled is not None:
+                state.voice_wishes.pop(0)
+                await self._settle_change(session, state, asked, after, settled)
+                answered = True
+                continue
+            if state.response_active:
+                return
+            state.voice_wishes.pop(0)
+            state.voice_asked = (asked, after)
+            state.voice_deadline = asyncio.ensure_future(self._await_change(session, state))
+            if isinstance(after, WaitingPause):
+                await session.update_session(pause=after)
+            else:
+                await session.update_session(pace=after)
+        if answered and state.voice_asked is None:
+            await self._reply_or_owe(session, state)
+
+    async def _await_change(self, session: RealtimeSessionPort, state: _CallState) -> None:
+        await asyncio.sleep(_CHANGE_ANSWER_WAIT_S)
+        state.voice_deadline = None
+        logger.warning(f"voice call {fingerprint(state.ticket)}: the provider did not answer the change of the voice")
+        try:
+            await self._change_answered(session, state, taken=False)
+        except Exception as exc:
+            logger.error(f"voice call {fingerprint(state.ticket)}: answering the change of the voice failed: "
+                         f"{redact_exception(exc)}", exc_info=True)
+            raise
+
+    async def _change_answered(self, session: RealtimeSessionPort, state: _CallState, taken: bool) -> None:
+        """The provider's answer to the change that is out (`taken` False: an error, or none in time)."""
+        if state.voice_asked is None:
+            return
+        (asked, after), state.voice_asked = state.voice_asked, None
+        if state.voice_deadline is not None:
+            state.voice_deadline.cancel()
+            state.voice_deadline = None
+        outcome = (PaceOutcome.NOW if taken else PaceOutcome.NEXT_CALL
+                   if state.pace_remembered and isinstance(after, VoicePace) else PaceOutcome.NOT_POSSIBLE)
+        await self._settle_change(session, state, asked, after, outcome)
+        await self._ask_next_change(session, state, answered=True)
+
+    async def _settle_change(self, session: RealtimeSessionPort, state: _CallState, asked: _VoiceWish,
+                             after: Union[VoicePace, WaitingPause], outcome: PaceOutcome) -> None:
+        """Record what came of a wish and tell Lelik."""
+        if isinstance(asked.wish, PauseWish):
+            logger.info(f"voice call {fingerprint(state.ticket)}: waiting pause {state.pause.value} -> {after.value} "
+                        f"({asked.wish.value}): {outcome.value}")
+            if outcome is PaceOutcome.NOW:
+                state.pause = WaitingPause(after)
+            await self._answer_change(session, state, asked.call_id, pause_tool_answer(
+                asked.wish, outcome, interpreting=state.ask is not None))
+            return
+        state.pace_changes.append(PaceChange(asked.at, asked.wish, state.pace, after, outcome, asked.by_caller))
+        logger.info(f"voice call {fingerprint(state.ticket)}: pace {state.pace.value} -> {after.value} "
+                    f"({asked.wish.value}): {outcome.value}")
+        if outcome is PaceOutcome.NOW:
+            state.voice_pace = after
+        if outcome is not PaceOutcome.NOT_POSSIBLE:
+            state.pace = after
+        await self._answer_change(session, state, asked.call_id, pace_tool_answer(
+            asked.wish, after, outcome, interpreting=state.ask is not None))
+
+    async def _keep_pause(self, session: RealtimeSessionPort, state: _CallState, pause: WaitingPause) -> None:
+        """A dropped line dialled again: the wait the caller had asked for, set beside the opening and not in it."""
+        if state.turn_ownership is TurnOwnership.RELAY:
+            state.pause = pause
+        else:
+            await session.update_session(pause=pause)       # `pause_changed` makes it known
+
+    @staticmethod
+    def _drop_held_reply(state: _CallState) -> None:
+        if state.pause_reply is not None:
+            state.pause_reply.cancel()
+            state.pause_reply = None
+
+    async def _reply_after_pause(self, session: RealtimeSessionPort, state: _CallState) -> None:
+        """Relay-owned turns with a longer pause: the caller keeps the floor for the added time, so nothing else starts a
+        reply meanwhile; their speaking on cancels this, and what they said so far is answered with the rest."""
+        await asyncio.sleep(added_s(state.pause))
+        state.pause_reply = None
+        state.caller_speaking = False
+        try:
+            await self._reply_to_turn(session, state, "turn")
+        except Exception as exc:
+            logger.error(f"voice call {fingerprint(state.ticket)}: the reply after the pause failed: "
+                         f"{redact_exception(exc)}", exc_info=True)
+            raise
+
+    async def _answer_change(self, session: RealtimeSessionPort, state: _CallState, call_id: str, output: str) -> None:
+        await session.submit_tool_result(call_id, output)
+        self._debug(state, f"tool output {call_id}: {output}")
+
     @staticmethod
     def _apply_ask(state: _CallState, step: AskStep) -> None:
         """Record a step's report for the page: the state a reconnecting page gets in `welcome`, and an `ask_state`
@@ -1215,6 +1418,8 @@ class VoiceSessionService:
                         state.reply_after_tool_since = state.reply_owed_since
                         state.reply_owed_since = None
                 turn_start = datetime.now(timezone.utc)
+                state.reply_to_caller = state.caller_turns > state.caller_turns_replied
+                state.caller_turns_replied = state.caller_turns
                 state.response_active = True
                 state.response_cancelled = False
                 state.reply_cut = False
@@ -1228,7 +1433,8 @@ class VoiceSessionService:
                     self._apply_ask(state, state.ask.response_created())
                 if state.text is not None:
                     state.text.reply_started(
-                        ask=state.ask is not None and state.ask.state is AskState.AWAITING_REPLY)
+                        ask=state.ask is not None and state.ask.state is AskState.AWAITING_REPLY,
+                        stretched=state.voice_pace is not VoicePace.NATURAL)
             elif event.type == "speech_started":
                 state.active_at = self._now()  # anyone on the line: the caller, or another person in the room
                 self._debug(state, f"speech_started {event.payload.get('item_id')}")
@@ -1238,6 +1444,7 @@ class VoiceSessionService:
                     await self._mark_ask(session, state, state.ask.speech_started(event.payload.get("item_id")))
                 state.caller_turns += 1
                 state.caller_speaking = True
+                self._drop_held_reply(state)      # they were not done
                 state.silence_prompted = False
                 # The caller started talking over Lelik (RFC §4.7; mechanism validated in
                 # scripts/voice/test_mulaw_relay_poc.py:154-170). Barge-in is ours alone -
@@ -1304,6 +1511,10 @@ class VoiceSessionService:
                     # Lelik is still mid-reply; the words stay in the conversation for his next turn.
                     state.speech_dismissed = False
                     logger.info(f"voice call {fingerprint(ticket)}: short turn over Lelik not answered")
+                elif state.pause is not WaitingPause.USUAL:
+                    self._drop_held_reply(state)
+                    state.caller_speaking = True
+                    state.pause_reply = asyncio.ensure_future(self._reply_after_pause(session, state))
                 else:
                     await self._reply_to_turn(session, state, "turn")
                 # A result that landed while the caller spoke is replied to after their turn, when nothing took it up.
@@ -1356,7 +1567,11 @@ class VoiceSessionService:
                 tool_called = True
                 self._debug(state, f"tool call {event.payload.get('call_id')} {event.payload.get('name')}: "
                                    f"{event.payload.get('arguments')}")
-                if state.response_cancelled:
+                if (state.pace_tool and event.payload.get("name") == SET_SPEAKING_PACE
+                        or state.pause_tool and event.payload.get("name") == SET_WAITING_PAUSE):
+                    # Before the cancelled-response check: a wish the caller spoke over is still a wish.
+                    await self._handle_voice_wish(session, state, event.payload)
+                elif state.response_cancelled:
                     call_id = event.payload.get("call_id")
                     logger.info(f"voice call {fingerprint(ticket)}: delegation {call_id} skipped (response cancelled)")
                     await session.submit_tool_result(call_id, _CANCELLED_TOOL_CALL)
@@ -1398,7 +1613,7 @@ class VoiceSessionService:
                     self._apply_ask(state, state.ask.response_done())
                     await self._sync_pair_tool_offer(state)
                 if state.text is not None:
-                    state.text.reply_done()
+                    state.text.reply_done(state.playback.sent_bytes)
                 usage = event.payload.get("usage", {})
                 if usage:
                     # The provider labels its own usage - VoiceSessionService is
@@ -1460,8 +1675,29 @@ class VoiceSessionService:
                 # _WAITING_NOTE after _silence_timeout_s.
                 # Remote calls first: when their results are in, the queued answers' reply speaks them too.
                 self._note_remote_tools(session, state, event.payload.get("remote_tools"))
+                # Before any reply below starts: this is the gap in which the voice may change.
+                await self._ask_next_change(session, state)
                 await self._flush_answers(session, state)
                 await self._reply_if_owed(session, state)
+            elif event.type in ("pace_changed", "pause_changed"):
+                changed = event.payload["pause" if event.type == "pause_changed" else "pace"]
+                if state.voice_asked is not None and state.voice_asked[1] is changed:
+                    await self._change_answered(session, state, taken=True)
+                else:
+                    # Nobody waits for it: a resumed call's pause, or an answer after the deadline (Lelik has said
+                    # otherwise, but it did change).
+                    logger.info(f"voice call {fingerprint(ticket)}: {event.type} to {changed.value} outside a wish")
+                    if isinstance(changed, WaitingPause):
+                        state.pause = changed
+                    else:
+                        state.pace = state.voice_pace = changed
+            elif event.type in ("pace_refused", "pause_refused"):
+                # One refused setting never ends the call.
+                logger.error(f"voice call {fingerprint(ticket)}: the provider answered with {event.type}: "
+                             f"{redact_for_log(event.payload.get('message'), secrets=secrets)}")
+                if state.voice_asked is not None and (
+                        isinstance(state.voice_asked[1], WaitingPause) is (event.type == "pause_refused")):
+                    await self._change_answered(session, state, taken=False)
             elif event.type == "remote_tool_done":
                 await self._remote_tool_done(session, state, event.payload)
             elif event.type == "remote_tools_failed":
@@ -1826,9 +2062,9 @@ class VoiceSessionService:
     async def _reply_or_owe(self, session: RealtimeSessionPort, state: _CallState) -> None:
         """The reply to answers just injected. Owed, not started, while the floor is taken: a caller mid-sentence keeps
         it (the reply follows their turn); a response the provider started while the answers went in is not cut (the
-        reply follows its response_done)."""
+        reply follows its response_done); a change of the voice that is out is answered first (`_ask_next_change`)."""
         self._owe_reply(state)
-        if state.caller_speaking or state.response_active:
+        if state.caller_speaking or state.response_active or state.voice_asked is not None:
             return
         await self._trigger_owed_reply(session, state)
 
@@ -1849,8 +2085,11 @@ class VoiceSessionService:
 
     async def _reply_if_owed(self, session: RealtimeSessionPort, state: _CallState) -> None:
         """Start the owed reply once the floor is free: nothing pending on the provider, no response active, the
-        caller not speaking, and no answer delivery mid-way (it starts its own reply)."""
+        caller not speaking, no answer delivery mid-way (it starts its own reply), and no change of the voice out: its
+        answer starts the one reply that carries both, already in the new voice."""
         if state.reply_owed_since is None or state.remote_tools_pending or state.answers_in_flight:
+            return
+        if state.voice_asked is not None:
             return
         if state.response_active or state.caller_speaking:
             return
