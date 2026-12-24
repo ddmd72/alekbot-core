@@ -6,11 +6,13 @@ model that is gone costs a line in the log, not the project.
 The agents are the real ones that share the resolution: the plan checker, the fold and the cache keep-alive. Smart's own
 turn is walked over the production graph (`tests/unit/composition/test_application_graph_learning_creation.py`)."""
 import logging
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 import pytest
 
 from src.agents.coaching_plan_checker_agent import check_message
+from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.composition.coaching_setup import LEARNING_EXECUTION, LEARNING_MODEL, type_model
 from src.domain.agent import AgentStatus
 from src.domain.billing import ledger_scope
@@ -186,3 +188,17 @@ async def test_the_keepalive_pings_the_cache_of_the_model_that_answers(monkeypat
         keepalive_tests.USER, keepalive_tests.ACCOUNT, keepalive_tests.SLUG, world.seq, 0))
     assert response.status is AgentStatus.SUCCESS, response.error
     assert [r.model_name for r in llm.requests] == [MODEL, world.model]
+
+
+@pytest.mark.parametrize("last, named", [
+    ({}, ("claude", MODEL)),
+    ({"served_by_tier_model": TIERS}, ("claude", TIERS)),
+    ({"served_by_fallback": "toy-other"}, ("toy-other", "toy-other-model")),
+    (None, ("claude", MODEL)),
+])
+def test_a_turn_names_the_provider_and_the_model_that_answered_last(last, named):
+    ctx = SimpleNamespace(provider_name="claude", model_name=MODEL, fallback_provider_name="toy-other",
+                          fallback_model_name="toy-other-model")
+    earlier = LLMResponse(text="toy call", served_by_fallback="toy-other")
+    responses = [] if last is None else [earlier, LLMResponse(text="toy answer", **last)]
+    assert SmartResponseAgent._answered_by(SimpleNamespace(ctx=ctx), responses) == named
