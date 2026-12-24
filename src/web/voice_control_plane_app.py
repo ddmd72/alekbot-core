@@ -1,7 +1,7 @@
 """
 Voice control-plane endpoints — main service.
 
-Three Quart routes consumed by the relay side (`CallControlPlanePort` /
+The Quart routes consumed by the relay side (`CallControlPlanePort` /
 `HttpCallControlPlaneAdapter`, Task 6/7):
 
 - `POST /voice/session-config` — relay resolves an opaque call ticket
@@ -45,13 +45,17 @@ Three Quart routes consumed by the relay side (`CallControlPlanePort` /
   routes write their own marker first (result / abandoned), then the
   abandoned side is checked, and the post is claimed only by an atomic
   `get_and_delete` on the result key.
+- `POST /voice/manner` — after a finished turn of a companion call the relay
+  sends the talk and gets Lelik's next tone and role with their persona texts
+  (`LelikMannerService`, decisions/lelik_manner.md). A failure answers 502 and
+  the call keeps the manner it has. Speech text is never logged.
 
 The account lock (CABINET_DEVICE_SESSIONS_RFC §7.8): `/voice/session-config` refuses a ticket whose user's stored
 profile is inactive with 403 before any token is minted or resume handle taken (web and phone calls both pass here),
-and `/voice/delegate` refuses the delegation of an inactive user with 403 (the call itself runs to its end). The user
+and `/voice/delegate` and `/voice/manner` refuse an inactive user with 403 (the call itself runs to its end). The user
 is read fresh per request (`inactive_users`; a read error answers 500).
 
-All four routes are OIDC-protected the same way `/worker` is (see
+All routes are OIDC-protected the same way `/worker` is (see
 `src/web/worker_oidc_verifier.py`): the verifier is injected as an async
 callable rather than imported directly, so the route is testable without
 a real Google token and the local-dev bypass policy stays in main.py's
@@ -59,16 +63,18 @@ wiring, not duplicated here.
 """
 import asyncio
 from datetime import datetime
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Set
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Set
 
 from quart import Blueprint, Response, jsonify, request
 
 from src.domain.billing import calculate_realtime_cost, realtime_token_count, unpriced_realtime_legs
 from src.domain.call_handoff import CallHandoff
+from src.domain.exceptions import RankingUnavailable
 from src.domain.llm import LLMRequest, LLMResponse, Message, MessagePart
 from src.domain.request_context import RequestContext
 from src.domain.voice_amd import is_voicemail
 from src.domain.secret_digest import fingerprint
+from src.domain.voice_manner import Manner, MannerSlots, MannerTurn
 from src.domain.voice_mode import VOICE_MODES_WITH_CALL_SUMMARY, VoiceMode
 from src.domain.voice_delegation_outcome import VoiceDelegationOutcome
 from src.domain.voice_mcp_servers import VOICE_MCP_TOKENS_FIELD
@@ -101,6 +107,31 @@ class _LelikNotConfigured(Exception):
     """No voice companion for this user: the relay gets a 503, nothing is kept."""
 
 
+def _manner_talk(body: Any) -> tuple[list[MannerTurn], Manner, MannerSlots]:
+    """The talk, the manner in force and the prompt's slots of a `/voice/manner` body; ValueError when it is not one."""
+    if not isinstance(body, dict) or not all(isinstance(body.get(key), str) and body[key]
+                                             for key in ("ticket", "user_id", "account_id")):
+        raise ValueError("ticket, user_id and account_id are required")
+    slots, turns = MannerSlots.from_dict(body.get("slots")), body.get("turns")
+    if slots is None or not isinstance(turns, list) or not turns:
+        raise ValueError("slots and turns are required")
+    talk = []
+    for turn in turns:
+        if not isinstance(turn, dict) or not isinstance(turn.get("caller"), str) or not isinstance(turn.get("reply"), str):
+            raise ValueError("a turn holds the caller's words and the reply")
+        talk.append(MannerTurn(turn["caller"], turn["reply"], _manner(turn)))
+    if not talk[-1].caller:
+        raise ValueError("the last turn holds words of the caller")
+    return talk, _manner(body), slots
+
+
+def _manner(data: dict) -> Manner:
+    tone, role = data.get("tone"), data.get("role")
+    if not isinstance(tone, str) or not isinstance(role, str):
+        raise ValueError("a manner is a tone and a role")
+    return Manner(tone, role)
+
+
 def _forget_delegation(task: asyncio.Task) -> None:
     _IN_FLIGHT_DELEGATIONS.discard(task)
     # Retrieved so a delegation that failed after its handler was cancelled does not log
@@ -112,6 +143,7 @@ def _forget_delegation(task: asyncio.Task) -> None:
 if TYPE_CHECKING:  # type-only: web/ must not import agents/ at runtime (REQ-ARCH-15)
     from src.agents.lelik_agent import LelikAgent
     from src.services.inactive_user_check import InactiveUserCheck
+    from src.services.lelik_manner_service import LelikMannerService
     from src.services.voice_mcp_token_service import VoiceMcpTokenService
     from src.services.voice_resume_service import VoiceResumeService
 
@@ -134,6 +166,7 @@ def create_voice_control_plane_blueprint(
     resume_service: Optional["VoiceResumeService"] = None,
     inactive_users: Optional["InactiveUserCheck"] = None,
     tutor_handoff: Optional[CallHandoff] = None,
+    manner_service: Optional["LelikMannerService"] = None,
 ) -> Blueprint:
     """`late_answer_sink(user_id=, account_id=, request=, output=, failed=)` posts an answer the
     relay stopped waiting for to the user's chat; `failed` means the delegation failed and `output`
@@ -148,11 +181,13 @@ def create_voice_control_plane_blueprint(
     the handle a finished call reports (never after a button hangup); `/voice/session-config` hands a matching handle
     to the next call of the same user, mode and provider and consumes it.
 
-    `inactive_users`: the account-lock check of `/voice/session-config` and `/voice/delegate`; None does not check
+    `inactive_users`: the account-lock check of `/voice/session-config`, `/voice/delegate` and `/voice/manner`; None does not check
     (`main()` always passes it; the entry-point test pins that).
 
     `tutor_handoff`: where `/voice/submit-transcript` hands a tutor call's turns (`CallHandoff`: kept for its project, or
-    sent there when the report carries `send_to_project`); None keeps nothing."""
+    sent there when the report carries `send_to_project`); None keeps nothing.
+
+    `manner_service`: ranks Lelik's next tone and role for `/voice/manner`; None answers 503."""
     bp = Blueprint("voice_control_plane", __name__)
 
     async def _voice_mcp_tokens_for(ticket: str, config: dict) -> Optional[dict]:
@@ -600,6 +635,42 @@ def create_voice_control_plane_blueprint(
             # Logged inside _run_delegation.
             return jsonify({"error": "delegation failed"}), 500
         return jsonify({"output": output}), 200
+
+    @bp.route("/voice/manner", methods=["POST"])
+    async def manner():
+        unauthorized = await _verify_or_401()
+        if unauthorized:
+            return unauthorized
+        body = await request.get_json()
+        try:
+            turns, current, slots = _manner_talk(body)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        ticket, user_id = body["ticket"], body["user_id"]
+        set_request_context(user_id=user_id)
+        if await _inactive(user_id):
+            logger.warning(f"🔒 voice manner: refused, user {user_id[:8]} is inactive (account lock)")
+            return jsonify({"error": "account locked"}), 403
+        if manner_service is None:
+            return jsonify({"error": "manner ranking not configured"}), 503
+        try:
+            chosen, texts = await manner_service.next_manner(user_id, body["account_id"], turns, current, slots)
+        except RankingUnavailable:
+            # Logged by the ranker, with the cause.
+            return jsonify({"error": "manner ranking failed"}), 502
+        except Exception:
+            logger.error(f"voice call {fingerprint(ticket)}: manner ranking failed", exc_info=True)
+            return jsonify({"error": "manner ranking failed"}), 502
+        finally:
+            # The ranking's prompt_content row is written in the background; Cloud Run throttles the CPU after the response.
+            try:
+                await prompt_content_store.flush()
+            except Exception:
+                logger.error(f"voice call {fingerprint(ticket)}: prompt content flush failed", exc_info=True)
+        logger.info(f"voice call {fingerprint(ticket)}: manner ({current.tone}; {current.role}) -> "
+                    f"({chosen.tone}; {chosen.role})")
+        return jsonify({"tone": chosen.tone, "role": chosen.role,
+                        "identity": texts.identity, "voice": texts.voice}), 200
 
     @bp.route("/voice/relay-warmup", methods=["POST"])
     async def warm_relay():

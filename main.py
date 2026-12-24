@@ -33,6 +33,7 @@ from src.composition.drive_link_setup import build_drive_link_service
 from src.composition.voice_mcp_setup import build_voice_mcp_tokens, voice_mcp_tools_enabled
 from src.composition.voice_resume_setup import build_voice_resume_service
 from src.composition.voice_call_end_setup import build_voice_call_end
+from src.composition.lelik_manner_setup import build_lelik_manner
 from src.web.drive_link_app import create_drive_link_blueprint
 
 
@@ -388,12 +389,13 @@ async def main():
                         resume_service=build_voice_resume_service(store=voice_ephemeral_store),
                         inactive_users=app.inactive_users,   # the account lock (CABINET_DEVICE_SESSIONS_RFC §7.8)
                         tutor_handoff=call_end.tutor_handoff,
+                        manner_service=build_lelik_manner(app, gemini_api_key=config["GEMINI_API_KEY"]),
                     )
                 )
                 logger.info(
                     "✅ Voice control-plane blueprint registered at "
                     "/voice/session-config, /voice/submit-transcript, /voice/delegate, "
-                    "/voice/delegate/abandon"
+                    "/voice/delegate/abandon, /voice/manner"
                 )
 
                 # /voice/auth, /voice/answer — Twilio's own webhooks (Task 8/9),

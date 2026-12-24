@@ -1,9 +1,10 @@
 import asyncio
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence, Tuple
 
 import httpx
 
 from src.domain.voice_call_buffer import VoiceCallBuffer
+from src.domain.voice_manner import Manner, MannerSlots, MannerTexts, MannerTurn
 from src.ports.call_control_plane_port import CallControlPlanePort
 from src.domain.secret_digest import fingerprint
 from src.utils.logger import logger
@@ -15,6 +16,8 @@ _DELEGATE_TIMEOUT_S = 330.0
 _ABANDON_TIMEOUT_S = 5.0
 # The main side summarizes and flushes before responding.
 _SUBMIT_TRANSCRIPT_TIMEOUT_S = 60.0
+# Above the main side's own ranking deadline (5 s, composition/lelik_manner_setup.py), so its answer is the one heard.
+_MANNER_TIMEOUT_S = 8.0
 
 
 class HttpCallControlPlaneAdapter(CallControlPlanePort):
@@ -97,3 +100,17 @@ class HttpCallControlPlaneAdapter(CallControlPlanePort):
         except Exception as exc:
             # Never raises: a lost abandon only means the late answer stays unposted (TTL cleans it).
             logger.warning(f"voice call {fingerprint(ticket)}: abandoning delegation {call_id} failed: {exc}")
+
+    async def next_manner(self, ticket: str, user_id: str, account_id: str, turns: Sequence[MannerTurn],
+                          current: Manner, slots: MannerSlots) -> Tuple[Manner, MannerTexts]:
+        response = await self._client.post(
+            f"{self._base_url}/voice/manner",
+            json={"ticket": ticket, "user_id": user_id, "account_id": account_id,
+                  "tone": current.tone, "role": current.role, "slots": slots.to_dict(),
+                  "turns": [{"caller": turn.caller, "reply": turn.reply,
+                             "tone": turn.manner.tone, "role": turn.manner.role} for turn in turns]},
+            headers=await self._headers(), timeout=_MANNER_TIMEOUT_S,
+        )
+        response.raise_for_status()
+        answer = response.json()
+        return Manner(answer["tone"], answer["role"]), MannerTexts(answer["identity"], answer["voice"])

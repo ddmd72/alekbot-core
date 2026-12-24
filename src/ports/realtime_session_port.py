@@ -109,8 +109,9 @@ class RealtimeSessionPort(ABC):
         again). `tools` are function tools in the neutral shape open() takes; `tools=[]` removes all function tools,
         while what the provider runs itself (built-in tools, remote MCP servers from open()) stays.
 
-        Used by the interpreter's language pair (decisions/lelik_voice_modes.md). An adapter whose provider never runs
-        that mode raises NotImplementedError; the caller then offers no pair tool on the call."""
+        Used by the interpreter's language pair (decisions/lelik_voice_modes.md) and Lelik's manner
+        (decisions/lelik_manner.md). An adapter whose provider never runs
+        either raises NotImplementedError; the call then goes on without them."""
 
     @abstractmethod
     async def request_response(self) -> None:

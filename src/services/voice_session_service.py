@@ -34,6 +34,7 @@ from src.domain.voice_listening_tools import (
     listening_tool_declarations, parse_listening_text,
 )
 from src.domain.voice_live_text_pacer import LiveTextPacer
+from src.domain.voice_manner import DEFAULT_MANNER, MANNER_FIELD, Manner, MannerSlots, MannerTurn, apply_manner
 from src.domain.voice_mode import VOICE_MODES_WITH_LIVE_TEXT, VoiceMode
 from src.domain.voice_call_buffer import FINISH_INTERRUPTED, VoiceCallBuffer, VoiceTurnSegment
 from src.domain.voice_call_to_project import SEND_CALL_TO_PROJECT, SEND_CALL_TO_PROJECT_OK
@@ -157,6 +158,18 @@ class _Answer(NamedTuple):
     output: str
     dispatched_at: int  # caller_turns at dispatch: "interrupted" is judged when injected, not when queued.
     request: str  # A system note has no call_id, so it names the request it answers.
+
+
+@dataclass
+class _CallManner:
+    """The manner of a companion call that follows the talk (decisions/lelik_manner.md)."""
+
+    base: str  # the call's own instructions: every manner is built from these, never from a changed text
+    slots: MannerSlots
+    current: Manner = DEFAULT_MANNER
+    reply: Manner = DEFAULT_MANNER  # in force when the latest response started: the one it is said in
+    turns: List[MannerTurn] = field(default_factory=list)
+    task: Optional[asyncio.Task] = None  # the ranking after the latest turn
 
 
 @dataclass
@@ -306,6 +319,8 @@ class _CallState:
     # Serialises the offer/withdraw and the instructions update: the control task and the consume loop both sync the
     # offer, and an Ask note must never reach the provider before the offer it depends on.
     pair_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # None: the call keeps one manner. Never set on an interpreter call, whose instructions the pair updates.
+    manner: Optional[_CallManner] = None
 
 
 @dataclass(frozen=True)
@@ -509,6 +524,9 @@ class VoiceSessionService:
                 state.pair_base_instructions = config["instructions"]
                 state.pair_base_tools = list(config.get("tools", []))
                 self._open_default_pair(state, config.get(INTERPRETER_LANGUAGES_FIELD))
+            slots = MannerSlots.from_dict(config.get(MANNER_FIELD))
+            if slots is not None and not interpreter:
+                state.manner = _CallManner(config["instructions"], slots)
             # First, so the page's control socket can attach while the provider session opens. Only an interpreter
             # call offers "Ask Lelik" (RFC §4.2 "Features per call"); its state is set before any socket can attach,
             # so the first `welcome` already carries `ask: "idle"`.
@@ -644,6 +662,8 @@ class VoiceSessionService:
                 loops.append(state.pending_barge_in)
             if state.remote_tools_deadline is not None:
                 loops.append(state.remote_tools_deadline)
+            if state.manner is not None and state.manner.task is not None:
+                loops.append(state.manner.task)
             await self._cancel_all(ticket, loops, secrets=secrets)
             # The live text closes cleanly: what was played is shown, the rest dropped, the lines ended (the page's
             # after-call copy and save), before the ask release and the `bye`.
@@ -1050,6 +1070,41 @@ class VoiceSessionService:
             await self._update_pair_session(state, instructions=f"{state.pair_base_instructions}\n\n{pair.block()}")
         await self._reply_or_owe(session, state)
 
+    # ------------------------------------------------------------------ the manner that follows the talk
+
+    def _follow_talk(self, session: RealtimeSessionPort, state: _CallState, config: dict,
+                     segment: VoiceTurnSegment) -> None:
+        """Add the finished turn to the talk and, when the caller spoke in it, ask for the next manner in the
+        background: the event loop, and so the live audio, never waits for it. A newer turn replaces an unfinished ask."""
+        manner = state.manner
+        caller, reply = segment.request_text.strip(), segment.response_text.strip()
+        if manner is None or not (caller or reply):
+            return
+        manner.turns.append(MannerTurn(caller, reply, manner.reply))
+        if not caller:
+            return
+        if manner.task is not None:
+            manner.task.cancel()
+        manner.task = asyncio.ensure_future(self._change_manner(session, state, manner, config, list(manner.turns)))
+
+    async def _change_manner(self, session: RealtimeSessionPort, state: _CallState, manner: _CallManner, config: dict,
+                             turns: List[MannerTurn]) -> None:
+        """Any failure keeps the manner in force, with one warning; the call goes on."""
+        held = manner.current
+        try:
+            chosen, texts = await self._control_plane.next_manner(
+                state.ticket, config["user_id"], config["account_id"], turns, held, manner.slots)
+            if chosen == held:
+                return
+            # Before the send: a newer turn may cancel this task inside it, when the update is already on the wire.
+            manner.current = chosen
+            await session.update_session(instructions=apply_manner(manner.base, manner.slots, texts))
+        except Exception as exc:
+            manner.current = held
+            logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: {redact_exception(exc)}")
+            return
+        self._debug(state, f"manner changed: ({held.tone}; {held.role}) -> ({chosen.tone}; {chosen.role})")
+
     @staticmethod
     def _take_local_tools(config: dict, state: _CallState) -> dict:
         """Read the call's call-local tools into `state` and answer the config the call opens with
@@ -1218,6 +1273,8 @@ class VoiceSessionService:
                 state.response_active = True
                 state.response_cancelled = False
                 state.reply_cut = False
+                if state.manner is not None:
+                    state.manner.reply = state.manner.current
                 tool_called = False
                 noted = False
                 text_closed = close_refused = text_opened = False
@@ -1420,6 +1477,7 @@ class VoiceSessionService:
                         segment.response_text = shown
                     segment.finish_reason = FINISH_INTERRUPTED
                 buffer.add_turn(segment)
+                self._follow_talk(session, state, config, segment)
                 if state.response_audible and not state.reply_cut:
                     # Its audio may still be playing: a cut from here on rewrites this turn.
                     state.last_reply, state.last_reply_item = segment, state.item_id

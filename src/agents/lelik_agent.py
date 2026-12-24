@@ -43,6 +43,7 @@ from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.user import UserBotConfig
 from ..domain.voice_call_to_project import send_call_to_project_tool_declaration
 from ..domain.voice_errand import SEND_TO_CHAT, SEND_TO_CHAT_REQUEST
+from ..domain.voice_manner import MANNER_FIELD, persona_slots
 from ..domain.voice_delegation_outcome import VoiceDelegationOutcome
 from ..domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD
 from ..domain.voice_mcp_token import voice_mcp_eligible
@@ -82,6 +83,7 @@ class LelikAgent(BaseAgent):
         user_config: Optional[UserBotConfig] = None,
         system_default_language: LanguageCode = LanguageCode.EN,
         turn_key_source: Optional[TurnKeySource] = None,
+        manner_follows_talk: bool = False,
     ) -> None:
         """voice_profile: the user's realtime provider — which prompt profile the session
         instructions are built from, and the spec the relay runs the call with
@@ -94,12 +96,15 @@ class LelikAgent(BaseAgent):
         user_config / system_default_language: the language rule of the call-opening note (`voice_opening_text`): mirror
         mode, else the preferred language, else the deployment default (as `LANG_FIXED_*` is chosen). No config = mirror.
         turn_key_source: draws the key of a LELIK-mode call's opening note and `session_key` block
-        (SYSTEM_TURN_FINGERPRINT_RFC §4.1); tests inject their own."""
+        (SYSTEM_TURN_FINGERPRINT_RFC §4.1); tests inject their own.
+        manner_follows_talk: the user is in LELIK_MANNER_USERS. The plain companion call on xAI then carries the two
+        pieces of its prompt a manner replaces (`MANNER_FIELD`, decisions/lelik_manner.md)."""
         super().__init__(config)
         self._user_config = user_config
         self._system_default_language = system_default_language
         self._turn_key_source: TurnKeySource = turn_key_source or draw_turn_key
         self._native_web_search = native_web_search
+        self._manner_follows_talk = manner_follows_talk
         self._mcp_servers = tuple(mcp_servers)
         self._telephony = telephony
         self._from_number = from_number
@@ -170,6 +175,13 @@ class LelikAgent(BaseAgent):
             config[VOICE_MCP_SERVERS_FIELD] = [server.to_dict() for server in mcp_servers]
         if key is not None:
             config[VOICE_OPENING_FIELD] = wrap_system(self._opening_text(context.conversation_history), key)
+        if self._manner_follows_talk and mode is VoiceMode.LELIK and session.provider == "xai":
+            slots = persona_slots(instructions)
+            if slots is not None:
+                config[MANNER_FIELD] = slots.to_dict()
+            else:
+                logger.warning("[LelikManner] the call's prompt does not hold its persona exactly once: "
+                               "Lelik keeps one manner on this call")
         return config
 
     def _opening_text(self, history: List[Dict[str, Any]]) -> str:

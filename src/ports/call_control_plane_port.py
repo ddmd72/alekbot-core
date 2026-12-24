@@ -1,7 +1,8 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from abc import ABC, abstractmethod
 
 from src.domain.voice_call_buffer import VoiceCallBuffer
+from src.domain.voice_manner import Manner, MannerSlots, MannerTexts, MannerTurn
 
 
 class CallControlPlanePort(ABC):
@@ -50,3 +51,9 @@ class CallControlPlanePort(ABC):
     async def abandon_delegation(self, ticket: str, call_id: str) -> None:
         """Tell the main service the relay no longer waits for this delegation (timed out, or
         the call ended): its answer goes to the user's chat instead. Best effort; never raises."""
+
+    @abstractmethod
+    async def next_manner(self, ticket: str, user_id: str, account_id: str, turns: Sequence[MannerTurn],
+                          current: Manner, slots: MannerSlots) -> Tuple[Manner, MannerTexts]:
+        """The manner Lelik takes after `turns` (the whole talk so far, the last turn with the caller's words) and the
+        persona texts of it (decisions/lelik_manner.md). Raises on any failure; the manner in force then stays."""

@@ -59,7 +59,7 @@ A login starts a device session: a 15-minute access JWT and a rotating refresh s
 | `POST /api/user/capture-key/register/options`, `/verify` | `src/web/device_auth_app.py` | Cabinet gate, an app session; the app key's ceremony for the capture key (own cookie), `201 {passkey, key_id}`; needs a fresh app-key step-up on the session (`400 passkey_required` otherwise) |
 | `/cabinet/call*` pages, `/api/voice/web-call*`, `/api/voice/ui-language`, `/api/voice/call-text/file` | `src/web/voice_web_call_app.py` | call pages and their manifests and icons are public static HTML; every `/api/voice/*` route is JWT |
 | `/voice/auth`, `/voice/inbound-status`, `/voice/answer`, `/voice/status` | `src/web/voice_webhook_app.py` | Twilio signature (403) |
-| `/voice/session-config`, `/voice/submit-transcript`, `/voice/delegate`, `/voice/delegate/abandon`, `/voice/relay-warmup` | `src/web/voice_control_plane_app.py` | OIDC: the voice relay's control plane |
+| `/voice/session-config`, `/voice/submit-transcript`, `/voice/delegate`, `/voice/delegate/abandon`, `/voice/manner`, `/voice/relay-warmup` | `src/web/voice_control_plane_app.py` | OIDC: the voice relay's control plane |
 | `/slack/events`, `/slack/interactivity`, `/slack/commands` (slash commands, queued, empty 200) | `src/adapters/slack/http_adapter.py` | Slack signature, checked on the raw capped body before it is parsed |
 | `/telegram/webhook` | `src/adapters/telegram/webhook_adapter.py` | secret-token header |
 | `/webhook/microsoft-tasks/<user_id>` | `src/web/microsoft_tasks_webhook.py` | `clientState` plus a subscription stored for that user |
