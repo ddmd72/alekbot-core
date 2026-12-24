@@ -40,12 +40,13 @@ from src.services.config_admin_service import ConfigAdminService
 from src.composition.external_task_setup import build_external_task_service, build_task_files, wake_own_hosts
 from src.composition.companion_setup import Companions, build_companions
 from src.services.coaching.plan_check_task import PlanChecker
+from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching_types.learning.tutor_call_service import TutorCallService
 from src.domain.coaching_hooks import FeedHook
 from src.services.voice_bound_project import VoiceBoundProject
 from src.composition.coaching_checker_setup import build_plan_checker
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
-from src.composition.coaching_setup import coaching_export, learning_feed, with_client_root
+from src.composition.coaching_setup import coaching_export, coaching_fold_records, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -63,6 +64,7 @@ from src.composition.project_fold_setup import ProjectFold, build_project_fold
 from src.composition.project_keepalive_setup import ProjectKeepalive, build_project_keepalive
 from src.composition.playbook_pilot_setup import coaching_signal_cards, install_playbook_pilot, playbook_skill_source
 from src.composition.project_setup import (
+    ProjectBasis,
     Projects,
     batch_size_source,
     build_project_commands,
@@ -367,7 +369,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
         db_client, env_config, container=container, identity=identity, ops=ops, delivery=delivery,
         notifications=notifications, jobs=jobs, companions=companions, agents=agents, integrations=integrations,
         memory=memory, video_registry=video_registry, languages=languages, slack_adapter=slack_adapter,
-        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents),
+        external_tasks=external_tasks, owner_inbox=owner_inbox, project_fold=_project_fold_task(container, projects, agents, project_basis, coaching_reads.reader),
         project_store=projects.store, project_keepalive=build_project_keepalive(projects=projects, factory=agents.factory), geoip_download=geoip.download, coaching=coaching_engine, plan_checker=build_plan_checker(agents.factory, container.skill_file_resolver, container.prompt_content_store))
     telegram_adapter = _build_telegram(db_client, env_config, chat=chat, container=container, identity=identity,
                                        ops=ops, languages=languages, notifications=notifications,
@@ -596,13 +598,16 @@ def _build_worker_handler(db_client: Any, env_config: EnvironmentConfig, *, cont
     )
 
 
-def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents) -> Optional[ProjectFold]:
-    """The `project_fold` runner's parts; None without a workspace (the task then answers 501)."""
+def _project_fold_task(container: ServiceContainer, projects: Projects, agents: Agents, basis: ProjectBasis,
+                       reader: ProgrammeReader) -> Optional[ProjectFold]:
+    """The `project_fold` runner's parts, with hook 8 over the graph's programme reader; None without a workspace (the task then answers 501)."""
     if container.workspace_service is None or container.workspace_store is None:
         return None
     return build_project_fold(projects=projects, workspace=container.workspace_service,
                               workspace_store=container.workspace_store, factory=agents.factory,
-                              texts=container.project_texts, awaiting_answers=container.project_awaiting_answers)
+                              texts=container.project_texts, awaiting_answers=container.project_awaiting_answers,
+                              records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader),
+                              handoff_anew=frozenset(d.package for d in basis.coaching_registry.descriptors()))
 
 
 def _build_telegram(db_client: Any, env_config: EnvironmentConfig, *, chat: ChatServices, container: ServiceContainer,

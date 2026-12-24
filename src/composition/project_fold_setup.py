@@ -2,10 +2,11 @@
 call; `build_worker_tasks` builds the runner from them. Composition builds the call because only it may import `agents/`: one `ProjectFoldAgent` per fold from the
 user's cached context (`UserAgentFactory.build_project_fold_agent`), then `process(fold_message(...))`."""
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, FrozenSet, Mapping, Optional, Sequence
 
 from ..agents.project_fold_agent import fold_message
 from ..domain.agent import AgentResponse
+from ..domain.coaching_hooks import FoldRecordsHook, no_fold_records
 from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PROJECT_FOLD
@@ -46,14 +47,18 @@ class ProjectFold:
     packages: ProjectPackages
     run_fold: RunFold
     agent_budget_s: float
-    side: FoldSideServices = FoldSideServices()   # the texts it drafts, the open entries it settles, the hints it deletes
+    side: FoldSideServices = FoldSideServices()   # the texts it drafts, the open entries it settles, the type's records it
+                                                  # is given (hook 8), the hints it deletes
 
 
 def build_project_fold(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
                        factory: Any, texts: Optional[ProjectTextService] = None,
-                       awaiting_answers: Optional[ProjectAwaitingAnswersService] = None) -> ProjectFold:
+                       awaiting_answers: Optional[ProjectAwaitingAnswersService] = None,
+                       records: FoldRecordsHook = no_fold_records,
+                       handoff_anew: FrozenSet[str] = frozenset()) -> ProjectFold:
     """The fold runner's own parts over the graph's project store, the workspace and the agent factory."""
     return ProjectFold(store=projects.store, files=ProjectFoldFiles(workspace, workspace_store),
                        packages=projects.packages, run_fold=make_run_fold(factory, projects),
                        agent_budget_s=PROJECT_FOLD.timeout_ms / 1000, side=FoldSideServices(
-                           texts=texts, awaiting_answers=awaiting_answers, hints_stay=projects.sessions.hints_stay))
+                           texts=texts, awaiting_answers=awaiting_answers, records=records, handoff_anew=handoff_anew,
+                           hints_stay=projects.sessions.hints_stay))

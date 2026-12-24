@@ -548,6 +548,11 @@ schema is the parameter list of `deliver_response`. Sending the stored frame rat
 identical even when the user's facts or skills changed since the last turn. If the frame's provider is unavailable the
 task retries; after its retries it rebuilds the frame from the project's setting (the cache is lost, nothing else).
 
+**Delta (a type's own records).** A type may keep records beside the project's files (a coaching programme). The fold task
+asks it what they hold at the fold and shows that as the message's last block, `type_records`; the type also says how the
+section Handoff is stored, because its day must be code's. No other project's request changes
+(COACHING_PLATFORM_RFC §5.7 hook 8; `decisions/coaching_status_at_the_fold.md`).
+
 **The output travels through the normal answer.** The request keeps Smart's `_RESPONSE_SCHEMA` and tools, so on every
 provider the model answers the way it answers a turn: on Claude through `deliver_response`, on Grok through its
 schema parameters, on OpenAI and Gemini as schema-valid JSON. The fold's own JSON is a string inside the answer's
@@ -942,7 +947,8 @@ them. `rules.md` holds the user's own lines; the fold never edits it.
 - Status values are fixed per type in its `template.yaml`: Goal active / paused / reached / dropped; Work active /
   paused / done; Area active / dormant; Case open / waiting / resolved — a resolved Case reopens by a fold setting it
   open. The fold proposes the status in `status`; code shows it in the Passport.
-- A regenerated section that shrinks sharply after a long session is flagged as a warning, not a violation (code).
+- A regenerated section that shrinks sharply after a long session is flagged as a warning, not a violation (code). Handoff
+  is not, where the type gives the fold its records (hook 8): there it is written anew at every fold by design.
 - Next step is never empty (the core already refuses an empty regenerated section).
 - A decision is one line; longer reasoning goes to a topic file or the log. Retiring a `D` item requires a reason, and
   when a newer decision replaces it the reason names it (`superseded by D12`), which must exist (code).

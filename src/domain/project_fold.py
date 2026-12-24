@@ -1355,6 +1355,12 @@ def as_closing(fold: FoldOutput, output: Mapping[str, Any], outcome: str) -> Tup
     return replace(fold, status=outcome, owner_drafts=()), kept
 
 
+def with_section(fold: FoldOutput, output: Mapping[str, Any], heading: str, text: str) -> Tuple[FoldOutput, Dict[str, Any]]:
+    """The fold and the output object, as the pending fold stores it, with `text` as the regenerated section `heading`."""
+    return (replace(fold, sections={**fold.sections, heading: text}),
+            {**output, "sections": {**output.get("sections", {}), heading: text}})
+
+
 def item_lines(state_text: str, template: ProjectTemplate, heading: str) -> List[Tuple[str, str]]:
     """The (id, line) of every item line under the first section titled `heading`, in order, each line as the file
     holds it. Empty for a heading the template does not name, or one that is not itemised."""

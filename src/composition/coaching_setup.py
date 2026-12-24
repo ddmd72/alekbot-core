@@ -25,6 +25,7 @@ that calls it is built.
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13), and the sittings for a type's own tools (P16f) | `coaching_engine_setup` |
 | `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None until Learning is registered | `learning_run_hooks` |
 | `coaching_prompt_parts` | hook 7: the unit's plan in force and the type's own sections in the project block (`PromptPartsReader`); the no-op until a type registers | `ProjectPromptService` |
+| `coaching_fold_records` | hook 8: what the programme's records hold at a fold, and the day code puts on the Handoff section (`FoldRecordsReader`); the no-op until a type registers | `ProjectFoldTask` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
 from dataclasses import dataclass
@@ -56,6 +57,7 @@ from ..domain.coaching_hooks import (
     ReadRoot,
     Feed,
     FeedHook,
+    FoldRecordsHook,
     LifecycleEvent,
     LifecycleHook,
     LifecycleRefusal,
@@ -66,6 +68,7 @@ from ..domain.coaching_hooks import (
     RunStart,
     ToolHandler,
     no_feed,
+    no_fold_records,
     no_lifecycle,
     no_prompt_parts,
 )
@@ -105,6 +108,7 @@ from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
+from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
@@ -333,6 +337,12 @@ def coaching_client_root(registry: CoachingRegistry, store: CoachingStorePort,
 def coaching_prompt_parts(registry: CoachingRegistry, store: CoachingStorePort) -> PromptPartsHook:
     """Hook 7 (RFC §5.7): what a programme puts into the project block; the no-op while no type is registered."""
     return PromptPartsReader(store, registry).parts if registry.descriptors() else no_prompt_parts
+
+
+def coaching_fold_records(registry: CoachingRegistry, store: CoachingStorePort,
+                          reader: ProgrammeReader) -> FoldRecordsHook:
+    """Hook 8 (RFC §5.7) over the graph's one programme reader; the no-op while no type is registered."""
+    return FoldRecordsReader(store, registry, reader.read).records if registry.descriptors() else no_fold_records
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,

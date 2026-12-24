@@ -149,7 +149,7 @@ class World:
         self.next_turn = 1
 
     async def _get_user(self, user_id: str):
-        return SimpleNamespace(is_active=True, account_id="a1") if user_id == U else None
+        return SimpleNamespace(is_active=True, account_id="a1", config=SimpleNamespace(timezone="UTC")) if user_id == U else None
 
     async def notify_ui_notice(self, user_id: str, account_id: str, message: UIMessage, **fields: str) -> bool:
         self.notices.append((message, fields))

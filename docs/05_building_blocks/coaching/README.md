@@ -109,6 +109,17 @@ A part called finished with no answer on record is shown as just that: code poin
 the sitting closes, one line remains: how many parts were finished, and what the others came to. If the state cannot be
 stored for a moment, the client gets the answer all the same.
 
+A long conversation is condensed from time to time, at a pause or when it grows too long, sometimes in the middle of a
+sitting. The coach who answers next has read none of it. The records say what is planned and what was answered, but not
+how the talk went: what the client was just asked and how much of the answer they had been given, what came by itself and
+what only with help, which way of explaining is used up, what the coach meant to do and did not. So the step that condenses
+writes a status of the sitting. For that code gives it what the records hold at that moment: the last sitting with its plan
+and how each part stands, and every fact code counts for a hint, those never shown included. The coach then sees the status
+at every message until the next sitting has been condensed. Code writes the day on it. A stretch with no sitting in it
+leaves the old status as it stands, under its own day, and adds beneath it what came since, so an old status is neither
+lost nor made to look new. If the records cannot be read just then, the conversation is condensed all the same, and the
+coach is told nothing false.
+
 Sittings end before everything is done, and plans change. What was planned and not reached used to live in the coach's
 memory only. Now code works it out from the records, for a type that asks for it: which things the plans named and no
 sitting settled, why each is open (never taught, never tried, tried without success, missed since it last went well,
