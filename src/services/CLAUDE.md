@@ -89,7 +89,7 @@
   active, then truncates (`_barge_in`); `_start_response` is the only place a response starts (`response.create` during an active
   response ends the call); a tool call of a barged-in response is answered, not run (`_CANCELLED_TOOL_CALL`); a system-note item
   is never deleted (deleting a missing item ends the call). A change of Lelik's voice or of his waiting pause goes out
-  between replies, one at a time (`_ask_next_change`), and is told only on the provider's answer; under relay ownership the
+  between replies, one at a time (`_ask_next_change`; a manner after the caller's wishes, `_send_manner`), and is told only on the provider's answer; under relay ownership the
   relay holds its own reply back instead (`_reply_after_pause`). Tickets are logged only through `fingerprint`.
 - **A geo mark with no turn is stored as a user/model pair,** never a lone user message (`GeoMarkService._append_pair`). Logs carry
   no coordinates, addresses or raw link ids.

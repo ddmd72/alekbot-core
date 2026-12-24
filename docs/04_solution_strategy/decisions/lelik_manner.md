@@ -26,6 +26,10 @@ finished turn that has words of the caller, and holds from the next reply.
   prompt tokens, and a call in which nothing moves must be the call they had before.
 - **What never changes.** The rest of the prompt, including the sentence that drops the jokes when the caller is in real
   trouble, and the spoken delivery rules.
+- **One queue with the caller's own wishes.** A session takes one change at a time, and the provider's answer to one must
+  never be read as the answer to another. So a manner goes out through the queue of the speed and the pause
+  (`lelik_voice_modes.md`): between replies, after any wish that waits, and only the newest one waits. It holds a wish back by
+  one round trip at most, no reply waits for it, and it is in force, and labels the replies, once the provider confirmed it.
 - **The live audio never waits.** A newer turn replaces an unfinished ask, and the end of the call cancels it. Any failure
   is one warning, and the manner in force stays.
 
@@ -68,6 +72,8 @@ Every number below comes from scripted probes on invented talks.
 - The interpreter and the tutor have personas of their own and never carry the field. OpenAI calls do not either.
 - A prompt that does not hold each place exactly once (a rewritten blueprint) keeps one manner, with one warning.
 - A call resumed by a quick re-dial starts from the default manner again.
+- No probe has shown whether xAI's confirmation repeats the instructions. The relay takes it either way; if xAI repeated
+  them reworded, every change would end in a "did not answer" warning and the labels would stay at the old manner.
 - When a newer turn cancels an ask already at the provider, that ranking may be charged without being recorded on the
   ledger.
 

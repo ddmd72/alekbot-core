@@ -180,16 +180,25 @@ class _VoiceWish(NamedTuple):
     by_caller: bool
 
 
+class _MannerChange(NamedTuple):
+    manner: Manner
+    instructions: str
+
+
 @dataclass
 class _CallManner:
     """The manner of a companion call that follows the talk (decisions/lelik_manner.md)."""
 
-    base: str  # the call's own instructions: every manner is built from these, never from a changed text
+    base: str  # the instructions the session opened with: every manner is built from these, never from a changed text
     slots: MannerSlots
     current: Manner = DEFAULT_MANNER
     reply: Manner = DEFAULT_MANNER  # in force when the latest response started: the one it is said in
     turns: List[MannerTurn] = field(default_factory=list)
     task: Optional[asyncio.Task] = None  # the ranking after the latest turn
+    waiting: Optional[_MannerChange] = None  # the newest one not sent yet
+    # The one sent, until the provider answers it: kept when it did not in time, since it may hold all the same.
+    asked: Optional[_MannerChange] = None
+    deadline: Optional[asyncio.Task] = None  # set while the answer is waited for: no other change goes out
 
 
 @dataclass
@@ -576,9 +585,6 @@ class VoiceSessionService:
                 state.pair_base_instructions = config["instructions"]
                 state.pair_base_tools = list(config.get("tools", []))
                 self._open_default_pair(state, config.get(INTERPRETER_LANGUAGES_FIELD))
-            slots = MannerSlots.from_dict(config.get(MANNER_FIELD))
-            if slots is not None and not interpreter:
-                state.manner = _CallManner(config["instructions"], slots)
             # First, so the page's control socket can attach while the provider session opens. Only an interpreter
             # call offers "Ask Lelik" (RFC §4.2 "Features per call"); its state is set before any socket can attach,
             # so the first `welcome` already carries `ask: "idle"`.
@@ -625,6 +631,9 @@ class VoiceSessionService:
                 # so a later pair replaces the block, never stacks a second one.
                 opening = (config["instructions"] if state.language_pair is None
                            else f"{config['instructions']}\n\n{state.language_pair.block()}")
+                slots = MannerSlots.from_dict(config.get(MANNER_FIELD))
+                if slots is not None and not interpreter:
+                    state.manner = _CallManner(opening, slots)
                 await session.open(instructions=opening,
                                    reasoning_effort=self._reasoning_effort or spec.reasoning_effort,
                                    tools=config.get("tools", []),
@@ -720,8 +729,8 @@ class VoiceSessionService:
                 loops.append(state.pending_barge_in)
             if state.remote_tools_deadline is not None:
                 loops.append(state.remote_tools_deadline)
-            if state.manner is not None and state.manner.task is not None:
-                loops.append(state.manner.task)
+            if state.manner is not None:
+                loops += [task for task in (state.manner.task, state.manner.deadline) if task is not None]
             loops += [task for task in (state.voice_deadline, state.pause_reply) if task is not None]
             await self._cancel_all(ticket, loops, secrets=secrets)
             # The live text closes cleanly: what was played is shown, the rest dropped, the lines ended (the page's
@@ -1155,21 +1164,62 @@ class VoiceSessionService:
 
     async def _change_manner(self, session: RealtimeSessionPort, state: _CallState, manner: _CallManner, config: dict,
                              turns: List[MannerTurn]) -> None:
-        """Any failure keeps the manner in force, with one warning; the call goes on."""
-        held = manner.current
+        """Ask for the next manner; a changed one waits for its place among the changes of the session, instead of any
+        that still waits. Any failure keeps the manner in force, with one warning; the call goes on."""
         try:
             chosen, texts = await self._control_plane.next_manner(
-                state.ticket, config["user_id"], config["account_id"], turns, held, manner.slots)
-            if chosen == held:
-                return
-            # Before the send: a newer turn may cancel this task inside it, when the update is already on the wire.
-            manner.current = chosen
-            await session.update_session(instructions=apply_manner(manner.base, manner.slots, texts))
+                state.ticket, config["user_id"], config["account_id"], turns, manner.current, manner.slots)
         except Exception as exc:
-            manner.current = held
             logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: {redact_exception(exc)}")
             return
-        self._debug(state, f"manner changed: ({held.tone}; {held.role}) -> ({chosen.tone}; {chosen.role})")
+        # What the session holds once the change that is out is answered; not known after one that never was.
+        held = manner.current if manner.asked is None else manner.asked.manner if manner.deadline is not None else None
+        manner.waiting = (None if chosen == held else
+                          _MannerChange(chosen, apply_manner(manner.base, manner.slots, texts)))
+        await self._send_manner(session, state)
+
+    async def _send_manner(self, session: RealtimeSessionPort, state: _CallState) -> None:
+        """Send the waiting manner when nothing else is due: between replies, no change unanswered, no wish of the
+        caller's waiting. Nobody asked for it, so no reply waits for it and Lelik is told nothing."""
+        manner = state.manner
+        if (manner is None or manner.waiting is None or manner.deadline is not None or state.response_active
+                or state.voice_asked is not None or state.voice_wishes):
+            return
+        manner.asked, manner.waiting = manner.waiting, None
+        manner.deadline = asyncio.ensure_future(self._await_manner(session, state, manner))
+        try:
+            await session.update_session(instructions=manner.asked.instructions, answered=True)
+        except Exception as exc:
+            await self._manner_answered(session, state, manner, refused=redact_exception(exc))
+
+    async def _await_manner(self, session: RealtimeSessionPort, state: _CallState, manner: _CallManner) -> None:
+        await asyncio.sleep(_CHANGE_ANSWER_WAIT_S)
+        manner.deadline = None
+        logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: the provider did not answer")
+        try:
+            await self._ask_next_change(session, state)
+            await self._send_manner(session, state)
+        except Exception as exc:
+            logger.error(f"voice call {fingerprint(state.ticket)}: the change after the manner failed: "
+                         f"{redact_exception(exc)}", exc_info=True)
+            raise
+
+    async def _manner_answered(self, session: RealtimeSessionPort, state: _CallState, manner: _CallManner,
+                               refused: Optional[str] = None) -> None:
+        """The provider's answer to the manner sent last, also a late one."""
+        if manner.asked is None:
+            return
+        chosen, manner.asked = manner.asked.manner, None
+        if manner.deadline is not None:
+            manner.deadline.cancel()
+            manner.deadline = None
+        if refused is not None:
+            logger.warning(f"voice call {fingerprint(state.ticket)}: manner not changed: {refused}")
+        else:
+            held, manner.current = manner.current, chosen
+            self._debug(state, f"manner changed: ({held.tone}; {held.role}) -> ({chosen.tone}; {chosen.role})")
+        await self._ask_next_change(session, state)
+        await self._send_manner(session, state)
 
     @staticmethod
     def _take_local_tools(config: dict, state: _CallState) -> dict:
@@ -1306,9 +1356,9 @@ class VoiceSessionService:
 
     async def _ask_next_change(self, session: RealtimeSessionPort, state: _CallState, answered: bool = False) -> None:
         """Send the next waiting wish to the provider, once no response is active (a provider may take a speed between
-        replies only) and the wish before it is answered. One that would change nothing is answered here. When none is
+        replies only) and the change before it, a wish or a manner, is answered. One that would change nothing is answered here. When none is
         left and one was `answered`, Lelik goes on speaking: only then, since a reply would hold up the wishes behind it."""
-        while state.voice_wishes and state.voice_asked is None:
+        while state.voice_wishes and state.voice_asked is None and not self._manner_out(state):
             asked = state.voice_wishes[0]
             after: Union[VoicePace, WaitingPause]
             if isinstance(asked.wish, PauseWish):
@@ -1332,8 +1382,17 @@ class VoiceSessionService:
                 await session.update_session(pause=after)
             else:
                 await session.update_session(pace=after)
-        if answered and state.voice_asked is None:
+        if answered and not self._wish_out(state):
             await self._reply_or_owe(session, state)
+
+    @staticmethod
+    def _manner_out(state: _CallState) -> bool:
+        return state.manner is not None and state.manner.deadline is not None
+
+    @classmethod
+    def _wish_out(cls, state: _CallState) -> bool:
+        """A wish of the caller's is at the provider, or next in line behind a manner that is."""
+        return state.voice_asked is not None or bool(state.voice_wishes) and cls._manner_out(state)
 
     async def _await_change(self, session: RealtimeSessionPort, state: _CallState) -> None:
         await asyncio.sleep(_CHANGE_ANSWER_WAIT_S)
@@ -1358,6 +1417,7 @@ class VoiceSessionService:
                    if state.pace_remembered and isinstance(after, VoicePace) else PaceOutcome.NOT_POSSIBLE)
         await self._settle_change(session, state, asked, after, outcome)
         await self._ask_next_change(session, state, answered=True)
+        await self._send_manner(session, state)
 
     async def _settle_change(self, session: RealtimeSessionPort, state: _CallState, asked: _VoiceWish,
                              after: Union[VoicePace, WaitingPause], outcome: PaceOutcome) -> None:
@@ -1737,6 +1797,15 @@ class VoiceSessionService:
                 await self._ask_next_change(session, state)
                 await self._flush_answers(session, state)
                 await self._reply_if_owed(session, state)
+                # After them: a reply that is due does not wait for a manner.
+                await self._send_manner(session, state)
+            elif event.type == "instructions_changed":
+                if state.manner is not None:
+                    await self._manner_answered(session, state, state.manner)
+            elif event.type == "instructions_refused":
+                if state.manner is not None:
+                    await self._manner_answered(session, state, state.manner, refused=redact_for_log(
+                        event.payload.get("message"), secrets=secrets))
             elif event.type in ("pace_changed", "pause_changed"):
                 changed = event.payload["pause" if event.type == "pause_changed" else "pace"]
                 if state.voice_asked is not None and state.voice_asked[1] is changed:
@@ -2122,7 +2191,7 @@ class VoiceSessionService:
         it (the reply follows their turn); a response the provider started while the answers went in is not cut (the
         reply follows its response_done); a change of the voice that is out is answered first (`_ask_next_change`)."""
         self._owe_reply(state)
-        if state.caller_speaking or state.response_active or state.voice_asked is not None:
+        if state.caller_speaking or state.response_active or self._wish_out(state):
             return
         await self._trigger_owed_reply(session, state)
 
@@ -2147,7 +2216,7 @@ class VoiceSessionService:
         answer starts the one reply that carries both, already in the new voice."""
         if state.reply_owed_since is None or state.remote_tools_pending or state.answers_in_flight:
             return
-        if state.voice_asked is not None:
+        if self._wish_out(state):
             return
         if state.response_active or state.caller_speaking:
             return

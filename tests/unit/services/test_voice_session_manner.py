@@ -1,7 +1,9 @@
 """Lelik's manner follows the talk (decisions/lelik_manner.md), through the real VoiceSessionService with a fake
 provider: after a turn with the caller's words the relay asks for the next manner in the background and swaps its texts
-into the call's own instructions; any failure keeps the manner in force."""
+into the call's own instructions, in one queue with the caller's wishes about the speed and the pause; any failure keeps the
+manner in force."""
 import asyncio
+import json
 import logging
 from typing import Any, AsyncIterator, Callable, List, Optional
 
@@ -12,11 +14,16 @@ from src.domain.voice_manner import (
     DEFAULT_MANNER, MANNER_FIELD, Manner, MannerTurn, apply_manner, manner_texts, persona_slots,
 )
 from src.domain.voice_manner_texts import DEFAULT_ROLE, DEFAULT_TONE, ROLES
+from src.domain.voice_pace import VoicePace
+from src.domain.voice_pace_tool import SET_SPEAKING_PACE
+from src.domain.voice_pause import WaitingPause
+from src.domain.voice_pause_tool import SET_WAITING_PAUSE
 from src.domain.voice_playback_tracker import PlaybackTracker
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.realtime_session_port import RealtimeSessionEvent, RealtimeSessionPort
+from src.services import voice_session_service
 from src.services.voice_session_service import VoiceSessionService
 from tests.support.prompt_render import render_static
 
@@ -31,15 +38,21 @@ def _instructions(manner: Manner) -> str:
 
 
 class _Provider(RealtimeSessionPort):
+    """Confirms new instructions at once unless `silent`; a pace or a pause only when the test says so."""
+
     supported_turn_ownership = frozenset({TurnOwnership.PROVIDER, TurnOwnership.RELAY})
+    takes_pace = True
+    takes_pause = True
 
     def __init__(self) -> None:
+        self.silent = False
+        self.wire: List[tuple] = []
         self.events: "asyncio.Queue[Optional[RealtimeSessionEvent]]" = asyncio.Queue()
         self.updates: List[Optional[str]] = []
         self.update_error: Optional[Exception] = None
 
     async def open(self, instructions: str, reasoning_effort: str, tools: List[Any]) -> None:
-        self.opened_with = instructions
+        self.opened_with, self.opened_tools = instructions, tools
 
     async def send_audio(self, frame: AudioFrame) -> None:
         pass
@@ -49,19 +62,28 @@ class _Provider(RealtimeSessionPort):
             yield event
             self.events.task_done()
 
-    async def update_session(self, instructions: Optional[str] = None, tools: Optional[Any] = None) -> None:
+    async def update_session(self, instructions: Optional[str] = None, tools: Optional[Any] = None,
+                             pace: Any = None, pause: Any = None, answered: bool = False) -> None:
         if self.update_error is not None:
             raise self.update_error
-        self.updates.append(instructions)
+        assert tools is None
+        [(kind, value)] = [(kind, value) for kind, value in (
+            ("instructions", instructions), ("pace", pace), ("pause", pause)) if value is not None]
+        self.wire.append((kind, value))
+        if kind == "instructions":
+            assert answered
+            self.updates.append(instructions)
+            if not self.silent:
+                self.events.put_nowait(RealtimeSessionEvent(type="instructions_changed", payload={}))
 
     async def submit_tool_result(self, call_id: str, output: str) -> None:
-        pass
+        self.wire.append(("tool_result", call_id))
 
     async def submit_message(self, role: str, text: str) -> None:
         pass
 
     async def request_response(self) -> None:
-        pass
+        self.wire.append(("response.create",))
 
     async def cancel_response(self) -> None:
         pass
@@ -102,7 +124,7 @@ class _ControlPlane:
         return answer, manner_texts(answer, slots)
 
     async def submit_transcript(self, **kwargs: Any) -> None:
-        self.reported = True
+        self.reported, self.report = True, kwargs
 
 
 class _Alerts:
@@ -155,6 +177,10 @@ class _Call:
             await self.event("model_transcript", text=reply)
         await self.event("response_done")
 
+    async def wish(self, tool: str, change: str) -> None:
+        """The caller's wish inside a reply that is running."""
+        await self.event("tool_call", call_id="call-1", name=tool, arguments=json.dumps({"change": change}))
+
     async def until(self, true: Callable[[], bool]) -> None:
         async def poll():
             while not true():
@@ -203,11 +229,13 @@ async def test_a_reply_carries_the_manner_in_force_when_it_started():
         await call.turn("My bicycle squeaks.", "Oil the chain.")
         await call.event("response_created")                          # begun before the change arrives
         call.main.gate.set()
-        await call.until(lambda: len(call.provider.updates) == 1)
+        await call.settled()
+        assert call.provider.updates == []                            # sent between replies only
         await call.event("user_transcript", text="Which oil?", item_id="item-2")
         await call.event("model_transcript", text="A thin one.")
         await call.event("response_done")
         await call.until(lambda: len(call.main.asked) == 2)
+        await call.settled()
         await call.turn("Thanks.", "Any time.")
         await call.until(lambda: len(call.main.asked) == 3)
 
@@ -312,3 +340,156 @@ async def test_a_debug_call_logs_one_line_per_change(caplog):
 
     lines = [r.getMessage() for r in caplog.records if "manner changed" in r.getMessage()]
     assert len(lines) == 1 and DEFAULT_TONE in lines[0] and "serious" in lines[0]
+
+
+# ------------------------------------------------------------------------------------------------ one queue with the
+# caller's wishes about the speed and the pause (decisions/lelik_voice_modes.md)
+
+WISHES = pytest.mark.parametrize("tool, wire, changed, refused", [
+    (SET_SPEAKING_PACE, ("pace", VoicePace.UNHURRIED), ("pace_changed", {"pace": VoicePace.UNHURRIED}), "pace_refused"),
+    (SET_WAITING_PAUSE, ("pause", WaitingPause.LONG), ("pause_changed", {"pause": WaitingPause.LONG}), "pause_refused"),
+])
+
+
+def _change(tool: str) -> str:
+    return "slower" if tool == SET_SPEAKING_PACE else "longer"
+
+
+async def _greeted(call: _Call) -> None:
+    await call.turn("", "Hello there.")
+    call.provider.wire.clear()
+
+
+async def _manner_out_and_a_wish_behind_it(call: _Call, tool: str) -> None:
+    """The manner is sent and not answered yet when the caller's wish comes in the next reply."""
+    call.provider.silent = True
+    await _greeted(call)
+    await call.turn("My bicycle squeaks.", "Oil the chain.")
+    await call.until(lambda: len(call.provider.updates) == 1)
+    await call.event("response_created")
+    await call.wish(tool, _change(tool))
+    await call.event("response_done")
+    assert call.provider.wire == [("instructions", _instructions(SERIOUS))]
+
+
+@WISHES
+@pytest.mark.parametrize("manner_taken", [True, False])
+@pytest.mark.parametrize("wish_taken", [True, False])
+async def test_a_wish_behind_a_manner_waits_for_its_answer_and_each_gets_its_own(
+        tool, wire, changed, refused, manner_taken, wish_taken, caplog):
+    with caplog.at_level(logging.WARNING):
+        async with _Call(SERIOUS, SERIOUS) as call:
+            await _manner_out_and_a_wish_behind_it(call, tool)
+            await call.event(*(("instructions_changed",) if manner_taken else ("instructions_refused",)))
+            assert call.provider.wire[1:] == [wire]                   # Lelik is told nothing of the manner
+            if wish_taken:
+                await call.event(changed[0], **changed[1])
+            else:
+                await call.event(refused, message="no such field")
+            assert call.provider.wire[2:] == [("tool_result", "call-1"), ("response.create",)]
+            await call.turn("Thanks.", "Any time.")
+            await call.until(lambda: len(call.main.asked) == 2)
+
+    assert call.main.asked[1][1] == (SERIOUS if manner_taken else DEFAULT_MANNER)
+    assert len(_warnings(caplog)) == (0 if manner_taken else 1)
+    reported = {"pace": call.main.report.get("pace") and call.main.report["pace"].changes[0].outcome.value,
+                "pause": call.main.report.get("pause")}
+    assert reported[wire[0]] == ({"pace": "now", "pause": WaitingPause.LONG} if wish_taken else
+                                 {"pace": "not_possible", "pause": None})[wire[0]]
+
+
+@WISHES
+@pytest.mark.parametrize("wish_taken", [True, False])
+async def test_a_manner_behind_a_wish_waits_for_its_answer_and_for_the_reply_it_owes(
+        tool, wire, changed, refused, wish_taken):
+    async with _Call(SERIOUS, SERIOUS) as call:
+        await _greeted(call)
+        await call.event("response_created")
+        await call.event("user_transcript", text="Not so fast, please.", item_id="item-1")
+        await call.wish(tool, _change(tool))
+        await call.event("response_done")
+        await call.until(lambda: len(call.main.asked) == 1)
+        await call.settled()
+        await call.event("instructions_changed")                      # of nobody: not the answer to the wish
+        await call.event("instructions_refused", message="x")
+        assert call.provider.wire == [wire]
+        if wish_taken:
+            await call.event(changed[0], **changed[1])
+        else:
+            await call.event(refused, message="no such field")
+        assert call.provider.wire[1:] == [("tool_result", "call-1"), ("response.create",)]
+        await call.turn("", "Better now?")
+        assert call.provider.wire[3:] == [("instructions", _instructions(SERIOUS))]     # the instructions alone
+        await call.turn("Much.", "Good.")
+        await call.until(lambda: len(call.main.asked) == 2)
+
+    assert [turn.manner for turn in call.main.asked[1][0]] == [DEFAULT_MANNER] * 3 + [SERIOUS]
+    assert call.main.report.get("pause") == (WaitingPause.LONG if wish_taken and wire[0] == "pause" else None)
+    assert len(call.main.report["pace"].changes if wire[0] == "pace" else [1]) == 1
+
+
+async def test_an_answer_to_a_wish_is_not_the_manners():
+    async with _Call(SERIOUS, SERIOUS) as call:
+        call.provider.silent = True
+        await call.turn("My bicycle squeaks.", "Oil the chain.")
+        await call.until(lambda: len(call.provider.updates) == 1)
+        for late in (("pace_changed", {"pace": VoicePace.SLOW}), ("pace_refused", {"message": "x"}),
+                     ("pause_changed", {"pause": WaitingPause.LONG}), ("pause_refused", {"message": "x"})):
+            await call.event(late[0], **late[1])
+        await call.turn("Go on.", "Then the brakes.")
+        await call.until(lambda: len(call.main.asked) == 2)
+
+    assert call.main.asked[1][1] == DEFAULT_MANNER
+
+
+async def test_only_the_newest_manner_waits():
+    async with _Call(SERIOUS, WARM, DEFAULT_MANNER) as call:
+        call.provider.silent = True
+        await call.turn("My bicycle squeaks.", "Oil the chain.")
+        await call.until(lambda: len(call.provider.updates) == 1)     # out, and not answered
+        await call.turn("Tell me a riddle.", "What has keys?")
+        await call.turn("I give up.", "A piano.")
+        await call.until(lambda: len(call.main.asked) == 3)
+        await call.settled()
+        assert len(call.provider.updates) == 1
+        await call.event("instructions_changed")
+
+    assert call.provider.updates == [_instructions(SERIOUS), BASE]
+
+
+async def test_a_manner_never_answered_is_one_warning_and_the_next_one_goes_out(caplog, monkeypatch):
+    monkeypatch.setattr(voice_session_service, "_CHANGE_ANSWER_WAIT_S", 0.03)
+    with caplog.at_level(logging.WARNING):
+        async with _Call(SERIOUS, DEFAULT_MANNER) as call:
+            call.provider.silent = True
+            await call.turn("My bicycle squeaks.", "Oil the chain.")
+            await call.until(lambda: len(_warnings(caplog)) == 1)
+            call.provider.silent = False
+            await call.turn("Joke again.", "Gladly.")
+            await call.until(lambda: len(call.provider.updates) == 2)
+
+    # The first may hold all the same, so the default manner is sent although it never left.
+    assert call.provider.updates[1] == BASE and call.main.asked[1][1] == DEFAULT_MANNER
+    assert len(_warnings(caplog)) == 1
+
+
+async def test_a_reply_that_is_due_does_not_wait_for_a_manner():
+    async with _Call(SERIOUS) as call:
+        call.provider.silent = True
+        await _greeted(call)
+        await call.turn("My bicycle squeaks.", "Oil the chain.")
+        await call.until(lambda: len(call.provider.updates) == 1)
+        await call.event("response_created")
+        await call.event("response_done", remote_tools={"calls": 1, "finished": ["notes"], "pending": []})
+        assert call.provider.wire[-1] == ("response.create",)
+
+
+async def test_what_the_relay_adds_to_the_call_stays_after_a_manner():
+    """Its own tools for the voice are beside the instructions, and those the session opened with are the base."""
+    async with _Call(SERIOUS) as call:
+        await call.turn("My bicycle squeaks.", "Oil the chain.")
+        await call.until(lambda: len(call.provider.updates) == 1)
+
+    assert {tool["name"] for tool in call.provider.opened_tools} >= {SET_SPEAKING_PACE, SET_WAITING_PAUSE}
+    opened = call.provider.opened_with
+    assert call.provider.wire[-1] == ("instructions", apply_manner(opened, SLOTS, manner_texts(SERIOUS, SLOTS)))

@@ -394,7 +394,7 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
 - **Turn anchors and the key:** Claude and Gemini key the turn/persona anchor from `LLMRequest.turn_key`, only in a text part that starts with it; OpenAI/Grok find the anchor by exact string, so never wrap it before the adapter.
 - **An `error` event ends a realtime call, except the answer to a change of pace or pause** (`SettingUpdate` in
   `realtime_setting_update.py`; the speeds are in `realtime_voice_speed.py`, the pauses in `domain/voice_pause.py`): that
-  one becomes `pace_refused` or `pause_refused` and the call goes on. Send a speed between replies only, and xAI's
+  one becomes `pace_refused` or `pause_refused` (`instructions_refused` for instructions sent with `answered`) and the call goes on. Send a speed between replies only, and xAI's
   `turn_detection` always whole: a partial object was never tried.
 - **No realtime provider speaks a tool result by itself:** after a `function_call_output`, and after remote MCP calls
   (xAI ends the response before they finish), nothing is said until `response.create`. `XaiRealtimeAdapter` reports MCP
