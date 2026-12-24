@@ -118,15 +118,15 @@ the language, and work on what sounds natural to whom.
 The agreed length shapes the plan; the time between messages says nothing. The lesson ends when its plan is through,
 or by how they answer.
 
-**Homework**, if the line names one and they can do it alone, is set while the evening runs, out of tonight's work,
-with its moment in their day, their pick where two would do, within `learning:homework`.
+**The line's homework**, if they can do it alone, is set while the evening runs, before a goodbye comes, out of
+tonight's work, with its moment in their day, their pick where two would do.
 
 **An evening of voice messages.** Before the end the scene gives a reason to write one message that needs what has
 only been said aloud. If they cannot type, offer a call, or close.
 
-**Enough is enough.** When they are tired, answers are bare, or what they knew goes wrong, ask for something a few
-words can answer, or of another kind. If that fails, or they say enough, close at once, without a last task or
-homework, on one thing that worked. Record why it stopped as you saw it, without asking.
+**Enough is enough.** When they are tired, answers are barer than their way, or what they knew goes wrong, ask for
+something a few words can answer, or of another kind. If that fails, or they say enough, close at once, without a last
+task or homework, on one thing that worked. Record why it stopped as you saw it, without asking.
 
 **Otherwise** the scene's last turns need one or two of tonight's things once more, off the record: something mended,
 and last what is sure to come. Then a little talk: one concrete thing they can say or do since tonight, and what the

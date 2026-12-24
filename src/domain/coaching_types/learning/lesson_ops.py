@@ -19,11 +19,14 @@ Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
     LessonCall(action, line, day, fields, why, plan)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
+    says_none(text) -> bool                                whether a text says "none", and nothing narrower
+    names_none(text) -> bool                               the same of a line's homework or a record's: it may go on
     homework_set(record) -> str                            the homework a lesson's record holds
     lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
@@ -107,9 +110,25 @@ def _as_known(fields: Dict[str, Any], known: Mapping[str, str]) -> Dict[str, Any
             for name, value in fields.items()}
 
 
+_CLAUSE_END = re.compile(r"[,;:.!()\n]|\s[-–—]\s")
+_NONE = re.compile(r"(?:.*\b(?:wants?|wanted|asked for|asks for|agreed on) )?(?:none|nothing|no)(?: homework)?(?: at all| ever| for now)?"
+                   r"|without homework|[-–—]?", re.DOTALL)
+_BEGINS_NONE = re.compile(r"\s*(?:none|no homework)\b", re.IGNORECASE)
+
+
+def says_none(text: str) -> bool:
+    clause = _CLAUSE_END.split(text.strip(), maxsplit=1)[0]
+    return _NONE.fullmatch(" ".join(clause.casefold().split())) is not None
+
+
+def names_none(text: str) -> bool:
+    return _BEGINS_NONE.match(text) is not None or says_none(text)
+
+
 def homework_set(record: Mapping[str, Any]) -> str:
-    """The homework a lesson's record holds; "" for none."""
-    return str(record.get("homework") or "").strip()
+    """The homework a lesson's record holds; "" for none, also when the record says that none was set."""
+    text = str(record.get(HOMEWORK_PARAM) or "").strip()
+    return "" if names_none(text) else text
 
 
 def lesson_evidence(args: Mapping[str, Any], homework_of: Optional[str] = None,

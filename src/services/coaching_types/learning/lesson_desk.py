@@ -11,6 +11,7 @@ the kernel's, `line_rule.py` and `sittings.py`, over what `lesson_rule.py` decla
 | `open`, no line named | opens the next line, with the plan sent, and names its parts by their ids; the trial during the intake; refused without a plan | says it is open; a plan sent becomes its plan when it had none | opens another | refused: end the pause first |
 | `open`, a line named | opens it, when the plan in force holds it | the same line: says it is open; another: refused, naming the open one | as with none | refused |
 | `record` | kept, for the lesson opened or reported later that day: says to open or report it | counts for it; names what is neither on its line nor in its plan; a plan sent changes the lesson's | judged again with it | kept, on no lesson |
+| `record`, with `homework` | refused: names the last lesson | on its record at once; a close that names homework too writes the same field, and one that says none leaves what is there | on the record of the day's last lesson | as the state of the lesson |
 | `close` | refused: names `report`, and the last lesson | closed by the tutor | judged again with what is given | as the state of the lesson |
 | `report`, today | written whole, closed | closed by the tutor | judged again with what is given | written whole |
 | `report`, a line named | that line's lesson of the day, as the rows here say; when the day had none of it, written whole beside what the day had | the open one's: closed by the tutor; another: as with none, and says which lesson is still open | as with none | as with none |
@@ -64,7 +65,7 @@ from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, TRIAL_LINE, Bou
                                      WriteAnswer, missing_things, modality_refusals)
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
-from ....domain.coaching_types.learning.lesson_ops import (CLOSE, OPEN, RECORD, LessonCall, homework_set,
+from ....domain.coaching_types.learning.lesson_ops import (CLOSE, HOMEWORK_PARAM, OPEN, RECORD, LessonCall, homework_set, names_none,
                                                            lesson_evidence, parse_lesson)
 from ....domain.coaching_types.learning.lesson_rule import LESSON_THINGS, SHEET, TUTOR, beside, counts
 from ....utils.logger import logger
@@ -149,9 +150,11 @@ class LessonDesk:
             if call.action == OPEN:
                 text = await self._open(call, standing, written)
             elif call.action == RECORD:
-                if evidence is None and call.plan is None:
+                if evidence is None and call.plan is None and HOMEWORK_PARAM not in call.fields:
                     raise _Refused(texts.REASON_NO_EVIDENCE)
                 planned, refused = await self._planned(call, standing)
+                if HOMEWORK_PARAM in call.fields:
+                    planned += await self._homework(call, standing)
                 if evidence is None or evidence.failed and not kept:
                     # A spoken answer is not sent again, so nothing failed.
                     failed = refused or (evidence is not None and evidence.refused > spoken)
@@ -220,6 +223,21 @@ class LessonDesk:
         done = await self._sittings.change_plan(self._run, LESSON, call.plan, await self._known())
         return (texts.plan_refused(done), True) if isinstance(done, str) else (self._plan_now(done.record, held), False)
 
+    async def _homework(self, call: LessonCall, standing: SittingStanding) -> str:
+        """The homework of a `record`, put on the lesson it was set in: today's open one, else the day's last. The close
+        writes the same field, so homework is on a lesson once."""
+        homework = {HOMEWORK_PARAM: call.fields[HOMEWORK_PARAM]}
+        kept = texts.NO_HOMEWORK_KEPT if names_none(str(homework[HOMEWORK_PARAM])) else texts.HOMEWORK_KEPT
+        if standing.open_now is not None:
+            self._took(await self._sittings.feed(self._run, LESSON, lambda held: homework))
+            return kept
+        held = self._of(standing, standing.today, call.line)
+        if held is None:
+            raise _Refused(texts.reason_homework_of_no_lesson(_named(standing.last) if standing.last is not None else ""))
+        self._took(await self._sittings.report(self._run, LESSON, TUTOR, held.performed_on, homework,
+                                               call.why or texts.REPORT_WHY, _CHAT, held.line, of_line=True))
+        return kept
+
     @staticmethod
     def _plan_now(record: SittingRecord, before: SittingRecord) -> str:
         parts = [part.id for part in record.plan.parts_now] if record.plan is not None else []
@@ -283,7 +301,10 @@ class LessonDesk:
     async def _close(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
         """A close, and a report of today."""
         if standing.open_now is not None and call.line in ("", _name(standing.open_now.line)):
-            done = self._took(await self._sittings.close(self._run, LESSON, TUTOR, call.fields))
+            fields = dict(call.fields)
+            if homework_set(standing.open_now.record) and names_none(str(fields.get(HOMEWORK_PARAM) or "")):
+                fields.pop(HOMEWORK_PARAM, None)            # none more: the learner has what was set in the evening
+            done = self._took(await self._sittings.close(self._run, LESSON, TUTOR, fields))
             return self._closed(done, standing, written)
         held = self._of(standing, standing.today, call.line)
         if held is not None:
@@ -400,7 +421,7 @@ class LessonDesk:
             known = {word for s in standing.sittings for word in s.record.get("words") or ()}
             await self._feed(tuple(p for p in held if p[0] not in known))
             done = self._took(await self._sittings.close(self._run, LESSON, SHEET, {}))
-            return self._closed(done, standing) + texts.SHEET_HOMEWORK
+            return self._closed(done, standing) + ("" if done.record.record.get(HOMEWORK_PARAM) else texts.SHEET_HOMEWORK)
 
         return await self._beside(close, phrases, texts.sheet_alone)
 
