@@ -11,7 +11,7 @@ the kernel sets among its strands:
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
-| `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
+| `learning:lesson` | the chat, a lesson open | the homework the line names while none is set, the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:call_found` | the chat | what the last reviewed call left for the next lesson, until one took it up (`call_found.py`) |
 | `learning:call_unread` | the chat | a sent call whose review failed for good (`call_unread.py`) |
@@ -50,7 +50,7 @@ from .vocabulary import CALL_PACE, LEVEL, RETURN_PACE, STAGE
 WORDS_BUDGET: Final[int] = 1300
 FORMS_BUDGET: Final[int] = 600
 KINDS_BUDGET: Final[int] = 400
-LESSON_BUDGET: Final[int] = 700
+LESSON_BUDGET: Final[int] = 1200
 TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 500
 NOW_BUDGET: Final[int] = 800

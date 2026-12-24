@@ -1404,7 +1404,7 @@ subscribes to known attributes.
   for the same line; refused for another line while one is open, and while the status is not active. The close is
   `{"op":"lesson","action":"close","line_ran":"yes|cut_short"}` or the lesson sheet (`send_sheet` scope lesson, which
   says the line was run, and is judged by its answers like the tutor's yes). **As built (P16f):** two more actions, `record` (answers into the lesson, judged again when it is closed
-  already) and `report` (a lesson told of later, for its `day`); every action takes `evidence`, written before anything
+  already; or the homework, in the turn it is set) and `report` (a lesson told of later, for its `day`); every action takes `evidence`, written before anything
   else of the call; what a line needs adds up over its partial lessons; a report that names its line is of that line alone (the
   day's lesson of it, or a new record beside the day's others), a record or a close that names another line than the open
   one is refused with its answers kept, and a past day's report asks for the line once a later lesson or a new plan

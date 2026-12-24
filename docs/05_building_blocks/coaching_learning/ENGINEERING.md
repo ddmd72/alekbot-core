@@ -50,7 +50,8 @@ except for their import paths, but for the first group (P16a):
   coach's line about a call that was not read). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due,
-  due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
+  due some days ago, new, failing, answered on the last day any was), `homework_tonight.py` (that the open lesson's
+  line names homework and none is set), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
   say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
@@ -104,6 +105,12 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
+- **Homework is on the lesson's record before its close.** While a lesson is open, its line names homework and none is
+  recorded, the lesson's state says so in one line, with what is agreed for homework (`homework_tonight.py`, whose table
+  says when it is silent). `record` with `homework` puts it on the open lesson in the turn the learner is told it, or on
+  the day's last one once that is closed; the close writes the same field, so a second mention replaces it (a
+  close that says none leaves it), and the homework waits from the lesson's day, whoever closed the lesson. A learner who
+  wants none tonight is recorded with `homework` none: the line is gone, and nothing waits (`lesson_ops.homework_set`). Told of on a later day, it goes there by `report`.
 - **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
   tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
 - **A line is taught when** the tutor says it was run to its end and everything it names, items, can-dos and check tasks,
@@ -370,7 +377,7 @@ so a theme wider than the pack is worked out there; the map only gives it lesson
 lines where life would have it so, and the lesson goes on with whoever was there. A longer text of the learner's comes
 back whole, the changed words in bold, when it will be sent, and else once it is finished; below A2 one full of mistakes,
 and at any level one to be done again, gets a few points first (the lesson's text; the cards `many-mistakes` and `text-to-send` offer the same as options). Homework is set inside the
-lesson, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
+lesson, while it runs, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
 in fields of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an
 open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the
 intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are

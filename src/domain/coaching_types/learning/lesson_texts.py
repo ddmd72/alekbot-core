@@ -84,7 +84,11 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "lesson with close or report: why the lesson stopped, in a few words, beside stopped, or alone when none of its "
         "values fits."
     ),
-    "homework": "lesson with close or report: the homework you set, in one line, taken from what the line names.",
+    "homework": (
+        "lesson with record, close or report: the homework you set, in one line, taken from what the line names. In the chat "
+        "it is recorded in the turn you tell it to the learner, so it is kept however the evening ends, and the close does "
+        "not need it again. When they want none tonight, none."
+    ),
     "next_line": (
         "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
         "follows once this one is done, and until then this one is taken again; if this one was taken ahead of another, "
@@ -187,6 +191,13 @@ def reason_none_open(last: str, line: str = "") -> str:
     return f"no lesson{' on ' + line if line else ''} was opened today. If one was held today, send report with line_ran, and it is written whole{known}"
 
 
+def reason_homework_of_no_lesson(last: str) -> str:
+    """`last`: the latest lesson named, "" when none is in the last weeks."""
+    known = f"; if it is that of {last}, send report with its day and the homework" if last else ""
+    return ("homework goes on the record of the lesson it was set in, and no lesson was opened today. If one is being held, "
+            f"open it, then record the homework{known}")
+
+
 # ----------------------------------------------------------------------------- answers
 
 _NOTE: Final[str] = "Tool note: "
@@ -244,6 +255,10 @@ def taught_already(line: str, day: str) -> str:
     """The next line in the plan was run to its end on `day`, before the ones in front of it."""
     return (f" {line} was taught to its end on {day} already: open the line after it by its name, unless it is to be gone "
             "over again.")
+
+
+HOMEWORK_KEPT: Final[str] = " The homework is on the lesson's record."
+NO_HOMEWORK_KEPT: Final[str] = " That none is set is on the lesson's record."
 
 
 def opened(line: str, again: bool, parts: Sequence[str] = ()) -> str:

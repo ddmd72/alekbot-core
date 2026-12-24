@@ -12,7 +12,7 @@ instruction, and names the page that holds more.
 | `forms` | the checks set for a form that have come due, and all of the nearest day to come |
 | `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
 | `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
-| `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
+| `lesson` | with a lesson open, only what touches it: that its line names homework and none is set yet (`homework_tonight.py`); a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
 lesson's plan (`NamedThings.own_ledger`), and this section does.
@@ -57,6 +57,7 @@ from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
                               SittingLine, SittingRecord, ValueRecord)
 from .card_facts import away, held, times, undecided, whole
+from .homework_tonight import homework_tonight
 from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
@@ -343,7 +344,7 @@ def lesson(facts: Facts) -> str:
     line = LESSON_THINGS.ids(standing.fields_of(held.line) or {}) if isinstance(held.line, SittingLine) else ()
     touched = standing.touched or ()
     return "\n".join(p for p in (
-        _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
+        homework_tonight(facts), _block("FORMS", _lesson_forms(facts, line, touched), page=ITEMS_FOLDER),
         _block("WORDS", _lesson_words(facts, set(held.record.get("words") or ()), touched), page=WORDS_PAGE)) if p)
 
 
