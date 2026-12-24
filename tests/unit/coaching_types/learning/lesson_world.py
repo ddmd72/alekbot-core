@@ -109,8 +109,10 @@ class LessonWorld:
         return result
 
     async def turn(self, text: str = TYPED, *, spoken: bool = False, again: bool = False, learner: bool = True,
-                   origin: str = "chat", context: Optional[Mapping[str, Any]] = None) -> Turn:
-        """The learner's next turn (`again`: the same turn run again on another provider)."""
+                   origin: str = "chat", context: Optional[Mapping[str, Any]] = None,
+                   hints: Optional[Mapping[str, datetime]] = None) -> Turn:
+        """The learner's next turn (`again`: the same turn run again on another provider); `hints`: the cards the talk
+        still shows (`ProjectRun.hints_given`)."""
         self.turns += not again
         given: Dict[str, Any] = {TURN_ID_CONTEXT_KEY: f"t-{self.turns}", **(context or {}),
                                  "current_message_parts": [SimpleNamespace(text=text)]}
@@ -124,7 +126,7 @@ class LessonWorld:
             return make_record_handler(bound, self.session)
 
         run = ProjectRun(user_id=USER, owner_present=learner, context=given, record=record, zone=ZONE,
-                         run_origin=origin, generation=1)
+                         run_origin=origin, generation=1, hints_given=hints or {})
         return Turn(self, await self.hooks.run_start(self.view, run))
 
     def today(self) -> date:

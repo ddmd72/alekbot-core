@@ -254,7 +254,9 @@ parts. A closed sitting takes a state too, from an answer to the client: `sittin
 exit written, no pointer moved. A value that reads in part keeps what reads, part by part; the rest stands as before and is
 named in the next message, whose last line then says the words that read (after any miss too). Numbers share the words
 after them when a comma, a slash, `and` or a space alone joins them; `to` or a dash between two is the whole stretch; any
-other sign there, or words that end in a colon, leaves the part before it unread. A value over 4,000 characters is not
+other sign there, or words that end in a colon, leaves the part before it unread. In a value with no `p1` in it a bare
+number at the place of the id is that part (`1 in work; 2 not reached`); a number among other words is none, and such a value
+reads whole or not at all, since a bare number may also count the parts. A value over 4,000 characters is not
 read at all: a miss. A part named with the state's own words (`in work`) is read by them
 when nothing else is said of it.
 
@@ -296,7 +298,8 @@ P12's (below).
 
 The seam (`src/domain/coaching_hooks.py`): `ProjectRun.skill_names` (the skills whose body the run's history shows,
 `visible_skill_names` over the neutralised history; a project turn's `Tool result: [Skill "x" vN]` line counts) and
-`ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `RunStart.finish(RunEnd)` (awaited once
+`ProjectRun.seq` (the next seq of the history read; it fills `TurnRef.seq`); `ProjectRun.hints_given` (the hint cards the
+talk still shows, put into `Facts.hints_given`, so that a card's rule can leave out what the talk holds); `RunStart.finish(RunEnd)` (awaited once
 when the run ends, with the skills the run loaded); `ReadRoot.pages` (`ClientPages`: read, texts, listing, history). Smart
 reads the history before hook 1 for both. Composition: `build_coaching_reads` builds the reader, `with_client_root`
 adds `client/` only when the registry holds a type, so both stay dark. `coaching_prompt_parts` builds hook 7 and

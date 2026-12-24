@@ -88,6 +88,7 @@ class _World(PrefixWorld):
         self.scripts: List[List[Any]] = []
         self.llms: List[ScriptedLLM] = []
         self.kept: List[Any] = []
+        self.runs: List[Any] = []
 
     async def create(self, template: str = LEARNING) -> "_World":
         await self.sessions.create_project(USER, SLUG, template, self.setting, state_snapshot="Roof: open")
@@ -98,6 +99,7 @@ class _World(PrefixWorld):
         return self
 
     async def run_start(self, project, run) -> RunStart:
+        self.runs.append(run)
         return RunStart(cards=self.signals)
 
     async def route_message(self, message, process=None) -> AgentResponse:
@@ -164,6 +166,23 @@ def _assert_resends(before, after) -> None:
     assert _plain(after)[:cut] == _plain(before)[:cut]
     said = [p.text for p in before.messages[cut].parts if not p.turn_local]
     assert after.messages[cut].role == "user" and _texts(after.messages[cut]) == said
+
+
+class TestTheTypeIsToldWhichHintsTheTalkStillShows:
+    async def test_each_with_the_instant_of_its_newest_turn_and_none_after_the_owners_words_alone(self):
+        world = await _World().create()
+        await world.owner_turn(OWN[0], start=[FIRST])
+        await world.owner_turn(f"### 1 of 1 · {SIGNAL.moment.path}", start=[FIRST], result=[SECOND])
+        await world.owner_turn(OWN[2])
+        turns = (await world.sessions.load_session(USER, SLUG)).turns
+        assert [dict(run.hints_given) for run in world.runs] == [
+            {}, {FIRST.moment.path: turns[0].created_at}, {FIRST.moment.path: turns[1].created_at}]   # SECOND came as a line alone
+
+    async def test_a_project_whose_hints_do_not_stay_is_told_of_none(self):
+        world = await _World().create(GOAL)
+        await world.owner_turn(OWN[0], start=[FIRST])
+        await world.owner_turn(OWN[1])
+        assert not world.runs[1].hints_given
 
 
 class TestTheTalkOnlyGrows:

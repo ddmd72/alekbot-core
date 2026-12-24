@@ -10,8 +10,9 @@ and to judge, and the summary never carries. Pure.
 
 The texts are the programme's own copy's, never the loaded pack's. A programme with no copy (a language no pack covers)
 gets the pages with a line that says so. **The day beside a label or a can-do is the day it was last checked**, not when
-it became so: a write that only sets the next check renews it (how old a label is, the log tells). A retired record is
-shown, and says so: it may stand in what was recorded.
+it became so: a write that only sets the next check renews it (how old a label is, the log tells). **Beside a shaky
+label stands why**, the reason its last write gave, cut at a word: the evidence behind it is not read here. A retired
+record is shown, and says so: it may stand in what was recorded.
 
 There is a page for every part a copy may hold, so that no text the tutor plans or judges by is out of its reach: the
 part's name has the half-level, and `errors-<layer>-<half>` the first-language layer.
@@ -25,6 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Final, Iterable, List, Mapping, Tuple
 
+from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import Facts, Page, PageExtra, PageRead, PageSource, ValueRecord, page_lines, type_page
 from .item_clock import on_hold
 from .pack import HALVES, PACK_PARTS, half_slug
@@ -37,6 +39,8 @@ NO_COPY: Final[str] = "(the course has no copy of a pack, or its copy holds no s
 WORDS_LEDGER: Final[str] = "words"                                  # the ledger the type's services read
 _CAN_DO_PARTS: Final = tuple(f"cando-{half_slug(half)}" for half in HALVES)
 _LABELLED: Final = ("grammar", "sounds", "phrases")                 # the parts that hold course items
+_SHAKY: Final[str] = "shaky"                                       # the label a reason stands beside
+_WHY_SHOWN: Final[int] = 160                                       # and the characters of it shown
 _HEAD: Final = ("id", "part", "half", "text")                       # said first in a record's line, by position
 
 
@@ -108,12 +112,19 @@ def _words(facts: Facts, extra: PageExtra) -> str:
     return type_page(WORDS_PAGE, "the phrases by how they stand now.", lines)
 
 
+def _why_shaky(value: ValueRecord) -> str:
+    """Why a label is shaky, in the words of the write that set it, short: what was missed is what to ask next."""
+    if value.fields.get("value") != _SHAKY or not value.envelope.why.strip():
+        return ""
+    return f", why: {signal_value(cut_at_word(value.envelope.why, _WHY_SHOWN), _WHY_SHOWN)}"
+
+
 def _by_item(values: Iterable[ValueRecord]) -> Dict[str, List[str]]:
     """What is held of each item, a skill at a time: the key is `<item>:<skill>`."""
     out: Dict[str, List[str]] = {}
     for value in values:
         item, _, skill = (value.key or "").partition(":")
-        out.setdefault(item, []).append(f"{skill}: {_judged(value)}")
+        out.setdefault(item, []).append(f"{skill}: {_judged(value)}{_why_shaky(value)}")
     return out
 
 

@@ -218,7 +218,7 @@ async def test_a_lesson_opens_with_its_plan_and_every_later_turn_shows_it(world)
     # beside what the plan's lines name: the learner's word, and items that only the pack knows
     opened = await world.wrote(turn.lesson("open", lesson_plan=plan(
         part("toy warm up", "w1"), part("toy form", "G01", "g05"), part("toy task", "CD001"), leave_out_first="p2")))
-    assert opened.result_str == "Tool note: The lesson on u1:l1 is open."
+    assert opened.result_str == "Tool note: The lesson on u1:l1 is open. Its parts: p1, p2, p3."
     lesson = world.lessons()[1]
     assert parts_of(lesson) == [("p1", "toy warm up", ("W1",)), ("p2", "toy form", ("G01", "G05")), ("p3", "toy task", ("CD001",))]
     note = (await world.turn()).note

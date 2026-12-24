@@ -8,7 +8,7 @@ the kernel's, `line_rule.py` and `sittings.py`, over what `lesson_rule.py` decla
 | Call | No lesson today | Open today | Closed today | Course paused or stopped |
 |---|---|---|---|---|
 | any, with `evidence` | written | written; a `record` or a `close` that names another line than the open one is refused after it | written | written |
-| `open`, no line named | opens the next line, with the plan sent; the trial during the intake; refused without a plan | says it is open; a plan sent becomes its plan when it had none | opens another | refused: end the pause first |
+| `open`, no line named | opens the next line, with the plan sent, and names its parts by their ids; the trial during the intake; refused without a plan | says it is open; a plan sent becomes its plan when it had none | opens another | refused: end the pause first |
 | `open`, a line named | opens it, when the plan in force holds it | the same line: says it is open; another: refused, naming the open one | as with none | refused |
 | `record` | kept, for the lesson opened or reported later that day: says to open or report it | counts for it; names what is neither on its line nor in its plan; a plan sent changes the lesson's | judged again with it | kept, on no lesson |
 | `close` | refused: names `report`, and the last lesson | closed by the tutor | judged again with what is given | as the state of the lesson |
@@ -258,7 +258,8 @@ class LessonDesk:
         return self._took(opened).record
 
     async def _opened(self, record: SittingRecord, again: bool, written: Written, standing: SittingStanding) -> str:
-        said = texts.opened(_name(record.line), again)
+        said = texts.opened(_name(record.line), again, [] if again or record.plan is None else
+                            [part.id for part in record.plan.parts_now])
         if not written:
             return said
         return said + self._beside_line(record, await self._sittings.look(self._run, record), written, standing)

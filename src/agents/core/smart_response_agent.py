@@ -92,6 +92,7 @@ from ...domain.project_turn_keys import (
     TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
+from ...domain.turn_hints import hints_given
 from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
 from ...domain.turn_note_render import render_silent_note, render_turn_note
 from ...domain.tool_history import sanitize_tool_history
@@ -713,7 +714,8 @@ class SmartResponseAgent(BaseAgent):
                     context=message.context, record=record_binding, zone=self._user_timezone or "UTC",
                     run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session),
                     skill_names=tuple(sorted(visible_skill_names(clean_history))),
-                    seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0), skills_loaded=lambda: tuple(loaded_now)))
+                    seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0), skills_loaded=lambda: tuple(loaded_now),
+                    hints_given=hints_given(clean_history)))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(

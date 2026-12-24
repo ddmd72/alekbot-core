@@ -53,9 +53,9 @@ except for their import paths, but for the first group (P16a):
   due some days ago, new, failing, answered on the last day any was), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
-  say: the words, the checks of forms, the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
+  say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
-  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy).
+  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
   `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
   usual for the learner's first language up to their level, from the course's pack copy, grouped by how to correct them
   (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
@@ -132,6 +132,16 @@ desk per run; its docstring is the table of every action in every state of the e
   before (one that a correction replaces is none). Told, never refused. Which item a mistake belongs to is asked of the
   pack of the course's own language (`CourseThings.mistaken_items`), for this and for the hint `new-form-begins`: two
   packs may give one id to two mistakes.
+- **`lesson-begins` and `picks-up-after-breaking-off` do not stand together where a record tells them apart.** Only the
+  first is counted by code; the other is ranked on the learner's message. So the first is over once the open lesson has
+  an answer or a finished part, and never stands on a line whose last lesson broke off, by the tutor's word or because
+  code closed it at the day's end or for a pause with a part of its plan not finished. Left: a learner who falls silent in an open lesson before any answer is
+  recorded, since no record tells an absence from a slow reply.
+- **`new-form-begins` comes once a lesson.** Practice leaves no answer on the form, and a part's state does not say since
+  when it is in work, so no record tells that the form was taught. The card stays in the talk beside its turn
+  (`hints_stay`), so once it came in the open lesson it is not counted again (`Facts.hints_given`); a fold in mid-lesson
+  takes it from the talk, and then it may come once more. A form that a part of an earlier lesson worked on, by the state
+  the tutor gave, is not new either.
 - **A phrase sheet is headed by its block's topic and name.** An `update` of the block renames both. A
   course's `learner_record` says when, and which phrases are only to `recognise` (`lesson_texts.OP_WITH_LESSON`); the
   tool of a project without a course is unchanged.

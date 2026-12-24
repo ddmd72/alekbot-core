@@ -246,10 +246,12 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
-def opened(line: str, again: bool) -> str:
-    """The lesson opened, or open already (`again`)."""
+def opened(line: str, again: bool, parts: Sequence[str] = ()) -> str:
+    """The lesson opened, or open already (`again`). `parts`: the ids of its plan's, which the reply that opens it says
+    how they stand by, before any message has shown the plan."""
     named = "The trial lesson" if line == "trial" else f"The lesson on {line}"
-    return f"{named} is {'open already' if again else 'open'}."
+    shown = f" Its parts: {', '.join(parts)}." if parts else ""
+    return f"{named} is {'open already' if again else 'open'}.{shown}"
 
 
 NO_PLAN_YET: Final[str] = " It has no plan yet: send lesson_plan with action record, with what you mean to do in it."

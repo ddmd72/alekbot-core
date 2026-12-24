@@ -1873,7 +1873,9 @@ host call site (the first six since P8):
   set by the graph). It also carries `hints_stay`, the types whose hints stay in the talk (§ 2): the kernel fills it from
   its registry (`CoachingRegistry.hints_stay`), and `build_projects` gives the session service the same set. `ProjectView` is the project's slug, type and composed registries; `ProjectRun` is the run's user,
   whether the owner is in it, its context (read, never written), the skill names (the skills whose body the run's history
-  shows in this generation, `visible_skill_names` over the neutralised history, which Smart now reads before hook 1),
+  shows in this generation, `visible_skill_names` over the neutralised history, which Smart now reads before hook 1), `hints_given` (the hint cards
+  whose text that history still shows, each with the instant of the newest turn it came with, `turn_hints.hints_given`;
+  empty for a type whose hints do not stay),
   `seq` (the next seq of that history read, 0 when unknown; P12) and `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
   the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
   run writes no record (no registries, no workspace). Since P11 it also carries the user's `zone`, the `run_origin`, the

@@ -103,6 +103,25 @@ def test_the_forms_say_the_checks_that_came_due_and_the_next_one():
     assert "checks due, 30 or more: G30 " in strands.forms(many)
 
 
+def test_the_forms_name_every_check_of_the_nearest_day():
+    text = strands.forms(_facts(labels=(_label("v1", "G4:writing", 9), _label("v2", "G3:writing", 4),
+                                        _label("v3", "G2:speaking", 4, "secure"))))
+    assert text == ("FORMS → client/programme-items/ · no check due · next checks: G2 (speaking) secure, on "
+                    "Fri 2027-03-12 · G3 (writing) shaky, on Fri 2027-03-12")
+    many = strands.forms(_facts(labels=tuple(_label(f"v{n}", f"G{n}", 4) for n in range(10, 21))))
+    assert many.count("on Fri 2027-03-12") == 8 and many.endswith("3 more")          # a long day is cut, and says so
+
+
+def test_the_forms_of_the_nearest_day_are_said_as_the_least_there_are_when_the_read_ended_in_it():
+    def cut(*labels):
+        held = _facts(labels=labels)
+        return strands.forms(replace(held, standing=replace(held.standing, extra=replace(
+            held.standing.extra, cut=("learning:item_label",)))))
+    near = (_label("v1", "G2", 4), _label("v2", "G3", 4))
+    assert "next checks, 2 or more: G2 " in cut(*near) and "or more" not in cut(*near, _label("v3", "G4", 9))
+    assert "next checks, 1 or more: G2 " in cut(near[0])
+
+
 def test_the_kinds_of_work_name_the_last_day_of_each_skill_and_those_left_out():
     held = _facts(evidence=(_evidence("learning:verdict", 9, "writing"), _evidence("learning:sample", 2, "writing"),
                             _evidence("learning:error", 5, "reading")))

@@ -243,6 +243,7 @@ class KernelRunHooks:
             logger.error("[CoachingHooks] %s:%s records not read: %s: %s", run.user_id[:8], project.slug,
                          type(e).__name__, e, exc_info=True)
             return self._refusing(run, texts.RUN_UNREAD, summary_texts.SUMMARY_UNREAD, package, kind)
+        inp = replace(inp, facts=replace(inp.facts, hints_given=run.hints_given))
         if self._mirror is not None:
             await self._mirror(run.user_id, project.slug, inp.facts.spans, day)
         if kind is RunKind.DAY_MESSAGE:

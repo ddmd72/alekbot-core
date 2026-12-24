@@ -52,6 +52,46 @@ def test_a_whole_value_is_kept_however_it_is_punctuated(said):
     assert (step.state.at, step.state.missed, [p.id for p in step.state.parts]) == (LATER, None, list(step.due))
 
 
+@pytest.mark.parametrize("said", [
+    "1 finished alone; 2 in work; 3 finished not_done; 4 not reached",
+    "1: finished, alone\n2 - in_work\n3. finished not done\n4) NOT REACHED.",
+    "1 alone, 2 in work, 3 finished not_done, 4 not reached",
+    "1 warm stand: finished alone; 2 in work; 3 new drill finished not_done; 4 the whole round not reached",
+])
+def test_a_bare_number_at_the_place_of_a_parts_id_is_that_part(said):
+    assert (_step(said).outcome, _parts(_step(said))) == (KEPT, READ)
+
+
+@pytest.mark.parametrize("said, stands", [
+    ("1 in work; 2, 3 and 4 not reached", (IN_WORK, NOT_REACHED, NOT_REACHED, NOT_REACHED)),
+    ("1-2 in work; 3 to 4 not reached", (IN_WORK, IN_WORK, NOT_REACHED, NOT_REACHED)),
+    ("1/2 in work; 3 4 not reached", (IN_WORK, IN_WORK, NOT_REACHED, NOT_REACHED))])
+def test_bare_numbers_stand_together_as_the_ids_do(said, stands):
+    assert tuple(stood for stood, _ in _parts(_step(said)).values()) == stands
+
+
+@pytest.mark.parametrize("said", [
+    "held 1 not reached; 2 in work; 3 in work; 4 in work",                          # a word before it
+    "1 of 4 in work; 2 not reached; 3 not reached; 4 not reached",
+    "1 went on for 3 rounds, 2 in work; 3 not reached; 4 not reached",
+    "1 in work after 20 minutes; 2 not reached; 3 not reached; 4 not reached",
+    "1 finished alone; 3 not reached", "3 finished alone, 1 in work", "1 of 4 finished alone; 3 not reached",   # a count
+    "1 in work; 1 not reached; 2 finished alone", "4 not reached", "3 alone", "2027-03-09 in work",
+])
+def test_bare_numbers_that_do_not_name_every_part_are_a_miss_and_change_nothing(said):
+    step = _step(said, STATE, at=LATER + timedelta(minutes=5))
+    assert step.outcome is UNREADABLE and step.unread == ("p1", "p2", "p3", "p4")
+    assert _parts(step) == READ and step.state.missed is not None
+
+
+@pytest.mark.parametrize("said, unread", [
+    ("p1 in work, 5 rounds; p2 not reached; p3 not reached; p4 not reached", ("p1",)),
+    ("p1 in work; 2 not reached; p3 not reached; p4 not reached", ("p2",)),          # the others go by their ids
+])
+def test_a_number_inside_a_sentence_is_no_part(said, unread):
+    assert _step(said).unread == unread
+
+
 @pytest.mark.parametrize("said, read", [
     ("p1 with_help; p2 in work; p3 alone; p4 not reached", {"p1": WITH_HELP, "p3": ALONE}),
     ("P1 With help, p2 in work, P3: alone. p4 not reached", {"p1": WITH_HELP, "p3": ALONE}),

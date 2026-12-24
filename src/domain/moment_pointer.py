@@ -61,6 +61,7 @@ Public interface:
     current_order(order) -> str                       an order line as it stands under `CURRENT_RULE`
     kept_in_run(what, cards) -> str                   an in-run call's cards as they are kept, under what they followed
     kept_hints(groups) -> str                         a past turn's cards under `KEPT_HEADING`; empty for none
+    full_cards_in(text) -> tuple[str, ...]            the paths of the cards whose text a block brought, in its order
 """
 from __future__ import annotations
 
@@ -96,6 +97,8 @@ _CURRENT_ORDERS = {
     TUTOR_HINTS_ORDER: "What experienced tutors know about moments like this one, the closest fit first.",
     IN_RUN_ORDER: "Sorted by relevance. Read a hint's file with workspace view when its When fits.",
 }
+# A card's own heading (`full_card`), the only `###` line a block has: a card's text and its facts can open none.
+_FULL_CARD = re.compile(r"^### (?:\d+ of \d+ · )?(\S+)", re.MULTILINE)
 _KEPT_IN_RUN = "On {what}:"
 IN_RUN_WHAT = 'the {tool} result "{argument}"'
 IN_RUN_WHAT_BARE = "the {tool} result"
@@ -289,6 +292,11 @@ def kept_hints(groups: Sequence[str]) -> str:
     """A past turn's hints as every later request shows them beside it: `KEPT_HEADING`, then the groups in the order the
     run got them (the run-start cards, then each `kept_in_run`). Empty when there is no group."""
     return "\n\n".join([KEPT_HEADING, *groups]) if groups else ""
+
+
+def full_cards_in(text: str) -> Tuple[str, ...]:
+    """The cards a block brought with their text (`full_card`), by path; one it names in a line alone is not among them."""
+    return tuple(_FULL_CARD.findall(text))
 
 
 def hints_block(what: str, events: Sequence[str], ranked: Sequence[str], order: Optional[str],

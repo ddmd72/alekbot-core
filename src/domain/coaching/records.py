@@ -147,12 +147,17 @@ class SittingRecord:
     state: Optional[SittingState] = None
 
     @property
+    def closed_by_code(self) -> bool:
+        """Whether the kernel closed it, at the day's end or for a pause: nobody said how it ended."""
+        return self.closed_by in {closer.value for closer in KernelCloser}
+
+    @property
     def by_code_alone(self) -> bool:
         """Whether code opened it because nobody had (a phrase saved at noon) and nobody planned or closed it since: a
         place to keep what was recorded, which says nothing of whether the client sat down with the coach that day. One
         closed by the coach or by a closer of the type was held, though nobody opened it."""
         return (self.origin == FALLBACK and self.plan is None
-                and self.closed_by in (None, *(closer.value for closer in KernelCloser)))
+                and (self.closed_by is None or self.closed_by_code))
 
 
 @dataclass(frozen=True)
