@@ -48,7 +48,18 @@ with names, terms and current events met while translating.
 `LelikAgent` leaves the tools out where the session is built (`_tool_declarations`), and `permitted_intents` is empty
 for the mode, so `/voice/delegate` refuses every intent a call in this mode names.
 
-**Exception: the language pair.** The session still opens with no function tools. While an "Ask Lelik" cycle is open
+**First exception: his own voice.** The interpreter has the pace tool and the pause tool of every other call from the first
+word on ("The speed of his voice" and "The pause before he answers" below). They change how he sounds and when he starts,
+and nothing else, so an overheard phrase can do no harm with them. **They are used beside the translation, never instead of
+it** (2026-12-24): "slower, please" or "let me finish" may be meant for the other person, and a voice
+that slows without need harms nobody, while a sentence the other side never hears does. So such words are translated like any
+others; only when Lelik is addressed by name, or the words can be meant for nobody else, are they done without translating.
+The tool goes first, so the translation is one reply, already in the new voice; it comes later by the round trip of the
+change, two seconds at most, and only on such a wish. Every answer of the two tools in an interpreter call, also a refusal,
+says that the translation is still owed (`src/domain/voice_tools_in_translation.py`). The note before every utterance
+carries one sentence about it; the rest stands in the tools' descriptions, sent once.
+
+**Second exception: the language pair.** While an "Ask Lelik" cycle is open
 (the button's latch is not idle, or the confirmation of an accepted pair has not finished), the relay offers one tool,
 `set_language_pair(caller_language, other_language)`, by a mid-call session update (`RealtimeSessionPort.update_session`,
 xAI only), and withdraws it when the cycle is over. Code, not the model, decides a call: it is accepted only when the
@@ -103,28 +114,116 @@ suspended or interrupted context can never silence it and the browser's echo can
 (`call.html`, the comment at `ensureAudioContext`); the bridge trades that for the loudspeaker on a page where the
 owner asked for it.
 
+## The speed of his voice (owner, 2026-12-23)
+
+**Why.** Asked to speak slowly, the model shortens its sentences; the voice runs as fast as before. A probe with
+invented phrases (`scripts/voice/pace_probe.py`) confirmed it and showed that the provider's own setting does what the words cannot, also in the middle of a call. So the caller's
+wish needs a way to that setting, and Lelik is the one who hears the wish.
+
+**What.** Every Lelik has one more tool, `set_speaking_pace` (`src/domain/voice_pace_tool.py`): the companion, the
+interpreter, the tutor, the lesson, on every provider whose adapter can set the speed (`RealtimeSessionPort.takes_pace`;
+both can today). A test walks every provider's modes and profiles and fails when a new one comes without it.
+
+- **The paces** are five names (`VoicePace`): `very_slow`, `slow`, `unhurried`, `natural`, `quick`. Their numbers stand in
+  one place, `src/adapters/realtime_voice_speed.py`; the first four were chosen by the owner's ear. `quick` is only ever a
+  caller's wish, never a pace a course names.
+- **The tool takes a move, not a pace**, because the model does not know the present one: a step `slower` or `faster`,
+  `much_slower` (the slowest at once), `full_speed` (at once as fast as people talk; never slower than now), `usual`.
+- **The answer rests on the provider's.** The relay sends the speed between two replies, one change at a time, and tells
+  Lelik only when `session.updated` names the new speed. An error or two seconds without an answer means it was not
+  changed, and he says so honestly. Such an error never ends the call, unlike every other provider error, however late it
+  comes. A reply owed for another reason in the meantime waits for that answer and is the same one reply.
+- **Where a call starts and what is remembered:**
+
+| Call | Starts at | `usual` | A change |
+|---|---|---|---|
+| a tutor call whose block names a pace (`Feed.pace`) | that pace | that pace | holds to the end of the call |
+| any other tutor call | the pace last asked for in one (`UserBotConfig.tutor_pace`), else `natural` | `natural` | starts the next such call; when the provider refused it, Lelik asks to be rung again |
+| companion, interpreter, phone | `natural` | `natural` | holds to the end of the call |
+
+  A dropped call that is dialled again and resumes goes on at the pace it had.
+- **The interpreter.** It is his voice that both sides hear, so either may ask, without the "Ask Lelik" button. The wish is
+  translated as well ("Interpreter behaviour" above).
+- **The record.** The relay reports the pace the call started at and each change: when, what was asked, from what to what,
+  what came of it, and whether it came in the reply to the caller's own words (`src/domain/voice_call_pace.py`). A bound
+  tutor call's record goes on with the call, for whoever plans the next one. A call at `natural` in which nobody asked
+  reports nothing.
+
+**Where the caller's own pace does not rule.** A course's tutor decides the pace by the learner's level, so a remembered
+pace never goes before the one the block names; the learner's wish reaches the tutor as a fact about the call.
+
+**Limits.** Slower speech is more audio, and the default provider bills by the minute. On OpenAI a speed above normal
+degrades the sound on an 8 kHz phone line. Nobody knows yet whether the start times the provider gives to phrases are stretched
+with the voice. The page's text holds either way: a phrase is never shown, or kept as heard after an interruption, before
+the audio that came with it (`VOICE_CALL_LIVE_TEXT_RFC.md` §4.2); at worst it comes a little early or late. The log line at
+the end of a call with live text says how many phrases had a start time.
+
+## The pause before he answers (owner, 2026-12-23)
+
+**Why.** The end of a caller's turn is a silence, today a short one. Whoever looks for a word is answered in the middle of a
+sentence, and Lelik cannot keep a promise to wait, because he does not decide when he is made to speak. The owner is content
+with how Lelik reacts today, so the usual pause stays; what was missing is a way to lengthen it when somebody asks.
+
+**What.** Every Lelik has a second tool, `set_waiting_pause` (`src/domain/voice_pause_tool.py`), under the same rule and the
+same test as the pace tool. It is a tool of its own because the two cure different faults: "do not interrupt me" is the
+pause, "speak slower" is the speed, and neither mends the other; each tool's text says so.
+
+- **Three steps**, `usual`, `long`, `very_long`; their numbers stand in one place, `src/domain/voice_pause.py`, and are a
+  first guess to be tuned by ear. The tool takes a move: `longer`, `much_longer` (the longest at once), `shorter`, `usual`.
+- **The price is in the tool's text:** every answer comes later by as much, so Lelik never does it unasked.
+- **What a call opens with does not change**, in any mode (a test holds it). No level, course or earlier call sets the
+  pause and nothing is remembered. A dropped call that is dialled again and resumes keeps it: one update right after the
+  opening, before Lelik speaks.
+- **Who waits.** Where the provider owns the turns (xAI), the relay sends it the whole `turn_detection` with the new silence,
+  and the answer rests on the provider's, as with the speed. Where the relay owns them (OpenAI, whose semantic detection
+  has no silence to set), the relay holds its own reply back for the added time and drops it when the caller speaks on.
+- **The interpreter** has it too. Either side may ask, and the words are translated as well: "let me finish" is as often meant
+  for the other person.
+- **The record.** The relay's log names each change. The call's record for a course tells the pace only.
+
+**Limits.** Three seconds of silence are accepted by the provider but were not timed; the longest step stays below that.
+
+## Rolling the relay back alone (owner, 2026-12-23)
+
+Both tools touch every real call, so calls can be put back on the relay's earlier revision while the main service stays
+new: the relay's Cloud Run traffic is moved to that revision (`update-traffic --to-revisions`, as in
+`docs/07_deployment/README.md`). There is no second relay and no switch in the Cabinet. Traffic pinned that way stays there
+through later deploys, until `--to-latest`. Four things make it hold, and `tests/unit/test_voice_relay_rolled_back.py` keeps
+them, for every provider and mode:
+
+1. The relay itself declares the two tools. The main service never puts them into `tools`: an earlier relay offers what it is
+   given and passes an unknown tool on as a delegation.
+2. No text the main service sends into a call promises a change of the speed or the pause; the relay adds such text with
+   the tools.
+3. The main service takes an end report without `pace` and `voice_pause`. The remembered pace stays as it was, and a course's
+   record has no pace.
+4. `provider`, `turn_ownership`, `voice` and `reasoning_effort` in the session config keep values an earlier relay knows; new
+   keys are ignored by it.
+
+On the earlier relay a call runs at the usual speed, also a course's call whose block names a slower one.
+
 ## Alternatives rejected
 
 - **Mode buttons on the main call page.** The owner wants that page to stay as it is, and a button
   there invites accidental taps on a paid call.
 - **The user prompt override.** USER overrides are user-wide: the language swap leaked into chat.
   Non-overridable mode profiles keep the mode inside the call.
-- **A provider speed setting for the tutor's pace.** The owner wants pace controlled by the prompt,
-  with reminders added later.
+- **Pace by the prompt alone, with reminders.** This was the choice of v1, made for the owner's wish to steer pace in
+  words. It does not work: words change the sentences, not the speed ("The speed of his voice"). The prompt keeps its part,
+  short sentences and simple words.
 
 ## Not in v1 / next
 
 - Switching mode mid-call, and entering or leaving a mode by voice.
 - On-screen text: `VOICE_CALL_LIVE_TEXT_RFC.md` (accepted, amended 2026-11-16: Show view, save as file).
 - The tutor's lesson plan made outside the call and fed back from it.
-- Periodic pace reminders.
 - Modes as agent skills.
 
 ## Resumption (xAI only)
 
 A call that drops (not one ended with the hang-up button) can be continued by a re-dial within 25 minutes in the same mode on
 the same provider: the relay reports xAI's conversation id with the transcript, the main service keeps it per user
-(`voice_resume:{user_id}`: handle, mode, provider; no transcript), and the next call's session config carries it, so the
+(`voice_resume:{user_id}`: handle, mode, provider, and the pace and the pause the caller had asked for; no transcript), and the next call's session config carries it, so the
 adapter reconnects with `conversation_id` and Lelik opens with a resume note, in his own words and showing he is in the topic.
 xAI raises no error for an unknown or expired id; the adapter detects an honoured resume by replayed items before
 `session.updated`, else the call is fresh. Details and probe facts: `VOICE_CALL_CONTROL_CHANNEL_RFC.md` §6.

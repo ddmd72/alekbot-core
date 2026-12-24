@@ -72,7 +72,7 @@ and most adapters state the document layout in their module docstring.
 
 | Collection | Doc id | Model / code |
 | :--- | :--- | :--- |
-| `{p}domain_users_v2` | `user_id` | `UserProfile`, `src/domain/user.py`; the optional `tutor_project` is the slug of the one Learning project the voice tutor is bound to (`TutorBinding`, `src/domain/coaching_types/learning/tutor_binding.py`; written by one transaction in `src/adapters/firestore_user_repo.py`, deleted when the project closes; absent: no binding) |
+| `{p}domain_users_v2` | `user_id` | `UserProfile`, `src/domain/user.py`; the optional `tutor_project` is the slug of the one Learning project the voice tutor is bound to (`TutorBinding`, `src/domain/coaching_types/learning/tutor_binding.py`; written by one transaction in `src/adapters/firestore_user_repo.py`, deleted when the project closes; absent: no binding); `config.tutor_pace` is how fast Lelik starts an ordinary tutor call, as last asked for in one (`src/services/tutor_pace_service.py`; absent: his usual speed) |
 | `{p}domain_accounts_v2` | `account_id` | `BillingAccount`, `src/domain/billing.py` |
 | `{p}domain_whitelist_v1` | `config` (one document: the emails and domains allowed in, chat and Cabinet) | `src/adapters/firestore_whitelist_repo.py` |
 | `{p}system_config_v1` | `system` (one document: `entries` by setting path, each `{value, set_over}`: the SYSTEM level of configuration the owner set over the built-in defaults) | `src/adapters/firestore_system_config_store.py` |

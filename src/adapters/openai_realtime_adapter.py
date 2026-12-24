@@ -4,9 +4,13 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence
 import websockets
 from websockets.asyncio.client import ClientConnection
 
+from src.adapters.realtime_voice_speed import VOICE_SPEED, pace_update
 from src.domain.remote_tool_server import RemoteToolServer
+from src.domain.log_redaction import redact_for_log
 from src.domain.voice_audio_format import MULAW_8K, AudioFormat
 from src.domain.voice_audio_frame import AudioFrame
+from src.domain.voice_pace import VoicePace
+from src.domain.voice_pause import WaitingPause
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.realtime_session_port import RealtimeSessionEvent, RealtimeSessionPort
 from src.utils.logger import logger
@@ -27,9 +31,9 @@ _TRANSCRIPTION_MODEL = "gpt-transcribe"
 # One voice for every call until it becomes a per-user setting. Chosen 2026-09-25 after cedar
 # (flat intonation) and ballad were tried on live calls. Fixed per session once audio is emitted.
 _VOICE = "verse"
-# Post-generation speed multiplier (0.25-1.5). 1.15 was tried and audibly degraded the audio
-# (line-noise artefacts over 8 kHz telephony), so it stays at the provider default.
-_SPEED = 1.0
+# The voice's speed is applied after generation and changes between replies only, never while one is running (realtime
+# API reference, 2026-12-23). 1.15 audibly degrades the audio (line-noise artefacts over 8 kHz telephony),
+# so a call opens above 1.0 never by our choice: only a caller who asks for more speed gets it (`voice_pace_tool.py`).
 _TURN_DETECTION = {
     "type": "semantic_vad",
     "eagerness": "low",
@@ -163,6 +167,9 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
 
     # Provider-owned turns were never tried on OpenAI, so they are not claimed.
     supported_turn_ownership = frozenset({TurnOwnership.RELAY})
+    takes_pace = True
+    # The relay starts every reply here, so the relay waits; its semantic turn detection has no silence to set.
+    takes_pause = True
 
     def __init__(self, api_key: str, model: str = _MODEL, ws_connect: Callable = websockets.connect,
                  audio_format: AudioFormat = MULAW_8K, voice: str = _VOICE) -> None:
@@ -172,6 +179,10 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
         self._connect = ws_connect
         self._audio_format = audio_format
         self._ws: Optional[ClientConnection] = None
+        self._pace_update = pace_update()
+        # The voice's speed now, and the one the latest reply began at (`truncate`).
+        self._speed = VOICE_SPEED[VoicePace.NATURAL]
+        self._reply_speed = self._speed
 
     @property
     def _socket(self) -> ClientConnection:
@@ -180,12 +191,13 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
         return self._ws
 
     async def open(self, instructions: str, reasoning_effort: str, tools: List[dict],
-                   mcp_servers: Sequence[RemoteToolServer] = ()) -> None:
+                   mcp_servers: Sequence[RemoteToolServer] = (), pace: Optional[VoicePace] = None) -> None:
         if mcp_servers:
             # xAI only (LELIK_VOICE_MCP_RFC O6): refused before any connection, so no token reaches OpenAI.
             raise ValueError("OpenAI realtime sessions carry no remote MCP servers")
         url = f"wss://api.openai.com/v1/realtime?model={self._model}"
         self._ws = await self._connect(url, additional_headers={"Authorization": f"Bearer {self._api_key}"})
+        self._speed = VOICE_SPEED[pace or VoicePace.NATURAL]
         session: Dict[str, Any] = {
             "type": "realtime",
             "output_modalities": ["audio"],
@@ -201,7 +213,8 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
                     "transcription": {"model": _TRANSCRIPTION_MODEL},
                     "turn_detection": _TURN_DETECTION,
                 },
-                "output": {"format": _wire_format(self._audio_format), "voice": self._voice, "speed": _SPEED},
+                "output": {"format": _wire_format(self._audio_format), "voice": self._voice,
+                           "speed": self._speed},
             },
             "reasoning": {"effort": reasoning_effort},
             "instructions": _strip_cache_boundary(instructions),
@@ -249,6 +262,7 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
                 type="response_done", payload={"usage": _flatten_usage(usage), "model": self._model}
             )
         if event_type == "response.created":
+            self._reply_speed = self._speed
             return RealtimeSessionEvent(type="response_created", payload={})
         # Event names verified against developers.openai.com's live GA Realtime API docs
         # (client-events reference + realtime-conversations guide, checked 2026-09-21) - NOT
@@ -276,6 +290,14 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
             return RealtimeSessionEvent(type="speech_started", payload={"item_id": event.get("item_id")})
         if event_type == "input_audio_buffer.speech_stopped":
             return RealtimeSessionEvent(type="speech_stopped", payload={"item_id": event.get("item_id")})
+        if event_type == "session.updated":
+            pace = self._pace_update.confirmed_by(event)
+            if pace is None:
+                return None
+            self._speed = VOICE_SPEED[pace]
+            return RealtimeSessionEvent(type="pace_changed", payload={"pace": pace})
+        if event_type == "error" and self._pace_update.refused_by(event.get("error")):
+            return RealtimeSessionEvent(type="pace_refused", payload={"message": redact_for_log(str(event.get("error")))})
         if event_type == "error":
             logger.error(f"OpenAI realtime error event: {event.get('error', event)}")
             return RealtimeSessionEvent(type="error", payload={"message": str(event.get("error", event))})
@@ -294,9 +316,16 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
         }))
 
     async def update_session(self, instructions: Optional[str] = None,
-                             tools: Optional[Sequence[Dict[str, Any]]] = None) -> None:
-        """Not supported: interpreter mode (the only caller) runs on xAI only, so nothing is sent."""
-        raise NotImplementedError("OpenAI realtime sessions are not updated mid-call")
+                             tools: Optional[Sequence[Dict[str, Any]]] = None,
+                             pace: Optional[VoicePace] = None, pause: Optional[WaitingPause] = None) -> None:
+        """The pace only (the relay owns the turns, and so the pause). Instructions and tools are not supported: interpreter mode (their only caller) runs on xAI
+        only, so nothing is sent."""
+        if pace is None or instructions is not None or tools is not None or pause is not None:
+            raise NotImplementedError("OpenAI realtime sessions take no new instructions or tools mid-call")
+        self._pace_update.ask(pace)
+        await self._socket.send(json.dumps({
+            "type": "session.update", "event_id": self._pace_update.event_id,
+            "session": {"type": "realtime", "audio": {"output": {"speed": VOICE_SPEED[pace]}}}}))
 
     async def request_response(self) -> None:
         await self._socket.send(json.dumps({"type": "response.create"}))
@@ -310,12 +339,14 @@ class OpenAIRealtimeAdapter(RealtimeSessionPort):
 
     async def truncate(self, item_id: str, audio_end_ms: int) -> None:
         # Over WebSocket the server cannot know what was played, so the client must cut
-        # the unheard tail itself (realtime-conversations guide, checked 2026-09-22).
+        # the unheard tail itself (realtime-conversations guide, checked 2026-09-22). A slowed voice is stretched after
+        # it was generated, so the time heard can be longer than the item, and a cut beyond the item is an error that
+        # ends the call: the heard time is brought back to the item's own.
         await self._socket.send(json.dumps({
             "type": "conversation.item.truncate",
             "item_id": item_id,
             "content_index": 0,
-            "audio_end_ms": audio_end_ms,
+            "audio_end_ms": int(audio_end_ms * min(self._reply_speed, 1.0)),
         }))
 
     async def close(self) -> None:

@@ -232,6 +232,10 @@ _CALLS = Feature(
         "is set in the Call modes row.",
         "During a call Lelik checks memory and quick facts on the web himself and hands bigger errands to me; a short "
         "note about the call lands in chat and joins memory.",
+        "Tell Lelik to speak slower, clearer or faster, in any words and at any moment of any call, interpreter calls "
+        "included: the speed of his voice changes, not only his words. The tutor remembers it for your next call.",
+        "Ask Lelik not to interrupt or to hear you out, in any call: he waits longer after you fall silent, and each of "
+        "his answers comes later by as much. It lasts for that call; ask for the usual pause to go back.",
     ),
     where=("Home", "Settings → Voice → Call modes", "Settings → Connections → \"Telegram, Slack, phone\""),
     guide=("chats/calls", "iphone/calls"),

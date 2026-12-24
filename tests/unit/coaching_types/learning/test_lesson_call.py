@@ -13,7 +13,9 @@ from src.domain.owner_inbox_cabinet_view import InboxCardLine, Speaker
 from src.domain.owner_inbox_policy import InboxSchedule, Provenance
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord
 from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
+from src.domain.voice_call_pace import CallPace, PaceChange, PaceOutcome, PaceWish
 from src.domain.voice_mode import VoiceMode
+from src.domain.voice_pace import VoicePace
 
 UTC = timezone.utc
 START = datetime(2026, 12, 9, 9, 50, tzinfo=UTC)
@@ -94,3 +96,26 @@ def test_the_type_is_the_owners_own_words_handed_only_on_his_press_kept_a_week_a
     assert (inv.provenance, inv.wakes_bot, inv.press_only) == (Provenance.OWNER_DEVICE, False, True)
     assert inv.pending_keep == LESSON_CALL_KEEP == timedelta(days=7) and inv.purge_after_final == timedelta(days=1)
     assert LESSON_CALL_POLICY.settings.schedule is InboxSchedule.ON_DEMAND
+
+
+def test_the_pace_lelik_spoke_at_is_kept_with_the_call_and_never_costs_it():
+    pace = CallPace(VoicePace.SLOW, (PaceChange(START, PaceWish.FASTER, VoicePace.SLOW, VoicePace.UNHURRIED,
+                                                PaceOutcome.NOW, True),))
+    payload = lesson_call_payload(TURNS, OPENING, START, 360.0, pace)
+
+    assert LessonCall.from_payload(payload).pace == pace
+    assert LessonCall.from_payload({**payload, "pace": "another shape"}).pace is None
+    assert "pace" not in lesson_call_payload(TURNS, OPENING, START, 360.0)
+
+
+@pytest.mark.parametrize("wish", list(PaceWish))
+def test_what_the_relay_reported_of_the_pace_is_told_to_the_coach_in_words(wish):
+    """Every wish the pace tool takes has words of its own (`call_pace.pace_told`)."""
+    opening = LessonOpening(OPENING.slug, OPENING.words, pace=VoicePace.SLOW)
+    pace = CallPace(VoicePace.SLOW, (PaceChange(START + timedelta(minutes=2), wish, VoicePace.SLOW, VoicePace.UNHURRIED,
+                                                PaceOutcome.NOT_POSSIBLE, True),))
+    call = LessonCall.from_payload(lesson_call_payload(TURNS, opening, START, 360.0, pace))
+
+    told = call.request().opening.told
+
+    assert told.asked_for is VoicePace.UNHURRIED and "another pace" not in told.words

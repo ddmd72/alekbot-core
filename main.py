@@ -387,7 +387,7 @@ async def main():
                         voice_mcp_minting=voice_mcp_tools_enabled(),
                         resume_service=build_voice_resume_service(store=voice_ephemeral_store),
                         inactive_users=app.inactive_users,   # the account lock (CABINET_DEVICE_SESSIONS_RFC §7.8)
-                        tutor_handoff=call_end.tutor_handoff,
+                        tutor_handoff=call_end.tutor_handoff, tutor_pace=call_end.tutor_pace,
                     )
                 )
                 logger.info(
@@ -451,6 +451,7 @@ async def main():
                         call_setup=VoiceCallSetupService(
                             voice_ephemeral_store, app.alert_sink, app.agent_factory.get_lelik,
                             digest_key=app.digest_key, feed=app.call_feed, bound_project=app.call_bound_project,
+                            remembered_pace=call_end.tutor_pace.remembered,
                         ),
                         media_room=voice_media_room,
                         ephemeral_store=voice_ephemeral_store,
