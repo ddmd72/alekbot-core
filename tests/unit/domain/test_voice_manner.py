@@ -150,3 +150,8 @@ def test_on_an_equal_grade_the_manner_in_force_stays(current):
 
 def test_nothing_to_replace_leaves_the_instructions(slots):
     assert apply_manner("text", slots, MannerTexts(None, None)) == "text"
+
+
+def test_a_slots_text_standing_a_second_time_elsewhere_gives_no_slots(prompt, slots):
+    """In the middle of a line the pattern does not see it, but the replacement could hit it."""
+    assert persona_slots(f"{prompt}\nnote:{slots.identity}") is None
