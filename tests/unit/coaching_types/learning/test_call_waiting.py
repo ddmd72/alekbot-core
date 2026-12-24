@@ -224,6 +224,8 @@ def test_the_block_tells_the_partner_of_a_practice_and_a_repeat_and_never_what_t
     block = render_course_block({}, "", LessonLists(), course.task.text, None, None, course.known)
     assert KNOWN_OF_THE_CALL["practice"] in block and KNOWN_OF_THE_CALL["repeat"] in block
     assert "Toy reason" not in block and "call_gives" not in block
+    # The lesson's general text has a longer call and the scene run again; the value's own words go before it.
+    assert "before your usual length and repeated runs" in KNOWN_OF_THE_CALL["practice"]
 
 
 START = datetime(2027, 3, 8, 9, tzinfo=timezone.utc)

@@ -88,6 +88,7 @@ LINE = {"what": "toy line", "lineage": "u0", "kind": "toy kind", "size": 2, "suc
 UNIT_PLAN = {"op": "plan", "kind": "unit_plan", "for": "u1", "text": "toy prose", "outline": [LINE], "in_force": True}
 FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "toy version one", "outline": [
     LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
+WITH_PRACTICE = {**UNIT_PLAN, "outline": [LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
 SECOND_VERSION = {**FIRST_VERSION, "text": "toy version two", "derived_from": "plan-1"}
 NOTE = {"op": "note", "topic": "toytopic", "text": "toy note text", "about": ["G01"]}
 BELIEF = {"op": "set", "as": "belief", "attribute": "patterns", "value": "toy pattern", "standing": "provisional"}
@@ -144,6 +145,21 @@ async def test_a_plan_is_stored_with_every_field_of_its_lines(world):
     in_force = {v["attribute"]: v["fields"] for v in world.raw("coaching_values").values()}
     assert in_force == {"unit_plan": {"plan": "plan-1", "version": 1},
                         "unit": {"id": "u1", "lineage": "u1", "attempt": 1}}
+
+
+async def test_a_unit_plan_is_stored_with_the_practice_of_a_line(world):
+    await world.wrote(_args("unit_plan", WITH_PRACTICE))
+    [plan] = world.raw("coaching_plans").values()
+    assert plan["outline"] == WITH_PRACTICE["outline"] and plan["outline"][1]["practice"] == "toy practice"
+
+
+@pytest.mark.parametrize("name, most", [("call_gives", 300), ("practice", 800)])
+async def test_a_scenes_words_that_are_too_long_are_left_out_and_the_answer_says_so(world, name, most):
+    line = {k: v for k, v in LINE.items() if k not in ("call", "call_gives")}
+    answer = await world.call(_args("unit_plan", {**UNIT_PLAN, "outline": [{**line, name: "x" * (most + 1)}]}))
+    assert name in answer.result_str and str(most) in answer.result_str
+    [plan] = world.raw("coaching_plans").values()
+    assert plan["outline"] == [line]
 
 
 async def test_a_revision_is_stored_with_the_plan_it_derives_from(world):
@@ -204,7 +220,7 @@ async def test_a_field_code_writes_is_refused_by_name_and_nothing_is_stored(worl
 CALLS = ([_args(step, write) for step, write, _ in VALUES + IN_A_UNIT]
          + [_args("sitting", {"op": "observe", **observed}) for observed in EVIDENCE]
          + [_args(step, {"op": "set", "attribute": attribute, "fields": fields}) for step, attribute, fields, _ in REFUSED]
-         + [_args("unit_plan", UNIT_PLAN), _args("plan", FIRST_VERSION), _args("plan", SECOND_VERSION),
+         + [_args("unit_plan", UNIT_PLAN), _args("unit_plan", WITH_PRACTICE), _args("plan", FIRST_VERSION), _args("plan", SECOND_VERSION),
             _args("intake", BELIEF, SAMPLE, PART, NOTE, QUOTED)])
 
 

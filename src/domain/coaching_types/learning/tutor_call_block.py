@@ -160,8 +160,8 @@ KNOWN_OF_THE_CALL: Final[Mapping[str, str]] = {
     AGREED: ("agreed is what was settled about this call; a length it names goes before your usual one. Its day may be "
              "gone by: that needs no word."),
     REAL_TALK: "real_talk is a talk ahead in their own life that their lessons prepare now, with its day.",
-    PRACTICE: ("practice: this call is their own, beside the lessons and none of them, so nothing has to be got through; five "
-               "to ten minutes are enough, unless they want more."),
+    PRACTICE: ("practice: a call of their own, no lesson, nothing to get through. This goes before your usual length and "
+               "repeated runs: five to ten minutes, once through the scene, more at their wish."),
     REPEAT: "repeat: a call before this one had this scene. Where it goes easily, make it a little harder this time.",
 }
 _TO_HEAR = ("to_hear are phrases the learner only has to understand: say them yourself where they fit the scene, see that they "

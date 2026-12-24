@@ -68,12 +68,14 @@ coaching:coaching.records[].kind  # stored tests/unit/coaching_types/learning/te
 coaching:coaching.records[].note  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_the_common_fields_of_a_write_are_stored
 coaching:coaching.records[].op  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_the_common_fields_of_a_write_are_stored
 coaching:coaching.records[].outline[].call  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
+coaching:coaching.records[].outline[].call_gives  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].can_dos  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].check_tasks  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].items  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].kind  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].lineage  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].pace  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
+coaching:coaching.records[].outline[].practice  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_unit_plan_is_stored_with_the_practice_of_a_line
 coaching:coaching.records[].outline[].size  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].success  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].talk  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
