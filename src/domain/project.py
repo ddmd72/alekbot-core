@@ -531,7 +531,7 @@ class ProjectTurn(ProjectTurnDraft):
     retried append with the same id returns this turn instead of storing a second one)."""
     seq: int
     turn_id: str = ""
-    # The hints the turn's request carried, as every later request of the generation sends them after its answer (keyed,
+    # The reply's note and the hints the turn's request carried, as every later request of the generation sends them after its answer (keyed,
     # `domain/turn_hints.py`). In memory only, put there by `ProjectSessionService.load_session` for a type that keeps
     # them: never dumped and never a field of the stored turn, so no other reader of the turns meets them.
     hints: Optional[str] = Field(default=None, exclude=True, repr=False)

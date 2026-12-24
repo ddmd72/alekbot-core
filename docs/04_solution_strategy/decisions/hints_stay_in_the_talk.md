@@ -37,6 +37,11 @@ which had been acted on.
 - **The type declares it** (`TypeDescriptor.hints_stay`). The core knows a set of types and no name of one.
 - **What code counts has a list of its own.** Its cards named none and got the places the other lists left. Now the best of
   them over the same bar comes beside the other three: four hints at most.
+- **The bot's own note on each reply stays with them** (owner, 2026-12-24). It stands right after its reply and before the
+  hints, under one heading, in three lines. The heading says whose it is, that nobody else has seen it, that it is a plan from
+  then and no order, and that the talk since may have overtaken it. The text is stored and shown by the same means, so no cached byte changes. The latest one
+  is not repeated beside the current message; that copy comes back when the talk does not hold it, after a fold or for a
+  turn stored before this. The lesson's state and plan are still given by code at every message: nothing rests on a note.
 
 ## Alternatives
 
@@ -55,10 +60,16 @@ which had been acted on.
   the twentieth 18,800 (9,600 to 27,600), beside a request of 155,000 to 188,000: about 5 and 11 per cent. Each is written
   to the cache once and read from it afterwards. The fourth list adds at most one card, about 500 characters, to a message
   where a counted card had taken a place. The rehearsals used a stand-in for the ranker, so the figures show size only.
+- The notes add about 800 characters each (642 notes of the scripted rehearsals; the longest about 1,300), so the twentieth
+  message of a lesson carries about 15,000 characters of them, close to a tenth of the request. Each is written to the cache
+  once, and the copy beside the message, about as long, is no longer sent anew.
+- A type run on a model whose turns are replayed as native items shows a note twice, there in the model's own answer.
+  Learning runs on Claude, which has none.
 - The same card may stand at several turns of an evening, each time in full. Read as the model gets it, a repeat is seen
   to belong to its own turn, and its fact to that time.
 - A turn that a cut keeps verbatim stands in the next session without its hints: what was open is the fold's to write down.
-- A run that ends silent, and a message that got no answer, keep none.
+- A run that ends silent, and a message that got no answer, keep none. The note of a silent run is shown beside the next
+  message, as in every project, and is gone once a reply is stored.
 - Nothing of a hint is in the stored turn, the archive, the export or anything the memory consolidation reads.
 - The standing rules every project shares say that earlier turns never show their hints. That holds for the others and not
   for such a type, so the type's own text corrects it (`src/skills/projects/types/learning/SKILL.md`, "What of the

@@ -58,6 +58,7 @@ about the learner, about the answer just given, and about the tutor's own work. 
 ones that clearly fit, at most one of each kind and often none, and the tutor weighs them against the talk. They are never
 a list of steps to carry out. Each stays in the talk beside the message it came with until the session is folded away, so
 the tutor can come back to one it set aside earlier; the newest ones say that they are for the message at hand.
+What the tutor noted for itself on each reply, why it wrote it and what it expected, stays there in the same way.
 
 Some moments nobody could read from the message, such as a word that has kept failing for days, or a free day with
 nothing to repeat. There code counts the fact, and the best fitting of these hints comes beside the others, without taking the place of one. In this way a hint can also
