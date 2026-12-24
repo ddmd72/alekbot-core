@@ -89,13 +89,13 @@ from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
     PROJECT_EXECUTION_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY,
-    TOOL_ACTIVITY_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
+    TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, record_day_of,
 )
 from ...domain.system_fingerprint import wrap_system
 from ...domain.turn_note import NOTE_DESCRIPTIONS, NOTE_KEYS, ReplyNote
 from ...domain.turn_note_render import render_silent_note, render_turn_note
 from ...domain.tool_history import sanitize_tool_history
-from ...domain.project_tool_activity import render_tool_activity
+from ...domain.project_tool_activity import guidance_fields, render_tool_activity
 from ...infrastructure.turn_key import TurnKeySource, draw_turn_key
 from ...infrastructure.turn_fingerprint import keyed_header, neutralize_history, scrub_reply, scrub_value
 from ...utils.logger import logger
@@ -724,6 +724,7 @@ class SmartResponseAgent(BaseAgent):
                                    or ("chat" if message.context.get("interactive_delivery") else "")),
                     owner_turn=bool(message.context.get("interactive_delivery")), context=message.context,
                     signals=run_start.cards, return_gap_days=run_start.return_gap_days, events=run_start.events,
+                    keeps_hints=project.project_type in self._project_run_hooks.hints_stay,
                     # Where the course stands, for the ranker too; a run with no programme has no such state. Not
                     # `summary_beside`: what that adds is about the block of this request, which the ranker never sees.
                     learning_state=run_start.summary if run_start.programme is not None else ())
@@ -1259,6 +1260,11 @@ class SmartResponseAgent(BaseAgent):
                 native = await self._native_items(eff, this_turn, responses)
                 if native is not None:
                     metadata[NATIVE_ITEMS_METADATA_KEY] = native
+                if pilot is not None and pilot_trace is not None:
+                    # Every hint this request carried, for the talk to keep beside the turn (a type that keeps them).
+                    turn_hints = pilot.turn_hints(pilot_trace, guidance_fields(this_turn))
+                    if turn_hints:
+                        metadata[TURN_HINTS_METADATA_KEY] = turn_hints
                 # The prompt size of the turn's last model call, every input leg: the fold's ceiling (§5.5).
                 metadata[LAST_PROMPT_TOKENS_METADATA_KEY] = delegation_result.last_input_tokens
                 # The stamp of the live user message, for the stored owner turn (§5.3).

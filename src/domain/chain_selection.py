@@ -2,7 +2,8 @@
 Pure: stdlib and domain.
 
 Cards that name a list (`Moment.card_list`, Learning's own) are cut list by list (`ListCutoff`): each list gives its
-one best card, on that card's own judgement, whatever the other lists gave. Cards without a list keep the ordinary rank
+one best card, on that card's own judgement, whatever the other lists gave. A list may stand beside the others
+(`ListCutoff.beside`): its card takes none of their places. Cards without a list keep the ordinary rank
 cut, and a ranking without a listed card is the ordinary one, untouched.
 
 This module holds four small public classes on purpose (the two cutoffs, the selection they produce and a ranked chain
@@ -11,7 +12,7 @@ before the merge), waiving the one-public-class rule: they are read together.
 Public interface:
     TURN_START_INPUT                  the input value (a key of `moment_vocabulary.INPUTS`) of a turn start
     Cutoff(outcome, min_mass, max_moments, top_min=0.0, gaps=None)
-    ListCutoff(in_list, max_moments)
+    ListCutoff(in_list, max_moments, beside=frozenset())
     ChainSelection(chains, unavailable, kinds)    .paths, .kind_of(index)
     RankedChain(chain, expected, kind, mass)
     chain_identity(chain) -> (contour path, moment path)
@@ -58,9 +59,11 @@ class Cutoff:
 @dataclass(frozen=True)
 class ListCutoff:
     """Which ranked chains of the cards that name a list are kept: `in_list` cuts each list on its own, and once such a
-    card is ranked the whole selection, the cards without a list included, holds at most `max_moments` files."""
+    card is ranked the whole selection, the cards without a list included, holds at most `max_moments` files. What the
+    lists named in `beside` give is neither counted there nor cut for it: it is placed beside the others."""
     in_list: Cutoff
     max_moments: int
+    beside: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -135,13 +138,17 @@ def cut_moments(ranked: Sequence[RankedChain], cutoff: Cutoff) -> list[RankedCha
 
 def _cut_by_list(ranked: Sequence[RankedChain], cutoff: Cutoff, lists: ListCutoff) -> list[RankedChain]:
     """`ranked` (best first) cut list by list (`lists.in_list`), the chains of cards without a list by `cutoff`; what
-    is kept stays in `ranked`'s order and holds at most `lists.max_moments` files."""
+    is kept stays in `ranked`'s order and holds at most `lists.max_moments` files, those of `lists.beside` not counted."""
     by_list: dict[Optional[str], list[RankedChain]] = {}
     for item in ranked:
         by_list.setdefault(item.chain.moment.card_list, []).append(item)
     kept = {chain_identity(item.chain) for name, items in by_list.items()
             for item in cut_moments(items, cutoff if name is None else lists.in_list)}
-    return cap_moments([item for item in ranked if chain_identity(item.chain) in kept], lists.max_moments)
+    chosen = [item for item in ranked if chain_identity(item.chain) in kept]
+    placed = {chain_identity(item.chain) for item in cap_moments(
+        [item for item in chosen if item.chain.moment.card_list not in lists.beside], lists.max_moments)}
+    return [item for item in chosen
+            if item.chain.moment.card_list in lists.beside or chain_identity(item.chain) in placed]
 
 
 def merge_ranked(groups: Sequence[Sequence[RankedChain]], cutoff: Cutoff,

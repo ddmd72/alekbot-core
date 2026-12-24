@@ -312,3 +312,44 @@ def test_the_milestones_and_what_each_checks():
     assert {m.id: m.checks for m in LEARNING.steps.milestones} == {
         steps.NEXT_LEVEL: "programme_plan", steps.RE_AIM: "unit_plan"}
     assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete == "intake_complete"
+
+
+async def test_its_hints_stay_in_the_talk_from_the_declaration_to_the_run_and_to_the_history():
+    """`hints_stay` reaches Smart (hooks 1 and 2's pair) and the session service, each built as composition builds it;
+    the toy type declares nothing and keeps nothing."""
+    from src.composition.coaching_setup import coaching_run_hooks
+    from src.composition.project_setup import build_project_basis, build_projects
+    from src.config.environment import EnvironmentConfig
+    from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+    from src.domain.project import ProjectExecutionSetting
+    from src.domain.user import PerformanceTier
+    from tests.fixtures.coaching_types import toy
+    from tests.support.firestore_eval import EvalDb
+    assert LEARNING.hints_stay and not toy.descriptor().hints_stay
+    registry = build_coaching_kernel(PACKAGES, [ENTRY])
+    assert registry.hints_stay() == {"learning"}
+    kept = CoachingRegistry.build([TypeRegistration(replace(toy.descriptor(), hints_stay=True),
+                                                    assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    assert coaching_run_hooks(kept, store=None, services={}).hints_stay == kept.hints_stay() == {toy.PACKAGE}
+
+    db, config = EvalDb(), EnvironmentConfig()
+    basis = replace(build_project_basis(db, config), coaching_registry=registry)
+    sessions = build_projects(db, config, session_store=object(), basis=basis).sessions
+    setting = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+    for slug, template, shown in (("vokabeln", "learning", 1), ("shed", "goal", 0)):
+        await sessions.create_project("u1", slug, template, setting)
+        await sessions.append_background_turn("u1", slug, turn_id="b1", text="a reminder", tool_activity="",
+                                              answer="Done.", prompt_tokens=None, hints="### hint one")
+        history = await sessions.load_history(f"project:u1:{slug}")
+        assert sum("### hint one" in (p.text or "") for m in history for p in m.parts) == shown
+
+
+def test_the_types_text_says_that_earlier_hints_stay_since_the_shared_rules_say_they_do_not():
+    """The rules every project shares tell the coach that earlier turns never show their hints."""
+    from src.composition.project_setup import PROJECT_PACKAGES_ROOT
+    from src.domain.moment_pointer import CURRENT_HEADING, KEPT_HEADING
+    text = " ".join((PROJECT_PACKAGES_ROOT / "types" / "learning" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert LEARNING.hints_stay
+    assert "Here past turns keep theirs" in text
+    assert "those for now are headed for the current turn" in text and "for the current turn" in CURRENT_HEADING
+    assert "current turn" not in KEPT_HEADING

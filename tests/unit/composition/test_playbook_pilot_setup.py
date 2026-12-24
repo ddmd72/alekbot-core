@@ -225,9 +225,12 @@ def test_the_ranking_knob_is_off_unless_set_to_a_true_word(monkeypatch, value, e
     # The fallback engine (a point scale): the absolute threshold, point 2.0 or more, five files at most.
     ("_FALLBACK_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
     ("_FALLBACK_IN_RUN_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
-    # The cards that name a list: the best of each list at 0.70 (a point of 2.0 on the fallback), three hints in all.
-    ("_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3)),
-    ("_FALLBACK_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3)),
+    # The cards that name a list: the best of each list at 0.70 (a point of 2.0 on the fallback), three hints in all; the best of
+    # what code counted comes beside those three, over the same bar.
+    ("_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3,
+                                 beside=frozenset({"counted"}))),
+    ("_FALLBACK_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3,
+                                          beside=frozenset({"counted"}))),
 ])
 def test_the_ranking_cutoffs(name, cutoff):
     from src.composition import playbook_pilot_setup

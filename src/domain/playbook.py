@@ -4,7 +4,7 @@ The playbook is a read-only tree of Markdown entries shipped in git (`src/skills
 `adapters/filesystem_playbook_loader.py`) and read through the workspace tool's `playbook/` root. A **pointer** is the
 workspace path of an entry; it rides a carrier (the keyed project turn note, the `TurnEvent` header, the guidance field
 of a delegated agent's result) and names the entry with its version. The entry's text is **placed** in the request of
-the run that points it, as a keyed text part (never stored; a recurring moment is placed again in its run), rendered
+the run that points it, as a keyed text part (never stored as a turn's text; a recurring moment is placed again in its run), rendered
 through the workspace `view` of its path (`infrastructure/playbook_pilot.py`).
 
 Tree rules (checked by the loader, kept here as data): every folder has an `index.md` that lists each other child on its
@@ -361,6 +361,12 @@ class PlaybookTrace:
     # other run.
     learning_state: Tuple[str, ...] = field(default=(), repr=False)
     signals: List[str] = field(default_factory=list)
+    # The project's type keeps a run's hints in the talk (`TypeDescriptor.hints_stay`; `begin(keeps_hints=...)`): the
+    # cards placed at the run's start, and those of each guidance field by the field's text, as the talk keeps them
+    # (`PlaybookPilot.turn_hints`). Empty for every other type.
+    keeps_hints: bool = False
+    kept_start: str = field(default="", repr=False)
+    kept_in_run: Dict[str, str] = field(default_factory=dict, repr=False)
     # The run was started for an event whose entry the project's type gives (`begin(events=...)`): that entry is the
     # run's one hint, so its start is not ranked.
     start_settled: bool = False

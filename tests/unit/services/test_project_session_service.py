@@ -6,7 +6,8 @@ import pytest
 
 import src.services.project_session_service as service_module
 from src.adapters.firestore_project_store import FirestoreProjectStore
-from src.domain.project import ProjectExecutionSetting, TurnKind
+from src.domain.project import PendingFold, ProjectExecutionSetting, SessionCut, TurnKind
+from src.domain.system_fingerprint import wrap_system
 from src.domain.user import PerformanceTier
 from src.services.project_session_service import ProjectSessionService
 from tests.support.clock_instants import UTC_MIDNIGHT, pin_datetime
@@ -217,3 +218,70 @@ async def test_a_runs_reply_reaches_the_store_with_its_note_and_its_runs_start(w
                                                       run_started_at=unanswered)
     project = await world.service.get_project("u1", "demo-project")
     assert project.turn_note.run_started_at == started and project.turn_note.missed_at == clock_run
+
+
+class TestHintsThatStayInTheTalk:
+    """`domain/turn_hints.py`: only a project whose type keeps its hints, only a turn of the generation itself."""
+
+    HINTS = "## Hints of the turn\n\n### 1 of 1 · playbook/moments/one.md\nWhen: x\n\nText."
+
+    async def _owner(self, service, slug: str, n: int, **kw):
+        return await service.append_owner_turn(
+            "u1", slug, turn_id=f"C0:{n}", started_at=T0 + timedelta(minutes=n), text=f"words {n}", tool_activity="",
+            answer=f"answer {n}", prompt_tokens=None, **kw)
+
+    @pytest.fixture
+    def keeping(self, world):
+        world.keeping = ProjectSessionService(world.store, draw_key=lambda: "amber-falcon-river",
+                                              hints_stay=frozenset({"kept-type"}))
+        return world
+
+    async def test_they_follow_their_turns_answer_keyed_and_are_dumped_nowhere(self, keeping):
+        service = keeping.keeping
+        await service.create_project("u1", "demo-project", "kept-type", SETTING)
+        await self._owner(service, "demo-project", 1, hints=self.HINTS)
+        await self._owner(service, "demo-project", 2)
+        await service.append_background_turn("u1", "demo-project", turn_id="b1", text="a reminder", tool_activity="",
+                                             answer="answer 3", prompt_tokens=None, hints=self.HINTS)
+        history = await service.load_history(SID)
+        keyed = wrap_system(self.HINTS, "amber-falcon-river")
+        assert [(m.role, m.parts[0].text) for m in history] == [
+            ("user", "words 1"), ("model", "answer 1"), ("user", keyed), ("user", "words 2"), ("model", "answer 2"),
+            ("user", "a reminder"), ("model", "answer 3"), ("user", keyed)]
+        note = history[2]
+        assert note.created_at == 0 and note.parts[0].code_note and "code_note" not in note.model_dump()["parts"][0]
+        session = await service.load_session("u1", "demo-project")
+        assert session.turns[0].hints == keyed and "hints" not in session.model_dump()["turns"][0]
+
+    async def test_a_project_of_another_type_shows_none_and_is_not_asked_for_any(self, keeping, monkeypatch):
+        service = keeping.keeping
+        await service.create_project("u1", "demo-project", "demo-template", SETTING)
+        await self._owner(service, "demo-project", 1, hints=self.HINTS)
+        monkeypatch.setattr(keeping.store, "load_turn_hints", None)            # a call would raise
+        assert [m.parts[0].text for m in await service.load_history(SID)] == ["words 1", "answer 1"]
+
+    async def test_a_turn_a_cut_kept_shows_none_and_the_next_talk_keys_its_own_with_its_own_key(self, keeping):
+        service = keeping.keeping
+        await service.create_project("u1", "demo-project", "kept-type", SETTING)
+        for n in (1, 2):
+            await self._owner(service, "demo-project", n, hints=self.HINTS)
+        await keeping.store.save_pending_fold("u1", "demo-project", PendingFold(
+            fold_id="f", generation=0, active_from_seq=3, kept_seqs=[2], output={}, stored_at=T0))
+        assert await keeping.store.commit_cut("u1", "demo-project", SessionCut(
+            fold_id="f", expected_generation=0, active_from_seq=3, kept_seqs=[2]))
+        await self._owner(service, "demo-project", 3, hints=self.HINTS)
+        session = await service.load_session("u1", "demo-project")
+        assert [t.seq for t in session.turns] == [2, 3] and session.turns[0].hints is None
+        assert session.project.current_key != "amber-falcon-river"
+        assert session.turns[1].hints == wrap_system(self.HINTS, session.project.current_key)
+
+    async def test_a_failed_read_of_them_fails_no_turn(self, keeping, monkeypatch, caplog):
+        service = keeping.keeping
+        await service.create_project("u1", "demo-project", "kept-type", SETTING)
+        await self._owner(service, "demo-project", 1, hints=self.HINTS)
+
+        async def broken(*args):
+            raise RuntimeError("store down")
+        monkeypatch.setattr(keeping.store, "load_turn_hints", broken)
+        assert [m.role for m in await service.load_history(SID)] == ["user", "model"]
+        assert "sent without them" in caplog.text

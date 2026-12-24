@@ -4,7 +4,8 @@ Per-turn helpers of the system-turn fingerprint for the orchestrators (docs/10_r
 header whose body lines stay outside the tag. Imports domain only; the key is a plain argument, never stored.
 
 Public interface:
-    neutralize_history(messages) -> (messages, count)      look-alikes in part texts lose their opener; no mutation
+    neutralize_history(messages) -> (messages, count)      look-alikes in part texts lose their opener (a `code_note`
+                                                           part is code's own and stays); no mutation
     scrub_value(value, key) -> (value, count)              recursive `scrub` over str / dict / list / RichContent
     scrub_reply(response, summary, key) -> (response, summary, count)
     keyed_header(header, lines, key) -> str                `wrap_system(header, key)` + neutralised lines
@@ -31,7 +32,7 @@ def neutralize_history(messages: List[Message]) -> Tuple[List[Message], int]:
         new_parts = []
         changed = False
         for part in message.parts:
-            if part.text:
+            if part.text and not part.code_note:     # code's own keyed note in the history stays keyed
                 text, count = neutralize_system_tag(part.text)
                 if count:
                     total += count

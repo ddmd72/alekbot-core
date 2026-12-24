@@ -405,16 +405,16 @@ store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`
 
 **The hints, `src/skills/playbook_moments/moments/*_by_owner-message_for_learning.md`.** 162 short texts on what tutors
 know about a moment of a course, in three lists (`List: learner | answer | tutor`), chosen by the ranker on the learner's
-message and shown to the tutor for that run only. They are files of the host's moment tree, not of this package: the name's
+message, and kept in the talk beside that message until the fold (`hints_stay` in the type's descriptor). They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The type's other cards are
-those whose moment code counts (`*_by_code-signal_for_learning.md`): 33 kinds, on the unit and what is to be planned, the lesson, the checks, the
+those whose moment code counts (`*_by_code-signal_for_learning.md`, `List: counted`, whose best comes beside the other three): 33 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact
 stands. A chat's start reads all they need already, so none of them costs a read. A word keeps failing while it fails now
-(`learning_signal_finders.failing_now`: a miss among its last two answers); those missed last take the three places, and
-stand first in the chat's line.
+(`learning_signal_finders.failing_now`: a miss among its last two answers); one card shows three at most, those missed
+last, and they stand first in the chat's line.
 
 The runs a course starts itself have theirs too: four `events/*_for_learning.md`, each certain and alone in its run (the
 comeback, a pause's note, the welcome back, a call's report), and one card ranked on the ordinary day's message beside the

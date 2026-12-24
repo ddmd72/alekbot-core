@@ -54,10 +54,14 @@ _TURN_START_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70
 _IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, gaps=(0.10, 0.05))
 # The cards that name a list (Learning's own; owner, 2026-12-23): the best card of each list, kept when its judgement
 # puts at least 0.70 on grade 2 and above, on its own and not against the other lists; never more than 3 hints in all,
-# a card without a list included. One cutoff for run start and in a run.
-_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3)
+# a card without a list included, and beside them the best card of what code counted, over the same bar: it takes no
+# place of the others and they take none of its. One cutoff for run start and in a run.
+_BESIDE = frozenset({"counted"})
+_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3,
+                          beside=_BESIDE)
 # Its fallback twin: a point has no share to compare, so the best card of each list at point 2.0 or more.
-_FALLBACK_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3)
+_FALLBACK_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3,
+                                   beside=_BESIDE)
 _RANKER_TIMEOUT_S = 10.0
 # The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
 # is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5). Its kept chains all have mass 1.0, so the owner's rank cut

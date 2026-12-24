@@ -1716,7 +1716,45 @@ class TestListedCardsIntroduced:
 
     async def test_one_listed_card_is_enough_and_without_one_the_order_line_stays(self):
         listed = next(c for c in _learning_chains("owner-message") if c.moment.card_list is not None)
-        both = await self._placed(_signal_chain(_LEECH), listed)
+        [unlisted] = [c for c in _learning_chains("day-message") if c.moment.card_list is None]
+        both = await self._placed(unlisted, listed)
         assert TUTOR_HINTS_ORDER in both and RUN_START_ORDER not in both
-        alone = await self._placed(_signal_chain(_LEECH))
+        alone = await self._placed(unlisted)
         assert RUN_START_ORDER in alone and TUTOR_HINTS_ORDER not in alone
+        counted = await self._placed(_signal_chain(_LEECH))      # what code counts has a list, so it is a tutors' hint too
+        assert TUTOR_HINTS_ORDER in counted and RUN_START_ORDER not in counted
+
+
+class TestTurnHints:
+    """What a run's hints leave behind for a type that keeps them in the talk (`domain/turn_hints.py`)."""
+
+    @staticmethod
+    async def _run(keeps: bool):
+        first, second = _learning_chains("owner-message")[:2]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=(first,))), Ranker(ChainSelection(chains=(second,))),
+                              event_pointers={})
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="chat", owner_turn=True, title="Vokabeln", mode="learning-words",
+                                  keeps_hints=keeps)
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        placed = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        guidance, _ = await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
+        return pilot, trace, placed.text, guidance, first, second
+
+    async def test_the_run_keeps_the_start_cards_and_those_of_the_guidance_its_request_carried(self):
+        pilot, trace, placed, guidance, first, second = await self._run(keeps=True)
+        kept = pilot.turn_hints(trace, [guidance, guidance, "a guidance of nobody"])
+        for path, carried in ((first.moment.path, placed), (second.moment.path, guidance)):
+            assert path in carried and kept.count(path) == carried.count(path)
+        assert placed.split("\n\n", 3)[-1] in kept                          # the cards, word for word
+        assert "current turn" in placed and "current turn" in guidance and "current turn" not in kept
+
+    async def test_a_guidance_the_request_did_not_carry_is_not_kept(self):
+        pilot, trace, _, guidance, first, second = await self._run(keeps=True)
+        kept = pilot.turn_hints(trace, [])
+        assert first.moment.path in kept and second.moment.path not in kept
+
+    async def test_a_type_that_does_not_ask_keeps_none_and_its_blocks_read_as_before(self):
+        pilot, trace, placed, guidance, *_ = await self._run(keeps=False)
+        assert pilot.turn_hints(trace, [guidance]) == "" and trace.kept_start == "" and trace.kept_in_run == {}
+        assert "current turn" not in placed + guidance

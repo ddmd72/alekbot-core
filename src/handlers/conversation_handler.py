@@ -122,6 +122,7 @@ from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
     FALLBACK_ANSWER_METADATA_KEY, HISTORY_MARK_METADATA_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
     PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY, TOOL_ACTIVITY_METADATA_KEY,
+    TURN_HINTS_METADATA_KEY,
     TURN_NOTE_METADATA_KEY,
     USER_MESSAGE_AT_METADATA_KEY,
 )
@@ -1432,6 +1433,9 @@ class ConversationHandler(ConversationHandlerPort):
         native = meta.get(NATIVE_ITEMS_METADATA_KEY)
         native = native if isinstance(native, NativeItems) else None
         note = meta.get(TURN_NOTE_METADATA_KEY)
+        # The hints the turn's request carried, in a project whose type keeps them in the talk (`domain/turn_hints.py`).
+        hints = meta.get(TURN_HINTS_METADATA_KEY)
+        kept = {"hints": hints} if isinstance(hints, str) and hints else {}
         try:
             turn = await retry_store_write(
                 lambda: self._projects.append_owner_turn(   # type: ignore[union-attr]
@@ -1440,7 +1444,7 @@ class ConversationHandler(ConversationHandlerPort):
                     tool_activity=self._tool_activity(response), answer=answer,
                     prompt_tokens=tokens if isinstance(tokens, int) else None, message_at=message_at, text_parts=text_parts, history_mark=history_mark,
                     native=native, note=note if isinstance(note, ReplyNote) else None,
-                    run_started_at=run_started_at),
+                    run_started_at=run_started_at, **kept),
                 label="Project turn save", max_attempts=3)
             self._log_project_turn("owner", mode.project_slug)
         except Exception as e:

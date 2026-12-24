@@ -114,11 +114,11 @@ class ProjectSessionTarget:
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
                                 tool_activity: str = "", prompt_tokens: Optional[int] = None, sent_text: str = "",
                                 message_at: Optional[datetime] = None, note: Optional[ReplyNote] = None,
-                                run_started_at: Optional[datetime] = None) -> None:
+                                run_started_at: Optional[datetime] = None, hints: str = "") -> None:
         await self._sessions.append_background_turn(
             target.owner_id, target.slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at, note=note,
-            run_started_at=run_started_at)
+            run_started_at=run_started_at, **({"hints": hints} if hints else {}))
 
     async def keep_silent_note(self, target: ProjectTarget, note: ReplyNote, run_started_at: datetime) -> bool:
         return await self._sessions.keep_silent_note(target.owner_id, target.slug, note, run_started_at)

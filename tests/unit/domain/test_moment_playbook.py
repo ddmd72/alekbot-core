@@ -156,14 +156,14 @@ def test_a_list_line_after_the_rank_line_is_the_cards_list_and_never_the_bots():
 
 
 @pytest.mark.parametrize("text, reason", [
-    (_LISTED.replace("List: learner", "List: homework"), "'homework' is not a card list (learner, answer, tutor)"),
+    (_LISTED.replace("List: learner", "List: homework"), "'homework' is not a card list (learner, answer, tutor, counted)"),
     (_LISTED.replace("List: learner", "List: Learner"), "'Learner' is not a card list"),
     ("When: x\nList: tutor\nRank: y\n\nbody", "a moment file starts with"),      # the Rank line comes first
     ("When: x\nRank: y\nList: \n\nbody", "a moment file starts with"),           # an empty List line
     ("When: x\nRank: y\nList: tutor\nbody", "a moment file starts with"),        # no blank line after it
 ])
 def test_an_unknown_or_misplaced_list_line_refuses_the_tree(text, reason):
-    assert MOMENT_LISTS == ("learner", "answer", "tutor")
+    assert MOMENT_LISTS == ("learner", "answer", "tutor", "counted")
     with pytest.raises(PlaybookError, match=re.escape("moments/tells-news.md: ")) as refused:
         load_moment_playbook({"moments/tells-news.md": text})
     assert reason in str(refused.value)

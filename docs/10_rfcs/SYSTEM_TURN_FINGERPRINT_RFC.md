@@ -233,6 +233,10 @@ question was asked in the bot's name), interpreted as the protocol tokens descri
 current turn. That is a deliberate loss: a stored `[System: late answer …]` is context, not an order. Nothing in history
 needed to be an order: `standing_directives` are in the system prompt, and a loaded skill body arrives as a tool result.
 
+One exception (2026-12-23), in a project whose type keeps its hints in the talk: the history shows a past turn's hints as
+a keyed note, written by code when the history is read. What is stored has no key; the part is marked as code's in memory
+(`MessagePart.code_note`), and the hygiene keys nothing by its text (`decisions/hints_stay_in_the_talk.md`).
+
 Persisted text keeps the literal `[System:` prefix because it is load-bearing: `fact_review_task.py` filters on it, and
 the review, voice, drive-note and long-turn protocol tokens name those lines verbatim. The intentional user-role texts
 stay valid under the rule: the `[Reply to memory review q=…]` line is the owner's text, the `$memory save` note is the

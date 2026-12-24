@@ -9,6 +9,10 @@ Layout under the collection `{prefix}projects`:
   never removed; whether it still stands is told from the record (`turn_note.standing_silence`);
 - `turns/{seq:09d}`: the turn's metadata as fields (seq, kind, created_at, author, prompt_tokens, started_at, turn_id)
   and its content (text, full tool activity, answer, prompt text — kept apart) as one JSON string;
+- `turn_hints/{seq:09d}`: the hints the turn's request carried, as the talk keeps them beside it (`domain/turn_hints.py`),
+  only for a type that keeps them and a turn that had some. A document of its own and no field of the turn: `ProjectTurn`
+  refuses a field it does not know, so a revision before it reads every record and every turn as it did. Written with its
+  turn, deleted with it; one that such a revision's fold left behind is never read again, since a seq is given once;
 - `turn_ids/{sha256(turn_id)}`: create-only marker of a stored turn (`turn_id`, `seq`), so a retried append is not
   stored twice; markers are never deleted with their turn;
 - `state/snapshot` (the generation's `state.md` snapshot; its `baseline` field lists the registry paths of the
@@ -86,6 +90,7 @@ CHUNK_BYTES = 800_000                 # a document holds at most 1 MiB; the rest
 MAX_CONTENT_BYTES = MAX_CUT_BYTES     # one commit holds at most 10 MiB; the record, marker and metadata fit in the rest
 _TURNS = "turns"
 _TURN_IDS = "turn_ids"
+_TURN_HINTS = "turn_hints"
 _CHUNKS = "chunks"
 _TURN_CONTENT = ("text", "text_parts", "tool_activity", "answer", "prompt_text", "sent_text")
 _NATIVE = "native"                    # an owner turn's native items, in the content beside the texts (may be absent)
@@ -174,6 +179,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
     def _turn_ref(self, record: Any, seq: int) -> Any:
         return record.collection(_TURNS).document(_seq_id(seq))
+
+    @staticmethod
+    def _hints_ref(record: Any, seq: int) -> Any:
+        return record.collection(_TURN_HINTS).document(_seq_id(seq))
 
     @staticmethod
     def _snapshot_ref(record: Any) -> Any:
@@ -586,7 +595,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
 
     async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
                           turn_id: str, note: Optional[ReplyNote] = None,
-                          run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                          run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
         if not turn_id or not turn_id.strip():
             raise ValueError("a project turn needs the caller's turn id (an empty id would merge every later append)")
         if (note is not None and run_started_at is None) or (run_started_at is not None
@@ -605,6 +614,10 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             draft = draft.model_copy(update={"native": None})
             content = self._turn_content(draft)
         _check_size("turn", content)
+        if hints and len(content.encode("utf-8")) + len(hints.encode("utf-8")) > MAX_CONTENT_BYTES:
+            logger.warning("[ProjectStore] turn %s: no room for its hints beside it; stored without them",
+                           _digest(turn_id)[:8])
+            hints = ""
         ref = self._ref(user_id, slug)
         marker = ref.collection(_TURN_IDS).document(_digest(turn_id))
 
@@ -634,6 +647,9 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             transaction.create(marker, {"turn_id": turn_id, "seq": turn.seq})
             self._put_text(transaction, self._turn_ref(ref, turn.seq), _turn_meta(turn), content, _TURN_VERSION,
                            old=None, create=True)
+            if hints:
+                self._put_text(transaction, self._hints_ref(ref, turn.seq), {"seq": turn.seq}, hints, _TURN_VERSION,
+                               old=None)
             return turn, None
 
         turn, stored_seq = await run_transaction(self._db, _append, what="project append turn")
@@ -670,6 +686,20 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
             meta = {k: v for k, v in data.items() if k not in ("chunks", "payload", "version")}
             turns.append(ProjectTurn(**meta, **json.loads(text)))
         return sorted(turns, key=lambda t: t.seq)
+
+    async def load_turn_hints(self, user_id: str, slug: str, seqs: Sequence[int]) -> Dict[int, str]:
+        if not seqs:
+            return {}
+        ref = self._ref(user_id, slug)
+        found: Dict[int, str] = {}
+        async for snap in self._db.get_all([self._hints_ref(ref, seq) for seq in sorted(set(seqs))]):
+            if not snap.exists:
+                continue
+            data = snap.to_dict()
+            text = await self._text_of(snap.reference, data)
+            if text:                # None: its chunks went with a delete that is under way, the turn is leaving
+                found[int(data["seq"])] = text
+        return found
 
     async def load_session(self, user_id: str, slug: str) -> Optional[ProjectSession]:
         ref = self._ref(user_id, slug)
@@ -738,7 +768,7 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         logger.info("[ProjectStore] %s snapshot replace: %s", project_record_id(user_id, slug), outcome.value)
         return outcome
 
-    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:
+    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int], *, hints: bool = False) -> List[int]:
         """Not transactional, and safe without it: a seq below the `next_seq` read and outside the current generation
         read has left the session for good (`active_from_seq` only moves forward, a cut keeps only current turns, and an
         append only allocates at or past `next_seq`), so no later commit can make it live again."""
@@ -756,11 +786,15 @@ class FirestoreProjectStore(ProjectStorePort, ProjectSpendRecorder):
         ref = self._ref(user_id, slug)
         found = [snap async for snap in self._db.get_all([self._turn_ref(ref, s) for s in allowed]) if snap.exists]
         deleted: List[int] = []
-        for snap in found:      # one batch per turn: a turn and its chunks go together, within the batch write limit
+        beside = {snap.id: snap async for snap in self._db.get_all([self._hints_ref(ref, s) for s in allowed])
+                  if snap.exists} if hints else {}
+        for snap in found:      # one batch per turn: a turn, its hints and their chunks go together, within the batch write limit
             data = snap.to_dict()
             batch = self._db.batch()
-            self._delete_chunks(batch, snap.reference, data)
-            batch.delete(snap.reference)
+            for doc in (snap, beside.get(snap.id)):
+                if doc is not None:
+                    self._delete_chunks(batch, doc.reference, doc.to_dict())
+                    batch.delete(doc.reference)
             await batch.commit()
             deleted.append(int(data["seq"]))
         return sorted(deleted)

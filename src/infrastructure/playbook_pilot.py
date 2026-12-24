@@ -23,6 +23,9 @@ A turn under the pilot:
 3. `place` renders each pointed entry the run has not placed yet, through the same handler a model's `view` reaches,
    into one text the run's request carries as a keyed part (Smart and the engine add it); nothing is stored, so a
    moment that recurs is placed again in its run.
+   A run whose type keeps its hints in the talk (`begin(keeps_hints=True)`, `TypeDescriptor.hints_stay`) has the
+   current turn's heading on its blocks (`moment_pointer.CURRENT_HEADING`), and its cards are kept on the trace as well:
+   `turn_hints` gives them back as the text the stored turn keeps beside it, once the run ended with a reply.
 4. `result_guidance` is the engine's hook (U6): a delegated agent's result gets the guidance field with its event's
    pointers, and an unplaced event body rides a note after that tool turn. Ranked, the cards ranked on a tool result
    ride the field as pointers only (their When line and path); their texts are not placed.
@@ -57,7 +60,7 @@ from ..domain.moment_cut import Chain
 from ..domain.moment_index import event_paths
 from ..domain.moment_pointer import (
     IN_RUN_ORDER, RUN_START_ORDER, TUTOR_HINTS_ORDER, card_parts, card_when, full_card, hints_block, in_run_what,
-    names_phrase, part_name, ranked_short_cards, relevance_labels, run_start_what, short_card,
+    kept_hints, kept_in_run, names_phrase, part_name, ranked_short_cards, relevance_labels, run_start_what, short_card,
 )
 from ..domain.moment_vocabulary import MODE_DIMENSION, ContourType
 from ..domain.ranking import ConversationTurn
@@ -134,7 +137,7 @@ def _input_label(piece: RunInput) -> str:
 
 class PlaybookPilot:
     """Public interface: `with_selector`, `begin`, `select`, `note_pointer_block`,
-    `event_pointer_block`, `place`, `result_guidance`, `commit`, `end`; `playbook`."""
+    `event_pointer_block`, `place`, `result_guidance`, `turn_hints`, `commit`, `end`; `playbook`."""
 
     def __init__(self, playbook: Playbook, *, selector: Optional[PlaybookSelector] = None,
                  event_pointers: Mapping[PlaybookEvent, Sequence[str]] = EVENT_POINTERS,
@@ -199,7 +202,7 @@ class PlaybookPilot:
                     context: Optional[Mapping[str, Any]] = None,
                     subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
                     learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None,
-                    events: Sequence[PlaybookEvent] = ()) -> PlaybookTrace:
+                    events: Sequence[PlaybookEvent] = (), keeps_hints: bool = False) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -209,12 +212,13 @@ class PlaybookPilot:
         start: recorded on the trace for every ranker call of the run; none places anything here. `learning_state` is where a
         course stands (hook 1's summary, rendered by the caller): every ranker call of the run reads it. `return_gap_days` is the
         owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's. `events` are
-        those the run's start names itself (hook 1, `RunStart.events`), beside the ones decided here."""
+        those the run's start names itself (hook 1, `RunStart.events`), beside the ones decided here. `keeps_hints`: the
+        project's type keeps a run's hints in the talk (`ProjectRunHooks.hints_stay`)."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
                               subprojects=tuple(subprojects), code_signals=tuple(signals),
-                              learning_state=tuple(learning_state))
+                              learning_state=tuple(learning_state), keeps_hints=keeps_hints)
         trace.signals.extend(dict.fromkeys(signal.kind_name() for signal in signals))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
@@ -308,7 +312,11 @@ class PlaybookPilot:
                               trace.run_origin if trace is not None else "")
         several = bool(names) and any(len(parts[f.path]) > 1 for f, _ in entries if f.path in relevance)
         listed = trace is not None and any(f.path in trace.card_lists for f, _ in entries if f.path in relevance)
-        text = hints_block(what, events, ranked, TUTOR_HINTS_ORDER if listed else RUN_START_ORDER, for_each=several)
+        keeps = trace is not None and trace.keeps_hints
+        text = hints_block(what, events, ranked, TUTOR_HINTS_ORDER if listed else RUN_START_ORDER, for_each=several,
+                           current=keeps)
+        if trace is not None and keeps:
+            trace.kept_start = "\n\n".join([*events, *ranked])
         return PlaybookPlacement(text=text, placed=placed)
 
     async def _take(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
@@ -379,8 +387,20 @@ class PlaybookPilot:
         names = self._part_names(trace)
         several = names is not None and any(len(card_parts(c.moment.path, chains, names)) > 1 for c in chains)
         facts = {c.moment.path: self._facts(trace, c.moment.path) for c in chains}
-        return hints_block(in_run_what(tool, argument), events, ranked_short_cards(chains, names, facts), IN_RUN_ORDER,
-                           for_each=several), []
+        what, lines = in_run_what(tool, argument), ranked_short_cards(chains, names, facts)
+        guidance = hints_block(what, events, lines, IN_RUN_ORDER, for_each=several, current=trace.keeps_hints)
+        if trace.keeps_hints:
+            trace.kept_in_run[guidance] = kept_in_run(what, [*events, *lines])
+        return guidance, []
+
+    def turn_hints(self, trace: PlaybookTrace, carried: Sequence[str]) -> str:
+        """Every hint this run's request carried, as the talk keeps it beside the turn (`moment_pointer.kept_hints`): the
+        cards placed at its start, then those of the guidance fields `carried`, the ones that did reach a result of the
+        run (one cut at the turn's budget did not). "" for a run without a hint, or of a type that keeps none."""
+        if not trace.keeps_hints:
+            return ""
+        in_run = [trace.kept_in_run[text] for text in dict.fromkeys(carried) if text in trace.kept_in_run]
+        return kept_hints([*([trace.kept_start] if trace.kept_start else []), *in_run])
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:

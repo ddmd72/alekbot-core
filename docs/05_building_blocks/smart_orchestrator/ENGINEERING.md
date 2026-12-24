@@ -331,6 +331,9 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   specialist's result and returns the notes of bodies not yet placed in the run; the engine appends them as text parts to the user message that carries the batch's tool results (`_append_user_note`), so they ride this run only. Ranked, the same hook also ranks a tool
   result that is a decision input, and points the cards it picks (When line and path) without placing them; the engine runs the hooks of one batch concurrently and under the turn clock (past
   only the hooks still running are cut and their results go back unguided; a hook that finished keeps its guidance).
+- In a project whose type's hints stay in the talk (`ProjectRunHooks.hints_stay`), `begin(keeps_hints=)` tells the pilot,
+  whose blocks then say that they are the current turn's, and the answer's metadata carries every hint the request held
+  (`pilot.turn_hints`, `TURN_HINTS_METADATA_KEY`), to be stored beside the turn (`project_channels/ENGINEERING.md` § 2).
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
 

@@ -107,3 +107,9 @@ def test_a_runs_end_answers_for_a_key_it_does_not_hold_that_it_was_not_asked():
     end = RunEnd(answers={"shed_state": given})
     assert end.answer("shed_state") is given
     assert end.answer("tool_list") == RunEnd().answer("shed_state") == FieldAnswer(AnswerOutcome.NOT_ASKED)
+
+
+def test_the_types_whose_hints_stay_are_none_by_default_and_joined():
+    assert ProjectRunHooks().hints_stay == frozenset()
+    joined = joined_run_hooks(ProjectRunHooks(hints_stay=frozenset({"garden"})), ProjectRunHooks())
+    assert joined.hints_stay == {"garden"}

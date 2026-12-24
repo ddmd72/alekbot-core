@@ -2032,3 +2032,77 @@ async def test_a_silent_note_for_a_missing_project_is_refused_and_a_blank_one_is
     await _seed(kit)
     blank = _reply_note("silent").model_copy(update={"next_step": " "})
     assert await kit.store.keep_silent_note("u1", "demo-project", blank, T0) is False and await _silent(kit) is None
+
+
+# --------------------------------------------------------------------------------- the hints that stay beside a turn
+
+def _hints(kit) -> dict:
+    return kit.db.collection(f"{PROJECTS}/{REC}/turn_hints").docs
+
+
+async def test_a_turns_hints_are_stored_with_it_once_and_read_only_by_their_own_reader(kit):
+    await _seed(kit)
+    first = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", hints="### hint one")
+    again = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", hints="### another text")
+    await kit.store.append_turn("u1", "demo-project", _background(), "turn-2")
+    assert first == again and await kit.store.load_turn_hints("u1", "demo-project", [1, 2, 9]) == {1: "### hint one"}
+    assert await kit.store.load_turn_hints("u1", "demo-project", []) == {}
+    session = await kit.store.load_session("u1", "demo-project")
+    assert [t.hints for t in session.turns] == [None, None] and "hint one" not in repr(session)
+    assert await kit.store.append_turn("u1", "missing", _owner(), "turn-1", hints="### hint one") is None
+    assert set(_hints(kit)) == {"000000001"}
+
+
+async def test_hints_change_no_field_of_the_record_or_the_turn_so_an_older_revision_reads_both_as_before(kit_db):
+    """`Project` and `ProjectTurn` refuse a field they do not know: the documents an older revision reads are, field for
+    field, those of a turn stored without hints; it folds and deletes such a turn, and what it leaves is never read."""
+    kit = Kit(kit_db)
+    await _seed(kit)
+    await _seed(kit, slug="garden-plan")
+    await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", hints="### hint one")
+    await kit.store.append_turn("u1", "garden-plan", _owner(), "turn-1")
+    assert kit.turns() == kit.turns("u1:garden-plan")
+    plain = {k: v for k, v in kit.records["u1:garden-plan"].items() if k != "slug"}
+    assert {k: v for k, v in kit.records[REC].items() if k != "slug"} == plain
+
+    left = dict(_hints(kit)["000000001"])
+    await _fold_and_cut(kit, 2, ())
+    kit.turns().pop("000000001")                              # the older revision's delete: the turn alone
+    third = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-2")
+    session = await kit.store.load_session("u1", "demo-project")
+    assert third.seq == 2 and [t.seq for t in session.turns] == [2] and _hints(kit) == {"000000001": left}
+    assert await kit.store.load_turn_hints("u1", "demo-project", [t.seq for t in session.turns]) == {}
+
+
+async def test_long_hints_are_chunked_and_go_with_their_turn(kit_db):
+    kit = Kit(kit_db, chunk_bytes=50)
+    await _seed(kit)
+    for n in (1, 2):
+        await kit.store.append_turn("u1", "demo-project", _owner(), f"turn-{n}", hints=WIDE * 6 + str(n))
+    require(_hints(kit)["000000001"]["chunks"] > 1, "the hints are chunked")
+    assert await kit.store.load_turn_hints("u1", "demo-project", [2, 1]) == {1: WIDE * 6 + "1", 2: WIDE * 6 + "2"}
+    await _fold_and_cut(kit, 3, (2,))
+    assert await kit.store.delete_turns("u1", "demo-project", [1, 2], hints=True) == [1]
+    assert set(_hints(kit)) == {"000000002"} and kit.chunks("turn_hints/000000001") == {}
+
+
+async def test_hints_that_do_not_fit_beside_the_turn_are_left_out_and_the_turn_is_stored(kit, monkeypatch, caplog):
+    await _seed(kit)
+    size = len(FirestoreProjectStore._turn_content(_owner()).encode("utf-8"))
+    monkeypatch.setattr(store_module, "MAX_CONTENT_BYTES", size + 5)
+    stored = await kit.store.append_turn("u1", "demo-project", _owner(), "turn-1", hints="### hint one")
+    assert stored.seq == 1 and _hints(kit) == {} and "stored without them" in caplog.text
+
+
+async def test_the_delete_of_folded_turns_looks_for_hints_only_when_it_is_told_to(kit, monkeypatch):
+    """A project whose type keeps none pays no read for them at a fold (hints_stay_in_the_talk.md)."""
+    await _seed(kit)
+    for n in (1, 2):
+        await kit.store.append_turn("u1", "demo-project", _owner(), f"turn-{n}", hints=f"### hint {n}")
+    await _fold_and_cut(kit, 3, ())
+    asked, real = [], kit.db.get_all
+    monkeypatch.setattr(kit.db, "get_all", lambda refs, **kw: asked.append(len(refs)) or real(refs, **kw))
+    assert await kit.store.delete_turns("u1", "demo-project", [1]) == [1]
+    assert asked == [1]                                              # the turn alone
+    assert await kit.store.delete_turns("u1", "demo-project", [2], hints=True) == [2]
+    assert asked == [1, 1, 1] and set(_hints(kit)) == {"000000001"}

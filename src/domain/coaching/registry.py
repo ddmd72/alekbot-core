@@ -11,11 +11,12 @@ Public interface:
     RegisteredType(descriptor, switches)
     CoachingRegistry.build(registrations) -> CoachingRegistry
     registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
+    registry.hints_stay() -> frozenset[str]    the packages whose hints stay in the talk
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Mapping, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Mapping, Tuple
 
 from .descriptor import TypeDescriptor
 from .switches import Switches, resolve
@@ -62,6 +63,10 @@ class CoachingRegistry:
 
     def is_coaching(self, package: str) -> bool:
         return package in self._entries
+
+    def hints_stay(self) -> FrozenSet[str]:
+        """The packages that declare it (`TypeDescriptor.hints_stay`)."""
+        return frozenset(package for package, entry in self._entries.items() if entry.descriptor.hints_stay)
 
     def problems(self) -> Tuple[str, ...]:
         return self._problems

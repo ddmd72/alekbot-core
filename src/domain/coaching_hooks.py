@@ -58,7 +58,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Awaitable, Callable, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, FrozenSet, Iterable, Mapping, Optional, Tuple
 
 from .agent_note import AgentNote
 from .answer_field import AnswerField, AnswerOutcome, FieldAnswer, check_answer_fields
@@ -202,11 +202,13 @@ class ProjectRunHooks:
     """Hooks 1 and 2, the pair Smart carries (RFC §5.7), and `answer_fields`: by project type, the keys its runs'
     answers carry besides the reply and the turn note (`domain/answer_field.py`). A table and not a callable, so that a
     key can come from nothing but the type, and a name declared twice refuses startup, where the pair is built. The
-    kernel's part and a type's own may each fill it (`joined_run_hooks`), the kernel for its registry's types."""
+    kernel's part and a type's own may each fill it (`joined_run_hooks`), the kernel for its registry's types.
+    `hints_stay`: the project types whose runs' hints stay in the talk (`domain/turn_hints.py`)."""
 
     run_start: RunStartHook = no_run_start
     project_tools: ProjectToolsHook = no_project_tools
     answer_fields: Mapping[str, Tuple[AnswerField, ...]] = field(default_factory=dict)
+    hints_stay: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
         for fields in self.answer_fields.values():
@@ -243,7 +245,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
 
     types = dict.fromkeys((*first.answer_fields, *second.answer_fields))
     fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}
-    return ProjectRunHooks(run_start=run_start, project_tools=project_tools, answer_fields=fields)
+    return ProjectRunHooks(run_start=run_start, project_tools=project_tools, answer_fields=fields,
+                           hints_stay=first.hints_stay | second.hints_stay)
 
 
 CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)

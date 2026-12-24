@@ -56,10 +56,11 @@ the client's life: it keeps the programme's own records, which are never erased.
 A tutor also needs judgement in the moment. For that Learning has short hints, written from what experienced tutors know:
 about the learner, about the answer just given, and about the tutor's own work. On each message a quick pass picks the
 ones that clearly fit, at most one of each kind and often none, and the tutor weighs them against the talk. They are never
-a list of steps to carry out, and they are shown for that one reply only.
+a list of steps to carry out. Each stays in the talk beside the message it came with until the session is folded away, so
+the tutor can come back to one it set aside earlier; the newest ones say that they are for the message at hand.
 
 Some moments nobody could read from the message, such as a word that has kept failing for days, or a free day with
-nothing to repeat. There code counts the fact, and its hint is weighed with all the others. In this way a hint can also
+nothing to repeat. There code counts the fact, and the best fitting of these hints comes beside the others, without taking the place of one. In this way a hint can also
 reach the one message a day that the programme sends first. That message is now written from the same picture of the
 course a conversation has: what comes next and what was left, what is due, the homework, the dates ahead. And between
 sittings the coach sees what the client asked to work on, so that the next plan can take it up. Each such wish stands on
@@ -167,6 +168,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - The design: [COACHING_PLATFORM_RFC.md](../../10_rfcs/COACHING_PLATFORM_RFC.md) (§0 in plain words, §4.1 where every
   piece lives, §7 the enforcement tests, §13 the build plan).
 - The decisions D1–D7: [coaching_platform_no_dual_mode.md](../../04_solution_strategy/decisions/coaching_platform_no_dual_mode.md).
+- Why the hints stay in the talk: [hints_stay_in_the_talk.md](../../04_solution_strategy/decisions/hints_stay_in_the_talk.md).
 - How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).
 - The Learning type's code, what lives where: [its engineering map](../coaching_learning/ENGINEERING.md).
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,

@@ -172,7 +172,7 @@ class ProjectStorePort(ABC):
     @abstractmethod
     async def append_turn(self, user_id: str, slug: str, draft: ProjectTurnDraft,
                           turn_id: str, note: Optional[ReplyNote] = None,
-                          run_started_at: Optional[datetime] = None) -> Optional[ProjectTurn]:
+                          run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
         """Store the turn under the next seq and return it with that seq; None (nothing written) when there is no
         such project. `turn_id` is the caller's id of the turn (the chat turn id, a background run's fire key; an empty
         id raises ValueError): when a
@@ -191,7 +191,16 @@ class ProjectStorePort(ABC):
         turn (`unanswered` set: no reply was stored) leaves the note as it is. The note never fails the turn: with
         `run_started_at` None (a `note` given without it included) or on a member turn nothing of the note is touched
         (logged), and a stored note that does not read is left as it is (logged). A retried append that finds its turn
-        stored writes no note."""
+        stored writes no note.
+
+        `hints` (the hints the turn's request carried, `domain/turn_hints.py`; "" for none) are stored in the same
+        transaction, apart from the turn: only `load_turn_hints` reads them, and `delete_turns` deletes them with the
+        turn. They never fail the turn: hints one commit cannot hold beside it are left out (logged). A retried append
+        that finds its turn stored writes none."""
+
+    @abstractmethod
+    async def load_turn_hints(self, user_id: str, slug: str, seqs: Sequence[int]) -> Dict[int, str]:
+        """The stored hints of the turns among `seqs`, by seq; a turn stored without any is left out."""
 
     @abstractmethod
     async def load_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[ProjectTurn]:
@@ -219,10 +228,11 @@ class ProjectStorePort(ABC):
         `ProjectContentTooLarge` for a text one commit cannot hold."""
 
     @abstractmethod
-    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int]) -> List[int]:
+    async def delete_turns(self, user_id: str, slug: str, seqs: Sequence[int], *, hints: bool = False) -> List[int]:
         """Delete the stored turns among `seqs` that have left the session — below the `next_seq` read and not in the
         current generation — and return the seqs deleted. Any other seq is refused (kept, logged): a turn of the
-        current generation, or one appended after the read."""
+        current generation, or one appended after the read. `hints`: the project's type keeps hints beside its turns, so
+        they are looked up and deleted too; without it no read is made for them."""
 
     @abstractmethod
     async def save_pending_fold(self, user_id: str, slug: str, fold: PendingFold) -> Optional[PendingFold]:
