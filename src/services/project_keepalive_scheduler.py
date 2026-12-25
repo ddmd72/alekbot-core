@@ -1,14 +1,14 @@
 """Enqueues the project cache keep-alive's pings (docs/04_solution_strategy/decisions/project_cache_keepalive.md).
 
 The one enqueue site of `project_keepalive`. Two callers:
-- the chat handler, after an owner turn of a project's workroom is stored with its answer and its request frame
-  (`after_owner_turn`): the first ping, `frame.keepalive_s` after now. A frame without an interval (a provider with
+- whoever stored a turn the talk may go on from, with its answer and its request frame (`after_turn`): the chat handler
+  for an owner turn of a project's workroom, `ProjectSessionTarget.keep_warm` for a background one: the first ping, `frame.keepalive_s` after now. A frame without an interval (a provider with
   no cache lifetime to extend: Gemini, Grok, an older OpenAI model on 24-hour retention, Claude's five-minute
   entries) schedules nothing;
 - the ping's runner, after a ping (`next_ping`): the next one at the same interval while the turn's cache schedule
   holds one more (`KeepalivePing.has_next`, from `domain/project_cache_schedule.py`, the rule the idle fold's delay
   comes from too: Claude stops after its first ping, OpenAI after its fourth) and it still falls before the chain's
-  deadline (the owner turn's time plus `CHAIN_SPAN`, a backstop).
+  deadline (the turn's time plus `CHAIN_SPAN`, a backstop).
 
 The kill switch is a function composition passes in (`project_flags.cache_keepalive_enabled`, read at every call, so
 REQ-ARCH-17 keeps the environment read out of this service); off, nothing is enqueued. Every enqueue carries the
@@ -40,9 +40,8 @@ class ProjectKeepaliveScheduler:
         """The kill switch, read now: the runner sends no ping while it is off."""
         return self._enabled()
 
-    async def after_owner_turn(self, user_id: str, slug: str, turn: ProjectTurn,
-                               frame: Optional[RequestFrame]) -> bool:
-        """The first ping of a stored, answered owner turn whose frame is `frame` (the one the handler just stored for
+    async def after_turn(self, user_id: str, slug: str, turn: ProjectTurn, frame: Optional[RequestFrame]) -> bool:
+        """The first ping of a stored, answered turn whose frame is `frame` (the one its caller just stored for
         it); True when enqueued (or already queued). No frame, a frame without its generation (stored before the
         field) or without an interval, a schedule with no ping (a lifetime that outlasts the window by itself), or the
         switch off: nothing."""

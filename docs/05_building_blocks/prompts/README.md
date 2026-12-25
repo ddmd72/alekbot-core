@@ -131,8 +131,7 @@ change. A reset clears only the instance that handled it.
 - **An override replaces and never adds.** It swaps a token of the same section and category. A new selectable choice
   must share both with its default, or the switch silently does nothing. A locked slot ignores overrides.
 - **A missing token is only a warning.** If a token cannot be loaded, the section simply renders without it. After
-  every upload, check the logs for missing tokens. An agent that cannot work without a section checks the finished
-  prompt for it and refuses to run (the fold, the plan checker, a course's turn). A missing profile degrades to an empty one; a missing blueprint is an
+  every upload, check the logs for missing tokens. A missing profile degrades to an empty one; a missing blueprint is an
   error.
 - **Placement follows recency.** Binding rules last, context before instructions for reasoning agents, the output
   language rule at the very end for voice.

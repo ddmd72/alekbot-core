@@ -38,8 +38,7 @@ the first turn after a fold. One text that covers every moment is either long an
 5. **Standing rules replace the lead protocol.** Under the pilot Smart runs the profile `smart_project_pilot`, where
    `PROTOCOL_PROJECT_STANDING_RULES` replaces `PROTOCOL_PROJECT_LEAD`, and the project block carries no template skill:
    the playbook replaces it. The exception is a type in `OWN_CARDS_ONLY` (Learning): it is not a PM type, its own cards do
-   not replace its main instruction, so its project block keeps the type's skill text alone (never the common text); since
-   2026-12-25 its runs have a profile of their own, `smart_course`, without these rules (`course_own_room.md`). The rules say what holds on every turn (why, precedence, the owner's reply, dates,
+   not replace its main instruction, so its project block keeps the type's skill text alone (never the common text). The rules say what holds on every turn (why, precedence, the owner's reply, dates,
    briefing, results, goal, whose decision it is, close the loop, history, the playbook, the guidance field). Close the
    loop: each turn takes what the owner brought as far as it can go now; what stays open is the bot's to carry, and a
    reminder is the tool that brings it back on its date.

@@ -900,8 +900,8 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   `docs/07_deployment/SCHEDULERS.md` § Tasks without a Scheduler job.
 - **Project cache keep-alive.** `PROJECT_CACHE_KEEPALIVE` (main service; on unless `0`/`false`/`no`/`off`;
   `src/infrastructure/project_flags.py::cache_keepalive_enabled`, read at every call; no deploy key): the kill switch of the pings that
-  keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
-  no owner turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
+  keep a project's prompt cache alive for two hours after an owner turn or a posted background one (`decisions/project_cache_keepalive.md`). Off,
+  no turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
   while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
 - **The model of Learning projects.** `LEARNING_PROJECT_MODEL` (main service; empty by default;
   `src/composition/coaching_setup.py::learning_model`, read at every run; no deploy key): the Claude model every Learning
@@ -917,8 +917,6 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   documents (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by `snapshot_upload.py`, not by
   deploy. Decision record: `decisions/project_pm_playbook_pilot.md`.
-- **The course's prompt documents.** `OUTPUT_FORMAT_JSON_COURSE` and the profile `smart_course` ship by `snapshot_upload.py`,
-  before the deploy whose code names them: without either every turn of a course fails (`decisions/course_own_room.md`).
 - **Project playbook ranking.** `PROJECT_PLAYBOOK_RANKING` (main service; **off** unless `1`/`true`/`yes`/`on`;
   `project_flags.playbook_ranking_enabled`, read once when the graph is built, so a change needs a new revision): under
   the pilot, an owner turn is ranked by the chain ranking service (Gemini Decisions API) over the moment tree instead of

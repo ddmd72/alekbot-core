@@ -13,10 +13,6 @@ he has the languages, the stage, the wishes, a few phrases, and what the plan's 
 `call` or `practice`, with `talk` and `pace`. He sees no lesson and none of your reasons, `call_gives` neither: what a
 call is for comes about only when its scene cannot be settled without it. How to lead a call, nudge and mend he knows.
 
-The scene belongs to one line, and the cast, the facts already used and what has been taught by then stand in the others.
-So have the unit's plan before you, on the page the summary names beside the unit, unless you are writing it now or the
-talk above shows it whole.
-
 Given a topic, he is friendly, helpful and the same every time, and the learner practises on nobody. Told who he is,
 what he feels and what made him feel it, he plays it very well, and there is somebody to get round. Not told how this
 learner talks, he goes by the name of a stage and is soon too fast or too easy. So write to him, as "you", the way one
@@ -84,10 +80,10 @@ stays out. The very first may be rung for before its lesson, so what they bring 
 
 ## A call that measures
 
-A `call` on a line with `check_tasks` shows what they do alone, so it is run once. The brief then gives nothing away
-and has Lelik help with nothing, but the mood, `talk` and `pace` are set as in any other: an easier voice is no help
-with the answer. After the unit's last line the call is its final task, in the map's words, and he talks in it as your
-last line with a `call` says.
+A `call` on a line with `check_tasks` shows what they do alone, so it is run once. The brief then gives nothing away and
+has Lelik help with nothing, but the mood, `talk` and `pace` are set as in any other: an easier voice is no help with
+the answer. After the unit's last line the call is its final task, in the map's words, and he talks in it as your last line
+with a `call` says.
 
 ## Before it is saved
 

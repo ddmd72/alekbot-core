@@ -45,6 +45,9 @@ the return (P21).
   entry for it.
 - **The day's message** (`domain/coaching/day_message.py`): the day run's event says which row the day has and which day
   lines; they are read back from it into `Facts.day_message`, for the type's sections and cards. The day is planned once.
+- **What the frozen project block is behind on** (`domain/coaching/prompt_block.py`) ends the summary's own text, from
+  the same read, in every run kind: the host asks for the summary beside its block (`RunStart.summary_for`) once it
+  knows which block the run sends.
 - **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
   history the run opened with nor what the run has loaded so far (`ProjectRun.skills_loaded`) is answered with a
   `Tool note:` naming the skill, once per step in a run; the write stands.
@@ -100,6 +103,7 @@ from ...domain.coaching.names import COMMON_TEXT, PLAN_CHECK_ATTR, Modality
 from ...domain.coaching.plan_due import PlanDue, plan_due, plan_work
 from ...domain.coaching.plan_run import PlanRunMark, RunState, under_way
 from ...domain.coaching.plan_run_texts import PLAN_AFTER_REPLY
+from ...domain.coaching.prompt_block import block_notice
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.run_kind import RunKind
@@ -213,7 +217,7 @@ class KernelRunHooks:
     def hooks(self) -> ProjectRunHooks:
         return ProjectRunHooks(run_start=self.run_start, project_tools=self.project_tools,
                                answer_fields=self._answer_fields, hints_stay=self._registry.hints_stay(),
-                               writes_at_fold=self._registry.writes_at_fold(), own_room=self._registry.own_room())
+                               writes_at_fold=self._registry.writes_at_fold())
 
     def project_tools(self, project: ProjectView) -> Tuple[Dict[str, Any], ...]:
         declaration = self._declarations.get(project.project_type)
@@ -285,9 +289,12 @@ class KernelRunHooks:
             self._run_line(run, package, kind, summary, inp.skipped, tally, end, said, cards, cards_failed)
             await self._ask_for_plan(run, coaching, kind, due if ahead is None else None, tally.bound or lands)
 
+        def beside(holds: Tuple[str, ...]) -> Tuple[str, ...]:
+            return ("\n".join((summary.text, *block_notice(inp, holds))),)
+
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write, inp.facts),
-                        events=events_of(kind, inp.facts, bool(coaching.file_text)))
+                        summary_for=beside, events=events_of(kind, inp.facts, bool(coaching.file_text)))
 
     def _plan_waits(self, due: PlanDue, mark: Optional[PlanRunMark]) -> bool:
         """Whether a run stands ready to do what is due once the sitting that is open has ended (module docstring)."""

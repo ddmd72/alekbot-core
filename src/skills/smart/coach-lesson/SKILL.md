@@ -10,13 +10,6 @@ A lesson takes one line of the unit's plan, or is the trial.
 
 ## Its plan
 
-Two pages are the ground under a lesson, and nothing brings them to you. Read both in one step before
-you plan, unless the talk above still shows them whole:
-- **the unit's plan**, on the page the summary names beside the unit: where tonight's line leads, what counts as success
-  at the end, what a later line is there to teach and so is not taken tonight. The trial has none;
-- **`client/typical-mistakes.md`**: what is a habit of their first language, and how loudly each is met. It is there once
-  that language is on record; without it you correct from what you know.
-
 The unit's plan does not know who came tonight. Weigh:
 - **how they come**: how much they wrote, how tired they are. If something of their own is waiting and can need
   the line, teach the line through it: they say it as they can, you give the words they lacked and mend two or three
@@ -90,8 +83,8 @@ pointer to the meaning; how it begins; two to choose from; the model. The mended
 a hint they finish it themselves; a form you gave is not copied out: a few turns on, a new question needs it.
 
 **Mistakes.** In a short answer each gets its right form, mostly unremarked inside your reply, the mended words
-standing out. Talk about one at a time: first what hides the meaning, then tonight's point. `client/typical-mistakes.md`
-says how loudly. Any other gets a sign at once, which they mend; if it was never taught, or is light,
+standing out. Talk about one at a time: first what hides the meaning, then tonight's point. The typical mistakes in
+your instructions say how loudly. Any other gets a sign at once, which they mend; if it was never taught, or is light,
 only say it back right. For the wrong one of two forms, show the difference.
 
 While they talk freely, run the unit's task or are anxious, only say it back, and take up one or two afterwards. A
@@ -151,8 +144,8 @@ again with it.
 - Outside practice, a verdict for each item an answer uses and a `result` for each phrase; `learning:can_do_attempt`
   for a can-do tried, `learning:sample` for a whole piece written alone, `learning:error` for a mistake outside
   tonight's points, `engagement` for how they answer, when the next lesson should be made for it. A typical mistake is
-  a `learning:error` in practice too, with its id on that page as `mistake`; on one of tonight's points
-  give the `mistake` and no `item`, or it counts as the item's answer.
+  a `learning:error` in practice too; on one of tonight's points give its `mistake` and no `item`, or it counts as the
+  item's answer.
 - A unit has one `block`, added at its first lesson, and the trial its own, named in the learner's words. When the
   unit's theme changes, `update` its `topic` and `name` before the sheet goes out: they are its heading. A phrase that
   mends a mistake goes without one. What the other side says and they must understand is added with `use` recognise; a

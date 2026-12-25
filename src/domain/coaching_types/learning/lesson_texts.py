@@ -64,8 +64,8 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "says how an attempt went: alone, managed unaided beyond what the can-do itself allows; with_help, managed with "
         "help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
         "attempt with not_done, and counts for its line; one that never came up has no record. mistake, of an error: the id "
-        "of the typical mistake of `client/typical-mistakes.md` it is a case of, so that one that comes back can be followed over "
-        "the months; an error that is none of them has no mistake. An error that names an item counts as a miss of it; one that "
+        "of the typical mistake of your instructions it is a case of, so that one that comes back can be followed over the "
+        "months; an error that is none of them has no mistake. An error that names an item counts as a miss of it; one that "
         "names neither item nor mistake counts against nothing."
     ),
     "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",

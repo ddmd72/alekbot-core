@@ -1,7 +1,6 @@
 # Decision: a programme's plan and its type's reference texts stand in the project block, and the block says what it holds
 
-**Status:** Superseded by [coaching_texts_read_from_pages.md](coaching_texts_read_from_pages.md): the plan and the type's texts left
-the block. What stays is how the host treats a failed read of the hook.
+**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18)
 **Date:** 2026-12-23
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching/ENGINEERING.md ("In the cached prompt"), docs/05_building_blocks/project_channels/ENGINEERING.md (§ 3, § 17)

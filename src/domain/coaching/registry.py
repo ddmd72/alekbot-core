@@ -13,7 +13,6 @@ Public interface:
     registry.entry(package), registry.is_coaching(package), registry.problems(), registry.descriptors()
     registry.hints_stay() -> frozenset[str]    the packages whose hints stay in the talk
     registry.writes_at_fold() -> frozenset[str]    the packages whose fold may write to their records
-    registry.own_room() -> frozenset[str]    the packages whose runs are a room of their own
 """
 from __future__ import annotations
 
@@ -73,10 +72,6 @@ class CoachingRegistry:
     def writes_at_fold(self) -> FrozenSet[str]:
         """The packages that declare it (`TypeDescriptor.writes_at_fold`)."""
         return frozenset(package for package, entry in self._entries.items() if entry.descriptor.writes_at_fold)
-
-    def own_room(self) -> FrozenSet[str]:
-        """The packages that declare it (`TypeDescriptor.own_room`)."""
-        return frozenset(package for package, entry in self._entries.items() if entry.descriptor.own_room)
 
     def problems(self) -> Tuple[str, ...]:
         return self._problems

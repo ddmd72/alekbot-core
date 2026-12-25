@@ -5,12 +5,15 @@ thinking effort as stored) as a plain dict, None when the project has none; Smar
 with the project's type beside it (`PROJECT_TYPE_KEY`), which may have a model of its own.
 `RUN_EXECUTION_KEY` rides beside it when one run is to go on another setting than its project's (the same shape; set by
 `notify` from `run_execution`): Smart pins the run to it, unless it equals the project's own.
+`TALK_FOLLOWS_KEY` rides the context of a run into a project's workroom that no talk follows (False, set by `notify`;
+absent on every other run): Smart then writes its prompt to the short cache (`project_cache_schedule`).
 The metadata keys are read by the handler from the agent response's metadata: the rendered tool activity of this turn
 (`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (every input leg, set by Smart from
 the delegation engine; None when that call reported no usage);
 `FALLBACK_ANSWER_METADATA_KEY` is set by the handler itself on a reply that is the fallback's.
-`REQUEST_FRAME_METADATA_KEY` carries the `RequestFrame` of a project turn (set by Smart, §5.5): the handler saves it
-after an owner turn only, stamped with the stored turn's seq.
+`REQUEST_FRAME_METADATA_KEY` carries the `RequestFrame` of a project turn (set by Smart, §5.5), stamped with the stored
+turn's seq and saved by the handler after an owner turn and by `ProjectSessionTarget.keep_warm` after a background turn
+the talk may go on from.
 `USER_MESSAGE_AT_METADATA_KEY` carries the `created_at` (epoch seconds) Smart stamped the turn's live user message with
 (set by Smart in project mode): the handler stores it on the owner turn, so the history renders the same stamp (§5.3).
 `HISTORY_NEXT_SEQ_KEY` is the key of a project history's `Session.metadata` (set by `ProjectHistoryReader`): the seq
@@ -50,6 +53,7 @@ from typing import Any, Dict, Mapping, Optional
 PROJECT_EXECUTION_KEY = "project_execution"
 PROJECT_TYPE_KEY = "project_type"
 RUN_EXECUTION_KEY = "run_execution"                # one run's own execution setting, beside the project's
+TALK_FOLLOWS_KEY = "talk_follows"                  # False on a run no talk follows; absent: the talk may go on
 SPOKEN_TURN_KEY = "spoken_turn"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
 REQUEST_FRAME_METADATA_KEY = "request_frame"

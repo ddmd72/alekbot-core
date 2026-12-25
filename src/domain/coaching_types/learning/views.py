@@ -1,5 +1,5 @@
-"""What a Learning course shows of itself (COACHING_PLATFORM_RFC §5.3.4, §5.5.5, §5.6.1): its pages (`pages.py`, and the
-mistakes usual for the first language, `typical_mistakes.py`) and its sections of the turn summary. Pure.
+"""What a Learning course shows of itself (COACHING_PLATFORM_RFC §5.3.4, §5.5.5, §5.6.1): its pages (`pages.py`) and
+its sections of the turn summary. Pure.
 
 How the course goes is the kernel's to say (its strands: the lines, the last lessons, the learner's dates and wishes;
 what a line lacks an answer to, by the lesson box's named things). What is only of the language are these sections, which
@@ -25,6 +25,8 @@ of two weeks; a call's review
 reads nothing more. The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says
 so. Text that a learner or the tutor wrote is quoted as data.
 
+What the course shows in the project block, with the unit's plan, is `typical_mistakes.py`'s.
+
 Public interface:
     SECTIONS
     views(layers, covers, things) -> Views                   layers: the names of the packs' first-language layers;
@@ -43,7 +45,7 @@ from .call_scene import scene_text
 from .call_unread import UNREAD_CALL, beside_line
 from .lesson_rule import CourseThings
 from .pages import pages
-from .typical_mistakes import Cover, mistakes_page
+from .typical_mistakes import Cover, prompt_view
 from .vocabulary import CALL_PACE, LEVEL, RETURN_PACE, STAGE
 
 WORDS_BUDGET: Final[int] = 1300
@@ -126,5 +128,5 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
-    return Views(pages=(mistakes_page(covers), *pages(layers)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL),
-                 page_by="skill", state=StateView(reads=strands.READS), beside_line=beside_line)
+    return Views(pages=pages(layers), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL), page_by="skill",
+                 state=StateView(reads=strands.READS), prompt=prompt_view(covers), beside_line=beside_line)

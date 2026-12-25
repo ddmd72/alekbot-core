@@ -238,12 +238,12 @@ class ProjectSessionService:
             prompt_text=build_turn_prompt_text(tool_activity, answer)), note, run_started_at, hints)
 
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
-        """Keep the request frame of an owner turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an
-        earlier owner turn than the one kept is not stored (False), nor is one for a missing project."""
+        """Keep the request frame of a turn (§5.5); `frame.owner_seq` is the stored turn's seq. A frame of an
+        earlier turn than the one kept is not stored (False), nor is one for a missing project."""
         return await self._store.save_request_frame(user_id, slug, frame)
 
     async def get_request_frame(self, user_id: str, slug: str) -> Optional[RequestFrame]:
-        """The request frame of the project's last owner turn, or None."""
+        """The last request frame kept for the project (`RequestFrame`), or None."""
         return await self._store.get_request_frame(user_id, slug)
 
     async def _append(self, user_id: str, slug: str, turn_id: str, draft: ProjectTurnDraft,

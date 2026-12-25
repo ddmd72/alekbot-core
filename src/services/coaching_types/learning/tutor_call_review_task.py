@@ -249,6 +249,7 @@ class TutorCallReviewTask:
             agent_id_override=f"smart_response_agent_{user_id}",
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.
             suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=slug,
+            talk_follows=False,     # they have just hung up: the next word comes later than any cache is worth keeping
             **given)
         if record is not None and _failed(result):
             if attempt < MAX_REVIEW_TRIES and not is_turn_cap(result):

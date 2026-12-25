@@ -217,17 +217,13 @@ class ProjectRunHooks:
     key can come from nothing but the type, and a name declared twice refuses startup, where the pair is built. The
     kernel's part and a type's own may each fill it (`joined_run_hooks`), the kernel for its registry's types.
     `hints_stay`: the project types whose runs' hints stay in the talk (`domain/turn_hints.py`). `writes_at_fold`: those
-    whose fold may write to their records (hook 9), and whose turns therefore keep how the owner's words came.
-    `own_room`: those whose runs are a room of their own (decisions/course_own_room.md): Smart sends them the short start
-    prompt (the profile `smart_course`, the hand-over tool, the type's own skills, no personal facts), whoever starts the
-    run and whether or not the project pilot is on."""
+    whose fold may write to their records (hook 9), and whose turns therefore keep how the owner's words came."""
 
     run_start: RunStartHook = no_run_start
     project_tools: ProjectToolsHook = no_project_tools
     answer_fields: Mapping[str, Tuple[AnswerField, ...]] = field(default_factory=dict)
     hints_stay: FrozenSet[str] = frozenset()
     writes_at_fold: FrozenSet[str] = frozenset()
-    own_room: FrozenSet[str] = frozenset()
 
     def __post_init__(self) -> None:
         for fields in self.answer_fields.values():
@@ -266,8 +262,7 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
     fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}
     return ProjectRunHooks(run_start=run_start, project_tools=project_tools, answer_fields=fields,
                            hints_stay=first.hints_stay | second.hints_stay,
-                           writes_at_fold=first.writes_at_fold | second.writes_at_fold,
-                           own_room=first.own_room | second.own_room)
+                           writes_at_fold=first.writes_at_fold | second.writes_at_fold)
 
 
 CLIENT_ROOT = "client/"     # the coaching kernel's read root (RFC §5.3.3)

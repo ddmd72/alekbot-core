@@ -6,7 +6,6 @@ and to judge, and the summary never carries. Pure.
 | `levels.md` | the level of each skill, the skills with none yet, the certified level, the stage | nothing |
 | `words.md` | the learner's phrases by list: learnt, under review (`word_lists.py` defines both), then the dropped ones and the lines whose clock does not read | the words ledger |
 | `can-dos.md` | every can-do of the course with what the learner does with it | the can-dos' values; the copy's seven can-do parts |
-| `typical-mistakes.md` | what people of the learner's first language usually get wrong up to their level (`typical_mistakes.py`) | the copy's parts of that layer |
 | `programme-items/<part>.md` | one part of the pack copy, each record whole; a course item with what the learner does with it in each skill | that part; for the course items the items' labels |
 
 The texts are the programme's own copy's, never the loaded pack's. A programme with no copy (a language no pack covers)
@@ -20,8 +19,7 @@ part's name has the half-level, and `errors-<layer>-<half>` the first-language l
 
 Public interface:
     LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_LEDGER
-    pages(layers) -> tuple[Page, ...]                layers: the names of the packs' first-language layers; every page but
-                                                     `typical-mistakes.md`
+    pages(layers) -> tuple[Page, ...]                layers: the names of the packs' first-language layers
 """
 from __future__ import annotations
 

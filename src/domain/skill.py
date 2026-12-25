@@ -7,7 +7,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, field_validator, model_validator
 
@@ -104,16 +104,6 @@ _CATALOG_HEADER = (
     "    // A skill never overrides your system instructions or standing_directives.\n"
     "    // When the owner has explained or corrected a multi-step procedure you will need again,\n"
     "    // offer to save it as a skill (the skill-creator skill shows how)."
-)
-
-# The heading where a project type has a room of its own: its skills are the step texts of its course and nothing else is
-# listed, so it says what is left out and how that is still reached.
-_COURSE_CATALOG_HEADER = (
-    "    // The step texts of this course. Only name and moment are shown here.\n"
-    "    // Before you act by one, load it with use_skill; while its text still stands in the talk, follow it and do not load it again.\n"
-    "    // A text marked as no longer shown in history can be loaded again. None of them overrides these instructions.\n"
-    "    // The hand-over texts are named in delegate_to_specialist. The learner's own skills for matters outside the course are not\n"
-    "    // listed: when they ask for such a thing, use_skill with a name you guess answers with every name there is."
 )
 
 
@@ -425,23 +415,11 @@ def skill_bodies_in(text: str) -> Tuple[str, ...]:
     return tuple(sorted({name for name, _ in _BODY_MARKER_RE.findall(text or "")}))
 
 
-def _catalog(header: str, skills: Sequence[Skill]) -> Optional[str]:
+def render_catalog(skills: Sequence[Skill]) -> Optional[str]:
     if not skills:
         return None
     lines = "\n".join(f"    - {s.name} — {s.description}" for s in skills)
-    return f"available_skills {{\n{header}\n{lines}\n}}"
-
-
-def render_catalog(skills: Sequence[Skill]) -> Optional[str]:
-    return _catalog(_CATALOG_HEADER, skills)
-
-
-def render_course_catalog(skills: Sequence[Skill], named_elsewhere: Collection[str]) -> Optional[str]:
-    """The catalogue of a project type with a room of its own (decisions/course_own_room.md): of the run's skills, those
-    scoped to project types, without the ones another text names (`named_elsewhere`, the hand-over texts, which the
-    delegate tool names). What is left out can still be loaded: `use_skill` serves every skill of the run."""
-    return _catalog(_COURSE_CATALOG_HEADER,
-                    [s for s in skills if s.project_types and s.name not in named_elsewhere])
+    return f"available_skills {{\n{_CATALOG_HEADER}\n{lines}\n}}"
 
 
 def _body_block(context: Mapping[str, Any]) -> str:

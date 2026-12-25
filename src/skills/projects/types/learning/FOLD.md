@@ -156,7 +156,7 @@ Every object has:
 | `heard` | a phrase the other side of a scene, a notice or a letter said to them, kept to be understood. The quote is the phrase, whole | `meaning`, in the learner's language |
 | `verdict` | one use of an item of the course | `item`, its id; `verdict`: `right` or `wrong` |
 | `sample` | a whole message as a piece of their own writing | `help`: `alone` or `with_help` |
-| `error` | a mistake the record lacks | `mistake`, the id of the typical mistake as type_records lists it, or `item`, or both |
+| `error` | a mistake the record lacks | `mistake`, the id of the typical mistake, or `item`, or both |
 
 **Where to look.** `type_records` lists the places code found, by turn. They are no orders. Code knows only exact
 words: a phrase in a changed form, a mistake, a phrase of the other side that no plan foresaw are yours to see. Of the

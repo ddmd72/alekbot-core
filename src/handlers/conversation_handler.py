@@ -1517,12 +1517,12 @@ class ConversationHandler(ConversationHandlerPort):
         if (self._project_keepalive is None or turn is None or frame is None or mode.project_owner_id is None
                 or mode.project_slug is None):
             return
-        await self._project_keepalive.after_owner_turn(mode.project_owner_id, mode.project_slug, turn, frame)
+        await self._project_keepalive.after_turn(mode.project_owner_id, mode.project_slug, turn, frame)
 
     async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> bool:
         """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5) and the cache keep-alive. Only
-        an owner turn's: member turns never reach Smart and background turns are stored by notify, which keeps no
-        frame. True when this frame is the stored one. A failed write is logged: the fold then rebuilds its frame (the
+        an owner turn's: member turns never reach Smart, and a background turn's is kept by
+        `ProjectSessionTarget.keep_warm`. True when this frame is the stored one. A failed write is logged: the fold then rebuilds its frame (the
         cache is lost, nothing else); a frame of an earlier turn than the kept one is not stored. False either way, and
         no keep-alive is scheduled from it."""
         try:
