@@ -14,9 +14,10 @@ not parse (a key written twice included) or does not describe a pack or module, 
 `type` or `name` it declares, an unknown file at a package's top, a symlink, a file that is not UTF-8 text, a type
 without `skeleton/state.md` or whose skeleton `state.md` does not pass the structural check under its own template,
 and any composition that does not compose. A type's `packs/` and `coaching/` folders are read as plain text into
-`TypePackage.pack_files` and `coaching_files` (COACHING_PLATFORM_RFC §6.2 row 1): the type's own code parses them in
-composition, which refuses to start on one that does not parse (Learning's course packs: `course_pack.parse_packs`,
-with `load_yaml_text`, the same strict YAML reader). Every type is composed bare, with each module alone, with every module at
+`TypePackage.pack_files` and `coaching_files` (COACHING_PLATFORM_RFC §6.2 row 1): the type's own code parses them,
+with `load_yaml_text`, the same strict YAML reader: `coaching/` in composition, which refuses to start on one that does
+not parse, `packs/` in the upload command and in a graph built without the packs of the store (Learning's:
+`course_pack.parse_packs`; decisions/coaching_packs_in_firestore.md). Every type is composed bare, with each module alone, with every module at
 once and with the modules it starts a new project with; a module is attached with its required parameters filled with
 their own names (a list parameter with one value, its name), and a module taking a `kind` also once per catalogue kind
 the type suggests or keeps the prefix of. The real parameters are

@@ -110,8 +110,8 @@ except for their import paths, but for the first group (P16a):
   - `pack_stored.py`, `pack_upload.py`: the pack as Firestore keeps it and back, with `PACK_LAYOUT`, the number of that
     shape; and what an upload may not do (lose an id, take another pack's name) and changes. The command is
     `python -m scripts.coaching.language_pack`, put together in `src/composition/language_pack_setup.py`. What the bot does
-    at start is `src/composition/language_pack_start.py`: which version it takes, and what a bad one costs. It asks
-    `descriptor_alone` of each pack before it takes it.
+    at start is `src/composition/language_pack_start.py`: which version it takes, and what a bad one costs. Before
+    it takes a pack it builds the type over that pack alone (`descriptor_alone`) and validates it as the start does.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when

@@ -72,7 +72,7 @@ any problem. With no type registered it reads nothing. `build_coaching_services`
 and the one `ProgrammeReader` over it together (`CoachingReads`), after the service container and before the `client/` root, and
 `build_coaching_wiring` hands the same mapping to the kernel and the `EngineReader`. No reader holds a copy of it. `coaching_kernel` refuses startup when a type's services do not
 fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ledger a page reads and they do not name, a type
-that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, beside Learning's pack parse;
+that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, over the packs `main()` read from the store;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
 `test_coaching_setup_inputs.py` the inputs and the services.
 

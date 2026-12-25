@@ -1,9 +1,10 @@
 """The parser of a pack in the record layout (COACHING_PLATFORM_RFC §5.6.4): the text files of one `packs/<code>/` to a
 `Pack`. Pure: stdlib and domain.
 
-**It runs at every start of the bot** (`course_pack.parse_packs`, called by composition), so what it raises is a bot
-that does not start. It refuses only what would later store or count something wrongly, or leave a line unread; a
-reference to an id the pack does not have, which only reads worse, is a test's to find, never the boot's.
+**It runs when a pack is uploaded** (`course_pack.parse_packs`, called by `composition/language_pack_setup.py`), never at
+a start of the main service, which reads packs already parsed (decisions/coaching_packs_in_firestore.md). What it raises
+refuses the upload. It refuses only what would later store or count something wrongly, or leave a line unread; a
+reference to an id the pack does not have, which only reads worse, is a test's to find.
 
 | File | Its records |
 |---|---|

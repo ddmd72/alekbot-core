@@ -2,7 +2,7 @@
 because only composition may join Learning's code and an adapter; `scripts/coaching/language_pack.py` holds its arguments
 and prints what it answers. The bot runs none of this: what it does at start is `language_pack_start.py`.
 
-`upload` reads a pack's folder with the bot's own parser and refuses what the start would refuse: a file or a line that
+`upload` reads a pack's folder with the bot's own parser and refuses what the bot could not run on: a file or a line that
 does not parse, a pack that does not come back from the stored shape as it was, a descriptor that does not build or
 validate over the packs of this checkout with this one in its place. Then it judges against the store. A number already
 stored is never written again: it is compared, and the answer says whether it is equal and whether it is in force. A

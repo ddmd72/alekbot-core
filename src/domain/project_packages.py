@@ -18,8 +18,8 @@ the catalogue's heading line), filled from the attach parameters by whoever copi
 dropped with its separator when no own field is given). A type package may also ship data its own code reads, carried
 here as plain text and never parsed by the host (COACHING_PLATFORM_RFC §5.5.1, §6.2 rows 1 and 10): its `packs/`
 folder (`pack_files`; Learning's language course packs) and its `coaching/` folder (`coaching_files`; a coaching
-type's vocabulary and steps), each by path relative to the folder. The type's pure code parses them in composition at
-startup. A type package may also declare its own record tools (`tools:` of its `template.yaml`, `tool_roles`): the
+type's vocabulary and steps), each by path relative to the folder. The type's pure code parses `coaching/` in
+composition at startup; the main service's packs come from Firestore (decisions/coaching_packs_in_firestore.md). A type package may also declare its own record tools (`tools:` of its `template.yaml`, `tool_roles`): the
 tool's name and the registry roles it writes (Learning: `learner_record` writes `words` and `blocks`). `compose` puts
 the tool on every composed ledger of those roles (`LedgerFile.tool`), so the host's record-tool rules
 (`project_catalogue_write.record_tool_for`) find a type's tool without the host naming it (COACHING_PLATFORM_RFC §6.2

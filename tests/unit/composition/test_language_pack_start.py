@@ -266,3 +266,15 @@ async def test_the_main_service_hands_the_stored_packs_to_its_graph(db, monkeypa
     with pytest.raises((Built, SystemExit)):
         await main.main()
     assert given == [(db, {"learning": (_invented("es"),)})]
+
+
+async def test_a_pack_only_the_kernels_validation_refuses_does_not_stop_the_start_either(db, caplog):
+    """A layer's name becomes the name of pages: what is wrong with it shows in no record, only in the finished type."""
+    seed_packs(db, _invented("es"), _invented("en"))
+    db.collection(f"{COLLECTION}/en/versions").docs["3"]["about"] = {
+        "layers": [{"name": "x/y", "languages": ["uk", "ru"], "file": "l1/uk_ru.md"}]}
+    packs = await load_language_packs(db, CONFIG)
+    made = build_project_basis(db, CONFIG, packs).coaching_registry.entry("learning").descriptor
+    assert _languages(made) == ("es", "other") and made.pack.copy("es").version == 3
+    refused, left_out = _errors(caplog)
+    assert "[Packs] en: version 3 is not used" in refused and "x/y" in refused and "[Packs] en: left out" in left_out

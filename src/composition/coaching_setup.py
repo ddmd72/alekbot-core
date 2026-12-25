@@ -9,7 +9,7 @@ that calls it is built.
 
 | Function | What it gives | Host service |
 |---|---|---|
-| `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
+| `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`; §6.2 rows 1, 10, 24), for a graph built without the packs of the store (tests); the main service's come from `language_pack_start.py` | `build_project_basis`, when it is given no packs |
 | `programme_lifecycle` | hook 5's kernel part: a new project of a registered type gets its programme's root, and a project without one is not reopened; the no-op with no type registered. It is joined before Learning's | `ProjectCommandService` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry` |
@@ -276,6 +276,13 @@ def _registration(entry: TypeEntry, packages: ProjectPackages, assets: TypeAsset
         return TypeRegistration(entry.descriptor(_type_data(packages, entry.package, packs)), assets)
     except ValueError as e:
         _refuse_startup([f"{entry.package}: {e}"])
+
+
+def descriptor_check(packages: ProjectPackages, package: str) -> Callable[[TypeDescriptor], Tuple[str, ...]]:
+    """What `build_coaching_kernel` would refuse a descriptor of the registered type `package` for: for who must know it
+    before the start does (each stored pack, `language_pack_start.py`). The skills are read once, here."""
+    assets = _host_assets(packages, [entry for entry in COACHING_TYPES if entry.package == package])[package]
+    return lambda made: CoachingRegistry.build([TypeRegistration(made, assets)]).problems()
 
 
 def build_coaching_kernel(packages: ProjectPackages,

@@ -10,10 +10,10 @@ A pack is a folder `src/skills/projects/types/learning/packs/<code>/`, in one of
 A folder is one or the other, never read half: any file or manifest key of the record layout makes it a pack of records,
 which then needs every file and key of it and takes none of the first layout's own (`language`, `stages`).
 
-A Learning pack lists the names its language goes by (case folded); two packs claiming one name are refused at startup.
+A Learning pack lists the names its language goes by (case folded); two packs claiming one name are refused.
 Nothing seeds a project from a pack (COACHING_PLATFORM_RFC §6.3 P5b2). The host's loader carries the type's `packs/`
-folder as plain text (`TypePackage.pack_files`); composition parses it at startup with `parse_packs` and refuses to start
-on a pack that does not parse.
+folder as plain text (`TypePackage.pack_files`); the upload command parses a folder with `parse_packs` and refuses
+one that does not parse, and the main service reads what it stored (decisions/coaching_packs_in_firestore.md).
 
 The module holds the pack and its stage on purpose (one concept), waiving the one-public-class rule.
 
