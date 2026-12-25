@@ -358,3 +358,11 @@ def _declared(rule=toy.COVER_RULE, **box):
 def test_startup_refuses_a_line_rule_that_cannot_be_gone_by(descriptor, problem):
     assert descriptor_problems(_declared(), ASSETS) == ()
     assert descriptor_problems(descriptor, ASSETS) == (f"box {toy.SESSION}: {problem}",)
+
+
+def test_one_declaration_says_where_an_id_is_looked_up_under_a_message_and_beside_the_plan():
+    facts = _facts()
+    assert toy.NAMED.look_up == "client/gear.md" and toy.NAMED.where(facts) == "grep it in client/gear.md"
+    sorted_ids = replace(toy.NAMED, addresses=lambda facts: "client/gear.md for a side, client/sides.md for a grade")
+    assert sorted_ids.where(facts).endswith("for a grade") and sorted_ids.look_up == "client/gear.md"
+    assert replace(toy.NAMED, pages=()).where(facts) == ""

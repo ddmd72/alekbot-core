@@ -43,7 +43,7 @@ pytestmark = pytest.mark.slow       # builds and starts the production graph
 SLUG, ROOM, CHAT = "spanish", "C0SPANISH", "C0CHAT"
 # The other types that are built: each has modes (`work` and `case` are named and have no package yet).
 OTHER_TYPES = [t for t in ProjectType if t is not ProjectType.LEARNING and modes_of(t.value)]
-PROMPTS = ("smart", "smart_course", "smart_project", "smart_project_pilot", "router", "projects", "lelik", "lelik_xai",
+PROMPTS = ("smart", "smart_project", "smart_project_pilot", "router", "projects", "lelik", "lelik_xai",
            "lelik_xai_interpreter", "lelik_xai_tutor", "tutor")
 PROPOSAL = {"slug": SLUG, "title": "Spanish", "description": "Everyday Spanish", "project_type": "learning",
             "mode": "learning-words", "modules": [], "brief": "Language: Spanish\nWhy: a toy wish",

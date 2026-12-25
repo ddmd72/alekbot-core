@@ -65,18 +65,6 @@ async def test_the_fold_of_a_course_puts_what_its_talk_showed_on_record(chats):
     assert record.envelope.actor == "role_agent:fold" and record.answer_text == WORDS
 
 
-async def test_the_fold_of_a_course_is_given_the_typical_mistakes_with_the_ids_it_may_name(chats):
-    await _course(chats)
-    told = {**SPANISH, "records": [*SPANISH["records"], {"op": "set", "attribute": "learning:first_language", "value": "uk",
-                                                         "why": "They said it"}]}
-    await chats.say(WORDS, tools(("coaching", told)))
-    chats.requests.clear()
-    await _folded(chats, SLUG, ("Focus", "Next step", "Handoff"), ASKED)
-    given = "\n".join(p.text or "" for m in chats.requests[0].messages for p in m.parts).split("type_records {")[1]
-    assert "# Typical mistakes" in given and "- XL001 G01 · " in given
-    assert given.index("- XL001 G01 · ") < given.index("WHERE THE RECORD MAY LACK SOMETHING")
-
-
 async def test_with_the_lever_off_the_fold_goes_on_and_writes_nothing(chats, monkeypatch, caplog):
     monkeypatch.setenv("PROJECT_FOLD_TYPE_WRITES", "off")
     caplog.set_level("INFO")

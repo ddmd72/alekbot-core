@@ -82,18 +82,3 @@ async def test_nothing_is_written_of_a_refused_item(world):
 
 async def test_the_places_come_from_the_talk(world):
     assert "1-2" in await _fold(world).places(_talk(("uno", "Vale.", DAY), ("dos", "Vale.", DAY)))
-
-
-async def test_the_typical_mistakes_with_their_ids_stand_before_the_places_and_cost_nothing_without_any(world):
-    asked = []
-
-    async def page(programme, given):
-        asked.append((programme.slug, given))
-        return "# Toy page\n- XL001 G01 · toy error one\n"
-
-    fold = LearningFold(world.words.learner_record, None, CourseThings(()), page)
-    of = _talk(("uno", "Vale.", DAY))
-    listed, places = (await fold.places(of)).split("\n\n", 1)
-    assert listed == "# Toy page\n- XL001 G01 · toy error one" and places == await _fold(world).places(of)
-    assert asked == [(SLUG, of.facts)]
-    assert await fold.places(_talk(("", "Vale.", DAY))) == "" and len(asked) == 1

@@ -65,7 +65,7 @@ async def test_an_owner_turn_enqueues_its_first_ping_at_the_providers_interval(w
     scheduler, client, _ = world
     keepalive_s = adapter.cache_keepalive_s(model, CacheLifetime.LONG)
     turn = _turn()
-    assert await scheduler.after_owner_turn(USER, SLUG, turn, _frame(model=model, keepalive_s=keepalive_s))
+    assert await scheduler.after_turn(USER, SLUG, turn, _frame(model=model, keepalive_s=keepalive_s))
     [task] = _tasks(client)
     body = {k: v for k, v in task["body"].items() if k != "task_type"}
     assert task["body"]["task_type"] == KEEPALIVE_TASK
@@ -88,14 +88,14 @@ def test_the_providers_without_a_lifetime_to_extend_declare_no_interval():
 @pytest.mark.parametrize("frame", [None, _frame(keepalive_s=None), _frame(generation=None)])
 async def test_a_turn_without_a_frame_an_interval_or_a_generation_enqueues_nothing(world, frame):
     scheduler, client, _ = world
-    assert await scheduler.after_owner_turn(USER, SLUG, _turn(), frame) is False
+    assert await scheduler.after_turn(USER, SLUG, _turn(), frame) is False
     assert client.create_task_requests == []
 
 
 async def test_with_the_kill_switch_off_nothing_is_enqueued(world):
     scheduler, client, switch = world
     switch.on = False
-    assert await scheduler.after_owner_turn(USER, SLUG, _turn(), _frame()) is False
+    assert await scheduler.after_turn(USER, SLUG, _turn(), _frame()) is False
     ping = KeepalivePing.first(user_id=USER, slug=SLUG, generation=1, seq=4, provider="claude",
                                model="claude-opus-5-5", interval_s=3300, turn_at=datetime.now(timezone.utc))
     assert await scheduler.next_ping(ping) is False
@@ -118,9 +118,9 @@ async def test_the_chain_continues_at_the_same_interval_until_the_deadline(world
 async def test_one_ping_index_of_one_owner_turn_is_one_task_name(world):
     scheduler, client, _ = world
     turn, frame = _turn(), _frame()
-    assert await scheduler.after_owner_turn(USER, SLUG, turn, frame)
-    assert await scheduler.after_owner_turn(USER, SLUG, turn, frame)     # a redelivered turn: the queue refuses it
-    assert await scheduler.after_owner_turn(USER, SLUG, _turn(seq=5), _frame(seq=5))
+    assert await scheduler.after_turn(USER, SLUG, turn, frame)
+    assert await scheduler.after_turn(USER, SLUG, turn, frame)     # a redelivered turn: the queue refuses it
+    assert await scheduler.after_turn(USER, SLUG, _turn(seq=5), _frame(seq=5))
     tasks = _tasks(client)
     assert len(tasks) == 2 and tasks[0]["name"] != tasks[1]["name"]
     assert [t["body"]["seq"] for t in tasks] == [4, 5]
@@ -133,7 +133,7 @@ async def test_a_failed_enqueue_is_logged_and_never_raised(world, monkeypatch, c
         raise RuntimeError("queue unavailable")
 
     monkeypatch.setattr(client, "create_task", refuse)
-    assert await scheduler.after_owner_turn(USER, SLUG, _turn(), _frame()) is False
+    assert await scheduler.after_turn(USER, SLUG, _turn(), _frame()) is False
     assert any("not enqueued" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
 
 

@@ -1,26 +1,34 @@
-"""The page of a course's typical mistakes (COACHING_PLATFORM_RFC §5.6.1; decisions/coaching_texts_read_from_pages.md): which
-records of the shipped Spanish pack a learner's list holds, by first language and level, and how they are grouped, checked
-by the records' own fields. The page over a programme's own copy is `test_learning_pages.py`'s."""
+"""The typical mistakes in the project block (COACHING_PLATFORM_RFC §5.6.1, §5.7 hook 7): which records of the shipped
+Spanish pack a learner's list holds and how they are grouped, checked by the records' own fields, and the list of an
+invented learner as composition gives it, from the programme's own copy, with what the summary says when the level
+moves. Learning is not registered, so nothing here runs live."""
 import re
+from types import SimpleNamespace
 
 import pytest
 
 from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_ROOT, load_project_packages,
                                                              load_yaml_text)
+from src.composition.coaching_setup import coaching_prompt_parts
 from src.domain.coaching.extension.views import PageExtra
 from src.domain.coaching.facts import Facts
+from src.domain.coaching.prompt_block import block_notice
 from src.domain.coaching_types.learning import typical_mistakes as tm
 from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.pack import parts_of
 from src.domain.coaching_types.learning.pages import pages
-from tests.support.coaching_store_kit import DAY, value
-from tests.unit.coaching_types.learning.test_learning_records import LEARNING
+from src.domain.project import ProjectExecutionSetting
+from src.domain.user import PerformanceTier
+from src.services.coaching.programme_reader import ProgrammeReader
+from tests.support.coaching_store_kit import DAY, SLUG, USER, value
+from tests.unit.coaching.write_world import item
+from tests.unit.coaching_types.learning.test_learning_records import LEARNING, REGISTRY, course  # noqa: F401
 
 PACK = next(p for p in parse_packs(next(t for k, t in load_project_packages(PROJECT_PACKAGES_ROOT).types.items()
                                         if k.value == "learning").pack_files, load_yaml_text) if p.code == "es")
 PARTS = parts_of(PACK)
 RECORDS = {r["id"]: r for name, records in PARTS.items() if name.startswith("errors-uk_ru-") for r in records}
-[PAGE] = [p for p in LEARNING.views.pages if p.name == tm.TYPICAL_MISTAKES_PAGE]
+[SECTION] = LEARNING.views.prompt.sections
 
 
 def _facts(first="uk", language="es", frame=None, **levels):
@@ -32,13 +40,8 @@ def _facts(first="uk", language="es", frame=None, **levels):
     return Facts(day=DAY, values=values)
 
 
-def _page(facts):
-    return PAGE.render(facts, PageExtra(parts={read.name: PARTS[read.name] for read in PAGE.reads}))
-
-
 def _listed(facts):
-    """The ids the page lists, and the list itself: what follows its title and the lines on what it is."""
-    _, _, text = _page(facts).removesuffix("\n").split("\n\n")
+    text = SECTION.render(facts, {name: PARTS[name] for name in SECTION.parts(facts, tuple(PARTS))})
     return re.findall(r"^- (\S+)", text, re.M), text
 
 
@@ -68,23 +71,14 @@ def test_the_list_ends_with_the_pages_that_hold_its_records_the_fullest_first(le
     pages = re.findall(r"client/programme-items/(\S+?)\.md", last)
     counts = [sum(r["id"] in ids for r in PARTS[page]) for page in pages]
     assert sum(counts) == len(ids) and all(counts) and counts == sorted(counts, reverse=True)
-    assert not text.endswith("\n") and "client/programme-items/." not in _page(_facts(writing=level))
+    assert not text.endswith("\n") and "client/programme-items/." not in text + SECTION.about
 
 
-@pytest.mark.parametrize("facts, first, level", [
-    (_facts(writing="A1", speaking="A2+", reading="B2"), "uk", "A2"),       # the higher of the two that produce
-    (_facts(writing="pre_A1"), "uk", "A1"), (_facts(writing="beyond"), "uk", "B2"),
-    (_facts(frame="A1+"), "uk", "A1"), (_facts(frame="A2", speaking="A1"), "uk", "A1"), (_facts(first="ru", frame="A2"), "ru", "A2"),
-    (_facts(), "uk", "A1")])
-def test_the_list_is_that_of_the_first_language_and_the_level_the_learner_produces_at(facts, first, level):
-    lists = {(f, at): _page(_facts(first=f, writing=at)) for f in ("uk", "ru") for at in ("A1", "A2", "B1", "B2")}
-    assert len(set(lists.values())) == len(lists)
-    assert _page(facts) == lists[first, level]
-
-
-@pytest.mark.parametrize("facts", [_facts(first="other", writing="A1"), _facts(language="other", writing="A1")])
-def test_a_pair_no_pack_covers_has_no_list(facts):
-    assert _page(facts) == tm.NO_LIST + "\n"
+@pytest.mark.parametrize("level", ["A1", "A2", "B1", "B2"])
+def test_a_new_levels_line_names_pages_that_hold_most_of_the_mistakes_first_met_there(level):
+    first = [i for i in _listed(_facts(writing=level))[0] if _field(i, "appears")[:2] == level]
+    pages = re.findall(r"client/programme-items/(\S+?)\.md", SECTION.newer(_facts(writing=level)))
+    assert 2 * sum(r["id"] in first for page in pages for r in PARTS[page]) > len(first)
 
 
 def test_the_mistakes_marked_as_shown_only_in_speech_are_in_no_list_and_stay_on_the_errors_pages():
@@ -126,3 +120,55 @@ def test_each_line_gives_the_records_id_item_and_words_under_how_to_correct_it()
         tm.MEND: 19, tm.LIGHT: 8, tm.WORD: 18, tm.ROUTINE: 3, tm.SAID_BACK: 5}
     assert all(RECORDS[i].get("correct_from", "")[:2] == "A1" for i in groups[tm.MEND] + groups[tm.LIGHT])
     assert not any(RECORDS[i].get("correct_from") for i in groups[tm.WORD])
+
+
+@pytest.mark.parametrize("facts, state", [
+    (_facts(writing="A1", speaking="A2+", reading="B2"), "es.uk.A2"),       # the higher of the two that produce
+    (_facts(writing="pre_A1"), "es.uk.A1"), (_facts(writing="beyond"), "es.uk.B2"),
+    (_facts(frame="A1+"), "es.uk.A1"), (_facts(frame="A2", speaking="A1"), "es.uk.A1"), (_facts(first="ru", frame="A2"), "es.ru.A2"),
+    (_facts(), "es.uk.A1"), (_facts(first="other", writing="A1"), ""), (_facts(language="other", writing="A1"), "")])
+def test_the_state_is_the_pack_the_first_language_and_the_level_the_learner_produces_at(facts, state):
+    assert SECTION.holds(facts) == state
+    assert bool(_listed(facts)[1]) == bool(state)
+
+
+def test_a_language_no_pack_covers_gives_no_addresses_and_a_covered_one_names_pages_the_pack_has():
+    addresses = LEARNING.named.addresses
+    assert addresses(_facts(language="other", writing="A1")) == ""
+    words = addresses(_facts(writing="A1"))
+    assert "client/programme-items/grammar-a1.md or client/programme-items/grammar-a1plus.md" in words
+    for part in ("grammar-a1", "grammar-a1plus", "phrases", "sounds", "checks"):
+        assert part in PARTS and f"client/programme-items/{part}.md" in words
+
+
+async def test_an_invented_learners_block_has_the_plan_then_the_mistakes_and_the_summary_names_a_new_level(course):  # noqa: F811
+    begun = await course.write("start", item("set", attribute="learning:language", fields={"value": "es"}))
+    told = await course.write("intake", item("set", attribute="learning:first_language", fields={"value": "uk"}),
+                       item("set", attribute="learning:level", key="writing", fields={"value": "A1"}, standing="provisional"))
+    assert not begun.failed and not told.failed, told.text
+    saved = await course.write("unit_plan", item(
+        "plan", kind="unit_plan", for_="u1", in_force=True, text="Final task: a new neighbour asks for the pharmacy.",
+        outline=[{"what": "greet the neighbour", "items": ["F14", "G09a"], "can_dos": ["CD028"]}]))
+    assert not saved.failed, saved.text
+    project = SimpleNamespace(slug=SLUG, template="learning", session=SimpleNamespace(generation=0),
+                              execution=ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE))
+    found = await coaching_prompt_parts(REGISTRY, course.store)(USER, project)
+    plan, mistakes = found.parts
+    assert "Final task: a new neighbour asks for the pharmacy." in plan.text
+    assert 'u1:l1 "greet the neighbour" · items: F14, G09a · can_dos: CD028' in plan.text
+    assert "Where an id is explained: grep it in client/programme-items/grammar-a1.md" in plan.text
+    assert (mistakes.name, mistakes.text) == (tm.TYPICAL_MISTAKES, _listed(_facts(writing="A1"))[1])
+    assert found.holds[1] == "typical_mistakes=es.uk.A1"
+
+    async def summary():
+        read = await ProgrammeReader(course.store, REGISTRY, {}).read(USER, SLUG, "learning", DAY, DAY)
+        return block_notice(read, found.holds)
+    assert await summary() == ()
+    moved = await course.write("intake", item("set", attribute="learning:level", key="writing", fields={"value": "A2"},
+                                              standing="provisional", why="correction: toy reason"), turn="t-9")
+    assert not moved.failed, moved.text
+    assert await summary() == (SECTION.newer(_facts(writing="A2")),)
+    for page in re.findall(r"client/programme-items/(\S+?)\.md", SECTION.newer(_facts(writing="A2"))):
+        assert page in PARTS
+
+

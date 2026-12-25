@@ -19,7 +19,7 @@ from src.domain.agent import AgentStatus
 from src.domain.answer_field import AnswerField, AnswerOutcome, FieldAnswer, render_answer_fields
 from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunEnd, RunStart, joined_run_hooks
 from src.domain.exceptions import TranscriptLockedError
-from src.domain.llm import LLMResponse
+from src.domain.llm import LLMRequest, LLMResponse
 from src.domain.notify_result import EMPTY_ANSWER_ERROR
 from src.domain.project import (
     HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, prefix_key, project_session_id,
@@ -37,7 +37,7 @@ from tests.unit.adapters.test_openai_native_turns_wire import SOL, _call, _messa
 from tests.unit.agents.core.project_prefix_world import (
     ACCOUNT, CHANNEL, OWN, ROOM, SLUG, USER, AccountPromptBuilder, PrefixWorld, Process,
 )
-from tests.unit.agents.core.test_smart_project_prefix import _assert_same_prefix, _wire
+from tests.unit.agents.core.test_smart_project_prefix import WIRE_FIELDS, _assert_same_prefix, _wire
 from tests.unit.agents.core.turn_key_world import KEY
 from tests.unit.agents.test_project_fold_agent import FOLD, FoldPromptBuilder
 from tests.unit.agents.test_project_keepalive_agent import Resolver, _NativeModel
@@ -402,6 +402,20 @@ async def test_the_native_record_of_the_turn_is_the_answer_byte_for_byte_and_the
 
 # ----------------------------------------------------------------------------- the fold and the keep-alive
 
+async def _assert_the_fold_reads_the_owners_prefix(owner: LLMRequest, fold: LLMRequest) -> None:
+    """The fold sends the owner turn's prefix with a breakpoint on the same block; only the lifetime differs, and only
+    this way round: a standard request reads the 1-hour entry the owner turn wrote, a 1-hour request reads no standard
+    one (decisions/project_cache_follows_the_talk.md)."""
+    wrote, asks = await _wire("claude", owner), await _wire("claude", fold)
+    written, asked = ([b.pop("cache_control", None) for b in wire["system"]] for wire in (wrote, asks))
+    assert written[0] == {"type": "ephemeral", "ttl": "1h"} and asked[0] == {"type": "ephemeral"}
+    assert not any(written[1:]) and not any(asked[1:])
+    for field in WIRE_FIELDS["claude"]:
+        assert asks.get(field) == wrote.get(field), field
+    assert (fold.system_instruction, fold.tools, fold.response_schema, fold.model_name, fold.thinking, fold.turn_key) == (
+        owner.system_instruction, owner.tools, owner.response_schema, owner.model_name, owner.thinking, owner.turn_key)
+
+
 async def test_the_fold_and_the_keepalive_resend_the_frame_and_the_fold_reads_only_its_text():
     toy = _Toy(STATE)
     world = await _world(toy)
@@ -426,6 +440,7 @@ async def test_the_fold_and_the_keepalive_resend_the_frame_and_the_fold_reads_on
 
     assert fold.status == ping.status == AgentStatus.SUCCESS
     assert fold.result.output == FOLD
-    await _assert_same_prefix("claude", owner, fold_llm.requests[0], ping_llm.requests[0])
+    await _assert_same_prefix("claude", owner, ping_llm.requests[0])
+    await _assert_the_fold_reads_the_owners_prefix(owner, fold_llm.requests[0])
     assert "toy_state" in fold_llm.requests[0].response_schema["required"]
     assert len(toy.ends) == 1                      # neither is a run of the type's
