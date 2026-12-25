@@ -234,7 +234,8 @@ async def test_a_call_line_without_its_way_of_talking_is_saved_and_the_answer_na
     assert not saved.failed
     assert "line 3 has call and no talk and no pace; line 4 has call and no talk." in saved.text
     assert "line 1" not in saved.text and "line 2" not in saved.text
-    assert "why starting with the word correction" in saved.text
+    assert ("save a revision derived from plan-1, with in_force true, whose outline names each of its lines by its number "
+            "there, in line, and beside it gives only the fields to mend") in saved.text and "correction" not in saved.text
 
 
 async def test_a_plan_with_nothing_missing_is_answered_without_a_word_of_it(course):  # noqa: F811
@@ -242,9 +243,15 @@ async def test_a_plan_with_nothing_missing_is_answered_without_a_word_of_it(cour
 
 
 async def test_a_field_that_was_sent_and_not_kept_is_named_once(course):  # noqa: F811
-    saved = await _saved(course, {**BRIEFED, "pace": "toyfast"}, {**BRIEFED, "call": "x" * (CALL_MAX + 1), "talk": ""})
-    assert "field 'pace'" in saved.text and f"takes text to {CALL_MAX} characters" in saved.text
+    saved = await _saved(course, {**BRIEFED, "pace": "toyfast"}, {**BRIEFED, "call": {"no": "text"}, "talk": ""})
+    assert "line 1: field 'pace'" in saved.text and "line 2: field 'call' takes text" in saved.text
     assert "missing" not in saved.text
+
+
+async def test_a_call_that_was_cut_is_still_a_call_and_needs_its_way_of_talking(course):  # noqa: F811
+    saved = await _saved(course, {**BRIEFED, "call": "x" * (CALL_MAX + 1), "talk": ""})
+    assert f"line 1: of the {CALL_MAX + 1} characters of call the first {CALL_MAX} fit" in saved.text
+    assert "with this missing in the outline (lines counted as sent): line 1 has call and no talk." in saved.text
 
 
 def test_a_need_of_a_field_nobody_declares_fails_at_the_start():

@@ -90,6 +90,7 @@ FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "t
     LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
 WITH_PRACTICE = {**UNIT_PLAN, "outline": [LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
 SECOND_VERSION = {**FIRST_VERSION, "text": "toy version two", "derived_from": "plan-1"}
+ONE_LINE_CHANGED = {**UNIT_PLAN, "derived_from": "plan-1", "outline": [{"line": 2, "practice": "toy other practice"}, {"line": 1}]}
 NOTE = {"op": "note", "topic": "toytopic", "text": "toy note text", "about": ["G01"]}
 BELIEF = {"op": "set", "as": "belief", "attribute": "patterns", "value": "toy pattern", "standing": "provisional"}
 SAMPLE = {"op": "observe", "as": "sample", "kind": "learning:sample", "fields": {"skill": "writing", "help": "alone"},
@@ -153,13 +154,13 @@ async def test_a_unit_plan_is_stored_with_the_practice_of_a_line(world):
     assert plan["outline"] == WITH_PRACTICE["outline"] and plan["outline"][1]["practice"] == "toy practice"
 
 
-@pytest.mark.parametrize("name, most", [("call_gives", 300), ("practice", 800)])
-async def test_a_scenes_words_that_are_too_long_are_left_out_and_the_answer_says_so(world, name, most):
+@pytest.mark.parametrize("name, most", [("call_gives", 300), ("practice", 2000)])
+async def test_a_scenes_words_that_are_too_long_are_cut_and_the_answer_says_so(world, name, most):
     line = {k: v for k, v in LINE.items() if k not in ("call", "call_gives")}
     answer = await world.call(_args("unit_plan", {**UNIT_PLAN, "outline": [{**line, name: "x" * (most + 1)}]}))
-    assert name in answer.result_str and str(most) in answer.result_str
+    assert f"line 1: of the {most + 1} characters of {name} the first {most} fit" in answer.result_str
     [plan] = world.raw("coaching_plans").values()
-    assert plan["outline"] == [line]
+    assert plan["outline"] == [{**line, name: "x" * most}]
 
 
 async def test_a_revision_is_stored_with_the_plan_it_derives_from(world):
@@ -167,6 +168,13 @@ async def test_a_revision_is_stored_with_the_plan_it_derives_from(world):
     await world.wrote(_args("plan", SECOND_VERSION))
     second = world.raw("coaching_plans")["plan-2"]
     assert (second["derived_from"], second["version"], second["text"]) == ("plan-1", 2, "toy version two")
+
+
+async def test_a_line_named_by_its_number_is_stored_whole_as_it_stood_with_what_is_changed_of_it(world):
+    await world.wrote(_args("unit_plan", WITH_PRACTICE))
+    await world.wrote(_args("unit_plan", ONE_LINE_CHANGED))
+    first, second = WITH_PRACTICE["outline"]
+    assert world.raw("coaching_plans")["plan-2"]["outline"] == [{**second, "practice": "toy other practice"}, first]
 
 
 async def test_the_common_fields_of_a_write_are_stored(world):
@@ -221,7 +229,7 @@ CALLS = ([_args(step, write) for step, write, _ in VALUES + IN_A_UNIT]
          + [_args("sitting", {"op": "observe", **observed}) for observed in EVIDENCE]
          + [_args(step, {"op": "set", "attribute": attribute, "fields": fields}) for step, attribute, fields, _ in REFUSED]
          + [_args("unit_plan", UNIT_PLAN), _args("unit_plan", WITH_PRACTICE), _args("plan", FIRST_VERSION), _args("plan", SECOND_VERSION),
-            _args("intake", BELIEF, SAMPLE, PART, NOTE, QUOTED)])
+            _args("unit_plan", ONE_LINE_CHANGED), _args("intake", BELIEF, SAMPLE, PART, NOTE, QUOTED)])
 
 
 def test_the_scripted_calls_use_every_declared_field():

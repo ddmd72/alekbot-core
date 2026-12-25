@@ -69,8 +69,10 @@ def _plan(outline, **args):
 
 
 async def test_a_refused_plan_is_not_saved_and_what_was_left_out_is_said_beside_it(judged: Course):
-    answer = await judged.write("unit_plan", _plan([PRACTICE, {"practice": "toy " * 300}, PRACTICE], in_force=True))
-    assert answer.failed and "line 2: no scene for Lelik" in answer.text and "800" in answer.text
+    lines = [PRACTICE, {"practice": {"no": "text"}}, {"practice": "toy " * 600}]
+    answer = await judged.write("unit_plan", _plan(lines, in_force=True))
+    assert answer.failed and "line 2: no scene for Lelik" in answer.text and "line 2: field 'practice' takes text" in answer.text
+    assert "line 3: no scene" not in answer.text and "line 3: of the 2399 characters of practice the first 1999 fit" in answer.text
     assert "lines 1 to 3: no call among them" in answer.text
     assert (await judged.store.plans(USER, SLUG, PlanKind.UNIT_PLAN, "u1")).records == ()
 
