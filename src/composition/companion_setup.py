@@ -17,7 +17,8 @@ from ..utils.logger import logger
 from .companion_extractor_runner import CompanionExtractorRunner
 from .language_setup import Languages
 from .project_setup import ProjectBasis, Projects
-from .tutor_call_setup import build_tutor_calls
+from .tutor_call_setup import build_course_choice, build_tutor_calls
+from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
 
 
@@ -26,6 +27,7 @@ class Companions:
     extractor_runner: CompanionExtractorRunner
     call_text_files: CallTextFileService
     tutor_calls: Optional[TutorCallService] = None   # a tutor call on its bound Learning project; None without the workspace
+    courses: Optional[CourseChoiceService] = None    # the learner's courses a tutor call can name; None without the projects
 
 
 def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container: Any, user_repo: UserRepository,
@@ -63,4 +65,6 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
         prompt_content=container.prompt_content_store,
         tutor_calls=tutor_calls,
     )
-    return Companions(extractor_runner=extractor, call_text_files=call_text_files, tutor_calls=tutor_calls)
+    return Companions(extractor_runner=extractor, call_text_files=call_text_files, tutor_calls=tutor_calls,
+                      courses=(build_course_choice(projects=projects, basis=basis, user_repo=user_repo)
+                               if projects is not None and basis is not None and tutor_calls is not None else None))

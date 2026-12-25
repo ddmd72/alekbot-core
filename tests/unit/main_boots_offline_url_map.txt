@@ -60,6 +60,7 @@ GET /api/user/reminders
 GET /api/user/timezone
 GET /api/user/voice-languages
 GET /api/voice-notes/key
+GET /api/voice/tutor-courses
 GET /api/voice/ui-language
 GET /api/voice/web-call/<call_id>/status
 GET /auth/callback

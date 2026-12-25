@@ -1748,7 +1748,9 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
-  Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
+  Lelik's lesson role `VOICE_PERSONA_LESSON` in the persona slot, one text for every language: the block's `language`
+  names the one taught; `VOICE_PERSONA_LESSON_ES`, the Spanish text it came from, stays in the store to go back to by
+  the profile alone), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
   refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
   words, and in a call of a course alone `task` and the `pace` its block named) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
@@ -1758,10 +1760,14 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   project only as the call's own text, never as a retelling posted to the chat; an unbound tutor call keeps
   `send_to_chat`. No summary is made when a tutor call ends. `prepare` asks hook 6 (`feed(project, mode)`, for the open
   project the voice binding names, read by the host's `VoiceBoundProject`; Learning's part `coaching_setup.learning_feed`,
-  P8), whose `Feed` brings the block, the opening and, for a course, the three lists the learner can ask for
+  P8), or for the open course the caller named with the call's start, which goes before the binding
+  (`CourseChoiceService`, [NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md); a named course that gives no `Feed`
+  refuses the call, `VoiceCourseUnavailable`); a tutor call that names none, with nothing open bound, takes the only open
+  course when there is exactly one (`course_of_call`). The `Feed` brings the block, the opening and, for a course, the three lists the learner can ask for
   (`learnt_phrases`, `phrases_under_review`, `next_phrases`; `domain/coaching_types/learning/call_word_lists.py`, the
   [Learning map](../coaching_learning/ENGINEERING.md)). A bound project that is no course has no list; an unbound call
-  has nothing of this, and its ticket is unchanged. The ticket carries the lists only as neutral call-local tools under
+  has nothing of this, and its ticket is unchanged. A fed call's ticket and call-kind record also carry `project`, the slug
+  it was fed from, so a dropped lesson is resumed only by a call of the same project (`VoiceResumeService`). The ticket carries the lists only as neutral call-local tools under
   `call_local_tools` (each a `serve_list` of `domain/call_local_tool.py`: the declaration, the items in serving order, the
   filters, the cap and every answer text; COACHING_PLATFORM_RFC §6.6). The relay imports no Learning module and answers
   a list itself, at once and without a round trip (`VoiceSessionService._answer_list`, `call_local_tool.serve`, beside

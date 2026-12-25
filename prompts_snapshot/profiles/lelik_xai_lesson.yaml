@@ -19,7 +19,7 @@ tokens:
     order: 25
   VOICE_HUMOR_LELIK:
     order: 40
-  VOICE_PERSONA_LESSON_ES:
+  VOICE_PERSONA_LESSON:
     non_overridable: true
     order: 20
   VOICE_TEMPERAMENT_LELIK:

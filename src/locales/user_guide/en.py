@@ -287,6 +287,8 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "you, so there is no PIN.",
         "**From the browser**: the call button on the Cabinet's first screen. No dialing and no callback, and the "
         "sound is clearer. How the call screen opens is set in Cabinet → Settings → Voice → Call modes.",
+        "**Several courses**: one button, “Tutor”, is for every language. If you have two courses or more, it first asks "
+        "which lesson; tap the one you want, and the call starts.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
         "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "
@@ -361,9 +363,9 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Calling Lelik", blocks=(
         "and the phone is in your pocket."),
     Bullets((
         "**Lelik**: tap him on the home screen. The call starts at once.",
-        "**Interpreter** and **Spanish tutor**: two taps, so that an accidental touch does not call. After the first "
+        "**Interpreter** and **Tutor**: two taps, so that an accidental touch does not call. After the first "
         "tap the row says “Tap again to call”. Tap it again within three seconds.",
-        "**From the app's icon**: touch and hold the icon, then choose “Call Lelik”, “Interpreter” or “Spanish tutor”. "
+        "**From the app's icon**: touch and hold the icon, then choose “Call Lelik”, “Interpreter” or “Tutor”. "
         "The app opens and calls; no second tap is needed.",
         "**By voice**: ask Siri (see Siri phrases).",
         "**Telling Lelik where you are**: press “Where am I” during the call.",

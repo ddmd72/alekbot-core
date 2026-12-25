@@ -1,12 +1,14 @@
 """The voice tutor's binding to one Learning project (owner decision R3;
 `domain/coaching_types/learning/tutor_binding.py`).
 
-Two writers, one pointer on the user's record (`UserProfile.tutor_project`):
+One pointer on the user's record (`UserProfile.tutor_project`), written from three places:
 - `learner_record`'s `bind_tutor` in a Learning project's run binds it there (`bind`): the answer names the project
   that lost the binding, which the bot tells the learner;
+- a tutor call started for a course the caller chose binds it there (`bind`, through `CourseChoiceService.chosen`);
 - the close of a project releases it when it names that project (`release`).
 A course's summary says whether its project has them (`holds`), since only then can the tutor know whether to offer it.
-A tutor call does not read it here: the host's `services/voice_bound_project.py` reads the pointer for hook 6 (P8).
+A call does not read it here: hook 6 is asked with what the host's `services/voice_bound_project.py` reads (P8), and a tutor
+call that names no course with `CourseChoiceService.course_of_call`.
 
 Public interface:
     TutorBindingService(users)

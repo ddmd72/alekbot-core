@@ -31,6 +31,7 @@ that calls it is built.
 | `coaching_folds`, `coaching_fold_writes` | hook 9: the halves of the types that write their records at the fold (`TypeEntry.fold`), built once, and what writes the items of a fold's answer through them (`FoldWriter`); the no-op without a half | `coaching_engine_setup`, `ProjectFoldTask` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
 """
+import asyncio
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -48,7 +49,7 @@ from ..domain.coaching.extension.fold import TypeFold
 from ..domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ..domain.coaching.extension.vocabulary import EvidenceKind
 from ..domain.coaching.facts import Facts
-from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
+from ..domain.coaching.names import FRAME, RECORD_COLLECTIONS, RecordKind
 from ..domain.coaching.store_calls import stored_data
 from ..domain.coaching.store_schema import StoreSchema
 from ..domain.coaching.stored_pack import StoredPack
@@ -89,6 +90,7 @@ from ..domain.coaching_types.learning.descriptor import descriptor as learning_d
 from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE, tutor_binding_line)
+from ..domain.coaching_types.learning.course_name import CourseSummary
 from ..domain.coaching_types.learning.lesson_rule import CourseThings
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
@@ -96,6 +98,7 @@ from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE
+from ..domain.coaching_types.learning.vocabulary import LANGUAGE
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
@@ -131,6 +134,7 @@ from ..services.coaching.status_mirror import PassportWriter, StatusMirror
 from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.call_desk import CallDesk
+from ..services.coaching_types.learning.course_choice_service import SummaryOf
 from ..services.coaching_types.learning.fact_provider import LearningFacts
 from ..services.coaching_types.learning.fold_writes import LearningFold, Mistakes
 from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
@@ -564,6 +568,26 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
                            await kept.of(user_id, slug) if kept is not None else ())
 
     return course
+
+
+def learning_course_summary(registry: CoachingRegistry, store: CoachingStorePort) -> SummaryOf:
+    """What a course's records say of it where the learner chooses one: its language, and the level it works towards now
+    (the frame). None for a project with no programme, and for every project before Learning is a registered coaching type."""
+    coaching = registry.is_coaching(ProjectType.LEARNING.value)
+
+    async def summary(user_id: str, slug: str) -> Optional[CourseSummary]:
+        if not coaching:
+            return None
+        root, read = await asyncio.gather(store.read_root(user_id, slug),
+                                          store.read_projection(user_id, slug, (LANGUAGE, FRAME)))
+        if root is None:
+            return None
+        fields = {name.attribute: value.fields for name, doc in read.docs.items() for value in doc.values}
+        language, frame = fields.get(LANGUAGE, {}), fields.get(FRAME, {})
+        return CourseSummary(language=str(language.get("value") or ""), own_name=str(language.get("name") or ""),
+                             level=str(frame.get("value") or ""))
+
+    return summary
 
 
 def learning_call_mark(registry: CoachingRegistry, store: CoachingStorePort) -> MarkOf:

@@ -452,7 +452,7 @@ async def main():
                         cabinet_sessions=cabinet_sessions,
                         call_setup=VoiceCallSetupService(
                             voice_ephemeral_store, app.alert_sink, app.agent_factory.get_lelik,
-                            digest_key=app.digest_key, feed=app.call_feed, bound_project=app.call_bound_project,
+                            digest_key=app.digest_key, feed=app.call_feed, bound_project=app.call_bound_project, course_of_call=app.tutor_courses.course_of_call if app.tutor_courses else None,
                             remembered_pace=call_end.tutor_pace.remembered,
                         ),
                         media_room=voice_media_room,
@@ -462,7 +462,7 @@ async def main():
                         digest_key=app.digest_key,
                         call_text_files=app.call_text_files, language_service=app.language_service,
                         relay_warmup=_relay_warmup if _relay_http_url else None,
-                        passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=call_end.tutor_handoff,
+                        passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=call_end.tutor_handoff, tutor_courses=app.tutor_courses,
                     ))
                     logger.info(
                         "✅ Voice web-call blueprint registered at /cabinet/call, /api/voice/web-call"

@@ -77,6 +77,7 @@ from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD,
 from src.domain.secret_digest import fingerprint
 from src.domain.voice_manner import Manner, MannerSlots, MannerTurn
 from src.domain.voice_pause import PAUSE_FIELD, pause_of
+from src.domain.voice_course import CALL_PROJECT_FIELD
 from src.domain.voice_mode import VOICE_MODES_WITH_CALL_SUMMARY, VoiceMode
 from src.domain.voice_delegation_outcome import VoiceDelegationOutcome
 from src.domain.voice_mcp_servers import VOICE_MCP_TOKENS_FIELD
@@ -183,7 +184,7 @@ def create_voice_control_plane_blueprint(
 
     `resume_service` (VOICE_CALL_CONTROL_CHANNEL_RFC §6.2): without it no call resumes. `/voice/submit-transcript` keeps
     the handle a finished call reports (never after a button hangup); `/voice/session-config` hands a matching handle
-    to the next call of the same user, mode and provider and consumes it.
+    to the next call of the same user, mode, provider and project and consumes it.
 
     `inactive_users`: the account-lock check of `/voice/session-config`, `/voice/delegate` and `/voice/manner`; None does not check
     (`main()` always passes it; the entry-point test pins that).
@@ -217,7 +218,9 @@ def create_voice_control_plane_blueprint(
         if resume_service is None or not resume_applies(mode, provider):
             return None
         try:
-            return await resume_service.take(config["user_id"], mode, provider)
+            project = config.get(CALL_PROJECT_FIELD)
+            return await resume_service.take(config["user_id"], mode, provider,
+                                             **({"project": project} if project is not None else {}))
         except Exception:
             logger.error(f"voice session-config: reading the resume record failed for {config.get('user_id')}, "
                          f"call opens fresh", exc_info=True)
@@ -245,7 +248,7 @@ def create_voice_control_plane_blueprint(
             logger.error(f"voice: the tutor's pace was not kept for {user_id}", exc_info=True)
 
     async def _keep_resume_handle(call_id: str, user_id: str, call_mode: VoiceMode, mode_known: bool, body: dict,
-                                  pace: Optional[CallPace]) -> None:
+                                  pace: Optional[CallPace], project: Optional[str]) -> None:
         """Keep the handle of an ended call for a re-dial, unless the caller hung up with the button; with it the pace
         and the pause the call ended with, since the re-dial is the same call going on."""
         handle = body.get("resume_handle")
@@ -260,7 +263,8 @@ def create_voice_control_plane_blueprint(
                 return
             await resume_service.keep(user_id, handle, call_mode.value, provider,
                                       **({"pace": pace.last} if pace is not None else {}),
-                                      **({"pause": pause} if (pause := pause_of(body.get(PAUSE_FIELD))) else {}))
+                                      **({"pause": pause} if (pause := pause_of(body.get(PAUSE_FIELD))) else {}),
+                                      **({"project": project} if project is not None else {}))
             logger.info(f"voice call {fingerprint(call_id)}: resume handle kept")
         except Exception:
             logger.error(f"voice call {fingerprint(call_id)}: keeping the resume handle failed", exc_info=True)
@@ -420,7 +424,8 @@ def create_voice_control_plane_blueprint(
                 logger.warning(f"voice call {fingerprint(call_id)}: call mode lookup failed, treated as lelik", exc_info=True)
             pace = CallPace.from_record(body.get(PACE_REPORT_FIELD))
             if not voicemail:
-                await _keep_resume_handle(call_id, user_id, call_mode, mode_known, body, pace)
+                await _keep_resume_handle(call_id, user_id, call_mode, mode_known, body, pace,
+                                          (kind_record or {}).get(CALL_PROJECT_FIELD))
             # Before the marker goes: the next call may be dialled at once.
             await _remember_pace(user_id, kind_record, pace)
             # The call is over: release the one-call marker before the summary's LLM call, so a caller who rings

@@ -14,7 +14,9 @@ tutor call bound to a Learning project, kept a week, sent to its project only on
   answered, never retried later (the type is press-only, `send_one`).
 - `sent_again`: a press on a call that already went: one whose review failed and that is still unread gets a new try
   (`again`, composition's `CallTextFileService.send_again`); nothing is posted twice, and a call that was read stays as it is.
-- `render`: the title (empty until it is written), the call's lines (who spoke and what was said) and its length.
+- `render`: the title (empty until it is written), the call's lines (who spoke and what was said), its length and the
+  name of the course the call opened with (`course_name`), where a press sends it; a name that cannot be read leaves the
+  card without one.
 - `on_final`: nothing (the payload goes with the item's purge).
 
 Logs carry ids and counts, never the call's text or title.
@@ -37,13 +39,18 @@ from ....utils.logger import logger
 if TYPE_CHECKING:
     from ...call_text_file_service import CallTextFileService
 
+# (user_id, the project's slug) -> what the course is called on a screen; None: no such project any more
+CourseName = Callable[[str, str], Awaitable[Optional[str]]]
+
 
 class LessonCallItemType(InboxItemTypePort):
 
     def __init__(self, *, files: "CallTextFileService",
-                 again: Optional[Callable[[str, CallTextRequest], Awaitable[bool]]] = None) -> None:
+                 again: Optional[Callable[[str, CallTextRequest], Awaitable[bool]]] = None,
+                 course_name: Optional[CourseName] = None) -> None:
         self._files = files
         self._again = again
+        self._course_name = course_name
 
     @property
     def type_id(self) -> str:
@@ -92,7 +99,16 @@ class LessonCallItemType(InboxItemTypePort):
     async def render(self, item: OwnerInboxItem) -> InboxCard:
         call = LessonCall.from_payload(item.payload)
         return InboxCard(title=card_title(call.title) if call.title else "", lines=call.lines(),
-                         duration_s=call.duration_s)
+                         duration_s=call.duration_s, course=await self._course(item, call.opening.slug))
+
+    async def _course(self, item: OwnerInboxItem, slug: str) -> Optional[str]:
+        if self._course_name is None:
+            return None
+        try:
+            return await self._course_name(item.user_id, slug)
+        except Exception:
+            logger.warning(f"⚠️ [LessonCall] id={item.label} the course's name could not be read", exc_info=True)
+            return None
 
     async def on_final(self, item: OwnerInboxItem) -> None:
         return None

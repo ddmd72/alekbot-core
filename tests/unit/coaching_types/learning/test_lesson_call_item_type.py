@@ -8,6 +8,7 @@ from src.domain.call_text_file import CallTextFileOutcome
 from src.domain.coaching_types.learning.lesson_call import LessonCall
 from src.domain.owner_inbox import InboxRunContext, OwnerInboxItem
 from src.domain.owner_inbox_cabinet_view import InboxCardLine, Speaker
+from src.services.coaching_types.learning.lesson_call_item_type import LessonCallItemType
 from tests.support.lesson_call_world import NOW, OPENING, USER, ACCOUNT, Files, LessonCallWorld
 
 
@@ -98,3 +99,23 @@ async def test_a_call_that_did_not_go_is_left_out_with_the_saves_reason_and_an_u
     assert outcome.started and outcome.refs == {}
     assert outcome.left == {one.item_id: "no_project", two.item_id: "failed", three.item_id: "failed"}
     assert world.sent_said() == ["Guten Morgen", "Guten Abend"]
+
+
+async def test_the_card_names_the_course_the_call_opened_with_and_a_failed_read_costs_only_the_name():
+    world = LessonCallWorld()
+    await world.ended("t1")
+    item = await world.item("t1")
+    asked = []
+
+    async def name(user_id, slug):
+        asked.append((user_id, slug))
+        if len(asked) > 1:
+            raise RuntimeError("store down")
+        return "German"
+    named = LessonCallItemType(files=world.files, course_name=name)
+
+    first, second = await named.render(item), await named.render(item)
+
+    assert first.course == "German" and asked[0] == (USER, "vokabeln")
+    assert second.course is None and second.lines == first.lines
+    assert (await world.type.render(item)).course is None

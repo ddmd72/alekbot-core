@@ -49,7 +49,7 @@ _OLD_VOICES = [
 # Every key of the session config an earlier relay reads or lies idle in it, for these calls, and the new ones it ignores.
 _OLD_CONFIG = {"instructions", "tools", "voice", "opening", "user_id", "account_id", "call_kind", "mode",
                "call_local_tools", "resume"}
-_NEW_CONFIG = {"voice_pace", "voice_pause"}
+_NEW_CONFIG = {"voice_pace", "voice_pause", "project"}
 _OLD_REPORT = {"call_id", "user_id", "account_id", "transcript_text", "usage_by_model", "turns"}
 
 
@@ -148,7 +148,8 @@ async def test_an_earlier_relays_report_is_taken_whole(mode, lesson):
         kept = LessonCall.from_payload((await main.world.item(TICKET)).payload)
         assert kept.pace is None and [entry.source for entry in kept.request().entries][-1] == "Guten Morgen"
     assert main.world.voice.data[f"voice_resume:{USER}"] == {
-        "handle": "conv-0001-invented", "mode": mode.value, "provider": "xai"}
+        "handle": "conv-0001-invented", "mode": mode.value, "provider": "xai",
+        **({"project": OPENING.slug} if lesson else {})}                      # the main service's own, not the report's
     assert f"voice_one_call:{USER}" not in main.world.voice.data
 
 

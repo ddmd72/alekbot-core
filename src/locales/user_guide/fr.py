@@ -257,6 +257,8 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "**Depuis le navigateur** : le bouton d'appel sur le premier écran du Cabinet. Pas de numéro à composer ni de "
         "rappel, et le son est plus net. La façon dont l'écran d'appel s'ouvre se règle dans Cabinet → Paramètres → "
         "Voix → Modes d'appel.",
+        "**Plusieurs cours** : un seul bouton, « Tuteur », pour toutes les langues. Si tu as deux cours ou plus, il demande "
+        "d'abord quelle leçon ; touche celle que tu veux, et l'appel commence.",
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",
@@ -518,10 +520,10 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Appeler Lelik", blocks=(
         "l'écran est éteint et le téléphone dans ta poche."),
     Bullets((
         "**Lelik** : touche-le sur l'écran d'accueil. L'appel commence tout de suite.",
-        "**Interprète** et **Tuteur d'espagnol** : deux touches, pour qu'un contact accidentel n'appelle pas. Après la "
+        "**Interprète** et **Tuteur** : deux touches, pour qu'un contact accidentel n'appelle pas. Après la "
         "première, la ligne affiche « Touchez encore pour appeler ». Touche-la encore dans les trois secondes.",
         "**Depuis l'icône de l'app** : garde le doigt sur l'icône, puis choisis « Appeler Lelik », « Interprète » ou "
-        "« Tuteur d'espagnol ». L'app s'ouvre et appelle ; pas besoin d'une deuxième touche.",
+        "« Tuteur ». L'app s'ouvre et appelle ; pas besoin d'une deuxième touche.",
         "**À la voix** : demande à Siri (voir Les phrases pour Siri).",
         "**Dire à Lelik où tu es** : appuie sur « Où suis-je » pendant l'appel.",
     )),

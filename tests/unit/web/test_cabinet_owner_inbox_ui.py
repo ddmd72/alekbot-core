@@ -910,3 +910,11 @@ def test_the_search_finds_a_call_by_what_was_said_or_by_its_pages_own_line(tmp_p
       return found;""")
     assert out["guten morgen"] == ["c1", "c2", "c3"] and out["lesson call"] == ["c1"]
     assert out["market"] == ["c3"] and out["nothing-like-this"] == []
+
+
+@_node
+def test_a_calls_row_names_its_course_as_text(tmp_path):
+    out = _run(tmp_path, _TODAY + """const call = { ...NOTES[2], card: { ...NOTES[2].card, course: "German <b>" } };
+      replies = [listing([call, { ...NOTES[2], item_id: "n9" }])]; await loadOwnerInbox();
+      return { html: tabHtml() };""")
+    assert out["html"].count("German") == 1 and "German <b>" not in out["html"]

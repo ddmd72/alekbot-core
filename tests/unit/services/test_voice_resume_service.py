@@ -69,3 +69,15 @@ async def test_an_expired_record_is_absent():
             return None
 
     assert await VoiceResumeService(_Expired()).take("usr-1", "lelik", "xai") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kept, asked", [("palabras", "vokabeln"), ("palabras", None), (None, "palabras")],
+                         ids=["another-course", "no-course", "a-course-after-none"])
+async def test_a_call_of_one_project_is_never_resumed_by_another_projects(kept, asked):
+    store = _Store()
+    service = VoiceResumeService(store)
+    await service.keep("usr-1", "conv-0001-invented", "tutor", "xai", project=kept)
+
+    assert await service.take("usr-1", "tutor", "xai", project=asked) is None
+    assert await service.take("usr-1", "tutor", "xai", project=kept) == "conv-0001-invented"

@@ -132,8 +132,16 @@ to wait; where our relay does, the relay waits.
 **The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher
 leading a short lesson, and gets the phrases due today with their meanings. The lesson role leads the call through a
 warm-up, a scene from the learner's life and a close, and guards Lelik's own words: the learner's screen shows what he
-says, so a phrase he says first can no longer count as recalled. An unbound tutor call keeps the free-conversation
+says, so a phrase he says first can no longer count as recalled. The role is one text for every language: the course
+says which language the lesson is held in. An unbound tutor call keeps the free-conversation
 tutor. The lesson exists on the one provider that has the tutor mode.
+
+**Which course.** The tutor is one button for every language. With two open courses or more it opens a choice screen with a
+card per course, and a tap on a card starts that course's call; with one, the call starts at once. The course called last is
+where a call that names none goes, an older app's included; when that one was closed and a single course is left, the call
+goes to it. A course that was closed meanwhile is refused with no call
+started, never replaced by another, and a dropped lesson goes on only in a call of the same course
+([NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md)).
 
 A lesson has two tools: the trip to Alek, and sending the call to the learner's Learning project, in place of the
 errand to the chat. The learner may ask Lelik for it at any point in the call, in any words; Lelik answers at once that

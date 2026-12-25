@@ -32,6 +32,7 @@ from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.owner_inbox_settings_port import InboxSettingsPort
 from ..infrastructure.agent_config import INBOX_SECRETARY
+from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
 from ..services.inbox_key_service import InboxKeyService
 from ..services.inbox_secretary_service import InboxSecretaryService
 from ..services.inbox_schedule_settings_service import InboxScheduleSettingsService
@@ -77,12 +78,14 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                       ensure_agents: Optional[Callable[[str], Awaitable[Any]]] = None,
                       skills: Any = None, digest_key: Optional[bytes] = None,
                       language_service: Any = None, call_text_files: Any = None,
-                      store: Optional[OwnerInboxRepository] = None) -> Optional[OwnerInbox]:
+                      store: Optional[OwnerInboxRepository] = None,
+                      courses: Optional[CourseChoiceService] = None) -> Optional[OwnerInbox]:
     """The inbox over the main Firestore client; None without a task queue. The voice note's dependencies (`passkeys`,
     `inactive`, `media`, `transcriber`, `users`, `workspace_service`, the KMS `key_version`, and for its wake-up
     `notifications`, `ensure_agents` and `skills`) and the envelope boxes' secretary (`workspace_service`, the
     container's file opener, `language_service`) are built here with the types: its opener must exist before the type,
-    and its upload intake after the service. The lesson call is built with `call_text_files`. `inactive` is also the
+    and its upload intake after the service. The lesson call is built with `call_text_files`, and its
+    card names its course with `courses` and `language_service`. `inactive` is also the
     service's account-lock check of a single send. `notifications` is the built notifications (its `service` starts the
     wake-up turn and reads the owner's UI strings, its `interactive` posts the picker). Without `notifications` there is
     no chat surface: the bundle has no chat or click handler (and the voice note has no wake-up, so no type). Without
@@ -98,7 +101,7 @@ def build_owner_inbox(db_client: Any, env_config: EnvironmentConfig, *, containe
                          notifications=notifications.service if notifications is not None else None,
                          ensure_agents=ensure_agents, skills=skills, store=store, seed=skill_seed(skills, store),
                          secretary=_build_secretary(container, store, workspace_service, users, language_service),
-                         call_text_files=call_text_files)
+                         call_text_files=call_text_files, courses=courses, language_service=language_service)
     types: Mapping[str, InboxItemTypePort] = {
         r.type_id: built for r in OWNER_INBOX_TYPES if (built := r.build(deps)) is not None}
     settings = container.config_service

@@ -225,7 +225,8 @@ The tests run whole evenings over the real hooks, kernel and ledger: `test_lesso
 the project has a programme; before that a call, its file and its review are what
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
 - **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
-  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
+  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages (the lesson role is one
+  text for all of them and takes the one it teaches from the block's `language`), the learner's wishes
   (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them)
   and the task: in the intake a first sample of their speech, in code's words; else the scene that waits (below); after the
   unit's last line, until its result is written, the unit's final task as the course's map words
@@ -407,7 +408,12 @@ paths (a host service they name is imported under `TYPE_CHECKING` only, as befor
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
   `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
-- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type. Its call carries `pace` (`CallPace`): how fast Lelik
+- `course_choice_service.py` (`CourseChoiceService`, the type's `VoiceCourses`, `domain/voice_course.py`): the open courses a
+  tutor call can name (the list, the check of a named one, the choice moving the binding, and `course_of_call`, where a call that names none goes) and a kept call's course name. What
+  a course's records say of it comes from `coaching_setup.learning_course_summary` (`learning:language` and `frame` over the
+  store; None for a project with no programme, which is then no course); `domain/coaching_types/learning/course_name.py` names
+  it. The contract: [NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md).
+- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type; its card names the course. Its call carries `pace` (`CallPace`): how fast Lelik
   spoke and what the learner asked for; absent when nothing departed from the usual speed.
 - `words_ledger_service.py` (P8): `learner_record`'s writes and reads (`WordsLedgerService.learner_record`: a word or a
   block written by kind, `due_today` with each word's asking direction from the project's mode, `topic_map`,
