@@ -288,7 +288,7 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "**From the browser**: the call button on the Cabinet's first screen. No dialing and no callback, and the "
         "sound is clearer. How the call screen opens is set in Cabinet → Settings → Voice → Call modes.",
         "**Several courses**: one button, “Tutor”, is for every language. If you have two courses or more, it first asks "
-        "which lesson; tap the one you want, and the call starts.",
+        "which lesson; tap the one you want, then tap it again, and the call starts.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
         "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "

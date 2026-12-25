@@ -120,3 +120,90 @@ def test_the_focus_survives_a_refresh_of_the_list():
       reply = { status: 200, courses: courses.list.slice(0, 2) }; await loadCourses();
       return { same, moved, gone: [on(), drawn()] };""", courses=_TWO)
     assert out == {"same": True, "moved": ["toy", True], "gone": ["course-back", True]}
+
+
+# ------------------------------------------------------------------------------------- the arm: the second tap calls
+
+# The page's clock and its one timer in the test's hands: `after(ms)` moves the clock and fires what is due.
+_CLOCK = """let now = 0; performance.now = () => now; let timers = [];
+      globalThis.setTimeout = (fn, ms) => { const timer = { fn, at: now + ms }; timers.push(timer); return timer; };
+      globalThis.clearTimeout = (timer) => { timers = timers.filter((x) => x !== timer); };
+      const after = (ms) => { now += ms; const due = timers.filter((x) => x.at <= now);
+        timers = timers.filter((x) => x.at > now); due.forEach((x) => x.fn()); };
+      const armed = () => cards().filter((c) => c.classList.contains("armed")).map((c) => c.getAttribute("data-project"));
+      const live = () => document.querySelector(".course-live").textContent;
+      btn.click();
+"""
+
+
+@needs_node
+def test_the_first_tap_arms_a_card_and_the_second_calls_its_course():
+    out = _run(_CLOCK + """const before = [armed(), live()]; cards()[0].click();
+      const first = [armed(), started.length, shown(), cards().map((c) => c.querySelector(".course-level").textContent), live()];
+      after(400); cards()[0].click();
+      return { before, first, started, open: shown(), left: [armed(), live(), timers.length] };""", courses=_TWO)
+    assert out == {"before": [[], ""],
+                   "first": [["palabras"], 0, True, ["course.tap_again", ""], "Spanish. course.tap_again"],
+                   "started": ["palabras"], "open": False, "left": [[], "", 0]}
+
+
+@needs_node
+def test_a_double_tap_neither_calls_nor_disarms_and_a_late_tap_only_arms_again():
+    out = _run(_CLOCK + """const card = cards()[0]; card.click(); after(399); card.click(); const early = [started.length, armed()];
+      after(2601); const over = armed(); card.click(); const late = [started.length, armed()];
+      after(2999); card.click(); return { early, over, late, started };""", courses=_TWO)
+    assert out == {"early": [0, ["palabras"]], "over": [], "late": [0, ["palabras"]], "started": ["palabras"]}
+
+
+@needs_node
+def test_a_tap_after_the_three_seconds_arms_anew_even_when_the_timer_runs_late():
+    out = _run(_CLOCK + """cards()[0].click(); now += 3001; cards()[0].click();
+      return { started: started.length, armed: armed(), timers: timers.length };""", courses=_TWO)
+    assert out == {"started": 0, "armed": ["palabras"], "timers": 1}
+
+
+@needs_node
+def test_a_tap_on_another_card_moves_the_arm_with_its_own_time():
+    out = _run(_CLOCK + """cards()[0].click(); after(1000); cards()[1].click(); const moved = [armed(), started.length, live()];
+      after(100); cards()[1].click(); const early = started.length; after(2500); const held = armed();
+      cards()[1].click(); return { moved, early, held, started };""", courses=_TWO)
+    assert out == {"moved": [["toy"], 0, "Toylang. course.tap_again"], "early": 0, "held": ["toy"], "started": ["toy"]}
+
+
+@needs_node
+def test_a_tap_beside_the_cards_back_and_leaving_the_page_drop_the_arm():
+    out = _run(_CLOCK + """const arm = () => { if (!shown()) btn.click(); cards()[0].click(); return armed().length; };
+      const inside = { closest: () => cards()[0] }, beside = { closest: () => null }, left = [];
+      arm(); courses.view.fire("click", { target: inside }); const kept = armed();
+      courses.view.fire("click", { target: beside }); left.push(armed());
+      const again = arm(); document.querySelector(".course-back").click(); btn.click(); left.push(armed());
+      arm(); document.visibilityState = "hidden"; document.listeners.visibilitychange.forEach((fn) => fn()); left.push(armed());
+      return { kept, again, left, started, timers: timers.length };""", courses=_TWO)
+    assert out == {"kept": ["palabras"], "again": 1, "left": [[], [], []], "started": [], "timers": 0}
+
+
+@needs_node
+def test_a_refresh_keeps_the_arm_and_its_time_unless_the_armed_course_is_gone():
+    out = _run(_CLOCK + """const more = { project: "parole", name: "Italian", language: "it", level: null, last: false };
+      const region = document.querySelector(".course-live"); cards()[1].click(); after(1000);
+      reply = { status: 200, courses: [more, ...courses.list] }; await loadCourses();
+      const kept = [armed(), live(), document.querySelector(".course-live") === region];
+      reply = { status: 200, courses: courses.list.slice(0, 2) }; await loadCourses(); const gone = [armed(), live()];
+      return { kept, gone, started, timers: timers.length };""", courses=_TWO)
+    assert out == {"kept": [["toy"], "Toylang. course.tap_again", True], "gone": [[], ""], "started": [], "timers": 0}
+
+
+@needs_node
+def test_a_held_enter_is_one_press():
+    out = _run(_CLOCK + """const pressed = (repeat) => { let stopped = false;
+        cards()[0].fire("keydown", { key: "Enter", repeat, preventDefault: () => { stopped = true; } }); return stopped; };
+      return { first: pressed(false), held: pressed(true) };""", courses=_TWO)
+    assert out == {"first": False, "held": True}
+
+
+@needs_node
+def test_back_is_an_arrow_with_a_name_and_the_arm_is_spoken():
+    out = _run(_CLOCK + """const back = document.querySelector(".course-back");
+      return { back: [back.textContent, back.getAttribute("aria-label")],
+               live: document.querySelector(".course-live").getAttribute("aria-live") };""", courses=_TWO)
+    assert out == {"back": ["←", "save.back"], "live": "assertive"}

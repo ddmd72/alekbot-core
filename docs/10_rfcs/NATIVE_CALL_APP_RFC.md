@@ -256,8 +256,12 @@ by TestFlight to its testers; any whitelisted user could sign in, nothing in the
 
 A learner can have more than one open course. The tutor stays one button on every screen, named for a tutor of any
 language. With two open courses or more it opens a choice screen with a card per course (its name, its language's code
-and the level it works towards), and a tap on a card starts the call at once. With one course, or none, the button starts
-the call as before and names no course. During the call the screen shows the course's name.
+and the level it works towards), and the second tap on a card starts the call, as a
+home tile of the app does: the first arms the card, which fills with the tutor's colour and says "Tap again to start" (a
+screen reader hears it); the second counts from 0.4 s to 3 s after the first, so neither a double tap nor a stray touch
+later calls. A tap on another card moves the arm; a tap elsewhere, the 3 s, Back, leaving the page and a new list without
+that course drop it. Back is an arrow at the top left that stays in reach while the cards scroll. With one course, or
+none, the button starts the call as before and names no course. During the call the screen shows the course's name.
 
 A course is an open Learning project with a programme. The server keeps no second memory of the last choice: the choice
 moves the voice binding (`UserProfile.tutor_project`), the one pointer the tutor's offer in the chat moves too.

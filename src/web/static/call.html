@@ -240,15 +240,25 @@
         display: none;
       }
       .course-back {
+        /* Stays at the top left while the cards scroll under it. */
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        flex: none;
         align-self: flex-start;
-        min-height: 44px;
-        padding: 0 8px;
-        border: none;
-        background: none;
-        color: var(--text-muted);
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        border: 1px solid var(--border-light);
+        border-radius: 50%;
+        background: var(--bg-panel-solid);
+        color: var(--text-main);
+        box-shadow: var(--shadow-md);
         font-family: var(--font-sans);
-        font-size: 17px;
+        font-size: 24px;
+        line-height: 1;
         cursor: pointer;
+        touch-action: manipulation;
       }
       .course-title {
         margin: auto 0 8px;
@@ -276,9 +286,28 @@
         cursor: pointer;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
+        transition: background-color 0.15s;
       }
       .course-card:last-child {
         margin-bottom: auto;
+      }
+      /* Waiting for its second tap. */
+      .course-card.armed {
+        border-color: #da6320;
+        background: #da6320;
+        color: #fff;
+      }
+      .course-card.armed .course-code {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .course-card.armed .course-level {
+        color: #fff;
+        font-weight: 700;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .course-card {
+          transition: none;
+        }
       }
       .course-code {
         flex: none;
@@ -307,6 +336,17 @@
         margin-top: 3px;
         font-size: 14px;
         color: var(--text-muted);
+      }
+      .course-level:empty {
+        display: none;
+      }
+      .course-live {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
       }
 
       /* "Ask Lelik": created by script on the interpreter page only, so /cabinet/call is unchanged. */
@@ -975,6 +1015,7 @@
           "mode.tutor": "Tutor",
           "course.title": "Which lesson?",
           "course.level": "Level {level}",
+          "course.tap_again": "Tap again to start",
           "state.course_unavailable": "This lesson is not available",
           "state.mode_unavailable": "This mode is not available",
           "button.call": "Call",
@@ -1042,6 +1083,7 @@
           "mode.tutor": "Тьютор",
           "course.title": "Який урок?",
           "course.level": "Рівень {level}",
+          "course.tap_again": "Натисніть ще раз, щоб почати",
           "state.course_unavailable": "Цей урок недоступний",
           "state.mode_unavailable": "Цей режим недоступний",
           "button.call": "Подзвонити",
@@ -1109,6 +1151,7 @@
           "mode.tutor": "Tuteur",
           "course.title": "Quelle leçon ?",
           "course.level": "Niveau {level}",
+          "course.tap_again": "Touchez encore pour commencer",
           "state.course_unavailable": "Cette leçon n'est pas disponible",
           "state.mode_unavailable": "Ce mode n'est pas disponible",
           "button.call": "Appeler",
@@ -1176,6 +1219,7 @@
           "mode.tutor": "Tutor",
           "course.title": "¿Qué lección?",
           "course.level": "Nivel {level}",
+          "course.tap_again": "Toca otra vez para empezar",
           "state.course_unavailable": "Esta lección no está disponible",
           "state.mode_unavailable": "Este modo no está disponible",
           "button.call": "Llamar",
@@ -1301,11 +1345,15 @@
       }
 
       /* ── Tutor courses ───────────────────────────────── */
-      // The tutor page has one button. With two open courses or more it opens the choice screen, and a tap on a card
-      // starts the call of that course (`project` in the start's body); with one, or none, or a list that could not be
+      // The tutor page has one button. With two open courses or more it opens the choice screen, and the second tap on
+      // a card starts the call of that course (`project` in the start's body); with one, or none, or a list that could not be
       // read, it starts at once and names no course: the server sends the call where the last one went, or to the only course.
       const COURSES_URL = "/api/voice/tutor-courses";
-      const courses = { list: [], picked: null, calling: null, started: false, view: null, behind: [] };
+      const courses = { list: [], picked: null, calling: null, started: false, view: null, live: null, behind: [], armed: null };
+      // The app's own numbers (its home tiles). ARMED_MS: how long a card waits for its second tap. CONFIRM_MS: a second tap
+      // earlier than this is a double tap of one touch, not a decision: it neither calls nor disarms.
+      const ARMED_MS = 3000;
+      const CONFIRM_MS = 400;
 
       // The course of the call on the screen, from the start of the call on; null before the first one and when none is
       // known. A call that named no course is the `last` one's.
@@ -1361,19 +1409,56 @@
         name.className = "course-name";
         name.textContent = course.name;
         text.append(name);
-        if (course.level) {
-          const level = document.createElement("span");
-          level.className = "course-level";
-          level.textContent = t("course.level").replace("{level}", course.level);
-          text.append(level);
-        }
+        const level = document.createElement("span");
+        level.className = "course-level"; // the level, or "Tap again" while the card is armed (`renderArm`)
+        text.append(level);
         card.append(code, text);
-        card.addEventListener("click", () => {
-          closeCourseView();
-          courses.picked = course;
-          startCall();
+        card.addEventListener("click", () => tapCourse(course));
+        // Enter held down clicks again and again: that is one press, never the second.
+        card.addEventListener("keydown", (e) => {
+          if (e.repeat) e.preventDefault();
         });
         return card;
+      }
+
+      // The first tap on a card arms it, the second one calls; a tap on another card moves the arm. The call starts in the
+      // tap's own call stack (iOS audio).
+      function tapCourse(course) {
+        const armed = courses.armed;
+        const waited = armed ? performance.now() - armed.at : 0;
+        if (!armed || armed.project !== course.project || waited > ARMED_MS) {
+          disarmCourse();
+          courses.armed = { project: course.project, at: performance.now(), timer: setTimeout(disarmCourse, ARMED_MS) };
+          renderArm();
+          return;
+        }
+        if (waited < CONFIRM_MS) return;
+        closeCourseView();
+        courses.picked = course;
+        startCall();
+      }
+
+      function disarmCourse() {
+        if (!courses.armed) return;
+        clearTimeout(courses.armed.timer);
+        courses.armed = null;
+        renderArm();
+      }
+
+      // Draws the arm on the cards as they stand and says it to a screen reader.
+      function renderArm() {
+        const project = courses.armed ? courses.armed.project : null;
+        let said = "";
+        courses.view.querySelectorAll(".course-card").forEach((card) => {
+          const course = courses.list.find((c) => c.project === card.getAttribute("data-project"));
+          const on = course.project === project;
+          card.classList.toggle("armed", on);
+          card.querySelector(".course-level").textContent = on
+            ? t("course.tap_again")
+            : course.level ? t("course.level").replace("{level}", course.level) : "";
+          if (on) said = `${course.name}. ${t("course.tap_again")}`;
+        });
+        if (courses.live.textContent !== said) courses.live.textContent = said;
       }
 
       function renderCourseView() {
@@ -1383,20 +1468,33 @@
           courses.view.hidden = true;
           courses.view.setAttribute("role", "dialog");
           courses.view.setAttribute("aria-modal", "true");
+          // Made once and never drawn again: a screen reader speaks only a change inside a region it already knows.
+          courses.live = document.createElement("div");
+          courses.live.className = "course-live";
+          courses.live.setAttribute("aria-live", "assertive"); // the arm lasts three seconds: it cannot wait its turn
+          courses.view.append(courses.live);
+          // A tap beside the cards drops the arm.
+          courses.view.addEventListener("click", (e) => {
+            if (!e.target.closest(".course-card")) disarmCourse();
+          });
           document.body.append(courses.view);
         }
         const held = [...courses.view.children].find((el) => el === document.activeElement);
         const back = document.createElement("button");
         back.type = "button";
         back.className = "course-back";
-        back.textContent = `‹ ${t("save.back")}`;
+        back.textContent = "←";
+        back.setAttribute("aria-label", t("save.back"));
         back.addEventListener("click", closeCourseView);
         const title = document.createElement("h2");
         title.className = "course-title";
         title.textContent = t("course.title");
-        courses.view.textContent = "";
+        [...courses.view.children].filter((el) => el !== courses.live).forEach((el) => el.remove());
         courses.view.append(back, title, ...courses.list.map(courseCard));
         courses.view.setAttribute("aria-label", t("course.title"));
+        // The arm stays on its card in the new drawing; a course gone from the list takes it along.
+        if (courses.armed && !courses.list.some((c) => c.project === courses.armed.project)) disarmCourse();
+        else renderArm();
         // Drawn again while open (a new list, another language): the focus stays on its card, or on Back when that is gone.
         if (held) {
           const project = held.getAttribute("data-project");
@@ -1416,6 +1514,7 @@
       }
 
       function closeCourseView() {
+        disarmCourse();
         courses.view.hidden = true;
         courses.behind.forEach((el) => { el.inert = false; });
         courses.behind = [];
@@ -1428,7 +1527,8 @@
 
       // A course opened or closed elsewhere shows when the page is looked at again.
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && !inCall) loadCourses();
+        if (document.visibilityState !== "visible") disarmCourse();
+        else if (!inCall) loadCourses();
       });
 
       function applyTranslations() {
@@ -3376,7 +3476,7 @@
         const myToken = ++callToken;
         inCall = true;
         resetLiveText();
-        const course = takeCourse(); // the tutor's card that was tapped; null: the start names no course
+        const course = takeCourse(); // the tutor's card that was tapped twice; null: the start names no course
         renderButton("connecting");
         setState(t("state.connecting"));
         // Must run synchronously in this tap handler, before any await — iOS only allows
