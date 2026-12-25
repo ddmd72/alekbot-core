@@ -8,7 +8,7 @@ from datetime import datetime
 import pytest
 
 from src.adapters.firestore_coaching_pack_store import FirestoreCoachingPackStore
-from src.domain.coaching.stored_pack import AddOutcome, PackNotStored, PackPassport, StoredPack
+from src.domain.coaching.stored_pack import AddOutcome, PackNotStored, PackPassport, PassportBroken, StoredPack
 
 PACKS = "eval_packs"
 FIRST = StoredPack(code="tt", version=3, names=("testish", "toyish"), layout=1, about={"layers": [{"name": "one"}]},
@@ -120,4 +120,17 @@ async def test_a_passport_that_cannot_be_read_is_logged_and_takes_no_other_with_
     db.collection(PACKS).docs["aa"] = {"code": "aa", "names": ["other"], "highest": 1}
     with caplog.at_level("ERROR"):
         assert [passport.code for passport in await store.passports()] == ["tt", "zz"]
-    assert "[Packs] the passport of aa cannot be read" in caplog.text
+    assert "[Packs] a pack is left out: aa: its passport cannot be read" in caplog.text
+
+
+async def test_one_packs_passport_is_read_or_said_to_be_broken_never_taken_for_none(db, store):
+    assert await store.passport("tt") is None
+    await store.add(FIRST, 0)
+    assert await store.passport("tt") == PackPassport("tt", ("testish", "toyish"), 3, {1: 3})
+    db.collection(PACKS).docs["tt"] = {"code": "tt", "names": ["testish"], "highest": 3}
+    for call in (store.passport("tt"), store.version("tt", 3), store.add(SECOND, 3), store.put_in_force("tt", 3)):
+        with pytest.raises(PassportBroken, match="tt: its passport cannot be read"):
+            await call
+    del db.collection(PACKS).docs["tt"]
+    with pytest.raises(PassportBroken, match="tt: versions are stored, their passport is missing"):
+        await store.passport("tt")

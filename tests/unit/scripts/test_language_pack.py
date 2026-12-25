@@ -27,6 +27,8 @@ PACKAGES, SKILLS = lru_cache(load_project_packages), lru_cache(coaching_setup.lo
 @pytest.fixture(autouse=True)
 def db(monkeypatch):
     fake = EvalDb()
+    fake.project = "toy-project"
+    monkeypatch.setenv("FIRESTORE_DATABASE", "toy-database")
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setattr(language_pack, "async_client", lambda: fake)
     # Read from disk once for the file, not at every call: the packages and the skills are the shipped ones.
@@ -198,6 +200,67 @@ async def test_a_version_in_force_that_does_not_load_does_not_stop_the_one_that_
     code, said = await command("upload", folder(4), "--apply")
     assert code == 0 and "not compared: es, version 3, sounds: a record holds 'colour'" in said
     assert _passport(db) == (4, {"1": 4})
+
+
+async def test_every_run_names_the_place_it_is_about(folder, command):
+    target = f"target: project toy-project, database toy-database, collection {PACKS}"
+    for argv in (("upload", folder(3)), ("upload", folder(3), "--apply"), ("use", "es", 3)):
+        _, said = await command(*argv)
+        assert said.splitlines()[0] == target
+
+
+async def test_one_letter_changed_in_the_store_is_not_equal(db, folder, command):
+    await command("upload", folder(3), "--apply")
+    part = db.collection(f"{PACKS}/es/versions/3/parts").docs["sounds"]
+    part["records"][0]["text"] = part["records"][0]["text"].replace("toy", "tox")
+    code, said = await command("upload", folder(3))
+    assert code == 1 and "version 3 is stored with other content" in said
+
+
+@pytest.mark.parametrize("breaks, why", [
+    (lambda packs: packs.pop("es"), "es: versions are stored, their passport is missing"),
+    (lambda packs: packs["es"].pop("in_force"), "es: its passport cannot be read: KeyError('in_force')"),
+])
+async def test_a_pack_whose_passport_is_missing_or_unreadable_is_refused_and_never_taken_for_a_new_one(
+        db, folder, command, breaks, why):
+    await command("upload", folder(3), "--apply")
+    breaks(db.collection(PACKS).docs)
+    before = _stored(db)
+    for argv in (("upload", folder(3)), ("upload", folder(4), "--apply"), ("use", "es", 3, "--apply")):
+        code, said = await command(*argv)
+        assert code == 1 and f"refused: {why}" in said and _stored(db) == before
+
+
+async def test_a_highest_version_that_lacks_a_part_is_named_and_no_upload_is_judged_against_it(db, folder, command):
+    await command("upload", folder(3), "--apply")
+    del db.collection(f"{PACKS}/es/versions/3/parts").docs["sounds"]
+    for version in (3, 4):
+        code, said = await command("upload", folder(version), "--apply")
+        assert code == 1 and "version 3 is not whole, its part sounds is missing" in said and "raise `version`" not in said
+
+
+@pytest.mark.parametrize("outcome, why", [
+    (AddOutcome.ALREADY_THERE, "es: version 3 is stored, but the passport counts none above 0"),
+    (AddOutcome.CONFLICT, "es: other uploads kept coming in between; run it again"),
+])
+async def test_judging_again_ends_after_a_few_rounds(db, folder, command, monkeypatch, outcome, why):
+    async def never_added(self, pack, expected_highest):
+        rounds.append(expected_highest)
+        return outcome
+
+    rounds = []
+    monkeypatch.setattr(FirestoreCoachingPackStore, "add", never_added)
+    code, said = await command("upload", folder(3), "--apply")
+    assert code == 1 and f"refused: {why}" in said and len(rounds) == language_pack_setup.ROUNDS and _stored(db) == {}
+
+
+async def test_an_error_of_the_store_is_never_told_as_nothing_written(folder, command, monkeypatch):
+    async def fails(self, pack, expected_highest):
+        raise ValueError("Failed to commit transaction in 5 attempts.")
+
+    monkeypatch.setattr(FirestoreCoachingPackStore, "add", fails)
+    with pytest.raises(ValueError, match="Failed to commit"):
+        await command("upload", folder(3), "--apply")
 
 
 async def test_an_upload_made_meanwhile_is_judged_again_before_anything_is_written(db, folder, command, monkeypatch):

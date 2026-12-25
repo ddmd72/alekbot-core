@@ -59,4 +59,12 @@ class AddOutcome(Enum):
 
 
 class PackNotStored(LookupError):
-    """The version asked for is not in the store, or not whole: a part it names is missing."""
+    """The version asked for is not in the store."""
+
+
+class PackNotWhole(PackNotStored):
+    """The version is there and a part it names is missing."""
+
+
+class PassportBroken(Exception):
+    """The pack's passport cannot be read, or is missing while versions of the pack are stored."""

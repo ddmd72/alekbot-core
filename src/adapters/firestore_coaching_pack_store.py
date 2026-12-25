@@ -16,11 +16,12 @@ subcollection.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from google.cloud import firestore
 
-from ..domain.coaching.stored_pack import AddOutcome, PackNotStored, PackPassport, StoredPack, moved
+from ..domain.coaching.stored_pack import (AddOutcome, PackNotStored, PackNotWhole, PackPassport, PassportBroken,
+                                           StoredPack, moved)
 from ..ports.coaching_pack_store_port import CoachingPackStorePort
 from ..utils.firestore_transaction import run_transaction
 from ..utils.logger import logger
@@ -28,9 +29,13 @@ from ..utils.logger import logger
 VERSIONS, PARTS = "versions", "parts"
 
 
-def _passport(data: Mapping[str, Any]) -> PackPassport:
-    return PackPassport(code=data["code"], names=tuple(data["names"]), highest=int(data["highest"]),
-                        in_force={int(layout): int(version) for layout, version in data["in_force"].items()})
+def _passport(snap: Any) -> PackPassport:
+    data = snap.to_dict()
+    try:
+        return PackPassport(code=data["code"], names=tuple(data["names"]), highest=int(data["highest"]),
+                            in_force={int(layout): int(version) for layout, version in data["in_force"].items()})
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise PassportBroken(f"{snap.id}: its passport cannot be read: {e!r}") from e
 
 
 def _pointers(in_force: Mapping[int, int]) -> Dict[str, int]:
@@ -50,10 +55,19 @@ class FirestoreCoachingPackStore(CoachingPackStorePort):
         found = []
         async for snap in self._packs.stream():
             try:
-                found.append(_passport(snap.to_dict()))
-            except (KeyError, TypeError, ValueError, AttributeError) as e:
-                logger.error("[Packs] the passport of %s cannot be read, the pack is left out: %r", snap.id, e)
+                found.append(_passport(snap))
+            except PassportBroken as e:
+                logger.error("[Packs] a pack is left out: %s", e)
         return tuple(sorted(found, key=lambda passport: passport.code))
+
+    async def passport(self, code: str) -> Optional[PackPassport]:
+        ref = self._packs.document(code)
+        snap = await ref.get()
+        if snap.exists:
+            return _passport(snap)
+        if await ref.collection(VERSIONS).limit(1).get():
+            raise PassportBroken(f"{code}: versions are stored, their passport is missing")
+        return None
 
     async def version(self, code: str, number: int) -> StoredPack:
         ref = self._version(code, number)
@@ -65,8 +79,8 @@ class FirestoreCoachingPackStore(CoachingPackStorePort):
         held = {part.id: part.to_dict() for part in parts}
         missing = [name for name in data["parts"] if name not in held]
         if missing:
-            raise PackNotStored(f"{code}: version {number} is not whole, its part {missing[0]} is missing")
-        return StoredPack(code=code, version=data["version"], names=tuple(passport.to_dict()["names"]),
+            raise PackNotWhole(f"{code}: version {number} is not whole, its part {missing[0]} is missing")
+        return StoredPack(code=code, version=data["version"], names=_passport(passport).names,
                           layout=data["layout"], about=data["about"], ids=tuple(data["ids"]),
                           parts={name: tuple(held[name]["records"]) for name in data["parts"]})
 
@@ -80,7 +94,7 @@ class FirestoreCoachingPackStore(CoachingPackStorePort):
             stored = await version_ref.get(transaction=txn)
             if stored.exists:
                 return AddOutcome.ALREADY_THERE
-            passport = _passport(snap.to_dict()) if snap.exists else PackPassport(pack.code, (), 0)
+            passport = _passport(snap) if snap.exists else PackPassport(pack.code, (), 0)
             if passport.highest != expected_highest:
                 return AddOutcome.CONFLICT
             txn.create(version_ref, {"version": pack.version, "layout": pack.layout, "about": dict(pack.about),
@@ -104,7 +118,7 @@ class FirestoreCoachingPackStore(CoachingPackStorePort):
             stored = await version_ref.get(transaction=txn)
             if not snap.exists or not stored.exists:
                 raise PackNotStored(f"{code}: version {number} is not stored")
-            in_force = moved(_passport(snap.to_dict()).in_force, stored.to_dict()["layout"], number)
+            in_force = moved(_passport(snap).in_force, stored.to_dict()["layout"], number)
             txn.update(passport_ref, {"in_force": _pointers(in_force), "updated_at": firestore.SERVER_TIMESTAMP})
 
         await run_transaction(self._db, body, what="coaching pack in force")

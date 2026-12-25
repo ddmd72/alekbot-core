@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from scripts._firestore import async_client
-from src.composition.language_pack_setup import build_language_pack_store, upload, use
+from src.composition.language_pack_setup import build_language_pack_store, target, upload, use
 from src.config.environment import EnvironmentConfig
 
 
@@ -34,7 +34,9 @@ def _arguments(argv: Optional[List[str]]) -> argparse.Namespace:
 
 async def run(argv: Optional[List[str]] = None) -> int:
     args = _arguments(argv)
-    store = build_language_pack_store(async_client(), EnvironmentConfig())
+    db, env_config = async_client(), EnvironmentConfig()
+    print(target(db, env_config), flush=True)       # known at run time only: no tracked file names it
+    store = build_language_pack_store(db, env_config)
     if args.command == "upload":
         answer = await upload(store, args.folder, apply=args.apply)
     else:

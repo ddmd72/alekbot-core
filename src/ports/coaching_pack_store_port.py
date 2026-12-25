@@ -12,10 +12,11 @@ What the store promises, whatever the backend:
 - **Compare and set.** `add` takes the highest version the caller judged against and writes only while it still is the
   highest. What an upload may change is the caller's to judge: the store never judges content.
 
-Errors: a failed read or write propagates.
+Errors: a failed read or write propagates. Every method about one pack raises PassportBroken for a passport it cannot read;
+only `passports`, which a start reads, leaves such a pack out.
 """
 from abc import ABC, abstractmethod
-from typing import Tuple
+from typing import Optional, Tuple
 
 from ..domain.coaching.stored_pack import AddOutcome, PackPassport, StoredPack
 
@@ -28,9 +29,14 @@ class CoachingPackStorePort(ABC):
         takes the other packs with it."""
 
     @abstractmethod
+    async def passport(self, code: str) -> Optional[PackPassport]:
+        """One pack's passport, None for a pack of which nothing is stored. PassportBroken when it cannot be read, or is
+        missing while versions are stored: who writes must not take such a pack for a new one."""
+
+    @abstractmethod
     async def version(self, code: str, number: int) -> StoredPack:
         """The version, whole, its parts read in one query. `names` are the passport's: a pack goes by one set of
-        names, whatever its version. PackNotStored when it is not there or a part it names is missing."""
+        names, whatever its version. PackNotStored when it is not there, PackNotWhole when a part it names is missing."""
 
     @abstractmethod
     async def add(self, pack: StoredPack, expected_highest: int) -> AddOutcome:
