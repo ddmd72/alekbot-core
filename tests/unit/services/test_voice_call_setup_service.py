@@ -128,8 +128,10 @@ async def test_a_fed_call_gets_the_block_the_opening_on_its_kind_record_and_only
     assert ticket["instructions"] == "base\n\nthe type's block"
     assert ticket["tools"] == [{"name": "end_call"}]          # the relay declares the call-local tool from its key
     assert [tool_from_config(t) for t in ticket[CALL_LOCAL_TOOLS_FIELD]] == [_NOTE_TOOL]
-    assert set(ticket) == {"instructions", "tools", CALL_LOCAL_TOOLS_FIELD, "user_id", "account_id", "call_kind", "mode"}
-    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor",
+    assert set(ticket) == {"instructions", "tools", CALL_LOCAL_TOOLS_FIELD, "user_id", "account_id", "call_kind", "mode",
+                           "project"}
+    assert ticket["project"] == "garden-shed"                 # the project that fed it (NATIVE_CALL_APP_RFC §5.8)
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor", "project": "garden-shed",
                                                "toy_opening": {"slug": "garden-shed"}}
 
 

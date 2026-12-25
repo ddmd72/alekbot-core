@@ -41,7 +41,7 @@ def test_every_swapped_in_token_has_a_file(token):
 
 def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_manners_and_delegation_swapped_in():
     tutor, lesson = pv.load_profile("lelik_xai_tutor"), pv.load_profile("lelik_xai_lesson")
-    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON_ES", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON",
+    swaps = {"VOICE_PERSONA_TUTOR_ES": "VOICE_PERSONA_LESSON", "VOICE_CALL_MANNERS": "VOICE_CALL_MANNERS_LESSON",
              "PROTOCOL_LELIK_DELEGATION_BARE": "PROTOCOL_LELIK_DELEGATION_LESSON"}
     expected = {k: v for k, v in tutor["tokens"].items() if k not in swaps}
     for tutor_token, lesson_token in swaps.items():
@@ -55,7 +55,7 @@ def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_manners_an
 
 
 def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_meaning():
-    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON_ES.groovy")
+    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON.groovy")
                                  .read_text(encoding="utf-8"))
     role, block = doc["content"], render_tutor_block({}, "", (MustSayWord("W1", "w", "m"),))
 
@@ -63,7 +63,7 @@ def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_mean
     for name in ("must_say_today", "mode", "meaning"):
         assert name in role and f"{name}: " in block
     assert "give its meaning in one sentence of their own language (the block gives each phrase's meaning with it)" in role
-    assert doc["token_id"] == "VOICE_PERSONA_LESSON_ES" and role.startswith("## Role & Persona\n")
+    assert doc["token_id"] == "VOICE_PERSONA_LESSON" and role.startswith("## Role & Persona\n")
     assert not re.search("[Ѐ-ӿ]", role)          # model text in English; Cyrillic only ever as data
 
 
@@ -90,7 +90,7 @@ def test_every_other_lelik_profile_keeps_the_shared_manners_token():
 
 
 def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
-    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON_ES.groovy")
+    doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON.groovy")
                                  .read_text(encoding="utf-8"))
     role = " ".join(doc["content"].split())
 
