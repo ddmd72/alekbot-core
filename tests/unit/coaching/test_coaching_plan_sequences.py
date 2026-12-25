@@ -5,8 +5,9 @@ both plan kinds (a unit-plan milestone that always holds), and the setting's mil
 After each step the stored records are read back and checked against a model of the rule written here, apart from
 the code:
 1. no version comes into force without its own finding set answered, when it has a check of its own, or while the
-   newest open check of its scope is another version's (unless it derives from that version, or a later check of the
-   scope was passed);
+   newest open check of its scope is another version's (unless it derives from that version, itself or through versions
+   that have no check of their own, or a later check of the scope was passed), and in every case the version cites each
+   finding of that check that was accepted;
 2. a version kept out of force is held back by its own check, its scope's or its parent's of its kind (a unit plan
    also by the frame's first check, PP-34), and once every open check is answered and its version set in force no
    check is left open;
@@ -16,7 +17,8 @@ the code:
 
 The walks start from three states, each a prefix of steps: a first plan saved; a first plan given up for a second one
 that passed its own check at a setting change; the same with the second frame. A sequence that starts with any other
-step repeats a shorter one, so the first step is never walked.
+step repeats a shorter one, so the first step is never walked. In these every finding is rejected; a walk of its own
+accepts them all, and derives versions with and without citing them.
 Every value is invented."""
 import itertools
 from dataclasses import replace
@@ -32,11 +34,12 @@ from tests.support.coaching_store_kit import SLUG, USER, env, value
 from tests.unit.coaching.test_coaching_write_service import FRAME_A, FRAME_B, _toy_steps
 from tests.unit.coaching.write_world import World, item, programme_item
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.slow]        # 441 sequences of four to seven steps
+pytestmark = [pytest.mark.asyncio, pytest.mark.slow]        # 657 sequences of four to seven steps
 
 STEPS = ("save A", "save B", "derive A", "unit", "answer", "set", "setting")
 KERNEL = ("first_plan", "after_reintake", "setting_change", "plateau_option")
 UNIT_MILESTONE = "toy:first_block"
+ACCEPTING = ("save A", "derive A", "cite A", "answer", "set", "setting")
 CHECKED = ("answer", "set")
 WALKS = {("save A",): 3, ("save A", "setting", "save A", *CHECKED): 2, ("save A", "setting", "save B", *CHECKED): 2}
 
@@ -57,7 +60,19 @@ class Model:
         return "programme_plan" if pending["fields"]["milestone"] in KERNEL else "unit_plan"
 
     def derived(self, plan: str) -> Optional[str]:
-        return self.plans[plan].get("derived_from")
+        """What `plan` derives from: of a version with no check of its own the nearest checked one behind it, if any."""
+        source = named = self.plans[plan].get("derived_from")
+        if self.own(plan) is not None:
+            return named
+        while source is not None and self.own(source) is None:
+            source = self.plans[source].get("derived_from")
+        return source if source is not None and self.plans[source]["plan_kind"] == self.plans[plan]["plan_kind"] else named
+
+    def uncited(self, checked: str, plan: str, before) -> Set[str]:
+        """The findings on `checked` accepted by then that `plan` does not cite."""
+        accepted = {a["key"] for a in self.answers if a["at"] < before and a["fields"].get("status") == "accepted"}
+        return {f for f, r in self.findings.items() if r["plan"] == checked and f in accepted
+                and f not in (self.plans[plan].get("cites") or ())}
 
     def passed(self, pending, before) -> bool:
         w = pending["fields"]["plan"]
@@ -121,6 +136,7 @@ def invariant_one(m: Model) -> None:
             own = m.own(plan, at)
             if own is not None:
                 assert m.answered(plan, at), f"{plan} came into force without its own findings answered"
+                assert not m.uncited(plan, plan, at), f"{plan} came into force with a finding of its own accepted"
                 continue
             scope = [p for p in m.pendings if p["at"] < at and m.in_scope(p, plan) and not m.passed(p, at)
                      and not m.released(p, plan, at)]
@@ -128,6 +144,7 @@ def invariant_one(m: Model) -> None:
                 w = scope[-1]["fields"]["plan"]
                 assert w in (plan, m.derived(plan)), f"{plan} came into force past the open check of {w}"
                 assert m.answered(w, at), f"{plan} came into force before {w}'s findings were answered"
+                assert not m.uncited(w, plan, at), f"{plan} came into force citing not every accepted finding on {w}"
 
 
 def settled(m: Model) -> Optional[str]:
@@ -156,6 +173,10 @@ def allowed_reasons(m: Model, plan: str) -> Set[str]:
         open_ = tuple(f for f in ids if f not in done)
         if open_:
             reasons.add(texts.i7_unanswered(open_))
+        accepted = {a["key"] for a in m.answers if a["fields"].get("status") == "accepted"}
+        uncited = tuple(f for f in ids if f in accepted and f not in (saved.get("cites") or ()))
+        if uncited and not open_:
+            reasons.add(texts.i7_uncited(uncited))
     reasons |= {texts.second_unit(u) for u in ("u1", "u2")}
     return reasons
 
@@ -163,8 +184,9 @@ def allowed_reasons(m: Model, plan: str) -> Set[str]:
 class Walk:
     """One sequence: the toy with both milestone kinds, a day per step so no step meets I2's one value a day."""
 
-    def __init__(self, world: World) -> None:
+    def __init__(self, world: World, answer: str = "rejected") -> None:
         self.world, self.day, self.units, self.found = world, 0, 0, 0
+        self.verdict = answer
         self.setting = "toy:home"
 
     def run(self):
@@ -190,7 +212,7 @@ class Walk:
             self.day += 1
             await _checked(self.world, fid, pending["fields"])
             answer = await self.world.write("plan_check", item("set", attribute="finding", key=fid,
-                                                                value="rejected"), run=self.run())
+                                                                value=self.verdict), run=self.run())
             assert not answer.failed, answer.text
 
     async def kept(self, answer, plan: Optional[str]) -> None:
@@ -204,9 +226,11 @@ class Walk:
         w = self.world
         if name in ("save A", "save B"):
             await w.write("plan", programme_item(FRAME_A if name == "save A" else FRAME_B), run=self.run())
-        elif name == "derive A":
+        elif name in ("derive A", "cite A"):
             source = self.newest("programme_plan", FRAME_A)
             extra = {"derived_from": source} if source else {}
+            if name == "cite A":
+                extra["cites"] = sorted(Model(w).findings)
             answer = await w.write("plan", programme_item(FRAME_A, in_force=True, **extra), run=self.run())
             await self.kept(answer, answer.written[0] if answer.written else None)
         elif name == "unit":
@@ -243,16 +267,21 @@ class Walk:
             assert after.forced["programme_plan"][-1]["fields"]["plan"] == answer.written[0], answer.text
 
     async def resolve(self) -> None:
-        """Every open check answered and passed by its own version (invariant 2: none is held open for good)."""
+        """Every open check answered and passed by its own version, or by one that cites what was accepted of it
+        (invariant 2: none is held open for good)."""
         for _ in range(6):
             await self.answer()
             m = Model(self.world)
             opened = m.open_checks()
             if not opened:
                 return
-            pending = opened[0]
+            # A version that takes an accepted finding in is a new one, so the newest check holds it: that one goes first.
+            pending = opened[-1 if self.verdict == "accepted" else 0]
             plan = pending["fields"]["plan"]
-            if m.kind(pending) == "programme_plan":
+            if m.kind(pending) == "programme_plan" and self.verdict == "accepted":
+                await self.world.write("plan", programme_item(m.plans[plan]["for"], derived_from=plan, in_force=True,
+                                                               cites=sorted(m.findings)), run=self.run())
+            elif m.kind(pending) == "programme_plan":
                 await self.world.write("plan", item("set", attribute="programme_plan", value=plan), run=self.run())
             else:
                 for_ = m.plans[plan]["for"]
@@ -269,21 +298,33 @@ def toy_milestones(monkeypatch):
                milestones_off=())
 
 
+async def _walked(kit_db, prefix, tail, verdict="rejected") -> None:
+    world = World(kit_db)               # a database of its own per sequence (`EvalDb` in the unit suite)
+    await world.root()
+    walk = Walk(world, verdict)
+    try:
+        for name in prefix + tail:
+            await walk.step(name)
+            invariant_one(Model(world))
+        await walk.revise()
+        invariant_one(Model(world))
+        await walk.resolve()
+    except AssertionError as e:
+        raise AssertionError(f"after {prefix + tail}: {e}") from e
+
+
 @pytest.mark.parametrize("prefix", WALKS, ids=lambda p: " > ".join(p))
 async def test_every_short_sequence_of_plan_writes_keeps_the_invariants(kit_db, toy_milestones, prefix):
     walked = 0
     for tail in itertools.product(STEPS, repeat=WALKS[prefix]):
-        world = World(kit_db)           # a database of its own per sequence (`EvalDb` in the unit suite)
-        await world.root()
-        walk = Walk(world)
-        try:
-            for name in prefix + tail:
-                await walk.step(name)
-                invariant_one(Model(world))
-            await walk.revise()
-            invariant_one(Model(world))
-            await walk.resolve()
-        except AssertionError as e:
-            raise AssertionError(f"after {prefix + tail}: {e}") from e
+        await _walked(kit_db, prefix, tail)
         walked += 1
     assert walked == len(STEPS) ** WALKS[prefix]
+
+
+async def test_no_short_sequence_brings_in_a_version_that_leaves_an_accepted_finding_uncited(kit_db, toy_milestones):
+    walked = 0
+    for tail in itertools.product(ACCEPTING, repeat=3):
+        await _walked(kit_db, ("save A",), tail, "accepted")
+        walked += 1
+    assert walked == len(ACCEPTING) ** 3

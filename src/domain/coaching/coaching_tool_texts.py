@@ -87,10 +87,15 @@ PARAMS: Final = {
     "topic": "note: one word naming what the note is about.",
     "text": "note: the note. plan: the plan's prose.",
     "for": "plan: what the plan is for: the frame value of a programme plan, the unit id of a unit plan.",
-    "derived_from": "plan: the plan version this one revises, by id or $label.",
-    "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object with the plan's line "
-                "fields, in order; code numbers them. What a line needs in your own words goes in the same object, in fields "
-                "you name yourself: they are kept and shown whole with the line, so the first write holds all of it. Misses are counted over a unit's "
+    "derived_from": ("plan: the version of this plan that this one revises, by id or $label. Its prose stays unless text is "
+                     "sent, and its cites stay beside those sent, but for the cite of an entry that is ended by now."),
+    "outline": ("plan: the units of a programme plan, or the lines of a unit plan, each an object, in order; code numbers "
+                "them. The version is saved with the lines listed here and no others. Writing a line takes time, so one that "
+                "the version in derived_from holds already is not written again: line, with the number it has there, stands "
+                "for the whole of it, and a field sent beside line takes the place of that line's own, null taking it out. "
+                "An entry without line is a new line, with the plan's line fields. What a line needs in your own words goes "
+                "in the same object, in fields you name yourself: they are kept and shown whole with the line, so its first "
+                "write holds all of it. Misses are counted over a unit's "
                 "lineage: a unit of a programme plan that carries on an earlier plan's unit under another number names it in lineage; a new unit "
                 "under a number an earlier unit had names a lineage of its own; left out, the lineage is the unit's "
                 "own id."),
@@ -102,6 +107,9 @@ PARAMS: Final = {
 
 def at_most(maximum: float) -> str:
     return f"up to {maximum:g} characters"
+
+
+LINE_OF_BASE: Final[str] = "the number of a line of the version in derived_from; a new line has none"
 
 
 def needed_with(name: str) -> str:
@@ -323,8 +331,8 @@ def i7_unanswered(findings: Sequence[str]) -> str:
 
 
 def i7_uncited(findings: Sequence[str]) -> str:
-    return (f"accepted findings not cited by this version: {_listed(findings)}; save a revision, derived from the "
-            f"checked version, that takes them in and cites them, and bring that one into force")
+    return (f"accepted findings not cited by this version: {_listed(findings)}; save a revision of this "
+            f"version that takes them in and cites them, naming by number the lines that stay, and bring that one into force")
 
 
 def unit_part_missing(result: str) -> str:
@@ -547,29 +555,73 @@ def ids_dropped(name: str, entries: Sequence[str]) -> str:
             f"in it, and what you say about it goes in another field")
 
 
-def outline_dropped(plan: str, dropped: Sequence[str], in_force: bool) -> str:
-    """What of a plan's outline was not saved (§5.3.1: such a plan is answered as done), and how to put it back."""
-    if not dropped:
-        return ""
-    return (f"; saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}. To put them "
-            f"back, {_whole_again(plan, in_force)}")
+def outline_line_cut(line: int, name: str, kept: int, sent: int) -> str:
+    return f"line {line}: of the {sent} characters of {name} the first {kept} fit"
 
 
 def outline_line_needs(line: int, name: str, absent: Sequence[str]) -> str:
     return f"line {line} has {name} and no {' and no '.join(absent)}"
 
 
-def outline_missing(plan: str, missing: Sequence[str], in_force: bool) -> str:
-    """The lines saved without a field that another of their fields needs beside it, and how to add it."""
-    if not missing:
+def outline_told(plan: str, dropped: Sequence[str], cut: Sequence[str], missing: Sequence[str], lines: int,
+                 in_force: bool) -> str:
+    """What of a plan's outline was not saved as sent (§5.3.1: such a plan is answered as done), what a line saved lacks,
+    and how to mend it: `lines`, how many the saved version has, `in_force`, whether it came into force."""
+    if not dropped and not cut and not missing:
         return ""
-    return (f"; saved, with this missing in the outline (lines counted as sent): {'; '.join(missing)}. To add it, "
-            f"{_whole_again(plan, in_force)}")
+    said = [f"saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}"] if dropped else []
+    said += [f"saved with these texts cut to their field's greatest length (lines counted as sent): {'; '.join(cut)}"] if cut else []
+    said += [f"saved, with this missing in the outline (lines counted as sent): {'; '.join(missing)}"] if missing else []
+    keep = ", with in_force true," if in_force else ""
+    how = (f"save a revision derived from {plan}{keep} whose outline names each of its lines by its number there, in line, "
+           "and beside it gives only the fields to mend" if lines else
+           f"save a revision derived from {plan}{keep} with the whole outline")
+    lost = any(LINE_NOT_OBJECT in part for part in dropped)
+    whole = "; a line left out whole is sent anew in its place, without line" if lost and lines else ""
+    needed = "Where what was cut off matters, or for the rest" if cut and (dropped or missing) else (
+        "Where what was cut off matters" if cut else "To mend it")
+    return f"; {'; '.join(said)}. {needed}, {how}{whole}"
 
 
-def _whole_again(plan: str, in_force: bool) -> str:
-    correction = ", its why starting with the word correction" if in_force else ""
-    return f"save a revision derived from {plan} with the whole outline{correction}"
+def units_moved(plan: str, moved: Sequence[Tuple[int, int, str]], in_force: bool) -> str:
+    """Units taken over under another number with no lineage named: `moved`, each its number, the one it had, its lineage."""
+    if not moved:
+        return ""
+    named = "; ".join(f"u{now} was u{was}: lineage {lineage}" for now, was, lineage in moved)
+    keep = ", with in_force true," if in_force else ""
+    return ("; saved, with units under another number than they had and no lineage named, so that their misses would be "
+            f"counted as those of the unit that had the number before: {named}. Save a revision derived from {plan}{keep} "
+            "whose outline names each of its units by its number there, in line, and beside line gives these their lineage")
+
+
+def _send_base(newest: str) -> str:
+    return (f"the newest version of this plan is {newest}: send derived_from {newest}, and the numbers its lines have there"
+            if newest else "no version of this plan is saved yet: send every line whole, without line")
+
+
+def outline_base_missing(named: str, newest: str) -> str:
+    """A pointing entry with no version to point into: `named`, what derived_from was sent as, if anything."""
+    why = f"derived_from names {signal_value(named)}, under which no plan is saved" if named else "derived_from is not given"
+    return (f"an entry of the outline with line stands for a line of the version in derived_from, and {why}; "
+            f"{_send_base(newest)}")
+
+
+def outline_base_other(plan: str, of: Tuple[str, str], this: Tuple[str, str], newest: str) -> str:
+    return (f"{plan} is a {of[0]} for {of[1]} and this is a {this[0]} for {this[1]}: an entry with line takes over a line of "
+            f"the same plan alone; {_send_base(newest)}")
+
+
+def outline_lines_unknown(entries: Sequence[Tuple[int, str]], plan: str, lines: int) -> str:
+    """Entries, each by its place in the outline, that point at a line the version has not."""
+    named = ", ".join(f"line {signal_value(line)} (entry {n})" for n, line in entries)
+    has = "no lines" if not lines else "one line, 1" if lines == 1 else f"the lines 1 to {lines}"
+    return (f"{plan} has {has}, and the outline names {named}: send the number a line has in {plan}, or, for a new line, the "
+            "line whole, without line")
+
+
+def outline_base_older(plan: str, newest: str) -> str:
+    return (f"{newest} is a newer version made from {plan}, and a change of {plan} would lose what {newest} changed: send the "
+            f"change again with derived_from {newest}, and the numbers the lines have there")
 
 
 PLAN_NOT_COUNTED: Final[str] = "; what this version leaves out was not counted: a read failed"
@@ -584,11 +636,11 @@ def label_unknown_tail(name: str, label: str) -> str:
     return f"; saved without {name}: no earlier item of this call has the label {label}"
 
 
-def source_unknown_tail(name: str, in_force: bool) -> str:
+def source_unknown_tail(name: str) -> str:
     """`derived_from` names no saved plan version (`name` quoted): kept, and read as no revision."""
-    correction = ", its why starting with the word correction" if in_force else ""
     return (f"; derived_from names {name}, and no plan is saved under that id, so this version counts as a revision of "
-            f"none. If it revises one, save it again with that plan's id in derived_from{correction}")
+            f"none. If it revises one, save it again with that plan's id in "
+            "derived_from: a line that stands in that plan as it does here is then named by its number there")
 
 
 def in_force_tail(unit: str = "", attempt: int = 0, line: str = "", under_check: int = 0,

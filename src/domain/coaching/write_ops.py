@@ -43,13 +43,15 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   processes may apply one stored fold at the same time. A kind with a
   `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
 - **note** writes a free note on a one-word topic; code reads no note.
-- **plan** writes a plan version, counted per plan kind and `for`; a unit's is refused, with every line and what to write,
+- **plan** writes a plan version, counted per plan kind and `for`, whole: an entry of its outline that points at a line of the
+  version in `derived_from` is that line, with what is changed of it (`outline.py`), and with such entries the base's prose and
+  cites are taken over. Such a write has a re-run key of its own, with its base, since a later attempt may change a line of the
+  plan an earlier one wrote. A unit's is refused, with every line and what to write,
   when the type's `unit_plan_rule` finds a problem in its lines; at the milestones that hold
   (`plan_check.milestones_at_save`) it writes `plan_check` pending for that version in the same transaction (code's
   record, by the call's step, naming the first milestone and the others that held). `in_force` brings it into
-  force (`programme_plan` or `unit_plan` set to it, a code-read value held to I2 like any `set`: a second one by the
-  same step on the same client day is refused, plan and all, unless its reason is a correction, which supersedes the
-  first); a unit plan in force opens its unit (written by `unit_plan`, attempt counted by `unit_end.opened_attempt`)
+  force (`programme_plan` or `unit_plan` set to it; I2 does not hold it: a second one by the same step on the same client
+  day supersedes the first when both are for the same `for`, and no word is asked for it); a unit plan in force opens its unit (written by `unit_plan`, attempt counted by `unit_end.opened_attempt`)
   and points the pointer at its first line.
 - **Coming into force** (`set programme_plan` naming a saved version, or `plan … in_force`) is held to I7 by the check
   that gates the version (`plan_check.gate_of`, `in_force_problem`): a held version is kept, not in force, and the
@@ -79,9 +81,9 @@ findings, the type milestones' predicates over the projection) the write service
 programme_plan` answers `stale` and the service reads and commits it again (`CHECK_CHANGED` once its bound is spent). A reference (`key`, `cites`, `about`, `derived_from`) that
 starts with `$` names an earlier item of the call by its label; a name the service resolved (`references.py`:
 `attribute:key`, `sitting:today`, the plan lines `u2`, `u2:l3`) is stored as the name and its record; any other is
-kept as written. What of an outline does not hold (a line that is no object, a declared field over its bound, an entry
-of a list of ids that is no id) is left out, never refused (§5.3.1: an outline that does not parse is answered as
-done), and the answer names each line, field and reason (`write_rules.kept_fields`); so does it name a `derived_from`
+kept as written. What of an outline does not hold (a line that is no object, a declared field of the wrong kind, an entry
+of a list of ids that is no id) is left out, and a text over its length is cut, never refused (§5.3.1: an outline that does
+not parse is answered as done), and the answer names each line, field and reason (`outline.read_outline`); so does it name a `derived_from`
 whose label no item has or whose id no saved plan has (kept as written), and an `in_force` that is no flag. A note, a
 remark on evidence and the client's words are kept to their maximum, and the answer says how much of how much.
 
@@ -96,7 +98,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import AbstractSet, Any, Callable, Dict, Final, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import AbstractSet, Any, Callable, Dict, Final, FrozenSet, Iterable, List, Mapping, Optional, Tuple, Union
 
 from . import coaching_tool_texts as texts
 from . import check_run, known_marks, unit_end
@@ -120,6 +122,7 @@ from .names import (BOUND_FOR, ENGINE, FILE_QUOTE, FINDING, FRAME, INTAKE, LAST_
                     UNIT_PLAN, UNIT_PLAN_ATTR, UNIT_RESULT, Actor, EntryStatus, Flag, KernelCloser, PlanCheckStatus,
                     PlanKind, RecordKind)
 from .open_points import LetGoRead, letting_go_problem
+from .outline import Outline, base_problem, first_plan, newer_version, points, read_outline, unknown_lines
 from .pack_copies import copy_point, names_version, version_in_force, with_copy
 from .plan_run_texts import PLAN_SITTING_OPEN
 from .plan_check import (CheckLog, Triggers, failed_gate, frame_in_force, gate_of, in_force_problem, mark_end,
@@ -128,13 +131,13 @@ from .projection import DocName, ProjectionDoc
 from .quote import find_quote
 from .records import (EpochRecord, EvidenceRecord, EvidenceSource, NoteRecord, PackCopy, PlanFinding, PlanRecord,
                       SittingRecord, ValueRecord)
-from .references import RESOLVED, cited_ids
+from .references import RESOLVED, cited_ids, resolved
 from .run import CoachingRun
 from .sittings import Act, SittingRead, close_for_pause
 from .store_calls import CommitNames, CommitReads, CommitWrites, PointerMark
 from .write_call import LABEL_PREFIX, Op, WriteItem
 from .write_rules import (CODE_FIELDS, CODE_WRITTEN, IN_FORCE_BY_PLAN, after_check, coerce_fields, completes_pause, cut,
-                          ending_steps, epoch_steps, first_outcome, held_at_end, is_code_read, is_correction, kept_fields,
+                          ending_steps, epoch_steps, first_outcome, held_at_end, is_code_read, is_correction,
                           line_ids, normalised, registered_sets, same_day_record, topic_slug, unplaced)
 
 _VALUE, _EVIDENCE, _NOTE, _PLAN, _EPOCH = (k.value for k in (RecordKind.VALUE, RecordKind.EVIDENCE, RecordKind.NOTE,
@@ -170,7 +173,8 @@ class PreRead:
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
     a pack version (`copies`); the run's day's evidence of the kind a file's quote, or an earlier message's, is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
-    it was not read (`counted`); and what a thing called known is held against, None when it was not read (`against`)."""
+    it was not read (`counted`); what a thing called known is held against, None when it was not read (`against`); and the
+    list entries, `<attribute>:<key>`, that a saved version of the plan being written cites and that are ended (`ended`)."""
 
     findings: Tuple[PlanFinding, ...] = ()
     check_id: Optional[str] = None
@@ -189,6 +193,7 @@ class PreRead:
     letting: LetGoRead = LetGoRead()
     counted: Optional[Tuple[Facts, PackRecords]] = None
     against: Optional[known_marks.Against] = None
+    ended: AbstractSet[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -269,14 +274,6 @@ def _refs(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
     items = raw if isinstance(raw, list) else ([raw] if raw else [])
     texts_ = [str(r).strip() for r in items if str(r or "").strip()]
     return tuple(ctx.pre.refs.get(t) or _ref(ctx, t) or t for t in texts_)
-
-
-def _cited_names(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
-    """What `raw` cites by a name that resolved, `<attribute>:<key>`; an entry this very call opened among them."""
-    labels = [ctx.labels.get(str(r).strip()[len(LABEL_PREFIX):]) for r in (raw if isinstance(raw, list) else [raw])
-              if str(r or "").strip().startswith(LABEL_PREFIX)]
-    return (*(ref.partition(RESOLVED)[0] for ref in _refs(ctx, raw) if RESOLVED in ref),
-            *(f"{label.attribute}:{label.entry}" for label in labels if label is not None and label.entry))
 
 
 def _unlinked(ctx: WriteContext, raw: Any, again: bool = False) -> str:
@@ -660,7 +657,7 @@ def _unchecked_ended(ctx: WriteContext, reads: CommitReads, answered: PlanFindin
     and none accepted (code's record, by the engine); else nothing."""
     marked = reads.doc(DocName(UNIT_PLAN_ATTR)).value()
     log = _log(ctx)
-    ended = check_run.unchecked_end(marked, log.plans, answered.plan)
+    ended = check_run.unchecked_end(marked, log.by_check, answered.plan)
     state = log.state(answered.plan, ctx.pre.findings, {**_answers(ctx, reads), answered.envelope.id: answer})
     if ended is None or not state.every_answered or state.accepted():
         return ()
@@ -824,30 +821,25 @@ def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 # ----------------------------------------------------------------------------- plan
 
 
-def _outline(ctx: WriteContext, raw: Any) -> Tuple[Tuple[Dict[str, Any], ...], Tuple[str, ...], Tuple[str, ...]]:
-    """The outline's lines, each an object (its declared line fields that hold, its other fields as given); what was left
-    out, by line as sent; and the lines that have a field without the ones it needs beside it (`PlanFields.line_needs`),
-    a field that was sent and left out not among them, since it is named already."""
-    if raw and not isinstance(raw, list):
-        return (), (texts.OUTLINE_NOT_LIST,), ()
-    needs = ctx.descriptor.vocabulary.plan_fields.line_needs
-    specs, registered = ctx.descriptor.vocabulary.plan_fields.line_fields, registered_sets(ctx.descriptor)
-    declared = {s.name for s in specs}
-    lines: List[Dict[str, Any]] = []
-    dropped: List[str] = []
-    missing: List[str] = []
-    for n, line in enumerate(raw or (), start=1):
-        if not isinstance(line, dict):
-            dropped.append(texts.outline_line_dropped(n, texts.LINE_NOT_OBJECT))
-            continue
-        kept, reasons = kept_fields(specs, line, registered)
-        lines.append({**{k: v for k, v in line.items() if k not in declared}, **kept})
-        dropped.extend(texts.outline_line_dropped(n, reason) for reason in reasons)
-        for name, needed in needs:
-            absent = [other for other in needed if line.get(other) in (None, "", [])]
-            if kept.get(name) and absent:
-                missing.append(texts.outline_line_needs(n, name, absent))
-    return tuple(lines), tuple(dropped), tuple(missing)
+def _plan_cites(ctx: WriteContext, raw: Any) -> Tuple[str, ...]:
+    """What a plan cites, as stored: `_refs`, and an entry this very call opened by its name too, since a later version takes
+    these cites over and a type's rule asks them by name (`_names_cited`)."""
+    def one(text: str) -> str:
+        label = ctx.labels.get(text[len(LABEL_PREFIX):]) if text.startswith(LABEL_PREFIX) else None
+        return resolved(f"{label.attribute}:{label.entry}", label.record) if label is not None and label.entry else _refs(ctx, text)[0]
+
+    return tuple(one(t) for t in (str(r).strip() for r in (raw if isinstance(raw, list) else [raw]) if r) if t)
+
+
+def _names_cited(cites: Iterable[str]) -> Tuple[str, ...]:
+    """What stored `cites` name that resolved, `<attribute>:<key>`."""
+    return tuple(ref.partition(RESOLVED)[0] for ref in cites if RESOLVED in ref)
+
+
+def _cites_kept(ctx: WriteContext, base: PlanRecord) -> Tuple[str, ...]:
+    """The cites of `base` a version made from it takes over: not that of an entry ended since. A wish the client took back
+    would go on lifting what it lifted."""
+    return tuple(ref for ref in base.cites if ref.partition(RESOLVED)[0] not in ctx.pre.ended)
 
 
 def _check_docs(ctx: WriteContext) -> Tuple[DocName, ...]:
@@ -913,8 +905,9 @@ def _into_force(ctx: WriteContext, reads: CommitReads, plan: PlanRecord, why: st
     unchecked = False
     if gate is not None:
         check = log.state(gate, ctx.pre.findings, _answers(ctx, reads))
-        unchecked = failed_gate(plan, check)
-        problem = None if unchecked else in_force_problem(pid, plan.derived_from, plan.cites, check)
+        judged = log.by_check.get(pid, plan)            # its source is the checked version it descends from
+        unchecked = failed_gate(judged, check)
+        problem = None if unchecked else in_force_problem(pid, judged.derived_from, plan.cites, check)
         if problem:
             return problem
     elif kind == PlanKind.UNIT_PLAN.value:
@@ -985,11 +978,28 @@ def _in_force_counters(kind: str) -> Tuple[str, ...]:
 
 
 def _same_day(ctx: WriteContext, reads: CommitReads, kind: str, why: str) -> Union[Optional[str], CommitWrites]:
-    """I2 for the in-force value: the value it supersedes as a correction, or the refusal of a second one."""
+    """I2 for a saved version set in force: the value it supersedes as a correction, or the refusal of a second one."""
     same = same_day_record(reads.doc(DocName(kind)), None, ctx.step, ctx.day)
     if same is not None and not is_correction(why):
         return _refused(texts.same_day(ctx.step, kind, same))
     return same
+
+
+def _replaced_today(ctx: WriteContext, reads: CommitReads, log: CheckLog, kind: str, for_: str) -> Optional[str]:
+    """The value a plan coming into force supersedes: the one the step wrote that client day for a version of the same plan.
+    A plan is never refused for it (I2 holds every other value): its version says already that it replaces the one before."""
+    same = same_day_record(reads.doc(DocName(kind)), None, ctx.step, ctx.day)
+    value = next((v for v in log.forced.get(kind, ()) if v.envelope.id == same), None)
+    plan = log.plans.get(str(value.fields.get("plan") or "")) if value is not None else None
+    return same if plan is not None and plan.for_ == for_ else None
+
+
+def _standing_lines(ctx: WriteContext, base: Optional[PlanRecord], read: Outline) -> FrozenSet[int]:
+    """The lines a type's rule does not judge: those that stand unchanged in the plan in force, which was judged as it was
+    saved, or saved before there was a rule."""
+    current = _log(ctx).in_force(base.plan_kind) if base is not None else None
+    in_force = base is not None and current is not None and current.fields.get("plan") == base.envelope.id
+    return read.unchanged if in_force else frozenset()
 
 
 def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
@@ -1006,15 +1016,31 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     frames = ctx.descriptor.vocabulary.frame_values
     if kind == PlanKind.PROGRAMME_PLAN.value and frames and for_ not in frames:
         return texts.frame_unknown(frames)
-    outline, dropped, missing = _outline(ctx, args.get("outline"))
-    rule = ctx.descriptor.unit_plan_rule if kind == PlanKind.UNIT_PLAN.value else None
-    problems = rule(outline, _cited_names(ctx, args.get("cites"))) if rule is not None else ()
-    if problems:            # what was left out may be why
-        return texts.fields_refused([*problems, *dropped])
-    text = str(args.get("text") or "").strip()
     derived_from = _ref(ctx, args.get("derived_from"))
-    by_label = str(args.get("derived_from") or "").strip().startswith(LABEL_PREFIX)
-    cites = _refs(ctx, args.get("cites"))
+    saved = _log(ctx).plans
+    named = str(args.get("derived_from") or "").strip()
+    base = saved.get(derived_from or "")
+    pointing = points(args.get("outline")) and not first_plan(saved, named, kind, for_)
+    if pointing:
+        problem = base_problem(saved, base, named, kind, for_)
+        problem = problem or (unknown_lines(args["outline"], base) if base is not None else "")
+        if problem:
+            return problem
+    if base is not None and (base.plan_kind, base.for_) != (kind, for_):
+        base = None                     # another plan's version: a source, and nothing of it is taken over
+    newer = newer_version(saved, base) if base is not None and pointing else None
+    outgrown = texts.outline_base_older(base.envelope.id, newer.envelope.id) if base is not None and newer is not None else ""
+    read = read_outline(ctx.descriptor, args.get("outline"), base)
+    outline = read.lines
+    cites = _plan_cites(ctx, args.get("cites"))
+    text = str(args.get("text") or "").strip()
+    if base is not None:
+        cites, text = tuple(dict.fromkeys((*_cites_kept(ctx, base), *cites))), text or base.text
+    rule = ctx.descriptor.unit_plan_rule if kind == PlanKind.UNIT_PLAN.value else None
+    problems = rule(outline, _names_cited(cites), _standing_lines(ctx, base, read)) if rule is not None else ()
+    if problems:            # what was left out may be why
+        return texts.fields_refused([*([outgrown] if outgrown else []), *problems, *read.dropped, *read.cut])
+    by_label = named.startswith(LABEL_PREFIX)
     in_force = args.get("in_force") is True
     # What was sent and not used is named in the answer, beside the outline's own parts.
     unused = texts.label_unknown_tail("derived_from", str(args["derived_from"])) if args.get(
@@ -1034,15 +1060,12 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     def apply(reads: CommitReads) -> CommitWrites:
         if aside and any(not s.by_code_alone for s in reads.open_sittings):
             return _refused(PLAN_SITTING_OPEN)
-        supersedes: Optional[str] = None
-        if in_force:            # the in-force value is a code-read `set` of the plan's kind: I2 holds for it
-            same = _same_day(ctx, reads, kind, why)
-            if isinstance(same, CommitWrites):
-                return same
-            supersedes = same
         if _stale(ctx, reads):
             return _stale_answer()
+        if outgrown:            # told here, past the re-run keys: a turn run again sends the same change over the same base
+            return _refused(outgrown)
         log = _log(ctx)
+        supersedes = _replaced_today(ctx, reads, log, kind, for_) if in_force else None
         source = signal_value(derived_from) if derived_from and not by_label and derived_from not in log.plans else ""
         version = reads.allocate(version_counter)
         pid = record_id(RecordKind.PLAN, reads.allocate(_PLAN))
@@ -1074,8 +1097,9 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
                 pointer = done.pointer
                 tail += done.tail
                 entered = True
-        tail += unused + (texts.source_unknown_tail(source, entered) if source else "")
-        tail += texts.outline_dropped(pid, dropped, entered) + texts.outline_missing(pid, missing, entered) + counted
+        tail += unused + (texts.source_unknown_tail(source) if source else "")
+        tail += texts.outline_told(pid, read.dropped, read.cut, read.missing, len(outline), entered)
+        tail += texts.units_moved(pid, read.moved, entered) + counted
         written = tuple(r.envelope.id for r in records)
         answer = Applied(texts.written_as(texts.plan_what(kind, for_, version), pid) + tail, written,
                          label=Label(pid))
@@ -1083,7 +1107,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 
     exact = (Op.PLAN.value, kind, for_, normalised(list(outline)), normalised(text), derived_from, in_force, cites)
     return Prepared(CommitNames(docs=docs, counters=counters, open_sittings=aside), apply, exact,
-                    loose=(Op.PLAN.value, kind, for_))
+                    loose=(Op.PLAN.value, kind, for_, *((derived_from,) if pointing else ())))
 
 
 def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:

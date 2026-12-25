@@ -182,8 +182,9 @@ def test_each_typed_field_keeps_its_kind_and_only_these_have_bounds():
     assert {name: kind.value for name, kind in kinds.items() if kind not in plain} == KINDS
     bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
-        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 800), "line.call_gives": (None, 300),
-        "line.practice": (None, 800), "line.talk": (None, 300), "line.to_understand": (None, 600)}
+        "learning:lesson_length.minutes": (10, 240), "line.call": (None, 2000), "line.call_gives": (None, 300),
+        "line.practice": (None, 2000), "line.talk": (None, 300), "line.to_understand": (None, 600)}
+    assert {name: spec.parted for name, spec in _fields().items() if spec.parted} == {"line.to_understand": ";"}
 
 
 def test_what_the_anchors_keep_and_that_only_the_level_has_a_standing():

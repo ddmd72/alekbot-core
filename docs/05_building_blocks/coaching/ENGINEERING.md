@@ -122,8 +122,9 @@ Rules the store keeps:
 |---|---|
 | `src/domain/coaching/run.py` | `CoachingRun`: whose programme, the zone, the run's instant and origin, the modality, the turn (`TurnRef`, attempt counted), the client's words, the file the run quotes them from when it reads one (`RUN_FILE_KEY`), the record day (the file's own `day` before `RECORD_DAY_KEY`); `day(cutoff)` |
 | `src/domain/coaching/write_call.py` | the call (`records` and the required `step`), `parse_call` (a call without its step or naming one the programme does not run is refused whole), the answers |
-| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time) and its form for an outline, which is never refused (`kept_fields`: what holds, and why each other field or id was left out, named in the plan's answer), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), the end of the acquaintance (`held_at_end`, `unplaced`: what `start` and `intake` do not end without, by the type's checklist; `ending_steps`: which of them a write of `bound_for` ends, whatever step writes it), the re-run normalisation, a unit plan's line ids and attempt |
+| `src/domain/coaching/write_rules.py` | the steps a programme runs, the `values_from` sets, JSON-to-typed fields (`coerce_fields`: a string parses as the field's number, whole number, flag, ids, date or time) and its form for an outline, which is never refused for a field (`within_limits`: a text cut to its length; `kept_fields`: what holds, and why each other field or id was left out; both named in the plan's answer), the steps that open an epoch (`epoch_steps`), what the coach never writes, I2 (`is_code_read`, `is_correction`, `same_day_record`), the end of the acquaintance (`held_at_end`, `unplaced`: what `start` and `intake` do not end without, by the type's checklist; `ending_steps`: which of them a write of `bound_for` ends, whatever step writes it), the re-run normalisation, a unit plan's line ids and attempt |
 | `src/domain/coaching/write_ops.py` | the five ops: `prepare(item, ctx)` (the checks that need no read) and the `apply` each commit runs (the checks that need the reads, the ids, the records); its docstring has the table of where an observation's words come from |
+| `src/domain/coaching/outline.py` | a plan's outline from what was sent to the lines stored: entries that point at a line of the version it derives from, what such an entry is refused for, what of a line was cut, left out or is missing |
 | `src/domain/coaching/pack_copies.py` | when a write copies the type's pack (P16b), the copy and its parts built inside that write's `apply`, and the version evidence names |
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
@@ -150,9 +151,10 @@ Rules the write path keeps:
   `bound_for` changes to `intake` or to a step a standing scheme names in `epoch_steps` (a type's list adds to intake,
   never replaces it), `opened_by` that step and written by the step that sets it; the binding in force written again
   (intake's interim stay) opens none.
-- **I2** holds for list entries too (an entry is a key) and for a plan's in-force value (`programme_plan`,
-  `unit_plan`): a second value by the same step on the same client day needs a `why` that starts with `correction`,
-  and then supersedes the first. The first `outcome` of a list entry (`first_outcome`: a goal, a situation, an event) is
+- **I2** holds for list entries too (an entry is a key) and for a saved programme plan set in force: a second value by the
+  same step on the same client day needs a `why` that starts with `correction`, and then supersedes the first. A `plan`
+  asks for none (`decisions/coaching_plan_line_alone.md`): its version already says what it replaces, so code sets
+  `supersedes` when the step's value of that day is of a version for the same `for`, and leaves it empty for another. The first `outcome` of a list entry (`first_outcome`: a goal, a situation, an event) is
   the next thing known of it and no second value: it is written on the day the entry was noted too, with no such reason,
   and supersedes nothing. An outcome changed, or another field changed with the first one, is held to I2. So it is with
   a pause whose client says later that day what its entry left open (`completes_pause`: a field that held nothing, or a
@@ -162,6 +164,19 @@ Rules the write path keeps:
 - **A refusal tells every reason that needs no read**, with the words or fields that are taken, so that one more try is
   enough; what only the commit sees (I2, a span that overlaps, an entry that is gone) comes when these hold. The tool's
   own declaration names the words of a field whose owners all take the same few.
+- **A plan is stored whole and need not be written whole** (`outline.py`). An entry of `outline` with `line`, the number a
+  line has in the version `derived_from` names, is that line, with the fields sent beside it in place of its own (null takes
+  one out); an entry without `line` is new. `read_outline` expands them over the base, which is among the versions read
+  before the commit (`CheckLog.plans`), before any rule runs, so what is stored and every reader know nothing of it; the
+  base's prose and cites come with every version made from it, pointing or not, but for the cite of a list entry ended since
+  (`PreRead.ended`). Units of a programme plan that moved to another number with no lineage named are said (`Outline.moved`).
+  Refused, each time with what to send: no base (but for a first plan, whose `line` is a number of its own and is dropped), a base of another kind or `for`, a
+  line it has not, and a base a newer version was made from, or the second of two changes would lose the first. The last is
+  told inside `apply`, after the re-run keys, since a turn run again sends the same change over the same base; such a
+  write's loose key holds its base too, so a change of the plan an earlier attempt wrote is no repeat of that plan. A type's
+  rule of a unit's lines is given the numbers of those that stand unchanged in the plan in force. A line sent with a text
+  over its field's length keeps it to the last whole word, or the last whole part of a field that declares what parts it
+  (`FieldSpec.parted`, `write_rules.within_limits`), and the answer says how much of how much.
 - **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
   allocates, so a refused item moves no counter.
 - **A pack copy belongs to the write that calls for it** (P16b): the same transaction writes the value or the plan, the
@@ -596,7 +611,8 @@ comes into force):
   of V's type milestones. Its findings stay answerable, and a version derived from its plan stays gated by it.
 - **The gate**, in order: the version's own check; the newest check holding it (open, in its scope, not released);
   the check of the version it derives from, when of its kind and not passed. It passes when the check names the version or the one it derives
-  from, its status is `findings_in` or `answered`, every finding is answered (any open check's findings are answerable)
+  from, straight or through versions with no check of their own (`CheckLog.by_check`: a version kept out of force for one
+  missing cite is mended in a version made from it), its status is `findings_in` or `answered`, every finding is answered (any open check's findings are answerable)
   and every accepted one is cited (by id or `finding:<id>`). A held plan saved `in_force` is kept out of force; a held
   `set programme_plan` is answered kept, not applied (done, not failed), with the reason. Outside any check a version
   comes into force on the coach's write. A plan or `set programme_plan` whose check or plan in force changed between

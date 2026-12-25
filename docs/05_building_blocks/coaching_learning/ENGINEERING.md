@@ -231,7 +231,8 @@ the project has a programme; before that a call, its file and its review are wha
   `unit_plan_rule`): `call` where the lesson itself is held as a call, with `call_gives`, what this call gives that the chat
   cannot; else `practice`, a short call beside the lesson at the learner's will. No three lines running go without a `call`,
   unless the plan cites the learner's own word on calls, an entry of `how_coached`: code sees that one is cited, not what it
-  says. Only a plan being saved is judged; the lines of one from before give a call what they gave.
+  says. Only a plan being saved is judged; the lines of one from before give a call what they gave, and when one of them is
+  changed alone the others, taken over unchanged from the plan in force, are not judged either (`standing`).
 - **A call always has the scene that waits** (`call_scene.waiting`, `last_lessons`): the `call` of today's lesson, an agreed
   call's, or the last `call` the course has reached and nobody held; else the scene of the lesson held last, as a
   **practice**. The coming line's `call` is due once an agreed lesson day has come since the last lesson. One left behind waits
@@ -622,8 +623,9 @@ ladder and in `word_leech.py`.
 - **One thing shows one pattern.** An item's answers may fit several cards; `answer_cards.py` takes the first that fits
   (right on paper and not in speech, does not come, now right and now wrong, only in the transcript).
 - **A plan's line keeps what holds and says what it lost** (P16h). `items`, `can_dos` and `check_tasks` hold bare ids:
-  an object, or words beside an id, is left out and named in the answer, with the ids beside it kept; so is a `call` or a `practice`
-  over 800 characters, or a `talk` or a `call_gives` over 300, lengths the tool's declaration states from `vocabulary.yaml` (`call_talk.py` holds
+  an object, or words beside an id, is left out and named in the answer, with the ids beside it kept. A `call` or a `practice`
+  over 2,000 characters, a `talk` or a `call_gives` over 300, is cut at its last whole word, a `to_understand` over 600 after its
+  last whole phrase, and the answer says how much stayed; lengths the tool's declaration states from `vocabulary.yaml` (`call_talk.py` holds
   the same numbers, a test compares them). A line with a scene and without `talk` or `pace` is kept, and the answer names
   what is missing (`line_needs`). What is said about an id goes in
   a field of the line's own; a course with no pack writes its short names without spaces.

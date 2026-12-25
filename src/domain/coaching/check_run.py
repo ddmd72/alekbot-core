@@ -170,7 +170,7 @@ def result_writes(reads: CommitReads, log: CheckLog, status: ValueRecord, found:
             part=finding.part, criterion=finding.criterion, text=finding.text))
     records.append(_value(reads, stamps, PLAN_CHECK_ATTR, status_fields(PlanCheckStatus.FINDINGS_IN, status),
                           FINDINGS_IN_WHY, (checked,)))
-    ended = unchecked_end(marked, log.plans, checked) if not found else None
+    ended = unchecked_end(marked, log.by_check, checked) if not found else None
     if ended is not None:
         records.append(_value(reads, stamps, UNIT_PLAN_ATTR, ended, UNCHECKED_END_WHY, (str(ended.get("plan")),)))
     return CommitWrites(records=tuple(records), answer=tuple(r.envelope.id for r in records))

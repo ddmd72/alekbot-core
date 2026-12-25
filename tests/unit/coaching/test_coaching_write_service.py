@@ -646,19 +646,15 @@ async def test_binding_for_a_step_that_opens_no_epoch_opens_none(world):
     assert world.raw("coaching_code_epochs") == {}
 
 
-async def test_i2_holds_for_a_plans_in_force_value_by_the_same_step_on_the_same_day(world):
+async def test_a_second_plan_in_force_the_same_day_is_asked_for_no_correction_and_supersedes_the_first(world):
+    """I2 as amended (§5.3.1): a version says itself what it replaces; a saved version `set` in force is still held to I2."""
     first = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "stand"}],
                                                 in_force=True))
     assert not first.failed and (await world.current("unit_plan")).envelope.id == "val-1"
     again = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
                                                 in_force=True), run=world.run("t-2"))
-    assert again.failed and "already wrote unit_plan on this client day (val-1)" in again.text
-    assert list(world.raw("coaching_plans")) == ["plan-1"]
-    fixed = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "hop"}],
-                                                in_force=True, why="Correction: the first outline was wrong"),
-                              run=world.run("t-3"))
-    assert not fixed.failed, fixed.text
-    assert list(world.raw("coaching_plans")) == ["plan-1", "plan-2"]
+    assert not again.failed and "correction" not in again.text, again.text
+    assert [p["outline"] for p in world.raw("coaching_plans").values()] == [[{"drill": "stand"}], [{"drill": "hop"}]]
     in_force = await world.current("unit_plan")
     assert dict(in_force.fields) == {"plan": "plan-2", "version": 2} and in_force.supersedes == "val-1"
 
@@ -1430,21 +1426,23 @@ async def test_what_of_an_outline_is_left_out_is_named_by_line_and_the_plan_stan
     assert world.raw("coaching_plans")["plan-1"]["outline"] == [{"drill": "toy block one"}, {"note": "kept"}]
 
 
-async def test_a_plan_sent_in_force_that_waits_for_its_check_is_put_right_by_no_correction(world):
-    """Nothing came into force, so the revision is the first to: its why corrects nothing."""
+async def test_a_plan_sent_in_force_that_waits_for_its_check_is_put_right_out_of_force_too(world):
+    """Nothing came into force, so the answer asks for no in_force on the revision either, and for no correction as ever."""
     sent = item("plan", kind="programme_plan", for_=FRAME_A, outline=["toy words"], in_force=True)
     saved = await world.write("plan", sent)
     assert "derived from plan-1 with the whole outline" in saved.text and await world.current("programme_plan") is None
-    assert "the word correction" not in saved.text
+    assert "the word correction" not in saved.text and "with in_force true" not in saved.text
 
 
-async def test_a_revision_that_puts_a_dropped_line_back_the_same_day_is_a_correction(world):
+async def test_a_revision_that_puts_a_dropped_line_back_the_same_day_needs_no_correction(world):
     sent = {"kind": "unit_plan", "for_": "u1", "in_force": True}
     first = await world.write("unit_plan", item("plan", outline=["toy words"], **sent))
-    assert "its why starting with the word correction" in first.text
-    whole = await world.write("unit_plan", item("plan", "Correction: the line is an object now", derived_from="plan-1",
+    assert "save a revision derived from plan-1, with in_force true, with the whole outline" in first.text
+    assert "correction" not in first.text
+    whole = await world.write("unit_plan", item("plan", "The line is an object now", derived_from="plan-1",
                                                 outline=[{"drill": "toy stand one"}], **sent), run=world.run("t-2"))
-    assert not whole.failed and "saved without" not in whole.text and "in force" in whole.text
+    assert not whole.failed and "saved without" not in whole.text and "; in force" in whole.text
+    assert dict((await world.current("unit_plan")).fields) == {"plan": "plan-2", "version": 2}
 
 
 @pytest.mark.parametrize("fields, said", [
@@ -1465,7 +1463,7 @@ async def test_a_plan_derived_from_no_saved_plan_says_so_and_one_from_a_saved_pl
     stray = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=[{"drill": "toy stand"}],
                                                 derived_from="plan-9", in_force=True))
     assert not stray.failed and f'derived_from names "plan-9", {said}' in stray.text
-    assert "its why starting with the word correction" in stray.text                        # it came into force today
+    assert "save it again with that plan's id in derived_from" in stray.text and "correction" not in stray.text
     assert world.raw("coaching_plans")["plan-1"]["derived_from"] == "plan-9"                # kept as written
     fine = await world.write("plan", item("plan", kind="unit_plan", for_="u1", derived_from="plan-1", as_="p"),
                              item("note", topic="footing", text="toy note text", as_="n"),

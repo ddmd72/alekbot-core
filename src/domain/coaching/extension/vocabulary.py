@@ -42,7 +42,8 @@ FROM_UNIT_KINDS, FROM_BREAK_KINDS = "unit_kinds", "break_kinds"
 class FieldSpec:
     """One typed field: its stored name, its kind and, for an enumeration (or a list of ids drawn from one), its fixed
     values, or `values_from`, the registered set its values come from; for a number, the least and the greatest value it
-    takes (`minimum`, `maximum`; both ends included); for a text, `maximum` is its greatest length in characters."""
+    takes (`minimum`, `maximum`; both ends included); for a text, `maximum` is its greatest length in characters, and `parted`
+    the mark between its parts when it is a list written in one text: such a text is cut between two parts."""
 
     name: str
     kind: FieldKind = FieldKind.TEXT
@@ -50,6 +51,7 @@ class FieldSpec:
     values_from: str = ""
     minimum: Optional[float] = None
     maximum: Optional[float] = None
+    parted: str = ""
 
 
 TEXT_FIELD = FieldSpec("text")   # a text attribute has one field `text` (§5.2.3)

@@ -6,9 +6,9 @@ kernel's and its evidence kinds declare, by name, each typed as its kind when ev
 a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason. A
 field whose owners all take the same words says them. `records` travels as text where the adapter takes that
 (`domain/text_arguments.py`).
-An outline's line names the fields the texts and the code read a unit by, and the type's line fields, a text one with
-its greatest length, one of a few words with the words, and one that another field needs beside it with that field. Each
-item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
+An outline's entry may point at a line of an earlier version (`outline.LINE`); it names the fields the texts and the code
+read a unit by, and the type's line fields, a text one with its greatest length, one of a few words with the words, and
+one that another field needs beside it with that field. Each item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
 
 The handler runs one call through the write service bound to the run (`write(args)`), and answers its text; a call
 whose write raises answers a `Tool error` and writes nothing more. The run's binding to its workspace session (the
@@ -24,6 +24,7 @@ from ...domain.coaching import coaching_tool_texts as texts
 from ...domain.coaching.descriptor import TypeDescriptor
 from ...domain.coaching.extension.vocabulary import FieldKind, FieldSpec
 from ...domain.coaching.names import PACK_VERSION, PROJECT_CLOSED, PlanKind
+from ...domain.coaching.outline import LINE
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.coaching.write_rules import registered_sets
 from ...domain.llm import ToolCall
@@ -84,8 +85,10 @@ def _line_field(spec: FieldSpec, needs: Iterable[Tuple[str, Tuple[str, ...]]]) -
 
 
 def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
-    """An outline's line: the names every type's texts and code read a unit by, then the type's own declared fields."""
-    props = {name: _schema([kind]) for name, kind in _LINE_NAMES}
+    """An outline's entry: which line of an earlier version it stands for, if any; the names every type's texts and code read
+    a unit by; then the type's own declared fields."""
+    props: Dict[str, Dict[str, Any]] = {LINE: {**_schema([FieldKind.INTEGER]), "description": texts.LINE_OF_BASE}}
+    props.update({name: _schema([kind]) for name, kind in _LINE_NAMES})
     plan = descriptor.vocabulary.plan_fields
     props.update({spec.name: _line_field(spec, plan.line_needs) for spec in plan.line_fields})
     return {"type": "object", "properties": props}
