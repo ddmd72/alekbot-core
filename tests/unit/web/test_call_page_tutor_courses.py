@@ -196,6 +196,19 @@ def test_a_refresh_keeps_the_arm_and_its_time_unless_the_armed_course_is_gone():
 
 
 @needs_node
+def test_a_list_that_shrinks_under_an_armed_card_closes_the_screen():
+    """The old cards are still drawn when the arm drops: a card whose course is gone must not stop the closing."""
+    out = _run(_CLOCK + """const all = courses.list; const left = [];
+      for (const now of [all.slice(0, 1), all.slice(1), []]) {
+        reply = { status: 200, courses: all }; await loadCourses(); if (!shown()) openCourseView();
+        cards()[0].click(); reply = { status: 200, courses: now }; await loadCourses();
+        left.push([shown(), armed(), live(), timers.length]);
+      }
+      return { left, started };""", courses=_TWO)
+    assert out == {"left": [[False, [], "", 0]] * 3, "started": []}
+
+
+@needs_node
 def test_a_held_enter_is_one_press():
     out = _run(_CLOCK + """const pressed = (repeat) => { let stopped = false;
         cards()[0].fire("keydown", { key: "Enter", repeat, preventDefault: () => { stopped = true; } }); return stopped; };

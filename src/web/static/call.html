@@ -293,8 +293,8 @@
       }
       /* Waiting for its second tap. */
       .course-card.armed {
-        border-color: #da6320;
-        background: #da6320;
+        border-color: #b84f14; /* the tutor's orange, darker: small white text must read on it */
+        background: #b84f14;
         color: #fff;
       }
       .course-card.armed .course-code {
@@ -1451,8 +1451,9 @@
         let said = "";
         courses.view.querySelectorAll(".course-card").forEach((card) => {
           const course = courses.list.find((c) => c.project === card.getAttribute("data-project"));
-          const on = course.project === project;
+          const on = !!course && course.project === project;
           card.classList.toggle("armed", on);
+          if (!course) return; // gone with a refresh: the card leaves with the next drawing
           card.querySelector(".course-level").textContent = on
             ? t("course.tap_again")
             : course.level ? t("course.level").replace("{level}", course.level) : "";
