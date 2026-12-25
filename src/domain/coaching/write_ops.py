@@ -22,7 +22,7 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   transaction: each judged by its box's rule over what it holds, so nothing recorded is lost, its outcome `partial`
   and the pointer where it stood (`sittings.close_for_pause`, over the reads of `PreRead.sittings`).
 - **A value only the type can judge** (`TypeDescriptor.value_rule`): refused with the type's reason, over the fields as they
-  would be stored and what the rule reads in the same transaction.
+  would be stored and what the rule reads in the same transaction. The level a programme plan is `for` is judged as `frame`.
 - **An entry's end:** `set` on a list entry with the field `status` `ended` closes it (an agreed move or an event is
   cancelled the same way); an entry already closed, a pause (it ends by its first active day) and any other status are
   refused. A `last_replan` marks the open re-plan triggers its field `triggers` names `taken`, in the same
@@ -412,6 +412,20 @@ def _bound_meanwhile(ctx: WriteContext, current: ValueRecord) -> bool:
     return ctx.run.planning and turn is not None and turn.id != own and current.envelope.at > ctx.run.now
 
 
+def _ruled_by(ctx: WriteContext, name: str) -> Tuple[DocName, ...]:
+    """What the type's rule reads beside a value of `name`."""
+    rule = ctx.descriptor.value_rule
+    return tuple(map(DocName, rule.reads.get(name, ()))) if rule is not None else ()
+
+
+def _rule_problem(ctx: WriteContext, reads: CommitReads, name: str, fields: Mapping[str, Any]) -> str:
+    """Why the type refuses `fields` as a value of `name` (`ValueRule`), "" when it does not or is not asked."""
+    rule = ctx.descriptor.value_rule
+    if rule is None or name not in rule.reads:
+        return ""
+    return rule.problem(name, fields, Facts(ctx.day, {d.attribute: reads.doc(d).values for d in _ruled_by(ctx, name)}))
+
+
 def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
     args = item.args
     name = str(args.get("attribute") or "").strip()
@@ -497,9 +511,7 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         docs += (DocName(UNIT_PLAN_ATTR),)
     if answered is not None:
         docs += (DocName(UNIT_PLAN_ATTR),) + tuple(d for d in _check_docs(ctx)[1:] if d != doc_name)
-    rule = ctx.descriptor.value_rule
-    ruled = rule.reads.get(name) if rule is not None else None          # None: the rule is not asked of this attribute
-    docs += tuple(d for d in map(DocName, ruled or ()) if d not in docs)
+    docs += tuple(d for d in _ruled_by(ctx, name) if d not in docs)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
     aside = ctx.run.planning and name == BOUND_FOR and ctx.step == UNIT_PLAN      # goes with the plan `_prepare_plan` refuses
@@ -541,10 +553,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
             problem_ = unit_end.part_problem(fields)
             if problem_:
                 return _refused(problem_)
-        if rule is not None and ruled is not None:
-            problem_ = rule.problem(name, fields, Facts(ctx.day, {n: reads.doc(DocName(n)).values for n in ruled}))
-            if problem_:
-                return _refused(problem_)
+        problem_ = _rule_problem(ctx, reads, name, fields)
+        if problem_:
+            return _refused(problem_)
         still_open = []
         for ending in ending_steps(ctx.step, to, before.get("value"), INTAKE in doc.anchors.by_step) if ends_with else ():
             items = ends_with[ending]
@@ -1063,6 +1074,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     # What the milestones read (their triggers, §5.3.6 item 2), and what coming into force reads.
     docs = (DocName(kind), DocName(BOUND_FOR), DocName(LAST_REPLAN)) + _check_docs(ctx)
     docs += tuple(n for n in _in_force_docs(kind) if n not in docs)
+    aim = FRAME if kind == PROGRAMME_PLAN else ""           # what the plan is `for`, judged as a value of the frame is
+    docs += tuple(d for d in _ruled_by(ctx, aim) if d not in docs)
     counters = (_PLAN, version_counter) + _in_force_counters(kind)
     aside = ctx.run.planning and in_force and kind == PlanKind.UNIT_PLAN.value      # planned beside the client's talk
 
@@ -1071,6 +1084,9 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
             return _refused(PLAN_SITTING_OPEN)
         if _stale(ctx, reads):
             return _stale_answer()
+        problem_ = _rule_problem(ctx, reads, aim, {"value": for_})
+        if problem_:
+            return _refused(problem_)
         if outgrown:            # told here, past the re-run keys: a turn run again sends the same change over the same base
             return _refused(outgrown)
         log = _log(ctx)

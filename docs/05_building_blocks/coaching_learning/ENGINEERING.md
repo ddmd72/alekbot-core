@@ -104,8 +104,8 @@ except for their import paths, but for the first group (P16a):
     files' other prose is in no part. `Pack.halves` and `halves_of(part names)` say which half-levels a pack or a copy has:
     what comes next is the next of those, never of the scale. A0 is part of level A1 (`level_of`).
   - `value_rule.py`: what is refused of a value because of the packs held: `other` as the language with the name of one
-    there is a pack for, and a `frame` past the last level of the course's pack. `CourseThings` (`lesson_rule.py`) lets
-    evidence name what a pack has retired, since a course's own copy may still teach it; `ids`, from which a lesson's plan
+    there is a pack for, a `frame`, or a programme plan, past the last level of the course's pack, and a skill placed at a
+    half-level that pack lacks. `CourseThings` (`lesson_rule.py`) lets evidence name what a pack has retired, since a course's own copy may still teach it; `ids`, from which a lesson's plan
     draws, leaves it out.
   - `packs/es/` under `src/skills/projects/types/learning/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.

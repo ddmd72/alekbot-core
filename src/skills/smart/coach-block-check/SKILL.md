@@ -90,6 +90,8 @@ force. Decide by these, not by how long it took or what would please:
 - **The full level but for speaking or listening that was not shown**, the usual end of a map while listening is left
   for later: the other skills move, the certificate stays `not_done`, `frame` moves on, `bound_for` plan, and the next
   map carries every open speaking point of this level; listening stays open. Nobody waits at the end of a map for a call.
+- **The last level the pack has, reached** either way: the programme has met its goal, so say that; `frame` stays, and
+  what comes next is agreed with them, `bound_for` goals, never made up for them.
 - **All of it shown later**, listening too: `learning:level_certified` that level, `done`; `frame` stays, since the
   course has gone on; `bound_for` goals.
 - **Not there**: say in `why` what is missing; `bound_for` plan, to add a unit on just that at the end of the map, or

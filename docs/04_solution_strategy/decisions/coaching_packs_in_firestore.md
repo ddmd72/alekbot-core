@@ -47,7 +47,8 @@ bot in the image, so every corrected line was a new version of the bot, and ever
 
 - **A pack has its own half-levels** (layout 2). The scale is A0 to C2+, twelve rungs; a pack teaches at those it has a file
   for, and "next" is the next one it has, so a pack may leave out B2+ or begin with A0. A0 is the first part of A1: no
-  course aims at it, and the lists by whole level count it as A1. A course aims no further than the last level of its pack.
+  course aims at it, and the lists by whole level count it as A1. A course aims and plans no further than the last level of its pack,
+  and a skill stands at a half-level the pack has.
   Ids have two to four digits. A version stored in layout 1 is still read, and what a course on it is shown is unchanged.
 - **`other` is for a language there is no pack for.** With the name of a held one it is refused and names the code: the
   course would run with no pack, and nobody would see it.

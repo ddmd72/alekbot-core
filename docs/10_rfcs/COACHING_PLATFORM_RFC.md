@@ -514,7 +514,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
   should cost a plan. A type may still refuse a unit plan as a whole (`TypeDescriptor.unit_plan_rule`, given the outline and
   the entries the plan cites that are on record): the answer then names the lines and what to write, and what was left out beside it.
   A type may likewise refuse a value for what only its data knows (`TypeDescriptor.value_rule`): judged on the merged
-  fields, in the write's transaction, by the values the rule names.
+  fields, in the write's transaction, by the values the rule names; what a programme plan is `for` is judged as `frame`.
 - **A line of a plan is changed alone** (`decisions/coaching_plan_line_alone.md`). An entry of `outline` with `line`, a number,
   stands for that line of the version named in `derived_from`, with the fields sent beside it in place of its own and null
   taking one out; an entry without `line` is a new line. The entries' order is the new plan's, and a line not listed is not in

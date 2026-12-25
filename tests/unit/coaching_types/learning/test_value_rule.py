@@ -133,3 +133,65 @@ def test_a_rule_asked_of_an_attribute_nobody_declares_or_one_of_open_keys_is_ref
     assert descriptor_problems(wrong, assets) == (
         "value_rule: 'learning:item_label' is no attribute with one document",
         "value_rule: 'learning:toy' is no attribute with one document")
+
+
+# --- a skill's level, and the plan of a level, are held to the course's own pack -------------------------------------
+
+
+def _level(value, skill="reading"):
+    return item("set", attribute="learning:level", key=skill, fields={"value": value})
+
+
+@pytest.mark.parametrize("language, value, told", [
+    ("en", "B2+", "nearest it has are B2 and C1"),      # between two it has
+    ("en", "A1+", "nearest it has are A1 and A2"),
+    ("es", "A0", "nearest it has is A1"),               # before its first, though the other pack held has it
+    ("es", "C1", "nearest it has is B1")])              # past its last
+async def test_a_half_level_the_courses_pack_lacks_is_refused_and_those_near_it_are_named(course, language, value, told):
+    assert not (await course.wrote("start", _language(value=language))).failed
+    refused = await course.wrote("intake", _level(value))
+    assert refused.failed and told in refused.text and f"has no {value}" in refused.text
+    assert "`pre_A1`" in refused.text and "`beyond`" in refused.text
+
+
+@pytest.mark.parametrize("value", ["pre_A1", "A1", "A2", "B1", "beyond"])
+async def test_the_half_levels_of_the_pack_and_the_two_ends_stand(course, value):
+    await course.wrote("start", _language(value="es"))
+    assert not (await course.wrote("intake", _level(value))).failed
+
+
+async def test_a_language_with_no_pack_takes_every_half_level(course):
+    await course.wrote("start", _language(value="other", name="toy tongue"))
+    assert not (await course.wrote("intake", _level("B2+"))).failed
+
+
+async def test_a_skill_nobody_heard_yet_is_written_with_no_level(course):
+    await course.wrote("start", _language(value="es"))
+    heard = await course.wrote("intake", item("set", attribute="learning:level", key="listening", standing="not_shown"))
+    assert not heard.failed, heard.text
+
+
+def test_no_level_or_aim_a_course_on_the_shipped_spanish_pack_may_write_today_is_refused():
+    rule = descriptor(SHIPPED).value_rule.problem
+    course_ = facts(language="es")
+    for level in ("pre_A1", "A1", "A1+", "A2", "A2+", "B1", "B1+", "B2", "beyond"):
+        assert rule("learning:level", {"value": level}, course_) == ""
+    assert [rule("frame", {"value": frame}, course_) for frame in ("A1", "A2", "B1", "B2")] == [""] * 4
+
+
+async def test_a_plan_for_a_level_past_the_courses_pack_is_refused_and_makes_no_copy(course):
+    await course.wrote("start", _language(value="es"))
+
+    def plan(level):
+        return item("plan", kind="programme_plan", for_=level, outline=[{"what": "toy", "size": 2}])
+
+    refused = await course.wrote("plan", plan("B2"))
+    assert refused.failed and "the course's pack ends with B1" in refused.text
+    assert set(course.raw("coaching_code_pack_copies")) == {"pc-1"} and course.raw("coaching_plans") == {}
+    assert not (await course.wrote("plan", plan("B1"))).failed
+
+
+async def test_a_unit_named_as_a_level_is_no_aim(course):
+    await course.wrote("start", _language(value="es"))
+    told = await course.wrote("unit_plan", item("plan", kind="unit_plan", for_="C1", outline=[{"what": "toy"}]))
+    assert "pack ends with" not in told.text
