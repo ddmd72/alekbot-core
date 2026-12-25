@@ -47,7 +47,7 @@ from src.domain.coaching_hooks import FeedHook, no_fold_writes
 from src.services.voice_bound_project import VoiceBoundProject
 from src.composition.coaching_checker_setup import build_plan_checker
 from src.composition.coaching_engine_setup import CoachingEngine, build_coaching_reads, build_coaching_wiring
-from src.composition.coaching_setup import coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
+from src.composition.coaching_setup import StoredPacks, coaching_export, coaching_fold_records, coaching_fold_writes, learning_feed, with_client_root
 from src.composition.file_delivery_setup import FileDelivery, build_file_delivery
 from src.composition.geoip_setup import build_geoip
 from src.composition.identity_setup import Identity, build_device_auth, build_identity
@@ -254,9 +254,9 @@ class ApplicationGraph:
             await self.html_renderer.stop()
 
 
-def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
-    """Build every non-web object of the main service from the settings dict and the Firestore client; starts nothing.
-
+def build_application_graph(config: dict, db_client: Any, packs: Optional[StoredPacks] = None) -> ApplicationGraph:
+    """Build every non-web object of the main service from the settings, the Firestore client and the types' packs, as
+    `main()` read them from the store (None: those of the packages' folders, for tests); starts nothing.
     One bundle per subsystem, in dependency order: a bundle a builder takes is a bundle built before it."""
     env_config = config["ENVIRONMENT_CONFIG"]
     boot = build_boot_checks(config, env_config)    # refuses the start before anything touches the database
@@ -265,7 +265,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
     ops = build_operations(config, topology=boot.deploy_topology)
     routing = build_session_routing(db_client, env_config, task_queue=ops.task_queue)
     documents = build_document_backends(config, parser=boot.parse_adapter)
-    project_basis = build_project_basis(db_client, env_config)   # the workspace checks registry lines with its guard
+    project_basis = build_project_basis(db_client, env_config, packs)   # the workspace checks registry lines with its guard
     logger.info("🏭 Initializing Service Container...")
     container = ServiceContainer(
         config=config, db_client=db_client, env_config=env_config, deploy_topology=boot.deploy_topology,

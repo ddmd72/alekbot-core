@@ -19,6 +19,7 @@ from src.domain.coaching_types.learning import boxes, steps, vocabulary
 from src.domain.coaching_types.learning.descriptor import PACK_PARTS, descriptor
 from src.domain.moment_vocabulary import MODES, ContourType
 from src.domain.project_template import TemplateError
+from tests.support.invented_pack import replaced, under
 from tests.support.shipped_coaching_types import stored_name_lines
 
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
@@ -207,11 +208,16 @@ def test_a_package_without_its_vocabulary_is_refused():
         descriptor(_data(coaching={}))
 
 
-@pytest.mark.parametrize("packs", [{}, {**DATA.packs, "pt/pack.yaml": "language: Portuguese"},
-                                   {"pt/pack.yaml": "language: Portuguese"}])
-def test_the_languages_a_course_may_name_are_the_packs_shipped(packs):
-    with pytest.raises(ValueError, match="learning:language takes \\['es'\\], the packs are"):
+@pytest.mark.parametrize("packs", [{}, {"pt/pack.yaml": "language: Portuguese"}])
+def test_a_language_the_vocabulary_declares_and_no_pack_holds_is_refused(packs):
+    with pytest.raises(ValueError, match="learning:language takes \\['es'\\], the packs are .*: no pack for es"):
         descriptor(_data(packs=packs))
+
+
+def test_the_languages_a_course_may_name_are_those_declared_and_those_of_the_packs_held():
+    held = under(replaced("pack.yaml", "code: tt", "code: pt"), "pt")
+    language = descriptor(_data(packs={**DATA.packs, **held})).vocabulary.attribute("learning:language")
+    assert [spec.values for spec in language.fields if spec.name == "value"] == [("es", "pt", "other")]
 
 
 def test_a_vocabulary_with_no_language_is_refused():

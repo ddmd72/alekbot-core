@@ -2,9 +2,9 @@
 values are data, `src/skills/projects/types/learning/coaching/vocabulary.yaml`; this module parses them through the
 kernel's parser and holds the names Learning's own code refers to.
 
-The values of `learning:language` are the pack codes and `other`: code selects the course's pack by them, so a pack
-with no value could never be chosen and a value with no pack would run the course without one. `learning_vocabulary`
-refuses a difference, and startup with it.
+The values of `learning:language` are the codes the data declares, those of the packs held beside them, and `other`: code
+selects the course's pack by them. A pack that is held can so be chosen with no change of the data. A declared code with no
+pack would run its course without one: `learning_vocabulary` refuses that, and startup with it.
 
 Public interface:
     PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH,
@@ -14,12 +14,14 @@ Public interface:
     SKILLS                                       the four skills, the parts of `learning:level`
     LATER_SKILLS, ASKED_SKILLS                   those the course leaves for later, and those it asks for
     learning_vocabulary(data) -> Vocabulary      ValueError naming what does not fit
+    vocabulary_with(data, held) -> Vocabulary    the same with the packs of `held`, whether or not a declared one is missing
 """
 from __future__ import annotations
 
-from typing import Final, FrozenSet, Tuple
+from dataclasses import replace
+from typing import Final, Iterable, Mapping, Tuple
 
-from ...coaching.api import TypeData, Vocabulary, parse_vocabulary
+from ...coaching.api import FieldSpec, TypeData, Vocabulary, parse_vocabulary
 
 PACKAGE: Final[str] = "learning"
 VOCABULARY_FILE: Final[str] = "vocabulary.yaml"
@@ -57,20 +59,49 @@ ASKED_SKILLS: Final[Tuple[str, ...]] = tuple(skill for skill in SKILLS if skill 
 OTHER: Final[str] = "other"                              # a language no pack (or no pack's layer) covers
 
 
-def _pack_codes(data: TypeData) -> FrozenSet[str]:
-    """The codes of the shipped packs: each folder of `packs/`."""
-    return frozenset(path.split("/", 1)[0] for path in data.packs)
+def _pack_codes(data: TypeData) -> Tuple[str, ...]:
+    """The codes of the packs held: each folder of `packs/`, or each stored pack."""
+    if isinstance(data.packs, Mapping):
+        return tuple(sorted({path.split("/", 1)[0] for path in data.packs}))
+    return tuple(pack.code for pack in data.packs)
 
 
-def learning_vocabulary(data: TypeData) -> Vocabulary:
-    """The vocabulary the package's data declares (module docstring)."""
+def _declared(vocabulary: Vocabulary) -> Tuple[str, ...]:
+    language = vocabulary.attribute(LANGUAGE)
+    return tuple(value for spec in (language.fields if language else ()) for value in spec.values if value != OTHER)
+
+
+def _with_codes(spec: FieldSpec, held: Iterable[str]) -> FieldSpec:
+    """The language's field with the codes it does not declare put before `other`, by code."""
+    new = sorted(set(held) - set(spec.values))
+    at = spec.values.index(OTHER) if OTHER in spec.values else len(spec.values)
+    return replace(spec, values=(*spec.values[:at], *new, *spec.values[at:])) if new and spec.values else spec
+
+
+def _parsed(data: TypeData) -> Vocabulary:
     text = data.coaching.get(VOCABULARY_FILE)
     if text is None:
         raise ValueError(f"coaching/{VOCABULARY_FILE}: missing")
-    vocabulary = parse_vocabulary(data.load(text, f"coaching/{VOCABULARY_FILE}"))
-    language = vocabulary.attribute(LANGUAGE)
-    values = {value for spec in (language.fields if language else ()) for value in spec.values} - {OTHER}
-    if values != _pack_codes(data):
-        raise ValueError(f"coaching/{VOCABULARY_FILE}: {LANGUAGE} takes {sorted(values)}, the packs are "
-                         f"{sorted(_pack_codes(data))}")
-    return vocabulary
+    return parse_vocabulary(data.load(text, f"coaching/{VOCABULARY_FILE}"))
+
+
+def _holding(vocabulary: Vocabulary, held: Iterable[str]) -> Vocabulary:
+    codes = tuple(held)
+    return replace(vocabulary, attributes=tuple(
+        replace(a, fields=tuple(_with_codes(spec, codes) for spec in a.fields)) if a.key == LANGUAGE else a
+        for a in vocabulary.attributes))
+
+
+def vocabulary_with(data: TypeData, held: Iterable[str]) -> Vocabulary:
+    return _holding(_parsed(data), held)
+
+
+def learning_vocabulary(data: TypeData) -> Vocabulary:
+    """The vocabulary the package's data declares, over the packs held (module docstring)."""
+    vocabulary, held = _parsed(data), _pack_codes(data)
+    declared = _declared(vocabulary)
+    missing = sorted(set(declared) - set(held))
+    if missing or not declared:
+        raise ValueError(f"coaching/{VOCABULARY_FILE}: {LANGUAGE} takes {sorted(declared)}, the packs are "
+                         f"{sorted(held)}" + (f": no pack for {', '.join(missing)}" if missing else ""))
+    return _holding(vocabulary, held)

@@ -13,6 +13,7 @@ from src.web.mcp_dispatcher import build_shared_asgi
 from src.adapters.firestore_ephemeral_store import FirestoreEphemeralStore
 from src.composition.application_graph import build_application_graph
 from src.composition.firestore_setup import open_firestore
+from src.composition.language_pack_start import load_language_packs
 from src.utils.logger import logger, quiet_third_party_loggers
 from src.utils.telemetry import init_telemetry
 from src.composition.memory_telemetry_setup import build_memory_telemetry
@@ -116,7 +117,7 @@ async def main():
         # NOTE: Embedding initialization moved to UserAgentFactory.ensure_agents_for_user()
         # where repository is created with proper BiographicalContextService injection
 
-        app = build_application_graph(config, db_client)
+        app = build_application_graph(config, db_client, await load_language_packs(db_client, env_config))
         await app.start()
 
         # The one verifier of the Cabinet's access token (CABINET_DEVICE_SESSIONS_RFC §7.1): every blueprint that asks

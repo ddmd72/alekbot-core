@@ -239,17 +239,20 @@ def install_offline_services(monkeypatch) -> OfflineServices:
     """The deployed environment, and every SDK boundary the application graph touches replaced by a fake.
 
     Fakes sit at SDK modules, not at names a composition module owns, so they hold wherever the graph is built:
-    Firestore (`EvalDb`), Cloud Tasks (a recording client), Gemini embeddings, the Gemini Decisions API (the ranker's
-    warm-up), Google's OIDC key check (a token equal to `VALID_TOKEN` carries the deploy's invoker identity) and Cloud
-    KMS (the SDK-shaped `kms_fake`, real AES-GCM with the AAD bound).
+    Firestore (`EvalDb`, holding the language pack `main()` starts on, as the live store does), Cloud Tasks (a
+    recording client), Gemini embeddings, the Gemini Decisions API (the ranker's warm-up), Google's OIDC key
+    check (a token equal to `VALID_TOKEN` carries the deploy's invoker identity) and Cloud KMS (the SDK-shaped `kms_fake`,
+    real AES-GCM with the AAD bound).
     """
     from tests.support import kms_fake
     from tests.support.cloud_tasks_fake import FakeCloudTasksClient
     from tests.support.firestore_eval import EvalDb
+    from tests.support.stored_packs import seed_packs
 
     env = apply_deploy_env(monkeypatch)
     fallbacks = install_settings_patches(monkeypatch)
     db = EvalDb()
+    seed_packs(db)
     monkeypatch.setattr("google.cloud.firestore.AsyncClient", lambda *a, **k: db)
     monkeypatch.setattr(FakeCloudTasksClient, "instances", [])
     monkeypatch.setattr("google.cloud.tasks_v2.CloudTasksClient", FakeCloudTasksClient)

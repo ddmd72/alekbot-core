@@ -1657,13 +1657,13 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
 - **The course packs** (`course_pack`, `pack_parse`, pure). A language course pack is `packs/<code>/` of the type
   package, one record a line in its manifest, course map, half-levels, registers, checks and first-language layers; its
   layout, its records and the older layout the parser still reads are in `../coaching_learning/ENGINEERING.md`. The
-  loader carries the folder as plain text (`TypePackage.pack_files`) and composition parses it at startup
-  (`coaching_setup.learning_packs` → `course_pack.parse_packs`, P8): a stray file, a missing file or a record the
-  parser cannot read fails startup. Nothing seeds a
+  main service reads the packs from Firestore at start (`decisions/coaching_packs_in_firestore.md`); the folder is parsed
+  (`course_pack.parse_packs`, P8) by the upload command, which refuses a stray file, a missing file or a record the
+  parser cannot read. Nothing seeds a
   project from a pack or selects one by the learner's language: the seed on a profile
   write, the map guard, the item states, the targets and the `course` read were deleted with the old ledgers
-  (COACHING_PLATFORM_RFC §6.3 P5b2); a course takes its copies from the parsed
-  packs.
+  (COACHING_PLATFORM_RFC §6.3 P5b2); a course takes its copies from the packs
+  held.
 - **A voice-note turn is never judged as language.** The handler sets `SPOKEN_TURN_KEY` (`project_turn_keys`) on a chat
   turn whose owner message holds a voice note's transcript. In a Learning project's owner run (Learning's rule,
   `learner_tool.spoken_learning_turn`, asked by Learning's hook 1, which hands the note back as its run summary) Smart

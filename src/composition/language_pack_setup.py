@@ -1,8 +1,8 @@
 """The command that keeps the language packs in the store (decisions/coaching_packs_in_firestore.md), put together here
 because only composition may join Learning's code and an adapter; `scripts/coaching/language_pack.py` holds its arguments
-and prints what it answers. The bot runs none of this.
+and prints what it answers. The bot runs none of this: what it does at start is `language_pack_start.py`.
 
-`upload` reads a pack's folder with the bot's own parser and refuses what the start would refuse: a file or a line that
+`upload` reads a pack's folder with the bot's own parser and refuses what the bot could not run on: a file or a line that
 does not parse, a pack that does not come back from the stored shape as it was, a descriptor that does not build or
 validate over the packs of this checkout with this one in its place. Then it judges against the store. A number already
 stored is never written again: it is compared, and the answer says whether it is equal and whether it is in force. A
@@ -16,6 +16,9 @@ ids. The usual way back is to upload the earlier content under a higher number.
 The command never mends the store: a passport that is missing or cannot be read and a version that lacks a part are
 refused by name. An error of the store while it writes is raised as it is, since what was written is then not known.
 
+For a pack that is new or equal it prints the line the bot logs when it starts on it (`stored_pack.told`): the version, its
+parts and the digest of its content.
+
 "In force" is said for the layouts this checkout reads (`PackPassport.version_for`).
 """
 from __future__ import annotations
@@ -26,9 +29,8 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 from ..adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_ROOT, load_project_packages, load_text_folder,
                                                            load_yaml_text)
-from ..adapters.firestore_coaching_pack_store import FirestoreCoachingPackStore
 from ..config.environment import EnvironmentConfig
-from ..domain.coaching.stored_pack import AddOutcome, PackNotStored, PackNotWhole, PassportBroken, StoredPack, moved
+from ..domain.coaching.stored_pack import AddOutcome, PackNotStored, PackNotWhole, PassportBroken, StoredPack, moved, told
 from ..domain.coaching_types.learning.course_pack import parse_packs
 from ..domain.coaching_types.learning.pack import Pack
 from ..domain.coaching_types.learning.pack_parse import PACK_FILE
@@ -57,10 +59,6 @@ class _Judged:
 
     answer: PackAnswer
     highest: Optional[int] = None
-
-
-def build_language_pack_store(db_client: Any, env_config: EnvironmentConfig) -> FirestoreCoachingPackStore:
-    return FirestoreCoachingPackStore(db_client, env_config.language_packs_collection)
 
 
 def target(db_client: Any, env_config: EnvironmentConfig) -> str:
@@ -131,8 +129,8 @@ async def _judge(store: CoachingPackStorePort, pack: Pack) -> _Judged:
         if not same:
             return _Judged(_refused(f"{code}: version {number} is stored with other content; raise `version` above {highest}"))
         if number == now:
-            return _Judged(PackAnswer(True, (f"{code}: version {number} is stored, equal, in force",)))
-        return _Judged(PackAnswer(False, (f"{code}: version {number} is stored, equal, NOT in force: {in_force}",
+            return _Judged(PackAnswer(True, (f"{code}: version {number} is stored, equal, in force", told(held))))
+        return _Judged(PackAnswer(False, (f"{code}: version {number} is stored, equal, NOT in force: {in_force}", told(held),
                                           f"to put it in force: {COMMAND} use {code} {number} --apply")))
     top = await store.version(code, highest) if highest else None
     stored = stored_of(pack)
@@ -140,7 +138,7 @@ async def _judge(store: CoachingPackStorePort, pack: Pack) -> _Judged:
     if problems:
         return _Judged(_refused(*problems))
     lines = [f"{code}: version {number} is new, {sum(map(len, stored.parts.values()))} records in {len(stored.parts)} "
-             f"parts; {in_force}"]
+             f"parts; {in_force}", told(stored)]
     before = None
     if now is not None and top is not None:
         current = top if now == highest else await store.version(code, now)

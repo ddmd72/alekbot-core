@@ -46,7 +46,7 @@ the engine (P13) and the plan checker (P15) follow.
 | `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`), and `value_sets`: the sets of ids only the type's data knows, by the name a field's `values_from` gives; and `unit_plan_rule`, by which a type refuses a unit plan as a whole |
-| `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
+| `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` text, its packs (`StoredPack`s read from the store, or the text of its `packs/` folder) and the host's YAML loader |
 | `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
 | `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
 | `switches.py` | the frozen `Switches` (id and reader per field); a type's overrides by `dataclasses.replace` |
@@ -72,7 +72,7 @@ any problem. With no type registered it reads nothing. `build_coaching_services`
 and the one `ProgrammeReader` over it together (`CoachingReads`), after the service container and before the `client/` root, and
 `build_coaching_wiring` hands the same mapping to the kernel and the `EngineReader`. No reader holds a copy of it. `coaching_kernel` refuses startup when a type's services do not
 fit its descriptor (an undeclared fact, an unknown `after_write` attribute, a ledger a page reads and they do not name, a type
-that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, beside Learning's pack parse;
+that is not registered). `project_setup.build_project_basis` calls `build_coaching_kernel` at startup, over the packs `main()` read from the store;
 `tests/unit/composition/test_coaching_setup_refuses.py` runs the toy and every negative fixture through it,
 `test_coaching_setup_inputs.py` the inputs and the services.
 
@@ -90,8 +90,8 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
 | `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page; `values_due` its earliest due values to a limit and `values_of` those of given keys, for a chat |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
-| `src/domain/coaching/stored_pack.py` | a type's pack apart from any programme: `StoredPack` (one version), `PackPassport` (the names, the highest version, the version in force per layout) and `moved`, the rule of that pointer |
-| `src/ports/coaching_pack_store_port.py`, `src/adapters/firestore_coaching_pack_store.py` | the packs' own store (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`; `../../08_concepts/DATABASE_SCHEMA.md` §3.8b): a version is created whole and never changed. Only the upload command uses it; the bot reads no pack from it yet |
+| `src/domain/coaching/stored_pack.py` | a type's pack apart from any programme: `StoredPack` (one version), `PackPassport` (the names, the highest version, the version in force per layout) `moved`, the rule of that pointer, and `told`, the line with the digest that the upload and the start both say |
+| `src/ports/coaching_pack_store_port.py`, `src/adapters/firestore_coaching_pack_store.py` | the packs' own store (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`; `../../08_concepts/DATABASE_SCHEMA.md` §3.8b): a version is created whole and never changed. The upload command writes it; the main service reads it once, at start (`src/composition/language_pack_start.py`), before the registry is built |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
 `StoreSchema.of(registry.descriptors())`, and `coaching_setup.coaching_export` hands it to the data export as its

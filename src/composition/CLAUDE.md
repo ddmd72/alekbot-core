@@ -49,3 +49,6 @@
   restricts the type to its own moment cards (`moment_cut.py`).
 - **The drive transcriber reads `GeminiAdapter.MODEL_TIERS[BALANCED]`** (`drive_model_setup.py`): a BALANCED model switch
   moves transcription with it.
+- **The language packs are read once, before the graph** (`language_pack_start.py`, awaited by `main()`): a store with no
+  loadable version of a language `vocabulary.yaml` declares refuses the start, and a graph built without `packs` takes the
+  folder's silently, so a new entry point that builds the graph passes them.

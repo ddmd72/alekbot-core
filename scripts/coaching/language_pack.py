@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from scripts._firestore import async_client
-from src.composition.language_pack_setup import build_language_pack_store, target, upload, use
+from src.composition.language_pack_setup import target, upload, use
+from src.composition.language_pack_start import build_language_pack_store
 from src.config.environment import EnvironmentConfig
 
 

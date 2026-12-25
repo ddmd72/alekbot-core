@@ -12,6 +12,8 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
                                                              load_yaml_text)
 from src.adapters.firestore_coaching_pack_store import FirestoreCoachingPackStore
 from src.composition import coaching_setup, language_pack_setup
+from src.composition.language_pack_start import load_language_packs
+from src.config.environment import EnvironmentConfig
 from src.domain.coaching.stored_pack import AddOutcome
 from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.pack_stored import PACK_LAYOUT, pack_of
@@ -129,11 +131,11 @@ async def test_what_an_upload_may_not_do_is_refused_by_name_and_nothing_is_writt
     assert code == 1 and "refused: " in said and why in said and _stored(db) == before
 
 
-async def test_a_folder_that_is_not_there_and_a_language_the_bot_does_not_declare_are_refused(db, folder, command, tmp_path):
+async def test_a_folder_that_is_not_there_and_a_code_that_is_no_languages_are_refused(db, folder, command, tmp_path):
     code, said = await command("upload", tmp_path / "none", "--apply")
     assert code == 1 and "no such folder" in said
-    code, said = await command("upload", folder(1, code="tt"), "--apply")
-    assert code == 1 and "learning:language takes" in said and _stored(db) == {}
+    code, said = await command("upload", folder(1, code="other"), "--apply")       # the value of a course with no pack
+    assert code == 1 and "named by its language code" in said and _stored(db) == {}
 
 
 async def test_a_pack_that_would_not_come_back_as_it_was_is_refused(db, folder, command, monkeypatch):
@@ -279,3 +281,18 @@ async def test_an_upload_made_meanwhile_is_judged_again_before_anything_is_writt
     code, said = await command("upload", folder(5), "--apply")
     assert outcomes == ["theirs", AddOutcome.ADDED, AddOutcome.CONFLICT]
     assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"1": 4})
+
+
+async def test_a_language_the_bot_never_named_goes_up_and_the_start_says_the_line_the_command_printed(
+        db, folder, command, caplog):
+    printed = {}
+    for code in ("es", "en"):
+        names = ("pack.yaml", "[testish, Testisch]", f"[{code}ish]")
+        for argv in (("upload", folder(3, names, code=code), "--apply"), ("upload", folder(3, names, code=code))):
+            exit_code, said = await command(*argv)          # new, then stored and equal: the same line
+            line, = (told for told in said.splitlines() if "digest" in told)
+            assert exit_code == 0 and printed.setdefault(code, line) == line
+    with caplog.at_level("INFO"):
+        await load_language_packs(db, EnvironmentConfig())
+    said_at_start = [r.getMessage() for r in caplog.records if "digest" in r.getMessage()]
+    assert sorted(said_at_start) == sorted(f"[Packs] {line}" for line in printed.values())

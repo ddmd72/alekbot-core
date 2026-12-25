@@ -9,7 +9,7 @@ that calls it is built.
 
 | Function | What it gives | Host service |
 |---|---|---|
-| `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`): a pack that does not parse refuses startup (§6.2 rows 1, 10, 24) | `build_project_basis` |
+| `learning_packs` | Learning's course packs, parsed from the plain text the loader carries (`TypePackage.pack_files`; §6.2 rows 1, 10, 24), for a graph built without the packs of the store (tests); the main service's come from `language_pack_start.py` | `build_project_basis`, when it is given no packs |
 | `programme_lifecycle` | hook 5's kernel part: a new project of a registered type gets its programme's root, and a project without one is not reopened; the no-op with no type registered. It is joined before Learning's | `ProjectCommandService` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry` |
@@ -20,7 +20,7 @@ that calls it is built.
 | `build_words_ledger` | `learner_record`'s writes and reads (`WordsLedgerService`), over the workspace store and the registry guard | Learning's tool handler (hook 1) |
 | `learning_run_hooks` | hooks 1 and 2: `learner_record`'s declaration for a project with Learning's registries; its handler bound to the run (the voice tutor's binding on the owner's turn, a spoken turn's word results refused) and a spoken turn's note as the summary | Smart (`ProjectRunHooks`) |
 | `learning_feed` | hook 6: a tutor call bound to an open Learning project gets the project's block, its opening and, for a course, its three lists as call-local tools | `VoiceCallSetupService` |
-| `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES`: each type's descriptor built by its factory from its package's own text (`TypeData`: `coaching/`, `packs/`, the YAML loader) and validated (§5.5.10) against the system skills scoped to the type; any problem refuses startup (§7.5) | `build_project_basis` |
+| `build_coaching_kernel` | the kernel's registry over `COACHING_TYPES`: each type's descriptor built by its factory from its package's own text and packs (`TypeData`: `coaching/`, the packs read from the store or, without them, the text of `packs/`, the YAML loader) and validated (§5.5.10) against the system skills scoped to the type; any problem refuses startup (§7.5) | `build_project_basis` |
 | `build_coaching_store` | the kernel's store (`FirestoreCoachingStore`, §5.2) over the registry's vocabularies | `build_project_basis` |
 | `coaching_run_hooks` | hooks 1 and 2's kernel part (P11): the `coaching` tool declared for a registered type's project and its handler bound to the run, over the write service, the sitting service's `settle` and the after-write dispatch (each type's `TypeServices`, from `build_coaching_services`; a fact name its vocabulary does not declare refuses startup); the inbound contact and the status mirror (P13); joined before Learning's part | Smart (`ProjectRunHooks`) |
 | `build_coaching_services` | each registered type's I/O half (`TypeServices`) by package id, built once from the host ports a type may use (`ServicesDeps`). The one mapping every consumer holds | `coaching_engine_setup.build_coaching_reads` |
@@ -51,6 +51,7 @@ from ..domain.coaching.facts import Facts
 from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
 from ..domain.coaching.store_calls import stored_data
 from ..domain.coaching.store_schema import StoreSchema
+from ..domain.coaching.stored_pack import StoredPack
 from ..domain.coaching.registry import CoachingRegistry, TypeRegistration
 from ..domain.coaching.run import CoachingRun
 from ..domain.coaching.sitting_interface import SittingInterface
@@ -245,14 +246,20 @@ def type_model(project_type: str, setting: ProjectExecutionSetting) -> Optional[
     return None
 
 
-def _type_data(packages: ProjectPackages, package: str) -> TypeData:
-    """The `coaching/` and `packs/` text the host loaded for `package`, with its YAML loader; a package id maps to a
+# The packs of the types that keep them in the store, by package id (`language_pack_start.load_language_packs`).
+StoredPacks = Mapping[str, Tuple[StoredPack, ...]]
+
+
+def _type_data(packages: ProjectPackages, package: str, packs: Optional[StoredPacks] = None) -> TypeData:
+    """The `coaching/` text the host loaded for `package`, its packs and the YAML loader. With `packs` the type has those,
+    and none when they name none for it; the text of its `packs/` folder is then not looked at. A package id maps to a
     `ProjectType` only here, at the host edge, so a type with no member (the toy) has no text."""
     project_type = next((t for t in packages.types if t.value == package), None)
     if project_type is None:
         return TypeData(coaching={}, packs={}, load=load_yaml_text)
-    return TypeData(coaching=packages.types[project_type].coaching_files,
-                    packs=packages.types[project_type].pack_files, load=load_yaml_text)
+    files = packages.types[project_type]
+    return TypeData(coaching=files.coaching_files, load=load_yaml_text,
+                    packs=files.pack_files if packs is None else packs.get(package, ()))
 
 
 def type_assets(package: str, coaching: bool, skills: Iterable[Skill]) -> TypeAssets:
@@ -278,22 +285,31 @@ def _refuse_startup(problems: Sequence[str]) -> NoReturn:
     raise TemplateError("coaching types refused: " + "; ".join(problems))
 
 
-def _registration(entry: TypeEntry, packages: ProjectPackages, assets: TypeAssets) -> TypeRegistration:
+def _registration(entry: TypeEntry, packages: ProjectPackages, assets: TypeAssets,
+                  packs: Optional[StoredPacks] = None) -> TypeRegistration:
     """One entry's descriptor, built from its package's data; text that does not parse refuses startup, by type."""
     try:
-        return TypeRegistration(entry.descriptor(_type_data(packages, entry.package)), assets)
+        return TypeRegistration(entry.descriptor(_type_data(packages, entry.package, packs)), assets)
     except ValueError as e:
         _refuse_startup([f"{entry.package}: {e}"])
 
 
+def descriptor_check(packages: ProjectPackages, package: str) -> Callable[[TypeDescriptor], Tuple[str, ...]]:
+    """What `build_coaching_kernel` would refuse a descriptor of the registered type `package` for: for who must know it
+    before the start does (each stored pack, `language_pack_start.py`). The skills are read once, here."""
+    assets = _host_assets(packages, [entry for entry in COACHING_TYPES if entry.package == package])[package]
+    return lambda made: CoachingRegistry.build([TypeRegistration(made, assets)]).problems()
+
+
 def build_coaching_kernel(packages: ProjectPackages,
-                          types: Optional[Sequence[TypeEntry]] = None) -> CoachingRegistry:
+                          types: Optional[Sequence[TypeEntry]] = None,
+                          packs: Optional[StoredPacks] = None) -> CoachingRegistry:
     """The kernel's registry over `types` (default `COACHING_TYPES`), each descriptor built from its package's data and
-    validated against the skills the host serves the type (RFC §5.5.10, §7.5). TemplateError (startup refused) naming
-    every problem."""
+    validated against the skills the host serves the type (RFC §5.5.10, §7.5). `packs` are those read from the store; None
+    takes the text of the packages' own `packs/` folders. TemplateError (startup refused) naming every problem."""
     entries = COACHING_TYPES if types is None else tuple(types)
     assets = _host_assets(packages, entries)
-    registry = CoachingRegistry.build([_registration(entry, packages, assets[entry.package]) for entry in entries])
+    registry = CoachingRegistry.build([_registration(entry, packages, assets[entry.package], packs) for entry in entries])
     if registry.problems():
         _refuse_startup(registry.problems())
     return registry
