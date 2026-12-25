@@ -131,11 +131,11 @@ async def test_what_an_upload_may_not_do_is_refused_by_name_and_nothing_is_writt
     assert code == 1 and "refused: " in said and why in said and _stored(db) == before
 
 
-async def test_a_folder_that_is_not_there_and_a_language_the_bot_does_not_declare_are_refused(db, folder, command, tmp_path):
+async def test_a_folder_that_is_not_there_and_a_code_that_is_no_languages_are_refused(db, folder, command, tmp_path):
     code, said = await command("upload", tmp_path / "none", "--apply")
     assert code == 1 and "no such folder" in said
-    code, said = await command("upload", folder(1, code="tt"), "--apply")
-    assert code == 1 and "learning:language takes" in said and _stored(db) == {}
+    code, said = await command("upload", folder(1, code="other"), "--apply")       # the value of a course with no pack
+    assert code == 1 and "named by its language code" in said and _stored(db) == {}
 
 
 async def test_a_pack_that_would_not_come_back_as_it_was_is_refused(db, folder, command, monkeypatch):
