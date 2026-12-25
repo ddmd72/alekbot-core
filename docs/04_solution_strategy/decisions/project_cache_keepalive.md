@@ -3,7 +3,8 @@
 Human docs: docs/05_building_blocks/project_channels/README.md
 
 **Date:** 2026-12-03
-**Status:** Built (project channels; kill switch `PROJECT_CACHE_KEEPALIVE`)
+**Status:** Built (project channels; kill switch `PROJECT_CACHE_KEEPALIVE`). Extended 2026-12-25 to background turns the
+talk may go on from: `project_cache_follows_the_talk.md`
 **Scope:** `src/domain/project_keepalive.py`, `src/domain/project_cache_schedule.py`,
 `src/services/project_keepalive_scheduler.py`, `src/services/project_fold_scheduler.py` (the idle delay),
 `src/services/project_keepalive_task.py`, `src/agents/project_keepalive_agent.py`, `LLMPort.cache_keepalive_s` and

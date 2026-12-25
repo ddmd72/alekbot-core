@@ -2,7 +2,7 @@
 decisions/project_prefix_frozen_per_generation.md). Modelled on `test_locked_user_entry_points.py`.
 
 A project generation has one cached prefix: Smart sends the generation's stored prefix on every run, the fold and the
-keep-alive re-send the owner turn's frame, and every stored turn re-sends what its run sent. A new path into a project
+keep-alive re-send the frame of the last turn the talk may go on from, and every stored turn re-sends what its run sent. A new path into a project
 session is where that breaks silently: a run that builds its own request, a turn stored in another form than it was
 sent. So the AST of `src/` is scanned for the sites such a path goes through, and each must be a row here:
 - a `notify(` call (any of them can reach a project: its channel may be a workroom, or it names a project);
@@ -64,21 +64,23 @@ RUN_KINDS: Dict[str, Row] = {
         "tutor_call", "smart", True,
         "the learner's call sent to the project runs its review on Smart in the Learning project's workroom "
         "(`project_slug`); a late try and a second send are the same run, and that it comes late stands in its turn event, "
-        "which is never stored"),
+        "which is never stored; no talk follows it (`talk_follows=False`): the same prefix on the short cache, no frame kept"),
     # -- notify itself: the project path of every run it starts ---------------------------------------------------
     "src/services/user_notification_service.py::UserNotificationService.notify::history_id": Row(
         "notify", "any", True, "a run delivered into a workroom reads the project session"),
     "src/services/user_notification_service.py::UserNotificationService.notify::write:append_background": Row(
-        "notify", "any", True, "the background turn keeps the message as sent (`sent_text`) and its instant"),
+        "notify", "any", True, "the background turn keeps the message as sent (`sent_text`) and its instant; "
+        "when the talk may go on from it, `keep_warm` keeps its frame too"),
     "src/services/user_notification_service.py::UserNotificationService.notify_document_link::"
     "write:append_background": Row("document_link", "none", False, _NO_RUN),
     "src/services/project_session_target.py::ProjectSessionTarget.append_background::write:append_background_turn": Row(
         "notify", "any", True, "the forward of notify's background turn"),
-    # -- the fold and the keep-alive re-send the owner turn's frame (the prefix) ----------------------------------
+    # -- the fold and the keep-alive re-send the stored frame: the owner turn's or a posted background run's --------
     "src/agents/project_fold_agent.py::ProjectFoldAgent._fold::frame:get_request_frame": Row(
-        "fold", "project_fold", True, "sends the stored frame: system, tools, schema, model and thinking unchanged"),
+        "fold", "project_fold", True, "sends the stored frame: system, tools, schema, model and thinking unchanged; "
+        "its cache writes are short, as no talk follows it"),
     "src/agents/project_keepalive_agent.py::ProjectKeepaliveAgent._ping::frame:get_request_frame": Row(
-        "keep_alive", "project_keepalive", True, "re-sends the stored frame up to the owner's last words"),
+        "keep_alive", "project_keepalive", True, "re-sends the stored frame up to the words of the turn it belongs to"),
     "src/services/project_session_service.py::ProjectSessionService.get_request_frame::frame:get_request_frame": Row(
         "frame", "none", True, "the forward the fold and the keep-alive read through"),
     "src/services/project_prefix_service.py::ProjectPrefixService._read::frame:get_prefix_frame": Row(

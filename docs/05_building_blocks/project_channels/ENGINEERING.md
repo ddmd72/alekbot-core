@@ -229,7 +229,7 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
-   the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
+   the frame was stored, `ProjectKeepaliveScheduler.after_turn` enqueues the first cache keep-alive ping (§ 10). A
    reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone). A turn that passed
    the long-turn mark goes the same way: `_finish_long_turn` stores its answer through `_save_project_owner_turn`
    (`message_at`, frame, folds, keep-alive, the inbox take), and `LongTurnService.mark` writes no pair into a project
@@ -409,7 +409,8 @@ process broke every project's cache on each new instance. The marking keeps its 
 before the generation they are shown in exists (the fold that starts it), and the key is server-only, never
 `project.current_key` or anything else a model sees.
 
-**The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`). Smart builds the tools, the system
+**The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`; a run on a setting of its own,
+`decisions/course_call_review_on_openai.md`, stays outside it: it claims nothing). Smart builds the tools, the system
 prompt and the response schema on every project run, as a candidate frame, and sends what
 `ProjectPrefixService.prefix_for` (`src/services/project_prefix_service.py`) returns: the frame stored in the
 record's `frames/prefix` while its `prefix_key` (`domain/project.py::prefix_key`: generation, block stamp, provider,
@@ -432,7 +433,7 @@ raised with any change to how Smart builds the frame, so a deploy never reuses a
 frame always carries `EXTERNAL_REMINDER` as a second static block after the project block: members' turns arrive
 wrapped as outside content, and a turn-local block would break the stored prefix (version 2; version 3: the
 coaching types a project prompt is built with, Learning first).
-Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
+Known limit: two processes whose caches
 disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
 other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.
 
@@ -685,7 +686,8 @@ batching rail, other people, requests beside the project, runs without the owner
 `SKILL.md` holds what differs by type: the room, what is said back for the fold, the ways of working, the first and
 later sessions. It comes first because it opens the room; a passage that reads differently by type stays in the type
 file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
-type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
+type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6); a type with a room of its
+own (Learning) on `smart_course`, with or without the pilot (§ 17).
 
 A third layer, `src/skills/projects/coaching/SKILL.md`, holds what every step of a coached programme shares
 (COACHING_PLATFORM_RFC §5.5.6). It stands between the type's text and the common one, and under the pilot after the
@@ -994,13 +996,19 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 
 `decisions/project_cache_keepalive.md`; RFC §5.4, delta 2026-12-03. A project turn reads its history from the provider's
 prompt cache; after a pause longer than the cache's lifetime the next turn writes the whole prefix again. A request
-that reads the prefix refreshes its lifetime, so after an owner turn the keep-alive pings it while the owner may still
-come back.
+that reads the prefix refreshes its lifetime, so after a turn the talk may go on from the keep-alive pings it while the
+owner may still come back.
+
+Which runs those are is one flag (`decisions/project_cache_follows_the_talk.md`): the owner's turn always, a background
+run unless whoever starts it passes `notify(talk_follows=False)` (a call's review) or posts nothing (`post=False`, a plan
+run). `project_execution_override` turns it into the lifetime of the run's cache writes (`project_cache_lifetime`: `long`
+or `standard`); the fold and the plan checker ask for `standard` themselves. A `standard` request reads what a `long` one
+wrote; a `long` request does not take over what a `standard` one wrote.
 
 1. The interval is the adapter's (`LLMPort.cache_keepalive_s(model, lifetime)`): Claude 3300 s for the `long`
    lifetime (one-hour entries), OpenAI 1500 s on the models with the 30-minute retention (`_deprecates_retention`),
    None elsewhere; each is the cache's lifetime less `PING_LEAD_S` (5 min), so the lifetime is read back from the
-   interval (`cache_ttl_s`). Smart puts it on the request frame (`RequestFrame.keepalive_s`); a frame without one
+   interval (`cache_ttl_s`). Smart puts it on the run's request frame (`RequestFrame.keepalive_s`); a frame without one
    schedules no ping.
 2. **One rule times the pings and the idle fold** (`src/domain/project_cache_schedule.py::project_cache_schedule`,
    from the owner turn, window W 2 h, margin M 10 min): the turn's read leaves the cache warm to its lifetime; while
@@ -1009,15 +1017,16 @@ come back.
    fold at 1:45. OpenAI: pings at 0:25, 0:50, 1:15, 1:40, warm to 2:10, fold at 2:00. Keep-alive off: no ping, the
    fold at 0:50 (Claude) or 0:20 (OpenAI). A turn without a stored frame or a provider without an interval: the fold
    at `DEFAULT_IDLE_S` (7500 s).
-3. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the owner
-   turn and its frame are stored, and the next one after each ping that read the cache, at the same interval while the
-   schedule holds one more (`KeepalivePing.has_next`) and it falls before the chain's deadline, the owner turn's time
+3. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the
+   turn and its frame are stored (`after_turn`: the handler for an owner turn, `ProjectSessionTarget.keep_warm` for a
+   background one, which starts no fold), and the next one after each ping that read the cache, at the same interval while the
+   schedule holds one more (`KeepalivePing.has_next`) and it falls before the chain's deadline, the turn's time
    plus `CHAIN_SPAN` (2 h, a backstop). Task names: `KeepalivePing.dedup_key`.
 4. `ProjectKeepaliveTask` checks the switch, the deadline, the user (fresh), the project (gone, closed, unbound), the
-   generation, the owner turn (a later one stored or under way), a running long turn, then calls
+   generation, a later owner turn (stored or under way), a running long turn, then calls
    `ProjectKeepaliveAgent` once. Statuses and the log line: `docs/07_deployment/SCHEDULERS.md`.
 5. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
-   effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
+   effort, key) and the session's turns up to and including the frame's turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
    that turn left out and the turn anchor appended as a turn-local part when that turn sent one. Smart records that on
    the frame it stores for the owner turn (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame
@@ -1405,7 +1414,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`warm()`, one minimal call). Its log lines carry `log_label="MemoryRanker"`; the chain ranking's keep the
   default `[ChainRanker]` prefix.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
-  `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
+  `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6. A type with a room of its own keeps its own profile (§ 17).
 - **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
   part (after the turn note and event header; ranked: the behaviour hints block; the selector mode: under
   `PLACED_ENTRIES_HEADER`); in a run, ranked: the delegated-result event card's text inside the result's `guidance`
@@ -1436,7 +1445,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 
 The bot's short-term memory (RAM) of what it started and waits on; never a project record (HDD: `state.md`, `log.md`,
 the registries). Owner, 2026-12-07: the asker writes the entry, because only the asker knows why it asked. Decision and alternatives:
-`decisions/awaiting_answers_list.md`.
+`decisions/awaiting_answers_list.md`. A type with a room of its own (§ 17) has neither the tool nor the part; the fold
+still sweeps entries from before.
 
 - **Record.** In a project run Smart declares the tool `awaiting_answers` (one tool list per generation, so on every run of
   the project, whoever starts it). One call adds one entry: `asked` (`owner` | `async-call`), `question`, `why`, optional
@@ -1931,12 +1941,20 @@ host call site (the first six since P8):
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
   failure there is logged.
+- **A room of its own** (`own_room`, `TypeDescriptor.own_room`, filled from `CoachingRegistry.own_room`; Learning;
+  decision `decisions/course_own_room.md`): Smart sends the runs of such a type one short start prompt: the profile
+  `smart_course` with the type's answer keys in its output format, the hand-over tool
+  (`src/infrastructure/hand_over_tool.py`), the type's own skills, the standing directives and location without life facts,
+  no `draft_skill` and no awaiting-answers list. Chosen by the type alone, so it is one prefix for every run kind, with the
+  pilot or without it. Two prompt documents ship by upload before the code: the profile and `OUTPUT_FORMAT_JSON_COURSE`;
+  without either every turn of the type fails before a model call. Smart's side: Smart map, "A room of its own".
 - **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; the
   coaching kernel declares one, `sitting_state`, for a type whose sittings have a plan: Learning). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
   kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
   object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
   required and never empty, in the response schema after the note's keys, and in a system-prompt block after the
-  project block (`render_answer_fields`; Claude's only carrier); both are in the prefix, so a new or reworded key
+  project block (`render_answer_fields`; Claude's only carrier; in a room of its own the profile's output format carries
+  them instead); both are in the prefix, so a new or reworded key
   rebuilds a running generation's prefix once, through the schema's digest, while a change of the block's own wording
   needs a raise of `PREFIX_VERSION`. With no keys the schema, the prompt and `prefix_key` are what they are without the
   seam. `RunEnd.answer(name)` says what came of a key: `GIVEN` with the value (scrubbed with the turn's key), `MISSING`
@@ -2021,6 +2039,9 @@ sets any of them. Each flag is read on the path below.
   site fails. A new Smart run kind also gets a builder in `tests/unit/agents/core/test_smart_project_prefix.py`,
   which compares every Smart run kind at the SDK boundary (Claude, OpenAI), across two processes, across account
   drift and across midnight and DST. The main chat is pinned apart: `test_smart_main_chat_golden.py`.
+  **One exception:** a run on a setting of its own (`RUN_EXECUTION_KEY`, unequal to the project's; today the first
+  try of a course's call review) sends the prefix it assembled, claims none and leaves no request frame, so the stored
+  one stays as the next run of the project reads it (`decisions/course_call_review_on_openai.md`).
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
   owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
   `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn

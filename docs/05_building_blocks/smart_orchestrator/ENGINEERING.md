@@ -104,8 +104,8 @@ classifier `RouterAgent._classify_request`: the dict has no `metadata`, so `buil
 
 1. `SmartResponseAgent.execute` calls `_resolve_effective`, once per call, with no mutation of `self`
    (`decisions/per_call_execution_context.md`). Priority: an `ExecutionOverride` object already in
-   `message.context["execution_override"]`, else `TaskExecutionResolver.resolve` on `context["task_complexity"]`, else
-   the agent's own context.
+   `message.context["execution_override"]`, else a run's own or the project's setting (§ 6), else
+   `TaskExecutionResolver.resolve` on `context["task_complexity"]`, else the agent's own context.
 2. `TaskExecutionResolver.resolve` parses the string (an invalid one logs `invalid_task_complexity` and returns
    `None`), takes `config.complexity_settings(complexity)`, and asks
    `AgentContextBuilder.resolve_for_task` to build the context for `settings.tier`, with
@@ -203,7 +203,8 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
 A terminal `TranscriptLockedError` (a provider outage in the middle of a locked tool transcript, after the same-provider
 retry) re-runs the whole turn on the next allowed provider at the same tier
 (`TaskExecutionResolver.next_provider_override`, `AgentContextBuilder.resolve_next_provider`). When the list is
-exhausted the failure goes to the Quick fallback. A long-running turn does not rotate: its budget is one clock
+exhausted the failure goes to the Quick fallback. A run on a setting of its own (§ 6) does not rotate either: it returns
+the failure. A long-running turn does not rotate: its budget is one clock
 (`decisions/cross_provider_execution_retry.md`).
 
 ### 6. A project turn (pinned execution, project prompt layout)
@@ -231,6 +232,11 @@ either history key is set.
    the chat history window (the whole history unless the SYSTEM setting sets a count) and tiered (an open question in
    the RFC, §11). A turn whose project record the handler cannot read never reaches
    Smart or the fallback (`ConversationHandler._unreadable_project_notice`).
+   **A run's own setting.** `notify(run_execution=)` puts `run_execution` beside `project_execution` (only there). Smart
+   reads it first; one equal to the project's is ignored. Otherwise the run is pinned to it
+   (`run_execution_override`: as the project's, with no type model and no cross-provider fallback), never rotates,
+   sends the prefix it assembled without claiming the generation's, and returns no request frame. Its only caller is
+   the first try of a course's call review (`decisions/course_call_review_on_openai.md`).
 2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
    chat history window's cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
    is one user message and one model message whose text is that turn's tool activity followed by its answer: no
@@ -298,7 +304,7 @@ either history key is set.
    scrubbed with the turn's key and returned in the metadata (`TURN_NOTE_METADATA_KEY`); the stored note comes back as a
    turn-local hint part (project channels ENGINEERING, the turn note). An empty reply of a run that may be silent carries its note in
   the failure's metadata, and the note comes back as a part of its own. A type's own answer keys
-   (`ProjectRunHooks.answer_fields`; none declared today) join that schema and add one static block after the project
+   (`ProjectRunHooks.answer_fields`; Learning has one) join that schema and add one static block after the project
    block; their values come from the same object and go to the type's `finish` alone (`RunEnd.answers`; project channels
    ENGINEERING § 17). An answer that is an object of the note's and those keys alone is an empty reply
    (`extract_note(silent_keys=)`, logged `outcome=keys_only`), never text to send.
@@ -306,7 +312,8 @@ either history key is set.
    above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
    `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
    tools, response schema, generation and its key, and the provider's cache keep-alive interval for the model and
-   lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend. When the
+   lifetime), which the handler stores after an owner turn, and `notify` after a background
+   turn the talk may go on from, for the fold and the cache keep-alive to resend. When the
    turn showed inbox items, their `Inbox note:` record heads the tool activity (so it heads the stored model message,
    never the own words) and `INBOX_SHOWN_METADATA_KEY` carries the shown ids, which the handler takes once the turn is
    stored.
@@ -340,6 +347,19 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   words of the owner's says how they came, as a voice note or typed (`TURN_SPOKEN_METADATA_KEY`), for the stored turn.
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
+
+**A room of its own** (`ProjectRunHooks.own_room`; Learning; `decisions/course_own_room.md`). For a project of such a type,
+whoever starts the run and with the pilot or without it, a project turn differs in these points:
+- The profile is `smart_course`. Its output format names the type's answer keys, so `render_answer_fields` is not sent; the
+  schema still has them. `_check_own_room_prompt` fails the turn, and drops the cached template, when the assembled prompt
+  has no output format or lacks a key. A missing profile fails it at the blueprint.
+- Of the biographical read only the standing directives go in; the location stays.
+- `delegate_to_specialist` is `hand_over_tool.build_hand_over_tool_declaration` over the offered intents, without the
+  pilot's guidance sentence. An intent new to Smart's offer needs a line there, or a course cannot use it
+  (`tests/unit/infrastructure/test_hand_over_tool.py`).
+- The catalogue is `render_course_catalog`: the skills scoped to project types, without the hand-over texts the tool names.
+  `use_skill` still serves every skill of the run.
+- No `draft_skill` and no `awaiting_answers` (tool, part, read). The workspace tool always names `playbook/`.
 
 ## Invariants and traps
 

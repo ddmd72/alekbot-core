@@ -131,6 +131,8 @@ def step_unknown(step: str, steps: Sequence[str], bound_for: str) -> str:
 
 
 RECORDS_NOT_LIST: Final[str] = "records is a list of the call's writes, one object per write"
+RECORDS_NOT_JSON: Final[str] = ("records came as text that does not read as a JSON array of the call's writes: it is "
+                                "not valid JSON; send the call again")
 RECORDS_EMPTY: Final[str] = "records holds no write"
 RUN_UNREAD: Final[str] = ("the programme's record could not be read when this run started, so nothing is written in "
                           "this run; tell the client their words are not yet recorded, and write them in a later turn")

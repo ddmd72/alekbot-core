@@ -580,9 +580,9 @@ class SessionCut(BaseModel):
 
 
 class RequestFrame(BaseModel):
-    """The request of the last owner turn (§5.5): what the fold resends so its prefix matches the session's cache.
-    `owner_seq` is the seq of the owner turn it belongs to (0 on the frame Smart returns: the handler stamps the stored
-    turn's seq before saving it).
+    """The request of the last turn the talk may go on from (§5.5), the owner's or a background one: what the fold and the
+    keep-alive resend so their prefix matches the session's cache. `owner_seq` (the stored name, older than background
+    frames) is the seq of the turn it belongs to (0 on the frame Smart returns: whoever saves it stamps the stored seq).
 
     `generation` is the session generation the turn ran in and `generation_key` the provenance key that generation's
     system prompt carries (§5.3): the fold keys its final message with it, never with the record's current key, which a
@@ -600,7 +600,7 @@ class RequestFrame(BaseModel):
     generation: Optional[int] = None
     generation_key: str = Field(default="", repr=False)
     # The provider's cache keep-alive interval for this request's model and cache lifetime (`LLMPort.cache_keepalive_s`;
-    # decisions/project_cache_keepalive.md): the owner turn schedules its pings with it. None: no keep-alive (the
+    # decisions/project_cache_keepalive.md): the turn schedules its pings with it. None: no keep-alive (the
     # provider offers none, or a frame stored before the field).
     keepalive_s: Optional[int] = None
     # What the prefix was built from (decisions/project_prefix_frozen_per_generation.md): the stamp of the project block
@@ -613,7 +613,7 @@ class RequestFrame(BaseModel):
     # template: the token text alone, no fact, directive, location, skill or project block), so an uploaded token
     # reaches an open project at its next request. "": a frame stored before the field, or a template not known.
     template_digest: str = ""
-    # Whether this owner turn sent the turn anchor (`USER_TURN_SYSTEM_ANCHOR`) after the owner's words. A turn the
+    # Whether this turn sent the turn anchor (`USER_TURN_SYSTEM_ANCHOR`) after the owner's words. A turn the
     # playbook pilot runs sends none (its standing rules replace it), and OpenAI and Grok lift the anchor into the
     # request's leading developer item: a keep-alive or a fold that added it to a turn sent without it would differ
     # from the first input item on and read nothing from the cache. So they send it exactly when the turn did. Per

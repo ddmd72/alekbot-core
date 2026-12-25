@@ -265,7 +265,9 @@ class TestTheRequestIsTheOwnerTurnsPrefix:
         resolver = Resolver(llm)
         await run_fold(world, llm, resolver=resolver)
         [seen] = resolver.seen
-        assert seen["agent_type"] == "smart" and seen["cache_lifetime"] == CacheLifetime.LONG
+        # Smart's entry and setting; the lifetime is a run's no talk goes on from
+        # (decisions/project_cache_follows_the_talk.md): it reads the owner turn's long entry and writes a short one.
+        assert seen["agent_type"] == "smart" and seen["cache_lifetime"] == CacheLifetime.STANDARD
         assert (seen["settings"].tier, seen["settings"].provider_override) == (PerformanceTier.PERFORMANCE, "claude")
 
     async def test_the_final_message_is_the_anchor_then_the_keyed_token_and_the_turns_block(self, world):

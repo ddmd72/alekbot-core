@@ -10,6 +10,10 @@ What you record now decides which words come back, how their speaking is judged 
 you leave out is lost. How the file is laid out, and how the evidence and the call's task are written, stands above
 it. Here is how to judge what was said.
 
+**Read first**, unless the talk above still shows them: `client/typical-mistakes.md`, which tells a habit of their first
+language from a slip and has the id each goes by; and the plan of the unit under way, since it says what the call was to
+show and what the unit still needs. This run's summary may not name its page: then `client/now.md` does.
+
 **What it was for.** When the call was a lesson, its line in the plan says in `call_gives` what it was to show. Look for
 that first, and let a `note` of its own, on a sample or error, say what came of it, for the next calls.
 
@@ -20,15 +24,16 @@ a repeat may have been read. Once given it is a fail, also when it comes right a
 telling the meaning is not giving it, and an open slot takes whatever fits. No list, or an empty one: no results.
 
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
-with the right form in its `note`. Lelik hears what this text does not show, so where he asked for a word again or
-mended a sound, the `note` names the word and the sound. The next lesson knows the call's story from you alone: let
-the `note` of one sample also say who Lelik was, by name, what the two settled, and what the learner told of their life.
+with the right form in its `note` and, when the page of typical mistakes has it, its id there as `mistake`. Lelik hears
+what this text does not show, so where he asked for a word again or mended a sound, the `note` names the word and the
+sound. The next lesson knows the call's story from you alone: let the `note` of one sample also say who Lelik was, by
+name, what the two settled, and what the learner told of their life.
 
 **Check tasks.** When the call was there to do `check_tasks`, load `coach-block-check` as well: it says what counts as
 help and gives the scale each of them is judged by. What they say about a level is concluded later, when all are done.
 
 **What they reached for and lacked**, so that Lelik gave it or mended their attempt into it, is what the call found
-out. What the unit under way needs goes to words.md first, then what their life will soon ask for again; the rest is
+out. What the unit under way needs goes to `client/words.md` first, then what their life will soon ask for again; the rest is
 left. What only Lelik said is no gap of theirs.
 
 **What they asked for.** How they want to be taught or spoken to, said of calls or lessons in general, is a
@@ -36,5 +41,11 @@ left. What only Lelik said is no gap of theirs.
 `client_message`. If Lelik passed over a wish they had, or did something that clearly helped or put them off, leave a
 note.
 
-**The answer** is short: one thing they managed on their own, in their words, and one to try next time. Name the phrases
-you added and say that any can be removed. No count and no list of what passed, and no day on which a word comes back.
+**The answer** opens with one thing they managed on their own, in their words, and ends with one to try next time. Between
+the two stands what they asked for in the call and did not get, or were given wrong: a question they put to Lelik, words they
+wanted, an explanation. They still wait for it, and nobody after you reads the call to notice. Give it here, right, and
+short enough to be used: the one or two that matter most to them, each with a phrase of their own situation. The others
+are entries in `requests`, and the answer says in a line that a lesson takes them up. A word whose meaning they asked in
+passing and were told is no such request, and a call they found too full of new words is not answered with more of them.
+Name the phrases you added and say that any can be removed. No count and no list of what passed, and no day on which a
+word comes back.

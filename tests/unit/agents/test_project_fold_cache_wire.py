@@ -1,10 +1,12 @@
 """The fold writes nothing to the provider's cache that nothing will read (PROJECT_CHANNELS_RFC §5.4, §5.5).
 
-After a fold the generation rotates, so the fold's own message is never sent again: a cache write on it (1h, 2x input)
-is paid for nothing. The fold message is request-local (`Message.request_local`): on Claude's wire it carries no
+After a fold the generation rotates, so the fold's own message is never sent again: a cache write on it is paid for
+nothing. The fold message is request-local (`Message.request_local`): on Claude's wire it carries no
 `cache_control`, and the message breakpoints sit on the last two stored user messages — exactly the positions the
 owner's turns wrote (the last turn's own-words breakpoint and its previous-user breakpoint), so the fold still READS the
-cached history there.
+cached history there. No talk follows a fold, so its breakpoints ask for the standard lifetime while the owner's turns
+wrote the 1-hour one (decisions/project_cache_follows_the_talk.md, probed against the provider): a standard request reads
+a 1-hour entry, a 1-hour request does not read a standard one (`_reads`).
 
 The world is the keep-alive test's: real Smart owner turns over a scripted model behind the real `CachingLLMProxy` and
 `PromptCacheStrategy`, stored as the chat handler stores them; the fold is a real `ProjectFoldAgent`. The recorded
@@ -23,6 +25,13 @@ from tests.unit.agents.test_project_fold_agent import FOLD, FoldPromptBuilder, e
 from tests.unit.agents.test_project_keepalive_agent import ACCOUNT, OWN, PARTS, SLUG, USER, ZONE, World
 
 HOUR = {"type": "ephemeral", "ttl": "1h"}
+STANDARD = {"type": "ephemeral"}
+
+
+def _reads(asked: Any, written: Any) -> bool:
+    """Whether a breakpoint `asked` reads the entry a breakpoint `written` left at the same bytes: an entry of its own
+    lifetime or a longer one, never a shorter."""
+    return written == HOUR or (written == STANDARD and asked == STANDARD)
 
 
 def _strip(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -70,10 +79,14 @@ class TestTheFoldReadsTheHistoryAndWritesNothing:
         om, fm = owner_wire["messages"], fold_wire["messages"]
 
         # After: the system's static part and two stored user messages; nothing on the fold message.
-        assert [b.get("cache_control") for b in fold_wire["system"]][0] == HOUR
+        assert _strip(fold_wire["system"]) == _strip(owner_wire["system"]) and fold_wire["tools"] == owner_wire["tools"]
+        asked, written = ([b.get("cache_control") for b in w["system"]] for w in (fold_wire, owner_wire))
+        assert asked[0] == STANDARD and written[0] == HOUR and _reads(asked[0], written[0])
+        assert not any(asked[1:]) and not any(written[1:])
         marks = _marked(fm)
         assert len(marks) == 2 and all(i < len(fm) - 1 for i, _ in marks)
         assert not any("cache_control" in b for b in fm[-1]["content"])
+        assert all(fm[i]["content"][j]["cache_control"] == STANDARD for i, j in marks)      # no lifetimes mixed
         (prev, prev_block), (last, last_block) = marks
         assert last_block == len(fm[last]["content"]) - 1 and prev_block == len(fm[prev]["content"]) - 1
 
@@ -83,12 +96,14 @@ class TestTheFoldReadsTheHistoryAndWritesNothing:
         own = len(fm[last]["content"])
         assert _strip(fm[last]["content"]) == _strip(om[last]["content"][:own])
         assert om[last]["content"][own - 1].get("cache_control") == HOUR
+        assert _reads(fm[last]["content"][own - 1]["cache_control"], om[last]["content"][own - 1]["cache_control"])
         # The earlier one is the owner turn's previous-user breakpoint.
         assert om[prev]["content"][-1].get("cache_control") == HOUR and prev < last
+        assert _reads(fm[prev]["content"][-1]["cache_control"], om[prev]["content"][-1]["cache_control"])
 
     async def test_before_the_fix_the_fold_message_was_written_to_the_cache(self, world):
         """The same request with the fold message not marked is laid out as any multi-turn request: the last block of
-        the fold message carries the 1h write, which no request ever reads."""
+        the fold message carries a cache write, which no request ever reads."""
         await world.owner_turn(OWN[0], PARTS[0])
         await world.owner_turn(OWN[1], PARTS[1])
         fold = await _fold_request(world)
@@ -96,7 +111,7 @@ class TestTheFoldReadsTheHistoryAndWritesNothing:
             *fold.messages[:-1], fold.messages[-1].model_copy(update={"request_local": False})]})
         [before], _ = await _claude(unmarked, [])
         [after], _ = await _claude(fold, [])
-        assert before["messages"][-1]["content"][-1].get("cache_control") == HOUR
+        assert before["messages"][-1]["content"][-1].get("cache_control") == STANDARD
         assert not any("cache_control" in b for b in after["messages"][-1]["content"])
         # Everything but the breakpoints is the same request.
         assert [{**m, "content": _strip(m["content"])} for m in before["messages"]] == [

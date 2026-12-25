@@ -4,7 +4,8 @@ Human docs: docs/05_building_blocks/project_channels/README.md
 
 **Date:** 2026-12-04
 **Status:** Built (project channels, cache fix phase 2); amended the same day: the block stamp is the generation
-alone and the owner-removal exception is dropped (§ Decision, "Nothing mid-session")
+alone and the owner-removal exception is dropped (§ Decision, "Nothing mid-session"); amended 2026-12-25: a type with a
+room of its own (a course) carries no life facts (`course_own_room.md`)
 **Scope:** `src/services/project_prefix_service.py` (`ProjectPrefixService`, `PREFIX_VERSION`), `src/domain/project.py`
 (`prefix_key`, `history_order`, `GenerationHistory`, `ProjectTurnDraft.sent_text` and `history_mark`),
 `src/adapters/firestore_project_store.py` (`claim_prefix_frame`, `get_prefix_frame`, the `frames/prefix` document),
@@ -91,10 +92,15 @@ prefix never changes mid-session; every change reaches it at the fold.
 - **The main chat is unchanged.** Every change is gated on project mode, and a golden test pins the main chat's Smart
   requests.
 
+**Exception (2026-12-25).** A run on a setting of its own (`RUN_EXECUTION_KEY`, unequal to the project's) sends the
+prefix it assembled, claims none and leaves no request frame: the store keeps one prefix per project, and another key
+would replace it. See `course_call_review_on_openai.md`.
+
 ## Alternatives
 
 - **Drop the account parts from project prompts.** This gives the most stable prefix and costs nothing to store, but
-  the project would lose what the assistant knows about the owner. Rejected by the owner.
+  the project would lose what the assistant knows about the owner. Rejected by the owner. Since 2026-12-25 a course drops
+  the life facts, and only those: it searches memory when a plan needs them (`course_own_room.md`).
 - **Reserve the owner turn's seq at turn start.** Router runs between the start mark and Smart's history read, so a
   turn stored in that window would be in the request yet sorted after the owner turn. That is worse than before. A mark
   read with the history itself has no window.
@@ -123,7 +129,7 @@ prefix never changes mid-session; every change reaches it at the fold.
   frame it re-sent.
 - What a project's type shows of its own records in the block (hook 7) is frozen the same way, and the frame names it
   (`RequestFrame.block_holds`), so a later turn can say what is newer. The names are no part of the key: a newer plan
-  must not rebuild the prefix (`coaching_parts_in_the_project_block.md`).
+  must not rebuild the prefix. No type fills it since 2026-12-25 (`coaching_texts_read_from_pages.md`).
 - One more document per project, about the size of the owner-turn frame, rewritten once per stamp. Like that frame, it
   stays out of the data export because it holds the generation key.
 - A new path into a project session must be classified in `tests/unit/test_project_run_kinds.py`, an AST scan that fails

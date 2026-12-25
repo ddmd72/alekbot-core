@@ -3,7 +3,8 @@
 Human docs: docs/05_building_blocks/project_channels/README.md
 
 **Date:** 2026-12-02
-**Status:** Built (project channels, phase A)
+**Status:** Built (project channels, phase A). Since 2026-12-25 a project execution asks for `LONG` only when the talk
+may go on from it, and the fold no longer does: `project_cache_follows_the_talk.md`
 **Scope:** `src/domain/llm.py` (`CacheLifetime`, `PromptCacheConfig.lifetime`), `src/services/prompt_cache_strategy.py`,
 `src/services/agent_context_builder.py`, `src/adapters/claude_adapter.py`, `src/domain/billing.py` (the one-hour write
 leg), `tests/contracts/adapter_contracts.py` (`LONG_CACHE_LIFETIME_SHARES_ONE_TTL`).

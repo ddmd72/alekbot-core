@@ -59,10 +59,12 @@ except for their import paths, but for the first group (P16a):
   say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
-  `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
-  usual for the learner's first language up to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to correct them
-  (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
-  `descriptor.py` puts on the lesson's box, beside the pages they are looked up in (`NamedThings`).
+  `typical_mistakes.py` renders one page more, `typical-mistakes.md`: the mistakes usual for the learner's first language up
+  to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to
+  correct them (its docstring says which records and why). The tutor reads it before a lesson and before it mends or
+  records sentences of the learner's own, as the type's page and the step texts say; it gives the id an error is recorded
+  by. With no first language on record, or one no pack covers, it says so in one line. The fold opens no page, so
+  `LearningFold.places` puts the page's text before the places.
 - **What the fold may write** (the kernel's `TypeFold`, `extension/fold.py`): `fold_writes.py` says for each kind of item
   (`result`, `heard`, `verdict`, `sample`, `error`) what it means, what must hold and why it is refused. Nobody sees these
   writes, so where code cannot tell, it refuses: what the learner had been sent that day, or in the answer they replied to,
@@ -149,6 +151,9 @@ desk per run; its docstring is the table of every action in every state of the e
   nothing of it: it hands it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan
   came, and what the packs teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is
   kept also when the close is refused, and the answer says both.
+- **The lists of `learner_record` are text arguments** (`records`, `evidence`, `lesson_plan`;
+  `decisions/claude_list_arguments_as_text.md`). One that does not read as JSON is refused (`records`) or named beside
+  the desk's answer (`evidence`, `lesson_plan`), and the call is failed.
 - **An answer does not repeat the summary**: the plan, what is answered and what is not, and the days a line was begun on
   stand in the next turn's summary. Only a close names what is missing, since that is why the line stays.
 - **A line one of whose things nobody reached is left by `next_line`** at a close, naming the line that follows too; what was
@@ -333,6 +338,11 @@ the project has a programme; before that a call, its file and its review are wha
   They are the same `tutor_call_review` task with its number and a schedule time, no scheduler and no task type of their own;
   the hours are waking ones, since a review that comes through answers in the channel. Its header says that it is late, for
   the learner to be told so, and its records are of the call's day like those of a first review.
+- **The first run of the first try goes on OpenAI** (`call_tries.REVIEW_EXECUTION`: tier `PERFORMANCE`, thinking
+  `high`), not on the project's setting; a redelivery, every later try and a call sent again run on the project's. The
+  task hands it to `notify(run_execution=)`; what Smart does with such a run is in the smart orchestrator's map, § 6
+  ([`decisions/course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md)).
+  The call's text is outside material, so its event says so (`TurnEvent.outside`) and stays a user item there.
 - **How a call stands whose review failed is `learning:call_unread`**, written by code through `tutor_call_record.py`
   (`Actor.CODE`, so no step counts as at work) and by code alone (`EvidenceKind.by_code`: the coach's tool neither declares its
   fields nor takes it, so no review can call its own call read). The log is never changed, so the newest mark of a file counts: `until`, the
@@ -428,9 +438,10 @@ build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
 skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`.
 **The type's own page and fold rules say only what no other text a course reads says.** `SKILL.md` stands before the
-kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), which of
-the projects' standing rules do not hold in a course (what is taught is not proposed, explained or waited on; no reminder but one the learner asks for; a placed
-hint is weighed), what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
+kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), what the
+tutor has in front of it and where the rest is (the step texts, the unit's plan, the typical mistakes, the other pages,
+the assistant's memory), what is never shown to the learner, who decides what, how a matter is carried through and what
+goes before what, what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
 makes the fold the evening's analyst first and its clerk second. It starts from what only the fold can do (read the
 evening whole, with the hints and the kept notes beside their turns, against `type_records`) and from its reader, the
 tutor who comes in from nothing at the next message or at the next daily message, acts on Handoff and cannot check it.

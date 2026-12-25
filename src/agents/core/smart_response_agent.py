@@ -49,8 +49,10 @@ from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from ...infrastructure.workspace_tools import (WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler,
                                              serialized)
 from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
-from ...domain.skill import (DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, skill_bodies_in,
-                             visible_skill_names)
+from ...domain.skill import (DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, render_course_catalog,
+                             skill_bodies_in, visible_skill_names)
+from ...domain.fact_lifecycle import is_directive
+from ...infrastructure.hand_over_tool import HAND_OVER_SKILLS, build_hand_over_tool_declaration
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
     CANCEL_LONG_TURN_TOOL,
@@ -67,7 +69,8 @@ from ...ports.llm_port import (
 from ...ports.session_store import SessionStore
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
-from ...infrastructure.task_execution_resolver import ExecutionOverride, project_execution_override
+from ...infrastructure.task_execution_resolver import (ExecutionOverride, project_execution_override,
+                                                      run_execution_override)
 from ...domain.project import (
     HISTORY_SESSION_ID_KEY,
     HISTORY_WINDOW_FULL,
@@ -88,7 +91,8 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY,
+    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, RUN_EXECUTION_KEY, TALK_FOLLOWS_KEY,
+    SPOKEN_TURN_KEY,
     USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY,
     TURN_SPOKEN_METADATA_KEY, record_day_of,
 )
@@ -153,6 +157,11 @@ _PROJECT_PROMPT_PROFILE = "smart_project"
 # The project pilot's profile (alek-ops design project_pm_concept.md, "Pilot"): smart_project with PROTOCOL_PROJECT_LEAD
 # replaced by PROTOCOL_PROJECT_STANDING_RULES; used only while Smart holds the pilot (PROJECT_PLAYBOOK_PILOT).
 _PROJECT_PILOT_PROMPT_PROFILE = "smart_project_pilot"
+# The profile of a project type with a room of its own (`ProjectRunHooks.own_room`, decisions/course_own_room.md), with
+# the pilot or without it. Its output format carries the type's answer keys, so a prompt without that section or a key
+# is refused: the assembly skips a token that is not uploaded, and caches what is left.
+_OWN_ROOM_PROMPT_PROFILE = "smart_course"
+_OWN_ROOM_REQUIRED_SECTION = "output_format {"
 
 
 def _nonce() -> str:
@@ -180,6 +189,9 @@ class _EffectiveExecution:
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
     # A run rebuilt on another provider after a rotation: its turn stores no native items (NATIVE_TURN_HISTORY_RFC §4.2).
     rotated: bool = False
+    # The run goes on a setting of its own in its project's place (`RUN_EXECUTION_KEY`): it never rotates, and neither
+    # claims the generation's prefix nor leaves a request frame (decisions/course_call_review_on_openai.md).
+    run_pinned: bool = False
 
 
 class SmartResponseAgent(BaseAgent):
@@ -463,8 +475,9 @@ class SmartResponseAgent(BaseAgent):
                 return await self._run(message, eff)
             except TranscriptLockedError as e:
                 clock = CURRENT_TURN_CLOCK.get()
-                if clock is not None and clock.marked:
-                    # A long turn's budget is one clock; a rotation restarts the whole run on it.
+                if eff.run_pinned or (clock is not None and clock.marked):
+                    # A long turn's budget is one clock; a rotation restarts the whole run on it. A run pinned to its
+                    # own setting fails: its caller tries it again on the project's.
                     self._on_agent_error(e)
                     return AgentResponse.failure(
                         task_id=message.task_id,
@@ -526,6 +539,9 @@ class SmartResponseAgent(BaseAgent):
           3. Agent defaults (``self.execution_context`` and
              ``self._default_thinking_effort``).
 
+        Between 1 and 2 stand the pins: the run's own setting (``RUN_EXECUTION_KEY``) unless it equals the
+        project's, else the project's (``PROJECT_EXECUTION_KEY``).
+
         ``thinking_effort`` resolution (the caller's context wins, per
         TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC):
           ``message.context["thinking_effort"]`` → the override's
@@ -535,10 +551,18 @@ class SmartResponseAgent(BaseAgent):
         override: Optional[ExecutionOverride] = (
             explicit if isinstance(explicit, ExecutionOverride) else None
         )
+        run_pinned = False
         if override is None:
             setting = self._project_setting(message.context.get(PROJECT_EXECUTION_KEY))
-            if setting is not None:
-                override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY))
+            own = self._project_setting(message.context.get(RUN_EXECUTION_KEY))
+            talk_follows = message.context.get(TALK_FOLLOWS_KEY) is not False
+            if own is not None and own != setting:
+                # One equal to the project's is no pin: the run is the project's, on its stored prefix.
+                override = run_execution_override(self.resolver.context_builder, self.user_config, own,
+                                                  talk_follows=talk_follows)
+                run_pinned = True
+            elif setting is not None:
+                override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY), talk_follows)
         pinned = override is not None and override.pinned
         if override is None:
             override = self.resolver.resolve(message.context, self.user_config)
@@ -567,6 +591,7 @@ class SmartResponseAgent(BaseAgent):
             ctx=override.execution_context,
             thinking_effort=thinking,
             cache_lifetime=override.cache_lifetime,
+            run_pinned=run_pinned,
         )
 
     @staticmethod
@@ -582,9 +607,11 @@ class SmartResponseAgent(BaseAgent):
             logger.error("[SmartResponseAgent] project execution setting unreadable: %s", e)
             raise
 
-    def _project_override(self, setting: ProjectExecutionSetting, project_type: Optional[str]) -> ExecutionOverride:
+    def _project_override(self, setting: ProjectExecutionSetting, project_type: Optional[str],
+                          talk_follows: bool) -> ExecutionOverride:
         """The project's execution setting, applied to every turn (`project_execution_override`)."""
-        return project_execution_override(self.resolver.context_builder, self.user_config, setting, project_type)
+        return project_execution_override(self.resolver.context_builder, self.user_config, setting, project_type,
+                                          talk_follows=talk_follows)
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
@@ -704,6 +731,9 @@ class SmartResponseAgent(BaseAgent):
             # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
             # and its own tools, from its template alone (one tool list per generation).
             type_tools: Tuple[Dict[str, Any], ...] = ()
+            # A room of its own comes from the project's type alone, never from who runs it or from the pilot: what
+            # it changes below is in the generation's one prefix.
+            own_room = project is not None and project.project_type in self._project_run_hooks.own_room
             loaded_now: Set[str] = set()        # the skills this execution loads, as `use_skill` loads them
             if project is not None:
                 view = ProjectView(slug=project.slug, project_type=project.project_type,
@@ -759,7 +789,7 @@ class SmartResponseAgent(BaseAgent):
                     prompt_user_id, failed_out=failed_reads,
                     project_type=(project.project_type or None) if project else None),
                 self._place_and_board(message, project is not None, prompt_user_id),
-                self._open_asks(prompt_user_id, project),
+                self._open_asks(prompt_user_id, None if own_room else project),
             ]
             if pilot is not None and pilot_trace is not None:
                 # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
@@ -783,6 +813,10 @@ class SmartResponseAgent(BaseAgent):
                     len(enriched_context.get("facts", [])),
                     len(biographical_facts)
                 )
+
+            if own_room:
+                # What is known of the owner's life is searched there when it is needed; their standing orders hold.
+                biographical_facts = [f for f in biographical_facts if isinstance(f, dict) and is_directive(f)]
 
             email_for_triage = message.context.get("email_for_triage")
             extra_static_blocks = None
@@ -809,7 +843,7 @@ class SmartResponseAgent(BaseAgent):
                 prompt_extra["open_projects"] = open_projects
             if project:
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
-                if answer_fields:
+                if answer_fields and not own_room:      # there the profile's output format carries them
                     # From the type alone, so the same on every run of the generation (decisions/
                     # project_type_answer_key.md). None declared: the prompt is as without the seam, byte for byte.
                     extra_static_blocks.append(render_answer_fields(answer_fields))
@@ -828,7 +862,8 @@ class SmartResponseAgent(BaseAgent):
                 extra_static_blocks = [*(extra_static_blocks or []), *reminder]   # the one insertion
 
             system_prompt = await self.prompt_builder.build_for_agent(
-                agent_type=((_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
+                agent_type=_OWN_ROOM_PROMPT_PROFILE if own_room else (
+                            (_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
                             if project else _PROMPT_PROFILE),
                 user_id=prompt_user_id,
                 account_id=account_id,
@@ -838,10 +873,12 @@ class SmartResponseAgent(BaseAgent):
                 kb_preamble=True,
                 agent_notes=agent_notes,
                 extra_static_blocks=extra_static_blocks,
-                skills_catalog=render_catalog(skills),
+                skills_catalog=render_course_catalog(skills, HAND_OVER_SKILLS) if own_room else render_catalog(skills),
                 session_key=turn_key,
                 **prompt_extra,
             )
+            if own_room:
+                self._check_own_room_prompt(system_prompt, answer_fields, prompt_user_id, account_id)
 
             clock = CURRENT_TURN_CLOCK.get()
             if clock is not None:
@@ -884,8 +921,9 @@ class SmartResponseAgent(BaseAgent):
                 and (project_tools or self._entry_chain_holds(message)))
             offer_projects = self._offer_projects(message, project_tools, prompt_user_id, chat_place)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
-            tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
-            if pilot_trace is not None:
+            tools = ([build_hand_over_tool_declaration([i["name"] for i in offered])] if own_room
+                     else self._get_tool_declarations(offer_external_tasks, offered, turned_off))
+            if pilot_trace is not None and not own_room:
                 # The guidance field of a delegated result is declared once, on the delegate tool (U6).
                 tools = [with_guidance_sentence(tools[0]), *tools[1:]]
             local_tools = None
@@ -895,7 +933,7 @@ class SmartResponseAgent(BaseAgent):
                 local_tools = {
                     USE_SKILL_TOOL: make_use_skill_handler(skills, visible_skill_names(clean_history), loaded_now),
                 }
-                if self.skill_service and (owner_present or project_tools):
+                if self.skill_service and (owner_present or project_tools) and not own_room:
                     tools.append(build_draft_skill_tool_declaration())
                     local_tools[DRAFT_SKILL_TOOL] = make_draft_skill_handler(
                         lambda s, ch: self.skill_service.draft(prompt_user_id, s, ch)
@@ -929,7 +967,8 @@ class SmartResponseAgent(BaseAgent):
 
             # The awaiting-answers list's record tool: declared on every run of the project (one tool list per generation, §5.3),
             # whoever runs it; a run without the owner may record too (a reminder run that asks him something).
-            if project is not None and self._project_awaiting_answers is not None and prompt_user_id:
+            # A room of its own has neither the tool nor the part: its records say what is open.
+            if project is not None and self._project_awaiting_answers is not None and prompt_user_id and not own_room:
                 log, owner, slug = self._project_awaiting_answers, prompt_user_id, project.slug
                 tools.append(build_awaiting_answers_declaration())
                 local_tools = dict(local_tools or {})
@@ -960,7 +999,7 @@ class SmartResponseAgent(BaseAgent):
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
-                tools.append(build_workspace_tool_declaration(playbook=pilot_trace is not None))
+                tools.append(build_workspace_tool_declaration(playbook=own_room or pilot_trace is not None))
                 local_tools = dict(local_tools or {})
                 local_tools[WORKSPACE_TOOL] = make_workspace_handler(
                     self.workspace_service,
@@ -1032,7 +1071,7 @@ class SmartResponseAgent(BaseAgent):
                     awaiting_answers_part_text(bool(asks_open), can_record=can_record, readable=asks_open is not None),
                     [f"- {entry_line(e)}" for e in (asks_open or [])], turn_key)
 
-            if (project is not None and self._project_awaiting_answers is not None and clean_history
+            if (project is not None and self._project_awaiting_answers is not None and not own_room and clean_history
                     and clean_history[-1].role == "user"):
                 end_last_user_message(render_asks(True))
                 asks_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - 1)
@@ -1059,7 +1098,9 @@ class SmartResponseAgent(BaseAgent):
 
             response_schema = self._response_schema_for(project_full=project is not None, answer_fields=answer_fields)
             prefix: Optional["ProjectPrefix"] = None
-            if project is not None and project.prefixes is not None:
+            # A run on a setting of its own claims nothing: the store keeps one prefix per project, another key
+            # would replace it, and the project's next run would pay for a cold one. It sends what it assembled.
+            if project is not None and project.prefixes is not None and not eff.run_pinned:
                 # One prefix per generation, whoever runs the request (§5.3; decisions/
                 # project_prefix_frozen_per_generation.md): what was just assembled is only the candidate; the request
                 # sends the generation's stored prefix when its key matches, else this one, stored first-writer-wins.
@@ -1293,13 +1334,16 @@ class SmartResponseAgent(BaseAgent):
                     metadata[TOOL_ACTIVITY_METADATA_KEY] = _with_note(note, metadata[TOOL_ACTIVITY_METADATA_KEY])
                 metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
-            if project:
-                # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
-                # The prefix is the generation's, the anchor this turn's own.
+            if project and not eff.run_pinned:
+                # The request this turn sent, for the fold and the keep-alive to resend (§5.5); whoever stores the turn
+                # keeps it. The prefix is the generation's; the anchor and the cache's interval are this turn's own
+                # (the run that built the prefix may have been one no talk follows).
                 frame = (prefix.frame if prefix is not None
                          else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp,
                                                    block_holds=project.block_holds))
-                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={"turn_anchor": turn_anchor})
+                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={
+                    "turn_anchor": turn_anchor,
+                    "keepalive_s": eff.ctx.provider.cache_keepalive_s(frame.model, eff.cache_lifetime)})
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:
@@ -1427,7 +1471,9 @@ class SmartResponseAgent(BaseAgent):
         else:
             header = f"{event.header}\n{pointers}" if pointers else event.header
             text = keyed_header(header, list(event.lines), turn_key)
-        part = MessagePart(text=text, turn_local=turn_local)
+        # An event that holds outside text (`TurnEvent.outside`) stays a user item where turn-local parts would not.
+        part = MessagePart(text=text, turn_local=turn_local,
+                           third_party=event is not None and event.outside and turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
     def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str],
@@ -1566,6 +1612,18 @@ class SmartResponseAgent(BaseAgent):
                 return await write(call, slug, name, args, record_day or local_date(time.time(), zone))
             return make_record_handler(write_record, session)
         return bind
+
+    def _check_own_room_prompt(self, prompt: str, fields: Sequence[AnswerField], user_id: Optional[str],
+                               account_id: Optional[str]) -> None:
+        """Raises, and so fails the turn, when the assembled prompt of a room of its own has no output format or one
+        that does not name every key of the type's answer. The assembly's cached template is dropped, so the next turn
+        reads the tokens again."""
+        missing = [m for m in (_OWN_ROOM_REQUIRED_SECTION, *(f"{f.name}:" for f in fields)) if m not in prompt]
+        if not missing:
+            return
+        self.prompt_builder.invalidate_agent_prompt(_OWN_ROOM_PROMPT_PROFILE, account_id=account_id, user_id=user_id)
+        raise RuntimeError(f"prompt {_OWN_ROOM_PROMPT_PROFILE} lacks {', '.join(missing)}: its output format token is "
+                           "not uploaded, or is an older one")
 
     async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
         """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""

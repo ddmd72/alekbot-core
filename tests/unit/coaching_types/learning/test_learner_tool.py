@@ -452,7 +452,10 @@ def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_ph
 def test_the_tool_of_a_project_without_a_course_is_byte_for_byte_what_it_was():
     import json
     from hashlib import sha256
-    declared = json.dumps(build_learner_record_declaration(_learning_registries()), ensure_ascii=False, sort_keys=True)
+    tool = build_learner_record_declaration(_learning_registries())
+    # The one key added since: which arguments an adapter may send as text (decisions/claude_list_arguments_as_text.md).
+    assert tool.pop("text_arguments") == ["records"]
+    declared = json.dumps(tool, ensure_ascii=False, sort_keys=True)
     assert sha256(declared.encode()).hexdigest() == (
         "b06895c4e808547e56c7b1fe9ad28504227040a3e196ad93318a4ba0e70abfb5")
 

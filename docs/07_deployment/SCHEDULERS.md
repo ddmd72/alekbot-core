@@ -101,13 +101,13 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `owner_inbox_prepare` | Cloud Task | `OwnerInboxPrepareTask` | Payload `{user_id, item_id}`: one received item's prepare step; 200 `{"state"}` or `{"status": "no_item"}`, 400 without both keys; 501 without a task queue |
 | `owner_inbox_process` | Cloud Task | `OwnerInboxProcessTask` | Payload `{user_id, type_id}`: one user's run of one type, which takes the run lock and calls the type's `hand` once with the pending items (none pending: no call); a phase-1 `item_ids` key is ignored. 200 `{handed, not_started, locked, errors}` (`handed` a count, the others lists of type ids), 400 on a missing key; 501 without a task queue. Queued by the tick, by `$inbox` and by the Cabinet's Process now |
 | `project_fold` | Cloud Task | `ProjectFoldTask` | Folds a project's session into its files and cuts the session (`PROJECT_CHANNELS_RFC.md` §5.5); see § Tasks without a Scheduler job; 501 without a workspace |
-| `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive between owner turns (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
+| `project_keepalive` | Cloud Task | `ProjectKeepaliveTask` | One read of a project's prompt cache that keeps it alive while the talk may go on (`decisions/project_cache_keepalive.md`); see § Tasks without a Scheduler job; 501 without a task queue |
 | `project_draft_event` | Cloud Task | `ProjectDraftEventTask` | The turn that follows the owner's save of a project draft: one Smart run in the proposal's place (see § Tasks without a Scheduler job); 501 without the project store or its marks |
 | `coaching_day_tick` | Scheduler | `DayTickTask` | Hourly at `:22`: claims each running coaching programme's client day once its window opened and enqueues one `coaching_day`; with no registered coaching type it answers `{"skipped": "no_coaching_type"}` at once (see § Coaching Day); 501 without the engine, a task queue or the project store |
 | `coaching_day` | Cloud Task | `DayTask` | Payload `{user_id, account_id, slug, day}`: one programme's daily message under the day's claim (see § Coaching Day); 400 on a malformed payload; 501 like the tick |
 | `coaching_plan_check` | Cloud Task | `PlanCheckTask` | Payload `{user_id, slug, check}` (`check`: the id of the `plan_check` status record): one model check of a programme's plan (see § Coaching Plan Check); 400 on a malformed payload; 501 without the coaching kernel or the project store |
 | `coaching_plan_run` | Cloud Task | `PlanRunTask` | Payload `{user_id, slug, key, look}`: one run of the coach's own that makes a programme's next plan, nothing posted (see § Coaching Plan Run); 400 on a malformed payload; 501 like the day tick |
-| `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file (see § Tasks without a Scheduler job); 501 without the project store or the workspace |
+| `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file, a course's first try on OpenAI (`decisions/course_call_review_on_openai.md`; see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
 | `deep_research_failed`, `geo_mark_turn` | Cloud Task | `DeepResearchFailedTask`, `GeoMarkTurnTask` | See below |
@@ -537,13 +537,14 @@ nothing. Deleting the live job, then, in a later change, the two retired task ty
   `stale` and posts nothing; `decisions/project_owner_texts_by_draft.md`). Every owner notice of the fold (cannot fold,
   stuck, warnings, drafts) goes to the project's bound channel; only a project with no channel reaches the main chat.
 - **`project_keepalive`** is enqueued by `ProjectKeepaliveScheduler` (`decisions/project_cache_keepalive.md`): after a
-  stored, answered owner turn of a project's workroom whose request frame was stored, the first ping, delayed by the
+  stored, answered turn of a project's workroom the talk may go on from (the owner's, or a background run that posted, a
+  call's review excepted) whose request frame was stored, the first ping, delayed by the
   frame's `keepalive_s` (the provider's interval for the turn's model and cache lifetime, `LLMPort.cache_keepalive_s`:
   Claude's one-hour entries 3300 s, OpenAI's 30-minute retention 1500 s, none for Gemini, Grok, older OpenAI models and
   five-minute entries, which get no ping); after a ping that read the cache, the next one at the same interval while the
   turn's cache schedule holds one more (`KeepalivePing.has_next`, `src/domain/project_cache_schedule.py`: pings until
   the cache stays warm to 1 h 50 or later, so Claude stops after its first ping at 0:55, OpenAI after its fourth at
-  1:40) and it falls before the chain's deadline (the owner turn's time plus 2 h, `CHAIN_SPAN`, a backstop). The
+  1:40) and it falls before the chain's deadline (the turn's time plus 2 h, `CHAIN_SPAN`, a backstop). The
   `[ProjectKeepalive]` line's `next=no` after a ping that read the cache is the schedule's end. Body `{user_id, slug, generation,
   seq, provider, model, interval_s, deadline, ping}` (`KeepalivePing`), never the generation's key; dedup key
   `project_keepalive:<user>:<slug>:<generation>:<seq>:<ping>`, so a redelivered ping does not enqueue its successor

@@ -124,7 +124,8 @@ What a project costs is counted apart from the rest of the owner's usage. The pr
 workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how
 much since counting began, and how that splits into the work of its turns (the owner's and members' messages, its own
 reminders and other background runs in the channel, with everything they asked other specialists to do), the cache
-pings that keep its conversation warm between messages, its folds and, in a project whose plans were checked, those
+pings that keep its conversation warm between messages (for up to two hours after your message, and after one it sent
+first), its folds and, in a project whose plans were checked, those
 checks. When nothing was counted yet it says so. The
 owner can also ask the assistant what a project costs, in its channel or in the main chat. Counting began when this was
 deployed: work done before was never counted, so for an older project "since" is that day, not its creation. The numbers
@@ -394,6 +395,9 @@ Such messages are kept only while the project's owner is active and allowed in.
 
 - Slack only; a project channel is bound by a command in a channel that is not the owner's main chat.
 - No life facts are learned in a project channel, and the assistant does not offer to save memories there.
+- A course's channel starts with less in view than other projects: the assistant does not have the facts it remembers about
+  the owner at hand and looks them up when a plan needs them. The owner's own skills for other matters are not listed
+  there, but work when asked for by name.
 - A sharing of the owner's position is refused in a project channel, as in any bound channel.
 - The assistant in the main chat or on a call can read a project's files when asked, and the archive too; another
   project's work cannot, and nothing is pushed from one channel into another.
@@ -410,7 +414,7 @@ Such messages are kept only while the project's owner is active and allowed in.
 - Types and modules: `src/skills/projects/`, `src/domain/project_composition.py`.
 - Decisions: `docs/04_solution_strategy/decisions/project_provenance_key_per_generation.md`,
   `prompt_cache_lifetime_class.md`, `project_fold_data_safety.md`, `project_owner_only_files.md`,
-  `project_binding_safety.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`, `workspace_cases_root.md`.
+  `project_binding_safety.md`, `course_own_room.md`, `project_owner_texts_by_draft.md`, `project_workspace_gate.md`, `workspace_cases_root.md`.
 - The awaiting-answers list: `src/domain/project_awaiting_answers.py`, `src/services/project_awaiting_answers_service.py`,
   `docs/04_solution_strategy/decisions/awaiting_answers_list.md`.
 - The owner's texts: `src/services/project_text_service.py`, `src/infrastructure/project_text_tools.py`.

@@ -67,7 +67,8 @@ Each call's `instructions` carry every turn-local part of the run so far, so the
 those parts stay in the messages for the whole run. They stay keyed as today: `instructions` are never stored, so the
 key never reaches storage. Third-party text is not instructions: the inbox items and the messages that arrived during a
 long turn (`delegation_engine.py:870-890`) stay user items, as today and unstored; a turn that carries them reads the
-cache only up to its own words once.
+cache only up to its own words once. A run's event that holds outside text (`TurnEvent.outside`, a course's call
+review) stays a user item too.
 
 Every other model and provider keeps today's bytes (`tests/unit/adapters/openai_pre_6_2_layout_payloads.json`).
 

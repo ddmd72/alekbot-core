@@ -1,5 +1,5 @@
 """One rule for a project owner turn's prompt cache: when the keep-alive pings it and when the idle fold runs
-(docs/04_solution_strategy/decisions/project_cache_keepalive.md). Pure: stdlib only.
+(docs/04_solution_strategy/decisions/project_cache_keepalive.md). Pure: stdlib and domain only.
 
 Why one rule. The keep-alive pings keep the turn's cached prefix warm so the next owner turn, and the idle fold that
 resends the same stored frame, read it instead of writing it again. The ping chain and the fold delay were two numbers
@@ -7,7 +7,13 @@ set apart (a two-hour chain, a fold at a fixed 2 h 05 min), and they drifted: on
 to 2 h 50 while the fold had already run at 2 h 05, a ping paid for nothing; on OpenAI the fold had five minutes before
 the cache cooled. Here both come from the provider's cache lifetime, so they cannot drift apart again.
 
+Which runs it holds for. A write that is kept long costs more, so a project's prompt is kept only for a talk that may go
+on (`project_cache_lifetime`): the owner's turn, and a run that posts something they may answer (the day's message). A
+run no talk follows (a plan run, a call's review, the fold, the plan checker) writes to the short cache and still reads
+what a kept run wrote.
+
 Public interface:
+    project_cache_lifetime(talk_follows) -> CacheLifetime
     CACHE_WINDOW_S, FOLD_MARGIN_S, PING_LEAD_S
     CacheSchedule(ping_offsets_s, fold_offset_s)                 # a NamedTuple
     project_cache_schedule(ttl_s, interval_s, keepalive_on) -> CacheSchedule
@@ -15,7 +21,9 @@ Public interface:
 """
 from typing import Final, NamedTuple, Tuple
 
-# W: how long after an owner turn the project's cache is worth keeping warm (owner decision 2026-12-03: "2 hours of
+from .llm import CacheLifetime
+
+# W: how long after a turn the talk may go on from the project's cache is worth keeping warm (owner decision 2026-12-03: "2 hours of
 # pause covers 99 percent of the cases"). The chain never pings to keep the cache past it.
 CACHE_WINDOW_S: Final[int] = 2 * 60 * 60
 # M: how long before the last read's cache cools the idle fold runs, so it reads the prefix warm with room for the
@@ -27,8 +35,13 @@ FOLD_MARGIN_S: Final[int] = 10 * 60
 PING_LEAD_S: Final[int] = 5 * 60
 
 
+def project_cache_lifetime(talk_follows: bool) -> CacheLifetime:
+    """The lifetime class of a project run's cache writes: `LONG` when the talk may go on from the run, else `STANDARD`."""
+    return CacheLifetime.LONG if talk_follows else CacheLifetime.STANDARD
+
+
 class CacheSchedule(NamedTuple):
-    """Offsets in seconds from the owner turn that schedules the work: each ping's, in order, and the idle fold's."""
+    """Offsets in seconds from the turn that schedules the work: each ping's, in order, and the idle fold's."""
     ping_offsets_s: Tuple[int, ...]
     fold_offset_s: int
 

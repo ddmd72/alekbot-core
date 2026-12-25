@@ -120,7 +120,7 @@ class CoachingPlanCheckerAgent(BaseAgent):
     async def _check(self, slug: str, setting: ProjectExecutionSetting, project_type: Optional[str],
                      text: str) -> Tuple[Tuple[Any, ...], int]:
         override = project_execution_override(self._resolver.context_builder, self._user_config, setting,
-                                              project_type)
+                                              project_type, talk_follows=False)
         ctx = override.execution_context
         thinking = (override.thinking_effort if override.thinking_effort is not None
                     else self._user_config.agent_thinking("smart"))

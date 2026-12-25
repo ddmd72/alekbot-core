@@ -13,6 +13,7 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_evidence import HeldPiece, already_held, held_pieces
+from src.domain.coaching_types.learning.call_tries import REVIEW_EXECUTION
 from src.domain.coaching_types.learning.kept_call import CallTask, with_task
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN, with_must_say
 from src.domain.notify_result import TURN_CAP_ERROR, NotifyResult
@@ -382,3 +383,18 @@ def test_what_counts_as_the_same_piece(item, held):
 
 def test_what_a_run_was_given_is_read_back_and_a_broken_piece_is_left_out():
     assert held_pieces([HELD.to_record(), {"kind": 1}, "x"]) == (HELD,) and held_pieces(None) == ()
+
+
+async def test_the_first_try_alone_runs_on_the_reviews_own_setting(kit_db):
+    w = await _world(kit_db, results=[FAILED] * MAX_REVIEW_TRIES + [DONE])
+    for _ in range(MAX_REVIEW_TRIES + 1):                           # the first tries, then a late one
+        await w.deliver()
+    assert [given.get("run_execution") for given in w.runs.given] == [REVIEW_EXECUTION] + [None] * MAX_REVIEW_TRIES
+    assert all(given["turn_event"].outside for given in w.runs.given)       # the call's own words, on every try
+
+
+async def test_a_redelivery_of_the_first_try_runs_on_the_projects_setting(kit_db):
+    w = await _world(kit_db, results=[DONE])
+    await w.deliver(retry=1)
+    [given] = w.runs.given
+    assert "run_execution" not in given

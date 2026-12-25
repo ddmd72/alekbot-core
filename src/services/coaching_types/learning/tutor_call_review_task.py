@@ -15,7 +15,8 @@ A project that is a coaching programme (`course_cutoff`, which composition gives
 None for any other project; COACHING_PLATFORM_RFC §5.6.2) gets a review that records into the course. Its run may quote the learner's own lines of the file, and only those
 (`RUN_FILE_KEY`, `kept_call.learner_lines`), so what Lelik said can never be stored as the learner's; the call's task
 travels beside them for Learning's desk; the turn has an id of its own, the file's, so the same call reviewed again
-finds its records. The course's records are dated by the course's day of the call's start, so a call held after midnight
+finds its records. The first run of its first try goes on a setting of its own (`call_tries.REVIEW_EXECUTION`,
+`decisions/course_call_review_on_openai.md`); a redelivery and every later try run on the project's. The course's records are dated by the course's day of the call's start, so a call held after midnight
 belongs to the evening before it, as a chat of that hour does; the words keep the calendar day. The file's text comes inside the repo's wrapper of outside text, under a header that says it is
 material and no request. Whether the project is a programme could not be read: the task raises and is retried, since a
 review without it would lose the evidence. Every other project's review is started as before, byte for byte.
@@ -88,8 +89,8 @@ from ....domain.untrusted_text import wrap_untrusted
 from ....domain.coaching_types.learning.call_evidence import RECORDED_FIELD, HeldPiece, read_again, read_late
 from ....domain.coaching_types.learning.call_measure import review_of_measure
 from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, PACES_IN_REVIEW, pace_kept, paces_in
-from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S, next_try_in,
-                                                          tried_until)
+from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S,
+                                                          REVIEW_EXECUTION, next_try_in, tried_until)
 from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark
 from ....domain.coaching_types.learning.kept_call import TASK_FIELD, learner_lines, task_of
 from ....domain.coaching_types.learning.tutor_call_review_texts import (
@@ -240,12 +241,15 @@ class TutorCallReviewTask:
                 late = attempt > MAX_REVIEW_TRIES or mark is not None
                 again = read_late(held, call_day) if late else read_again(held)
             given = {**given, **self._of_course(path, text, day, held, again)}
+        if record is not None and attempt == 1 and before == 0:     # the first run of the call's first try alone
+            given["run_execution"] = REVIEW_EXECUTION
         await self._ensure_agents(user_id)
         result = await self._notification.notify(
             user_id=user_id, account_id=profile.account_id, system_alert=alert_frame(path), kind=CALL_REVIEW_KIND,
             agent_id_override=f"smart_response_agent_{user_id}",
             # A whole-execution retry re-runs every tool call of the turn; `_call_llm`'s per-call retry covers a blip.
             suppress_transient_retry=True, origin_detail=TUTOR_CALL_ORIGIN, project_slug=slug,
+            talk_follows=False,     # they have just hung up: the next word comes later than any cache is worth keeping
             **given)
         if record is not None and _failed(result):
             if attempt < MAX_REVIEW_TRIES and not is_turn_cap(result):
@@ -374,7 +378,7 @@ class TutorCallReviewTask:
         header = course_event_header(path, review_of_measure(task.measure, task.checks) if task is not None else "",
                                      (PACE_IN_REVIEW if pace_kept(text) else "")
                                      + (PACES_IN_REVIEW if paces_in(text) else "") + again)
-        event = {"turn_event": TurnEvent(header, tuple(block.splitlines())), "turn_id": f"call:{name}"}
+        event = {"turn_event": TurnEvent(header, tuple(block.splitlines()), outside=True), "turn_id": f"call:{name}"}
         if not said.strip():
             return {**event, "record_day": day.isoformat()} if day is not None else event
         about: Dict[str, Any] = {TASK_FIELD: task.to_record()} if task is not None else {}

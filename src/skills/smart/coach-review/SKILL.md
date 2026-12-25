@@ -28,6 +28,9 @@ unless a date cannot wait.
 
 ## What to read, and what it may change
 
+The plan of the unit under way, or of the last one, is on the page the summary names beside the unit; the pages of all of
+them are in `client/plans/`.
+
 - **What stays and what does not** (`client/words.md`, labels, repeated errors). Many failing: fewer new items, more
   places to use the old ones. The spacing of the word reviews is code's; leave it.
 - **Pace**: lessons held against lines run (`client/sittings/`). Slower than planned means smaller units from now on,

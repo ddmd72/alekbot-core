@@ -1198,6 +1198,25 @@ class TestProjectChannelTarget:
         assert result.delivered is True
         assert PROJECT_EXECUTION_KEY not in coordinator.route_message.call_args.args[0].context
 
+    @pytest.mark.parametrize("channel, carried", [(_CHANNEL_ID, True), ("C0OTHER", False)],
+                             ids=["project-channel", "ordinary-channel"])
+    async def test_a_runs_own_setting_rides_beside_a_projects_only(self, rig, coordinator, channel, carried):
+        from src.domain.project import ProjectExecutionSetting
+        from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, RUN_EXECUTION_KEY
+        from src.domain.user import PerformanceTier
+
+        await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
+        coordinator.route_message.return_value = _make_success_response(SmartResponse(text="Done"))
+        own = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+
+        await rig.service.notify(_USER_ID, _ACCOUNT_ID, "the result is ready", kind=NotificationKind.EXTERNAL_TASK,
+                                 channel_id_override=channel, platform_override=_PLATFORM, run_execution=own)
+
+        context = coordinator.route_message.call_args.args[0].context
+        assert context.get(RUN_EXECUTION_KEY) == (own.model_dump(mode="json") if carried else None)
+        if carried:
+            assert context[PROJECT_EXECUTION_KEY] == rig.setting.model_dump(mode="json")
+
     async def test_a_delivery_into_a_project_channel_with_an_unreadable_record_runs_no_model(
             self, rig, coordinator, monkeypatch):
         await rig.sessions.create_project(_USER_ID, "demo-project", "demo-template", rig.setting)
