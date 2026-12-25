@@ -4,7 +4,8 @@ The declaration is built from the type's descriptor alone, so it is the same on 
 `step` and `records` are required; an item's `fields` object lists every typed field the type's attributes, the
 kernel's and its evidence kinds declare, by name, each typed as its kind when every owner of the name agrees, else as
 a string (code parses it by its owner's kind, `write_rules.coerce_fields`); `value` is a string for the same reason. A
-field whose owners all take the same words says them.
+field whose owners all take the same words says them. `records` travels as text where the adapter takes that
+(`domain/text_arguments.py`).
 An outline's line names the fields the texts and the code read a unit by, and the type's line fields, a text one with
 its greatest length, one of a few words with the words, and one that another field needs beside it with that field. Each
 item requires `op` and `why`. The texts are `domain/coaching/coaching_tool_texts.py`'s.
@@ -26,6 +27,7 @@ from ...domain.coaching.names import PACK_VERSION, PROJECT_CLOSED, PlanKind
 from ...domain.coaching.write_call import WriteAnswer
 from ...domain.coaching.write_rules import registered_sets
 from ...domain.llm import ToolCall
+from ...domain.text_arguments import TEXT_ARGUMENTS_KEY
 from ...utils.logger import logger
 from ..delegation_engine import LocalToolHandler, ToolResult
 
@@ -121,7 +123,8 @@ def build_coaching_declaration(descriptor: TypeDescriptor) -> Dict[str, Any]:
                 "step": _param("step", _STRING),
                 "records": _param("records", {"type": "array", "items": {
                     "type": "object", "properties": item, "required": ["op", "why"]}}),
-            }, "required": ["step", "records"]}}
+            }, "required": ["step", "records"]},
+            TEXT_ARGUMENTS_KEY: ["records"]}
 
 
 PLAN_KINDS: Tuple[str, ...] = tuple(k.value for k in PlanKind)

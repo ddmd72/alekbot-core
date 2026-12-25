@@ -3,6 +3,8 @@
 `PROJECT_EXECUTION_KEY` rides the turn's context in a project channel: the project's execution setting (provider, tier,
 thinking effort as stored) as a plain dict, None when the project has none; Smart builds the pinned override from it,
 with the project's type beside it (`PROJECT_TYPE_KEY`), which may have a model of its own.
+`RUN_EXECUTION_KEY` rides beside it when one run is to go on another setting than its project's (the same shape; set by
+`notify` from `run_execution`): Smart pins the run to it, unless it equals the project's own.
 The metadata keys are read by the handler from the agent response's metadata: the rendered tool activity of this turn
 (`render_tool_activity`, set by Smart) and the prompt size of the turn's last LLM call (every input leg, set by Smart from
 the delegation engine; None when that call reported no usage);
@@ -47,6 +49,7 @@ from typing import Any, Dict, Mapping, Optional
 
 PROJECT_EXECUTION_KEY = "project_execution"
 PROJECT_TYPE_KEY = "project_type"
+RUN_EXECUTION_KEY = "run_execution"                # one run's own execution setting, beside the project's
 SPOKEN_TURN_KEY = "spoken_turn"
 TOOL_ACTIVITY_METADATA_KEY = "tool_activity"
 REQUEST_FRAME_METADATA_KEY = "request_frame"

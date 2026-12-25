@@ -114,6 +114,7 @@ is counted and visible, and it never gates a request: a spending limit raises an
 Decisions: [every agent has a default tier](./decisions/agent_tier_default_enforcement.md),
 [a model refresh](./decisions/model_refresh_2026_10.md),
 [cross-provider retry for Smart](./decisions/cross_provider_execution_retry.md),
+[a course's call review on OpenAI](./decisions/course_call_review_on_openai.md),
 [the billing ledger](./decisions/billing_execution_scoped_ledger.md).
 RFC: [task complexity execution settings](../10_rfcs/TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC.md).
 Concept: [providers and tiers](../08_concepts/providers_and_tiers.md).

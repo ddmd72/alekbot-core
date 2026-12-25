@@ -19,3 +19,9 @@ def test_what_to_context_writes_is_read_back():
 def test_anything_else_under_the_key_is_no_event(value):
     assert TurnEvent.from_context({TURN_EVENT_KEY: value}) is None
     assert TurnEvent.from_context({}) is None
+
+
+def test_an_event_of_outside_text_says_so_in_the_context_and_no_other_does():
+    event = TurnEvent(header="Only a header.", outside=True)
+    assert TurnEvent.from_context({TURN_EVENT_KEY: event.to_context()}) == event
+    assert "outside" not in TurnEvent(header="Only a header.").to_context()

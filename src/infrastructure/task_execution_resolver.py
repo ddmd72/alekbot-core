@@ -20,7 +20,7 @@ excluded from the architectural test for infrastructure → services.
 ``project_execution_override`` is the one resolution of a project's execution
 setting (provider, tier, thinking effort) and of its type's own model: Smart's project turn, the fold, the
 cache keep-alive and the coaching plan checker all call it, so what they run on
-cannot drift apart.
+cannot drift apart. ``run_execution_override`` is Smart's alone: one run's setting in its project's place.
 
 See: docs/10_rfcs/NOTIFICATION_DELIVERY_REFACTOR_RFC.md § 4
      docs/04_solution_strategy/decisions/per_call_execution_context.md
@@ -109,6 +109,19 @@ def project_execution_override(
     model = context_builder.type_model(project_type, setting) if project_type else None
     if model and model != ctx.model_name:
         ctx = ctx.model_copy(update={"model_name": model, "tier_model_name": ctx.model_name})
+    return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
+
+
+def run_execution_override(
+    context_builder: "AgentContextBuilder", config: EffectiveConfig, setting: ProjectExecutionSetting,
+) -> ExecutionOverride:
+    """One run's own setting in place of its project's (`RUN_EXECUTION_KEY`), pinned and resolved as
+    `project_execution_override` without a type's model. No cross-provider fallback: whoever set it has the run tried
+    again on the project's own setting, and another provider would answer as neither."""
+    ctx = context_builder.resolve_for_task(
+        "smart", config, ComplexitySettings(tier=setting.tier, provider_override=setting.provider),
+        cache_lifetime=CacheLifetime.LONG, apply_model_pin=False, project=True)
+    ctx = ctx.model_copy(update={"fallback_provider": None, "fallback_model_name": None, "fallback_provider_name": None})
     return ExecutionOverride.for_context(ctx, setting.thinking_effort, pinned=True)
 
 

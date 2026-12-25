@@ -44,12 +44,14 @@ from ....domain.coaching_types.learning.learner_record_texts import (
     REASON_NOT_IN_RECORDS,
     REASON_RECORD_NOT_OBJECT,
     REASON_RECORDS_ALONE,
+    REASON_RECORDS_NOT_JSON,
     REASON_RECORDS_NOT_LIST,
     REASON_RESULT_SPOKEN,
     REASON_TUTOR_OWNER_ONLY,
     REASON_TUTOR_UNAVAILABLE,
     RECORDS_PARAM,
     SCOPE_PARAM,
+    argument_not_json,
     field_description,
     records_outcome,
     tutor_bound,
@@ -86,6 +88,7 @@ from ....domain.project_catalogue_write import field_form
 from ....domain.project_inbox import SHOW_MAX, InboxSourceKind, items_from_context
 from ....domain.project_template import FieldSpec, LedgerFile, ProjectType, RegistryRole
 from ....domain.project_turn_keys import SPOKEN_TURN_KEY
+from ....domain.text_arguments import TEXT_ARGUMENTS_KEY
 from ....utils.logger import logger
 from ...delegation_engine import LocalToolHandler, ToolResult
 
@@ -152,7 +155,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result,
     until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases, which a course with
     lessons has not: the lesson's plan says how much it holds) and send_sheet's scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
-    so a call needs either `op` or `records`, and the schema requires neither. `evidence_kinds`: what a lesson of the
+    so a call needs either `op` or `records`, and the schema requires neither. `records`, `evidence` and `lesson_plan`
+    travel as text where the adapter takes that (`domain/text_arguments.py`). `evidence_kinds`: what a lesson of the
     course may record; none, and the tool has no lesson (module docstring). With a lesson the parameters are described
     once, at the top level: inside `records` they keep types and enums, and the item says where the words are."""
     files = learner_registries(registries)
@@ -191,7 +195,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     props[RECORDS_PARAM] = {"type": "array", "description": LEARNER_PARAMS[RECORDS_PARAM], "items": item}
     description = LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION if evidence_kinds else LEARNER_RECORD_DESCRIPTION
     return {"name": LEARNER_RECORD_TOOL, "description": description,
-            "parameters": {"type": "object", "properties": props, "required": []}}
+            "parameters": {"type": "object", "properties": props, "required": []},
+            TEXT_ARGUMENTS_KEY: [name for name in (RECORDS_PARAM, EVIDENCE_PARAM, PLAN_PARAM) if name in props]}
 
 
 def _given(value: Any) -> bool:
@@ -203,6 +208,17 @@ def _given(value: Any) -> bool:
     if isinstance(value, (list, tuple)):
         return bool(value)
     return str(value).strip() != ""
+
+
+def _say_unread(result: ToolResult, args: Mapping[str, Any]) -> ToolResult:
+    """`result` of a lesson call, with a sentence for each list or object that came as text (the adapter reads the
+    text; what still is a string did not read), and then failed: the desk's own answer says only what it found in it."""
+    unread = [name for name in (EVIDENCE_PARAM, PLAN_PARAM)
+              if isinstance(args.get(name), str) and args[name].strip()]
+    if not unread:
+        return result
+    said = "\n".join([result.result_str, *(argument_not_json(name) for name in unread)])
+    return ToolResult(name=result.name, result_str=said, failed=True, delivery_items=list(result.delivery_items))
 
 
 def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorBind], *,
@@ -221,6 +237,8 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
         op = str(args.get("op") or "").strip().lower()
         if spoken and op == OP_UPDATE and str(args.get("result") or "").strip():
             return ToolResult(name=tool_call.name, result_str=refused(REASON_RESULT_SPOKEN), failed=True)
+        if op == LESSON_OP:
+            return _say_unread(await records(tool_call), args)
         if op != OP_BIND_TUTOR:
             return await records(tool_call)
         if bind is None:
@@ -245,7 +263,10 @@ def make_learner_record_handler(records: LocalToolHandler, bind: Optional[TutorB
         if not _given(items):
             return await single(tool_call.model_copy(update={"args": args}))
         if not isinstance(items, list):
-            return ToolResult(name=tool_call.name, result_str=refused(REASON_RECORDS_NOT_LIST), failed=True)
+            # Text opening like JSON is a list the adapter could not read (`domain/text_arguments.py`), not prose.
+            unread = isinstance(items, str) and items.lstrip().startswith(("[", "{"))
+            reason = REASON_RECORDS_NOT_JSON if unread else REASON_RECORDS_NOT_LIST
+            return ToolResult(name=tool_call.name, result_str=refused(reason), failed=True)
         if any(_given(value) for value in args.values()):
             return ToolResult(name=tool_call.name, result_str=refused(REASON_RECORDS_ALONE), failed=True)
         # One item after the other: each takes the session lock as a call of its own, so a workspace command of the

@@ -114,6 +114,10 @@ request for no thinking asks it for the least thinking. It refuses to be forced 
 An answer that came back without matching its required format is thrown away and the same request is sent once more; a
 second such answer counts as a vendor failure, and failover takes over.
 
+**Long tool arguments on Claude.** Claude reads its own earlier tool calls back with non-Latin letters in lists and
+objects escaped, which costs several times more. A tool may name the arguments that travel to Claude as text instead; the
+adapter turns them back into lists, so nothing else sees a difference. The course's record tools do.
+
 **Native formats.** Each model declares which file types it can read directly. When an agent delegates file work, the
 declaration of the vendor actually serving it travels with the request, so a fallback vendor declares its own. A file is
 passed natively only when its type is declared and it fits within the declared limits; otherwise it is converted to text.
@@ -168,6 +172,7 @@ and each valid call leaves one record of the exact input and answer.
 - [Model refresh](../../04_solution_strategy/decisions/model_refresh_2026_10.md): why the current models are what they are.
 - [Claude 5.6 ready, not switched](../../04_solution_strategy/decisions/claude_5_6_ready_not_switched.md): why the
   tiers stay on Claude 5.5 while the code handles 5.6.
+- [List arguments as text on Claude](../../04_solution_strategy/decisions/claude_list_arguments_as_text.md).
 - [No sampling parameters](../../04_solution_strategy/decisions/temperature_removed.md),
   [explicit non-strict tool schemas](../../04_solution_strategy/decisions/delegate_tool_contract_and_strict.md).
 - [The second look at the xAI integration](../../04_solution_strategy/decisions/grok_revival_2026_08.md) and

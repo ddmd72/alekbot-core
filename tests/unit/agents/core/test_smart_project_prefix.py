@@ -18,6 +18,7 @@ import secrets
 import uuid
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List
 
 import pytest
@@ -28,8 +29,10 @@ import tests.unit.agents.core.project_prefix_world as world_module
 from src.domain.agent import AgentStatus
 from src.domain.llm import LLMRequest
 from src.domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, project_session_id
-from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, REQUEST_FRAME_METADATA_KEY
+from src.domain.turn_event import TurnEvent
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
+from src.domain.user import PerformanceTier
 from src.services import project_prefix_service
 from src.services.project_prefix_service import PREFIX_VERSION, ProjectPrefixService
 from tests.support.clock_instants import NEW_YORK, UTC_MIDNIGHT, UTC_MIDNIGHT_LOCAL, pin_datetime, transition
@@ -37,6 +40,7 @@ from tests.support.firestore_eval import EvalDb
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
 from tests.support.tool_e2e import smart_message
 from tests.unit.adapters.test_cache_keepalive_wire import _claude, _openai
+from tests.unit.agents.test_project_keepalive_agent import PROVIDERS as MODELS, Resolver
 from tests.unit.agents.core.project_prefix_world import (
     ACCOUNT, ANSWER, CHANNEL, OWN, ROOM, SLUG, USER, PrefixWorld, Process,
 )
@@ -300,3 +304,82 @@ async def test_the_prefix_version_is_stamped_on_what_is_stored():
     stored = await world.store.get_prefix_frame(USER, SLUG)
     assert stored is not None and stored.prefix_version == PREFIX_VERSION and stored.block_stamp
     assert isinstance(world.process.prompts._prefixes, ProjectPrefixService)
+
+
+class _RunsOnEither(Process):
+    """A process whose Smart resolves a setting of another provider than the project's to that provider's model, over
+    the same script; it keeps the metadata of each response."""
+
+    def __init__(self, world) -> None:
+        super().__init__(world)
+        self.llm: Any = None
+
+    def smart(self, llm):
+        agent = super().smart(llm)
+        resolvers = {name: Resolver(llm, name, *MODELS[name]) for name in PROVIDERS}
+
+        def resolve_for_task(agent_type, config, settings, **options):
+            return resolvers[settings.provider_override].context_builder.resolve_for_task(
+                agent_type, config, settings, **options)
+
+        agent.resolver.context_builder = SimpleNamespace(
+            resolve_for_task=resolve_for_task, type_model=agent.resolver.context_builder.type_model)
+        return agent
+
+
+async def _review(world, process, setting):
+    """A course's call review as `notify` starts it, on `setting`: the request it sent and the response's metadata."""
+    metadata: Dict[str, Any] = {}
+
+    async def route_message(message):
+        response = await world.route_message(message, process)
+        metadata.update(response.metadata)
+        return response
+
+    world.notifier._coordinator = SimpleNamespace(route_message=route_message)
+    try:
+        call = dict(world_module._NOTIFY["tutor_call"])
+        call["turn_event"] = TurnEvent(call["turn_event"].header, call["turn_event"].lines, outside=True)
+        result = await world.notifier.notify(USER, ACCOUNT, agent_id_override=f"smart_response_agent_{USER}",
+                                             run_execution=setting, **call)
+    finally:
+        world.notifier._coordinator = world
+    assert result.delivered is True, result
+    return world.requests[-1], metadata
+
+
+class TestARunOnASettingOfItsOwn:
+    """decisions/course_call_review_on_openai.md: one run in the project's channel goes on another setting."""
+
+    async def test_it_leaves_the_generations_prefix_and_the_next_turn_sends_it_again(self):
+        world = await PrefixWorld("claude").create()
+        process = _RunsOnEither(world)
+        first = await world.owner_turn(OWN[0], process=process)
+        stored = await world.store.get_prefix_frame(USER, SLUG)
+        world.account.facts.append("Alex ordered the roofing felt")
+        setting = world.setting.model_copy(update={"provider": "openai", "tier": PerformanceTier.PERFORMANCE})
+
+        review, metadata = await _review(world, process, setting)
+
+        assert review.model_name == MODELS["openai"][0] and review.model_name != first.model_name
+        assert "Alex ordered the roofing felt" in review.system_instruction      # its own assembly, not the stored one
+        assert REQUEST_FRAME_METADATA_KEY not in metadata
+        assert await world.store.get_prefix_frame(USER, SLUG) == stored
+
+        third = await world.owner_turn(OWN[2], process=process)
+
+        await _assert_same_prefix("claude", first, third)
+        _assert_resends(first, third)
+        history = [text for message in third.messages[:-1] for text in _texts(message)]
+        assert any("call-2026-11-02-090000.md" in text for text in history)       # the review's turn is kept
+
+    async def test_a_setting_equal_to_the_projects_sends_the_stored_prefix(self):
+        world = await PrefixWorld("claude").create()
+        process = _RunsOnEither(world)
+        first = await world.owner_turn(OWN[0], process=process)
+        world.account.facts.append("Alex ordered the roofing felt")
+
+        review, metadata = await _review(world, process, world.setting)
+
+        await _assert_same_prefix("claude", first, review)
+        assert REQUEST_FRAME_METADATA_KEY in metadata

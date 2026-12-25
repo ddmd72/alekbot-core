@@ -42,10 +42,11 @@ from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
-from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY
+from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY, ProjectExecutionSetting
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, RUN_FILE_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, RUN_EXECUTION_KEY,
+    RUN_FILE_KEY,
     TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
@@ -723,6 +724,7 @@ class UserNotificationService:
         run_file: Optional[RunFile] = None,
         turn_id: Optional[str] = None,
         post: bool = True,
+        run_execution: Optional[ProjectExecutionSetting] = None,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -771,6 +773,8 @@ class UserNotificationService:
                 own lines, in a project that is a coaching programme.
             turn_id: the id the run's records name their turn by (context `TURN_ID_CONTEXT_KEY`); the same for a retry
                 of the same event. None: the run has none, as every notification before it.
+            run_execution: the setting this one run goes on in place of its project's (context
+                `RUN_EXECUTION_KEY`). Read only where the run carries a project's setting; None: the project's.
             post: False for a run made for its own work alone (a coaching programme's plan run): whatever it answers,
                 nothing is sent and no turn is stored, and it may end with no answer; what a project's run noted for the
                 next one is kept as a silent run's is. The result says ``delivered=False`` with the agent's status.
@@ -874,7 +878,8 @@ class UserNotificationService:
                    if project is not None else {}),
                 # Any run into a project's workroom is pinned to the project's setting, as an owner turn there is.
                 **({PROJECT_EXECUTION_KEY: running.execution.model_dump(mode="json"),
-                    PROJECT_TYPE_KEY: running.project_type}
+                    PROJECT_TYPE_KEY: running.project_type,
+                    **({RUN_EXECUTION_KEY: run_execution.model_dump(mode="json")} if run_execution is not None else {})}
                    if running is not None and running.execution is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),

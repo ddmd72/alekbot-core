@@ -11,7 +11,7 @@ Public interface:
     WORD_MEASURE_OPS, ASKED_FOR_MORE_PARAM, CORRECTION_PARAM, SCOPE_PARAM, IDS_PARAM
     due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...), tutor_binding_line(bound),
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT,
-    records_outcome(outcomes), the REASON_* texts and the reason builders
+    records_outcome(outcomes), argument_not_json(name), the REASON_* texts and the reason builders
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note, and its two halves
         (SPOKEN_TURN_FACTS, SPOKEN_TURN_ASK)
 """
@@ -238,6 +238,11 @@ RECORDS_RESEND_ONLY_REFUSED: Final[str] = (
     "their reasons say.")
 
 
+def argument_not_json(name: str) -> str:
+    return (f"Tool error: `{name}` came as text that is not valid JSON, so nothing in it was written; send `{name}` "
+            "again as valid JSON.")
+
+
 def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
     """A `records` call answered: one line per item in the order given, each the item's own result (`written`, its
     text), after a head line that counts them; with a refused item, a closing line saying to send again only the
@@ -290,6 +295,8 @@ REASON_CORRECTION_ON_MEASURE: Final[str] = "is_correction belongs to the add or 
 REASON_BLOCK_NEEDS: Final[str] = "add of a block needs its topic and its name"
 REASON_RECORD_NOT_OBJECT: Final[str] = "an item of records is one record, an object of its fields"
 REASON_RECORDS_NOT_LIST: Final[str] = "records is a list of records, each an object of its fields"
+REASON_RECORDS_NOT_JSON: Final[str] = ("records came as text that does not read as a JSON array of records: it is not "
+                                      "valid JSON; send the call again")
 REASON_RECORDS_ALONE: Final[str] = ("a call with records carries no other field; put each record's kind, op and fields "
                                     "inside its item")
 REASON_RESULT_SPOKEN: Final[str] = (

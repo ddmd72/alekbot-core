@@ -104,8 +104,8 @@ classifier `RouterAgent._classify_request`: the dict has no `metadata`, so `buil
 
 1. `SmartResponseAgent.execute` calls `_resolve_effective`, once per call, with no mutation of `self`
    (`decisions/per_call_execution_context.md`). Priority: an `ExecutionOverride` object already in
-   `message.context["execution_override"]`, else `TaskExecutionResolver.resolve` on `context["task_complexity"]`, else
-   the agent's own context.
+   `message.context["execution_override"]`, else a run's own or the project's setting (§ 6), else
+   `TaskExecutionResolver.resolve` on `context["task_complexity"]`, else the agent's own context.
 2. `TaskExecutionResolver.resolve` parses the string (an invalid one logs `invalid_task_complexity` and returns
    `None`), takes `config.complexity_settings(complexity)`, and asks
    `AgentContextBuilder.resolve_for_task` to build the context for `settings.tier`, with
@@ -203,7 +203,8 @@ Smart agent directly (`src/services/execute_reminder_task.py`).
 A terminal `TranscriptLockedError` (a provider outage in the middle of a locked tool transcript, after the same-provider
 retry) re-runs the whole turn on the next allowed provider at the same tier
 (`TaskExecutionResolver.next_provider_override`, `AgentContextBuilder.resolve_next_provider`). When the list is
-exhausted the failure goes to the Quick fallback. A long-running turn does not rotate: its budget is one clock
+exhausted the failure goes to the Quick fallback. A run on a setting of its own (§ 6) does not rotate either: it returns
+the failure. A long-running turn does not rotate: its budget is one clock
 (`decisions/cross_provider_execution_retry.md`).
 
 ### 6. A project turn (pinned execution, project prompt layout)
@@ -231,6 +232,11 @@ either history key is set.
    the chat history window (the whole history unless the SYSTEM setting sets a count) and tiered (an open question in
    the RFC, §11). A turn whose project record the handler cannot read never reaches
    Smart or the fallback (`ConversationHandler._unreadable_project_notice`).
+   **A run's own setting.** `notify(run_execution=)` puts `run_execution` beside `project_execution` (only there). Smart
+   reads it first; one equal to the project's is ignored. Otherwise the run is pinned to it
+   (`run_execution_override`: as the project's, with no type model and no cross-provider fallback), never rotates,
+   sends the prefix it assembled without claiming the generation's, and returns no request frame. Its only caller is
+   the first try of a course's call review (`decisions/course_call_review_on_openai.md`).
 2. **History.** `_load_conversation_context` reads `history_session_id or session_id`; with `"full"` it skips the
    chat history window's cut and `_apply_history_tier`, so every stored model turn is sent with its full text. A past turn
    is one user message and one model message whose text is that turn's tool activity followed by its answer: no

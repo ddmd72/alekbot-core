@@ -277,3 +277,12 @@ async def test_what_the_partner_said_is_never_stored_as_the_learners(kit_db):
             assert refused.failed and world.evidence() == []
     kept = await turn.lesson("record", evidence=[said("marker 1")])
     assert not kept.failed and world.evidence()[0]["answer_text"] == "marker 1"
+
+
+async def test_the_review_of_a_project_that_is_no_course_runs_on_the_projects_setting():
+    w = _world()
+
+    await w.task(dict(PAYLOAD), {})
+
+    (run,) = w.notes.runs
+    assert "run_execution" not in run and run["turn_event"].outside is False

@@ -18,8 +18,11 @@ from pathlib import Path
 import pytest
 
 from src.adapters.openai_adapter import OpenAIAdapter
+from src.agents.core.smart_response_agent import SmartResponseAgent
 from src.domain.llm import PROMPT_CACHE_BOUNDARY, USER_TURN_SYSTEM_ANCHOR, PromptCacheConfig, build_persona_anchor
+from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from tests.contracts.adapter_contracts import PROJECT_TURN_OWN_WORDS_ARE_A_CACHE_BREAKPOINT
+from tests.support.tool_e2e import smart_message
 from tests.unit.adapters.openai_layout_requests import (
     DYNAMIC,
     PINNED_MODELS,
@@ -31,6 +34,7 @@ from tests.unit.adapters.openai_layout_requests import (
     project_turn,
     smart_turn,
 )
+from tests.unit.adapters.test_cache_keepalive_wire import _claude
 from tests.unit.adapters.test_openai_adapter import _make_response
 
 SOL_6_2 = "gpt-6.2-sol"
@@ -176,3 +180,33 @@ class TestSol62Reasoning:
         kw = await _send(request)
 
         assert kw.get("reasoning") == expected
+
+
+def _with_event(outside: bool):
+    """A project turn whose run reports an event, as Smart adds it."""
+    request = project_turn(SOL_6_2)
+    event = TurnEvent("The call's file follows.", ("Alex: the roof comes first",), outside=outside)
+    message = smart_message("", **{TURN_EVENT_KEY: event.to_context()})
+    request.messages = SmartResponseAgent._with_turn_event(request.messages, message, "lamp-orbit-fern",
+                                                           turn_local=True)
+    return request
+
+
+class TestARunsEventOfOutsideText:
+    async def test_it_is_a_user_item_and_never_instructions(self):
+        kw = await _send(_with_event(outside=True))
+
+        assert "Alex: the roof comes first" not in kw["instructions"]
+        assert "Alex: the roof comes first" in json.dumps(kw["input"][-1])
+        assert kw["input"][-1]["role"] == "user"
+
+    async def test_an_event_of_codes_own_text_stays_in_instructions(self):
+        kw = await _send(_with_event(outside=False))
+
+        assert "Alex: the roof comes first" in kw["instructions"]
+
+    async def test_claude_gets_the_same_bytes_either_way(self):
+        [outside], _ = await _claude(_with_event(outside=True).model_copy(update={"model_name": "claude-opus-5-5"}), [])
+        [own], _ = await _claude(_with_event(outside=False).model_copy(update={"model_name": "claude-opus-5-5"}), [])
+
+        assert outside == own and "Alex: the roof comes first" in json.dumps(outside)

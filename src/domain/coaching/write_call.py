@@ -104,7 +104,9 @@ def parse_call(args: Mapping[str, Any], steps: Tuple[str, ...]) -> Union[WriteCa
         return CallRefusal("", step=step)
     records = args.get("records")
     if not isinstance(records, list):
-        return CallRefusal(texts.RECORDS_NOT_LIST, step=step)
+        # Text opening like JSON is a list an adapter could not read (`domain/text_arguments.py`), not prose.
+        unread = isinstance(records, str) and records.lstrip().startswith(("[", "{"))
+        return CallRefusal(texts.RECORDS_NOT_JSON if unread else texts.RECORDS_NOT_LIST, step=step)
     if not records:
         return CallRefusal(texts.RECORDS_EMPTY, step=step)
     items = []
