@@ -30,8 +30,8 @@ changed behaviour.
 except for their import paths, but for the first group (P16a):
 - **What the kernel runs a course by:** `descriptor.py` (`descriptor(data)`, the one value composition
   registers), `vocabulary.py` over the data `src/skills/projects/types/learning/coaching/vocabulary.yaml` (every stored
-  name and value; it refuses languages that differ from the packs shipped, and the descriptor first languages that differ
-  from those the packs' layers serve), `steps.py` (the four checks and decisions of
+  name and value; the languages are those it declares and those of the packs held beside them, and it refuses a declared one
+  with no pack; the descriptor refuses a pack whose layers serve a first language with no value), `steps.py` (the four checks and decisions of
   a level and the homework sub-step, the text and exit write of each step, the checklists of `start` and `intake`, the
   two milestones, what the plan checker reads (whatever the texts of the two plans ask the coach to plan from: the requests, the lesson's
   length and what they like among them), the client
@@ -85,8 +85,9 @@ except for their import paths, but for the first group (P16a):
   (the leech threshold).
 - The learner record tool's pure side: `learner_record_write.py` (the lines code builds) and `learner_record_texts.py`
   (its declaration and answer texts).
-- **The course's pack** (a language's folder under `src/skills/projects/types/learning/packs/`; P16b). It is parsed at
-  every start of the bot, before any course exists, so a pack that cannot be parsed whole stops the start:
+- **The course's pack** (P16b). The bot reads the packs from Firestore at start, each language by itself, and gives them to
+  the type's descriptor (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`). What an author writes is a
+  folder of text, one per language; the upload command parses it, and a folder that cannot be parsed whole is refused:
   - `course_pack.py`: `parse_packs`, which reads each folder in the one of two layouts it is in. The first
     (`pack.yaml` with `language` and `stages`, and `course_map.md`, read by `course_map.py`) gives a `CoursePack`; no
     shipped pack is in it any more, and nothing uses it. Any file or manifest key of the second makes the folder a pack of
@@ -98,7 +99,7 @@ except for their import paths, but for the first group (P16a):
     `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them; `order-<half>` the steps a
     half-level is taught in, read from its numbered list: items, can-dos, words and reason: the unit's map and plan texts read them, a lesson does not). The
     files' other prose is in no part.
-  - `packs/es/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
+  - `packs/es/` under `src/skills/projects/types/learning/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
     content a plan is checked against, built from the course's own copy, the order inside each half-level in question
@@ -107,9 +108,10 @@ except for their import paths, but for the first group (P16a):
     where each skill stands to the frame's end, that have no unit and no label that settles them, and the new points beside
     each unit's lessons. Its docstring is the rule. `pack_records.py`: what it shares with `pack_use.py`.
   - `pack_stored.py`, `pack_upload.py`: the pack as Firestore keeps it and back, with `PACK_LAYOUT`, the number of that
-    shape; and what an upload may not do (lose an id, take another pack's name) and changes. They serve the command
-    `python -m scripts.coaching.language_pack`, put together in `src/composition/language_pack_setup.py`. The bot reads the
-    folder above, not the store, for now (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`).
+    shape; and what an upload may not do (lose an id, take another pack's name) and changes. The command is
+    `python -m scripts.coaching.language_pack`, put together in `src/composition/language_pack_setup.py`. What the bot does
+    at start is `src/composition/language_pack_start.py`: which version it takes, and what a bad one costs. It asks
+    `descriptor_alone` of each pack before it takes it.
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when
@@ -411,9 +413,9 @@ the owner's turn and the spoken turn's note as the run's summary.
 roles each writes (`learner_record: [words, blocks]`). The loader carries it as `TypePackage.tool_roles`,
 `ProjectPackages.type_tool_roles()` merges every loaded type's and refuses at startup a type tool that takes a general
 tool's name or role or a role another tool claims, and `compose` stamps the tool on each such ledger (`LedgerFile.tool`),
-so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds `catalogue` and `learning`). The packs
-(`packs/`) and the `coaching/` folder reach composition as plain text (`TypePackage.pack_files`, `coaching_files`);
-`coaching_setup.learning_packs` parses the packs at startup.
+so `project_catalogue_write` names no type tool (its `GENERAL_TOOL_ROLES` holds `catalogue` and `learning`). The
+`coaching/` folder reaches composition as plain text (`TypePackage.coaching_files`), and so does `packs/` (`pack_files`),
+which only the upload command and a graph built without the store parse (`coaching_setup.learning_packs`).
 
 **Composition.** `src/composition/coaching_setup.py` holds Learning's adapters to the hooks, each built where its host
 service is built (its docstring's table): the packs, hook 5 (a close releases the tutor binding), hooks 1 and 2, the

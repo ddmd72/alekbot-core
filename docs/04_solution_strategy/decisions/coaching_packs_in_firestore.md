@@ -1,14 +1,15 @@
 # Decision: a coaching type's packs are kept in Firestore, one immutable version at a time
 
-**Status:** Accepted (owner, 2026-12-25). Built so far: the store and the upload command. The bot still reads the pack in
-its image.
+**Status:** Accepted (owner, 2026-12-25). Built so far: the store, the upload command, and the bot reading its packs from
+the store at start. The folder with the Spanish pack is still in the repository and in the image; the bot does not teach
+from it.
 **Date:** 2026-12-25
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching_learning/ENGINEERING.md ("The course's pack"), docs/08_concepts/DATABASE_SCHEMA.md (§3.8b)
 User guide: none — nothing a person can use changes
 **Scope:** `src/domain/coaching/stored_pack.py`, `src/ports/coaching_pack_store_port.py`,
 `src/adapters/firestore_coaching_pack_store.py`, `src/domain/coaching_types/learning/pack_stored.py`, `pack_upload.py`,
-`src/composition/language_pack_setup.py`, `scripts/coaching/language_pack.py`.
+`src/composition/language_pack_setup.py`, `language_pack_start.py`, `scripts/coaching/language_pack.py`, `main.py`.
 
 ## Context
 
@@ -19,7 +20,7 @@ bot in the image, so every corrected line was a new version of the bot, and ever
 
 - **A pack is the bot's data**: `{p}language_packs/{code}`, its versions and their parts below it. It belongs to no user, so
   no export and no account deletion touches it.
-- **Typed parts, not the source text.** A version holds the records as a course's own copy does. The bot will need no parser
+- **Typed parts, not the source text.** A version holds the records as a course's own copy does. The bot needs no parser
   at run time, and a text its parser refuses can never be the version in force. `ids` beside them keeps the order the parts
   lose and is what the next upload is held against. `pack_of(stored_of(pack)) == pack` is tested on the shipped pack and
   checked again at every upload.
@@ -30,7 +31,18 @@ bot in the image, so every corrected line was a new version of the bot, and ever
 - **The store compares and sets, the type judges.** `add` takes the highest version the caller judged against; an upload made
   meanwhile is a conflict and is judged again. Which ids may go is Learning's rule and never enters the adapter.
 - **The owner uploads from his machine**, dry run first: `python -m scripts.coaching.language_pack upload <folder>`. The
-  command proves the folder as the start does: the bot's parser, then a descriptor that builds and validates.
+  command proves the folder first: the bot's parser, then a descriptor that builds and validates.
+- **The bot reads its packs once, at start.** `main()` awaits `load_language_packs` and hands the packs to
+  `build_application_graph`; the registry stays immutable. A version uploaded meanwhile is taken at the next start.
+- **One bad pack stops neither the bot nor another language.** Each code is loaded and checked by itself. When the version
+  in force does not load or the type refuses it, the log says why at ERROR and the newest earlier version that loads is
+  taken. A pack with no version in a layout this code reads is skipped with one line. The start is refused only when a
+  language `vocabulary.yaml` declares has no version that loads; at a deploy the old revision then goes on serving. A read
+  that fails is no bad pack: the start fails with it.
+- **A language is there once its pack is.** `learning:language` keeps the values `vocabulary.yaml` declares and adds the
+  codes held, so a new language needs an upload and no deploy.
+- **One line says which content runs**: code, version, number of parts, digest. The start logs it and the command prints
+  it, so the two can be held side by side.
 
 ## What was rejected
 
@@ -40,10 +52,20 @@ bot in the image, so every corrected line was a new version of the bot, and ever
 - **A place in `CoachingStorePort`.** Each of its methods is about one user's programme.
 - **A `check` command and a list of reworded lines.** A dry run of a stored version already says "equal, in force" or "NOT in
   force"; the rewording is read in the drafts' own history.
+- **Falling back to the folder in the image** when the store has no pack. It would hide a missing upload behind a second
+  source of truth.
+- **Renewing the packs while the bot runs.** The service runs one instance and scales to zero, so the next start is never
+  far; a registry that changes under a run is a unit of its own.
 - **Deleting old versions.** At their size there is no reason, and a course's records name the version they were judged by.
 
 ## Consequences
 
-- An upload of a language `vocabulary.yaml` does not declare is refused, as the start would refuse it.
+- **The Spanish pack must be in the store before the bot that reads it is deployed**, and before a local run or an emulator
+  starts the main service: an empty store refuses the start and names the language.
+- A start reads one document per language, and per language the passport, the version and its parts: 42 reads for Spanish.
+- `build_application_graph` without packs takes the folder's, for tests, while the folder is there. `main()` always hands
+  them over.
+- That every first language a learner may name has a layer is asked of the folder at the upload, not at the start, where
+  nobody can mend it; a layer for a language that has no value makes a pack refused at both.
 - `use <code> <version>` is for an emergency: a course that copied the later version keeps its copy, while what is looked up
   in the loaded pack knows only the earlier one's ids. The usual way back is the earlier content under a higher number.

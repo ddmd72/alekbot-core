@@ -134,3 +134,11 @@ async def test_one_packs_passport_is_read_or_said_to_be_broken_never_taken_for_n
     del db.collection(PACKS).docs["tt"]
     with pytest.raises(PassportBroken, match="tt: versions are stored, their passport is missing"):
         await store.passport("tt")
+
+
+async def test_the_versions_stored_are_told_by_number_and_a_document_of_another_name_is_none(db, store):
+    assert await store.versions("tt") == ()
+    await store.add(replace(FIRST, version=9), 0)
+    await store.add(replace(SECOND, version=10), 9)
+    _versions(db)["notes"] = {"text": "typed by hand"}
+    assert await store.versions("tt") == (9, 10)

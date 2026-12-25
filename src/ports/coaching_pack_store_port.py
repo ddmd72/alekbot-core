@@ -39,6 +39,10 @@ class CoachingPackStorePort(ABC):
         names, whatever its version. PackNotStored when it is not there, PackNotWhole when a part it names is missing."""
 
     @abstractmethod
+    async def versions(self, code: str) -> Tuple[int, ...]:
+        """The numbers of the pack's stored versions, lowest first; whether each is whole only `version` tells."""
+
+    @abstractmethod
     async def add(self, pack: StoredPack, expected_highest: int) -> AddOutcome:
         """In one transaction, creates the version with its parts, makes its number the highest and its names the
         passport's, and puts it in force. Nothing is written when a version of that number is there (ALREADY_THERE, its

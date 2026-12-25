@@ -84,6 +84,10 @@ class FirestoreCoachingPackStore(CoachingPackStorePort):
                           layout=data["layout"], about=data["about"], ids=tuple(data["ids"]),
                           parts={name: tuple(held[name]["records"]) for name in data["parts"]})
 
+    async def versions(self, code: str) -> Tuple[int, ...]:
+        stored = [snap.id async for snap in self._packs.document(code).collection(VERSIONS).stream()]
+        return tuple(sorted(int(number) for number in stored if number.isdecimal()))
+
     async def add(self, pack: StoredPack, expected_highest: int) -> AddOutcome:
         if pack.version <= expected_highest:
             raise ValueError(f"{pack.code}: version {pack.version} is not above {expected_highest}, the highest stored")

@@ -12,6 +12,8 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
                                                              load_yaml_text)
 from src.adapters.firestore_coaching_pack_store import FirestoreCoachingPackStore
 from src.composition import coaching_setup, language_pack_setup
+from src.composition.language_pack_start import load_language_packs
+from src.config.environment import EnvironmentConfig
 from src.domain.coaching.stored_pack import AddOutcome
 from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.pack_stored import PACK_LAYOUT, pack_of
@@ -279,3 +281,18 @@ async def test_an_upload_made_meanwhile_is_judged_again_before_anything_is_writt
     code, said = await command("upload", folder(5), "--apply")
     assert outcomes == ["theirs", AddOutcome.ADDED, AddOutcome.CONFLICT]
     assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"1": 4})
+
+
+async def test_a_language_the_bot_never_named_goes_up_and_the_start_says_the_line_the_command_printed(
+        db, folder, command, caplog):
+    printed = {}
+    for code in ("es", "en"):
+        names = ("pack.yaml", "[testish, Testisch]", f"[{code}ish]")
+        for argv in (("upload", folder(3, names, code=code), "--apply"), ("upload", folder(3, names, code=code))):
+            exit_code, said = await command(*argv)          # new, then stored and equal: the same line
+            line, = (told for told in said.splitlines() if "digest" in told)
+            assert exit_code == 0 and printed.setdefault(code, line) == line
+    with caplog.at_level("INFO"):
+        await load_language_packs(db, EnvironmentConfig())
+    said_at_start = [r.getMessage() for r in caplog.records if "digest" in r.getMessage()]
+    assert sorted(said_at_start) == sorted(f"[Packs] {line}" for line in printed.values())

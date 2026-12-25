@@ -73,8 +73,8 @@ attributes:
     fields:
       - {name: value, kind: enum, values: ["on", lifted]}
     page: programme.md
-  # The language learnt: a pack's code, which code selects the pack by, or `other` with its `name`. Startup refuses
-  # values that differ from the packs shipped (`descriptor.py`).
+  # The language learnt: a pack's code, which code selects the pack by, or `other` with its `name`. The code of
+  # every other pack the bot holds is added at start; a code named here with no pack refuses it (`vocabulary.py`).
   - key: "learning:language"
     layer: given
     fields:

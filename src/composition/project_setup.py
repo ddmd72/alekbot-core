@@ -51,7 +51,7 @@ from ..services.coaching_types.learning.tutor_binding_service import TutorBindin
 from ..services.workspace_service import WorkspaceService
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
 from ..utils.logger import logger
-from .coaching_setup import (COACHING_TYPES, build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
+from .coaching_setup import (COACHING_TYPES, StoredPacks, build_coaching_kernel, build_coaching_store, coaching_prompt_parts, learning_lifecycle,
                              learning_packs, programme_lifecycle)
 from .project_history_reader import ProjectHistoryReader
 
@@ -96,14 +96,16 @@ class ProjectBasis:
     prompt_parts: PromptPartsHook               # hook 7, for the project prompt service (no-op with no type registered)
 
 
-def build_project_basis(db_client: Any, env_config: EnvironmentConfig) -> ProjectBasis:
+def build_project_basis(db_client: Any, env_config: EnvironmentConfig, packs: Optional[StoredPacks] = None) -> ProjectBasis:
+    """`packs` are the coaching types' packs as read from the store; None takes those of the packages' folders."""
     store = FirestoreProjectStore(db_client, env_config.projects_collection, draw_key=draw_turn_key)
     packages = replace(
         load_project_packages(PROJECT_PACKAGES_ROOT), registered_coaching_types=REGISTERED_COACHING_TYPES,
         default_executions={ProjectType(e.package): e.execution for e in COACHING_TYPES if e.execution is not None},
         general_execution=PROJECT_DEFAULT_EXECUTION)
-    learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
-    coaching = build_coaching_kernel(packages)   # the coaching types validated: any problem refuses startup (§7.5)
+    if packs is None:
+        learning_packs(packages)   # a type's own data is parsed by its code: a pack that does not parse refuses startup
+    coaching = build_coaching_kernel(packages, packs=packs)   # the coaching types validated: any problem refuses startup (§7.5)
     coaching_store = build_coaching_store(db_client, env_config, coaching)
     return ProjectBasis(store=store, packages=packages, registry_guard=ProjectRegistryGuard(store, packages),
                         coaching_store=coaching_store, coaching_registry=coaching,

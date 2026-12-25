@@ -277,7 +277,7 @@ integer as a 64-bit integer.
 
 What Learning's courses teach from (`../04_solution_strategy/decisions/coaching_packs_in_firestore.md`). Written only by
 `python -m scripts.coaching.language_pack` through `FirestoreCoachingPackStore` (its module docstring defines the layout);
-the bot does not read it yet. No user's data, so in no export and in no account deletion. Versions are create-only and
+the main service reads it once, at start (`src/composition/language_pack_start.py`). No user's data, so in no export and in no account deletion. Versions are create-only and
 nothing is deleted: no TTL policy. No composite index.
 
 | Path | Id | What it holds |
