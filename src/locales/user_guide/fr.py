@@ -258,7 +258,7 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "rappel, et le son est plus net. La façon dont l'écran d'appel s'ouvre se règle dans Cabinet → Paramètres → "
         "Voix → Modes d'appel.",
         "**Plusieurs cours** : un seul bouton, « Tuteur », pour toutes les langues. Si tu as deux cours ou plus, il demande "
-        "d'abord quelle leçon ; touche celle que tu veux, et l'appel commence.",
+        "d'abord quelle leçon ; touche celle que tu veux, puis encore une fois, et l'appel commence.",
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",

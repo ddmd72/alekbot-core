@@ -252,7 +252,7 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Llamadas con Lelik", blocks=(
         "vuelta, y el sonido es más claro. Cómo se abre la pantalla de la llamada se ajusta en Cabinet → Ajustes → "
         "Voz → Modos de llamada.",
         "**Varios cursos**: un solo botón, «Tutor», para todos los idiomas. Si tienes dos cursos o más, primero pregunta "
-        "qué lección; toca la que quieras y la llamada empieza.",
+        "qué lección; toca la que quieras, luego otra vez, y la llamada empieza.",
         "Durante la llamada Lelik consulta él mismo tu memoria y datos rápidos en internet. Un encargo («recuérdame…», "
         "«mándame los enlaces») se lo pasa al bot y sigue hablando; el bot te da el resultado en el chat.",
         "Cuando cuelgas, llega al chat una nota breve si le contaste a Lelik algo que vale la pena recordar: sobre tu "
