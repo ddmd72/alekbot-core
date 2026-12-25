@@ -1,0 +1,92 @@
+"""The tutor's choice of a course on the call page (NATIVE_CALL_APP_RFC §5.8): one button, a choice
+screen with a card per open course when there are two or more, a tap on a card starting the call at once, and the course's
+name during the call. The page's own block and button handler run under node (skipped without node)."""
+import json
+
+from tests.unit.web.call_page_harness import FAKE_DOM, HTML, block, needs_node, run_node
+
+_TWO = [{"project": "palabras", "name": "Spanish", "language": "es", "level": "A2", "last": True},
+        {"project": "toy", "name": "Toylang", "language": None, "level": None, "last": False}]
+
+
+def _run(body: str, *, courses, mode="tutor", status=200):
+    script = "\n".join([
+        f"const window = {{ VOICE_MODE: {json.dumps(mode)} }};", FAKE_DOM,
+        "const t = (key) => ({'mode.tutor': 'Tutor', 'course.level': 'Level {level}'})[key] || key;",
+        f"let reply = {{ status: {status}, courses: {json.dumps(courses)} }}; const asked = [];",
+        """async function authFetch(url) { asked.push(url); if (reply === "offline") throw new Error("offline");
+             return { ok: reply.status === 200, status: reply.status, json: async () => ({ courses: reply.courses }) }; }""",
+        "const label = document.createElement('div'); label.id = 'mode-label'; document.body.append(label);",
+        "const btn = document.createElement('button'); document.body.append(btn);",
+        "let inCall = false; const started = [];",
+        "function hangupCall() { inCall = false; }",
+        "function startCall() { inCall = true; const c = takeCourse(); started.push(c ? c.project : null); }",
+        block("      function renderModeLabel() {", "\n      }\n"),
+        block("      /* ── Tutor courses", "      function applyTranslations() {").removesuffix("      function applyTranslations() {"),
+        block('      btn.addEventListener("click", () => {\n        if (inCall)', "\n      });\n"),
+        "const cards = () => document.querySelectorAll('.course-card');",
+        "const shown = () => !!courses.view && !courses.view.hidden;",
+        "(async () => { renderModeLabel(); await loadCourses();", body, "})().then((o) => console.log(JSON.stringify(o)));"])
+    return run_node(script)
+
+
+@needs_node
+def test_two_courses_open_the_choice_screen_and_a_tapped_card_starts_its_call_at_once():
+    out = _run("""const before = label.textContent; btn.click();
+      const open = shown(), none = started.length, texts = cards().map((c) => c.children.map((x) => x.textContent));
+      cards()[1].click();
+      return { before, open, none, texts, started, after: shown(), label: label.textContent };""", courses=_TWO)
+    assert out == {"before": "Tutor", "open": True, "none": 0, "texts": [["ES", "SpanishLevel A2"], ["T", "Toylang"]],
+                   "started": ["toy"], "after": False, "label": "Toylang"}
+
+
+@needs_node
+def test_back_closes_the_choice_screen_and_starts_nothing():
+    out = _run("""btn.click(); document.querySelector(".course-back").click();
+      return { open: shown(), started, label: label.textContent };""", courses=_TWO)
+    assert out == {"open": False, "started": [], "label": "Tutor"}
+
+
+@needs_node
+def test_one_course_starts_at_once_names_none_and_shows_its_name_during_the_call():
+    out = _run("btn.click(); return { open: shown(), started, label: label.textContent };", courses=_TWO[:1])
+    assert out == {"open": False, "started": [None], "label": "Spanish"}
+
+
+@needs_node
+def test_without_a_list_the_button_works_as_before():
+    for courses, status in (([], 200), (None, 200), (None, 404), (None, 503)):
+        out = _run("btn.click(); return { open: shown(), started, label: label.textContent };", courses=courses, status=status)
+        assert out == {"open": False, "started": [None], "label": "Tutor"}, (courses, status)
+
+
+@needs_node
+def test_a_failed_reload_keeps_the_list_and_a_course_gone_from_it_closes_the_screen():
+    out = _run("""btn.click(); reply = "offline"; await loadCourses(); const kept = [shown(), cards().length];
+      reply = { status: 200, courses: courses.list.slice(0, 1) }; await loadCourses();
+      return { kept, open: shown() };""", courses=_TWO)
+    assert out == {"kept": [True, 2], "open": False}
+
+
+@needs_node
+def test_the_list_is_read_again_when_the_page_is_looked_at_but_not_during_a_call():
+    out = _run("""const look = () => document.listeners.visibilitychange.forEach((fn) => fn());
+      document.visibilityState = "hidden"; look(); const hidden = asked.length;
+      document.visibilityState = "visible"; look(); const seen = asked.length;
+      inCall = true; look(); return { hidden, seen, calling: asked.length };""", courses=_TWO)
+    assert out == {"hidden": 1, "seen": 2, "calling": 2}
+
+
+@needs_node
+def test_the_interpreter_page_reads_no_courses():
+    out = _run("btn.click(); return { asked, started, label: label.textContent };", courses=_TWO, mode="interpreter")
+    assert out["asked"] == [] and out["started"] == [None] and out["label"] == "mode.interpreter"
+
+
+def test_the_start_sends_the_tapped_course_and_a_refused_one_says_so_and_starts_no_other():
+    start = block("      async function startCall() {", "\n      }\n")
+    assert "...(course ? { project: course.project } : {})" in start
+    assert start.index("const course = takeCourse();") < start.index("await ")
+    assert 'course_unavailable: "state.course_unavailable"' in start
+    assert 'if (conflict.error === "course_unavailable") loadCourses();' in start
+    assert HTML.count("startCall();") == 2                   # the button and a tapped card

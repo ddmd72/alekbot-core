@@ -12,8 +12,12 @@ by `/connect` as `control: {url, token}` while the `VOICE_CONTROL_CHANNEL` knob 
 A start that meets the user's own running web call replaces it (RFC §7.5): that call's media legs are closed as
 `/hangup` closes them (`WebCallMedia`, shared with the phone dial-in, which replaces a web call too), but without the
 button marker, so the relay's end-of-call report keeps its resume handle; the start waits for the one-call marker to be
-released and then claims it, so the new call's session config resumes. The marker names its call (`owner`), so a
+released and then claims it, so the new call's session config resumes (a tutor call only within its own course). The marker names its call (`owner`), so a
 replaced call releases it only while it is still its own.
+
+A tutor call may name its course (`project` in the start's body, NATIVE_CALL_APP_RFC §5.8): one of
+the caller's own open courses, which `/api/voice/tutor-courses` lists, or 409 `course_unavailable` with no call started and
+no running call ended. A start that names none goes where the voice binding points, as every older page and app does.
 """
 import asyncio
 import json
@@ -31,7 +35,9 @@ from src.domain.call_text_file import (
     parse_call_text_request,
 )
 from src.domain.device_session import SessionClient
+from src.domain.project import Project
 from src.domain.voice_control_protocol import control_token_digest
+from src.domain.voice_course import VoiceCourses, VoiceCourseUnavailable
 from src.domain.voice_mode import (
     VOICE_MODES_WITH_CALL_FILE, VOICE_MODES_WITH_LOCATION_AT_START, UnsupportedVoiceMode, VoiceMode)
 from src.domain.voice_resume import BUTTON_END_TTL_S
@@ -96,6 +102,7 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
                                     replace_poll_s: float = _REPLACE_POLL_S, call_text_files=None,
                                     language_service=None, passkeys=None,
                                     user_repo: Optional[UserRepository] = None, tutor_handoff=None,
+                                    tutor_courses: Optional[VoiceCourses] = None,
                                     relay_warmup: Optional[Callable[[], Awaitable[int]]] = None) -> Blueprint:
     bp = Blueprint("voice_web_call", __name__)
     # Strong references to the start's background warm-ups (asyncio keeps only weak ones).
@@ -161,6 +168,16 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
         except Exception:  # the flag only hides a button; it never fails the start
             logger.warning("web call: drive flag unreadable", exc_info=True)
             return False
+
+    async def _named_course(user_id: str, slug: str) -> Optional[Project]:
+        """The caller's open course `slug`; None (refused) when there is none or it cannot be read, never another one."""
+        if tutor_courses is None:
+            return None
+        try:
+            return await tutor_courses.open_course(user_id, slug)
+        except Exception:
+            logger.error(f"web call: the course named by {user_id} could not be read, start refused", exc_info=True)
+            return None
 
     async def _call_settings(mode: VoiceMode, user_id: str, sid: str) -> Tuple[bool, Optional[dict]]:
         """What the caller's stored settings add to this call, from one fresh user read: `(at_start, interpreter_languages)`.
@@ -291,6 +308,14 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             mode = VoiceMode(body.get("mode", VoiceMode.LELIK.value))
         except ValueError:
             return jsonify({"error": "unknown_mode"}), 400
+        # Only a tutor call has a course; checked before the claim, so a refusal neither ends a running call nor holds
+        # the marker.
+        slug = body.get("project") if mode is VoiceMode.TUTOR else None
+        if slug is not None and not isinstance(slug, str):
+            return jsonify({"error": "invalid request"}), 400
+        project = await _named_course(g.user_id, slug) if slug is not None else None
+        if slug is not None and project is None:
+            return jsonify({"error": "course_unavailable"}), 409
         call_id, ticket = uuid.uuid4().hex, str(uuid.uuid4())
         # Minted at start, not at connect: the SFU dials the relay during attach_agent and the relay redeems the
         # ticket at once, so the digest must already be on the ticket record (RFC §4.1). Minted whatever the knob
@@ -308,10 +333,13 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
                                      control_token_sha256=control_token_digest(control_token),
                                      **({"location_at_start": True} if at_start else {}),
                                      **({"interpreter_languages": interpreter_languages}
-                                        if interpreter_languages is not None else {}))
+                                        if interpreter_languages is not None else {}),
+                                     **({"project": project} if project is not None else {}))
         except UnsupportedVoiceMode:
             # prepare has already released the marker and ticket, exactly as for its other failures.
             return jsonify({"error": "mode_unavailable"}), 409
+        except VoiceCourseUnavailable:
+            return jsonify({"error": "course_unavailable"}), 409
         except VoiceCallSetupError:
             return jsonify({"error": "could not prepare the call"}), 503
         # One try around both the SFU call and the record write: an SFU timeout/network error
@@ -338,6 +366,8 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             logger.error(f"web call: could not start the call for {g.user_id}", exc_info=True)
             await call_setup.release(ticket, g.user_id)
             return jsonify({"error": "media service unavailable"}), 502
+        if project is not None and tutor_courses is not None:
+            await tutor_courses.chosen(g.user_id, project.slug)
         # The marker stays at the short setup-window TTL from `claim` above — it is extended to
         # the full call TTL only once the relay actually redeems the ticket
         # (`voice_control_plane_app.session_config`), not just because the offer/answer
@@ -360,6 +390,21 @@ def create_voice_web_call_blueprint(cabinet_sessions, call_setup, media_room, ep
             logger.error(f"web call: UI language not resolved for {str(g.user_id)[:8]}", exc_info=True)
             return jsonify({"error": "unavailable"}), 500
         return jsonify({"language": getattr(language, "value", language)})
+
+    @bp.route("/api/voice/tutor-courses")
+    @auth_required
+    async def tutor_courses_list():
+        """The caller's open courses for the tutor's choice screen, named in the UI language. 404 where no course can be
+        chosen (an older server answers the same): the caller then starts the tutor without naming one."""
+        if tutor_courses is None or language_service is None:
+            return jsonify({"error": "not found"}), 404
+        try:
+            courses = await tutor_courses.open_courses(g.user_id, await language_service.resolve_ui_language(g.user_id))
+        except Exception:
+            logger.error(f"web call: the courses of {str(g.user_id)[:8]} could not be read", exc_info=True)
+            return jsonify({"error": "unavailable"}), 503
+        return jsonify({"courses": [{"project": c.project, "name": c.name, "language": c.language, "level": c.level,
+                                     "last": c.last} for c in courses]})
 
     @bp.route("/api/voice/call-text/file", methods=["POST"])
     @auth_required

@@ -34,13 +34,14 @@ from ..ports.media_storage_port import MediaStoragePort
 from ..ports.owner_inbox_item_type_port import InboxItemTypePort
 from ..ports.sealed_note_opener_port import SealedNoteOpenerPort
 from ..services.envelope_box_item_type import EnvelopeBoxItemType
-from ..services.coaching_types.learning.lesson_call_item_type import LessonCallItemType
+from ..services.coaching_types.learning.lesson_call_item_type import CourseName, LessonCallItemType
 from ..services.owner_inbox_skill_seed import OwnerInboxSkillSeed
 from ..services.voice_note_item_type import VoiceLanguages
 from ..services.voice_note_wake import SkillPresent, VoiceNoteWake
 from .voice_notes_setup import build_voice_note_type
 
 if TYPE_CHECKING:
+    from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
     from ..services.call_text_file_service import CallTextFileService
     from ..services.inbox_secretary_service import InboxSecretaryService
     from ..services.skill_service import SkillService
@@ -54,7 +55,8 @@ class InboxTypeDeps:
     note opener, the media store, the transcriber, the workspace service (the verbatim files), the reader of an owner's
     voice languages, and for its wake-up the users, the notification service, the agents' builder and the skill service
     (each None when absent in this process, which leaves the type out). The money transaction's: the media store. The
-    lesson call's: the call-file service (its title and its send to the project)."""
+    lesson call's: the call-file service (its title and its send to the project), and for its
+    course's name the course choice and the UI language."""
     db_client: Any
     env_config: EnvironmentConfig
     opener: Optional[SealedNoteOpenerPort] = None
@@ -70,6 +72,8 @@ class InboxTypeDeps:
     secretary: Optional["InboxSecretaryService"] = None     # the envelope boxes' hand-over
     seed: Optional[OwnerInboxSkillSeed] = None       # the one default-skill seeder every type shares (skills + store)
     call_text_files: Optional["CallTextFileService"] = None     # the lesson call's title and send
+    courses: Optional["CourseChoiceService"] = None             # what its card calls its course
+    language_service: Any = None                                # the owner's UI language, which the name is in
 
 
 @dataclass(frozen=True)
@@ -113,9 +117,21 @@ def _build_voice_note(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
                                  seed=deps.seed)
 
 
+def _course_name(deps: InboxTypeDeps) -> Optional[CourseName]:
+    courses, languages = deps.courses, deps.language_service
+    if courses is None or languages is None:
+        return None
+
+    async def name(user_id: str, slug: str) -> Optional[str]:
+        return await courses.name_of(user_id, slug, await languages.resolve_ui_language(user_id))
+
+    return name
+
+
 def _build_lesson_call(deps: InboxTypeDeps) -> Optional[InboxItemTypePort]:
     files = deps.call_text_files
-    return LessonCallItemType(files=files, again=files.send_again) if files is not None else None
+    return (LessonCallItemType(files=files, again=files.send_again, course_name=_course_name(deps))
+            if files is not None else None)
 
 
 def envelope_box(type_id: str, policy: InboxTypePolicy, intake: InboxIntakeSpec,

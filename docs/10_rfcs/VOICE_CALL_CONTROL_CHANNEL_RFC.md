@@ -264,9 +264,9 @@ The probe overrides the docs where they differ.
    idle, counted from call end), in the same mode and on the same provider. `/hangup` with `trigger=button` (§7) writes a
    short-lived marker keyed by a digest of the ticket (`button_end_key` in `src/domain/voice_ticket_keys.py`);
    `/voice/submit-transcript` skips the handle when it finds the marker, else stores `voice_resume:{user_id}` =
-   `{handle, mode, provider}`, with `pace` when the call did not start and end at the usual one and `pause` when it ended with a longer one (no transcript content), through the ephemeral store with TTL 25 min (the store reads an
+   `{handle, mode, provider}`, with `project` when a project fed the call (NATIVE_CALL_APP_RFC §5.8), `pace` when the call did not start and end at the usual one and `pause` when it ended with a longer one (no transcript content), through the ephemeral store with TTL 25 min (the store reads an
    expired value as absent). `/voice/session-config` reads it at ticket redemption (not at `prepare`, so the stored ticket
-   never holds a handle and an unredeemed ticket does not burn it), requires user, mode and provider to match, puts
+   never holds a handle and an unredeemed ticket does not burn it), requires user, mode, provider and project to match, puts
    `resume: {handle}` into the config and deletes the record (one resume per handle). A mismatching record is left to its TTL.
 4. **Greeting (owner, Q4).** Lelik speaks first, in his own words, and makes clear he knows where the conversation
    stopped. A resume note replaces the pickup note (and the caller opening, already in the provider's context): a bracketed

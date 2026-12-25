@@ -144,7 +144,7 @@ Inbox tab. All three take the same path, so a call is sent once whatever is pres
 
 - **The row.** A call shows a short title the tutor's summarizer writes after the call ends; until then, or if it
   fails, the row says "Lesson call", its time and its length. The title is only for the list: the project receives
-  the call word for word.
+  the call word for word. The row also names the call's course: its language and the project's title.
 - **Opened,** the call shows who said what, in order, and, while it is new, "Send to project". While the press is on
   the button says "Sending…" and cannot be pressed again. Sent, a short message says so and the call stays in the list
   marked "Sent" for a day. If it did not go, the button comes back with one line under it: another call is being sent

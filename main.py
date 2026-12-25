@@ -462,7 +462,7 @@ async def main():
                         digest_key=app.digest_key,
                         call_text_files=app.call_text_files, language_service=app.language_service,
                         relay_warmup=_relay_warmup if _relay_http_url else None,
-                        passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=call_end.tutor_handoff,
+                        passkeys=app.passkeys, user_repo=app.user_repo, tutor_handoff=call_end.tutor_handoff, tutor_courses=app.tutor_courses,
                     ))
                     logger.info(
                         "✅ Voice web-call blueprint registered at /cabinet/call, /api/voice/web-call"

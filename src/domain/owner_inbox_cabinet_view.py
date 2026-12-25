@@ -22,7 +22,8 @@ An item's card (`InboxItemTypePort.render`): `title` (one line), `text` (the lin
 (name, kind, size in bytes), who sent it (`sender` and `sender_kind`: an app connected by OAuth, or a program holding
 the owner's inbox key, whose `sender` is the key's label joined at view time; None: recorded by the owner, a voice
 note), a voice note's or a call's `duration_s`, a voice note's `cut_short` and verbatim `file`, and a call's `lines`
-(who spoke, `Speaker`, and what was said, in order; the page names the speaker in the UI language and never a language).
+(who spoke, `Speaker`, and what was said, in order; the page names the speaker in the UI language and never a language) and the name of the
+`course` it belongs to, in the UI language.
 An empty `title` is one the type has not made (yet): the page shows its own line for the type. All of it is the
 sender's or the type's text, shown escaped.
 
@@ -81,6 +82,7 @@ class InboxCard:
     cut_short: bool = False
     file: Optional[str] = None
     lines: Tuple[InboxCardLine, ...] = ()
+    course: Optional[str] = None
 
 
 def card_title(line: str) -> str:

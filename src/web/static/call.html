@@ -223,6 +223,92 @@
         color: var(--text-main);
       }
 
+      /* The tutor's choice screen: a card per open course, made by script on the tutor page only. */
+      .course-view {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        overflow-y: auto;
+        padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+        background: var(--bg-app);
+        color: var(--text-main);
+      }
+      .course-view[hidden] {
+        display: none;
+      }
+      .course-back {
+        align-self: flex-start;
+        min-height: 44px;
+        padding: 0 8px;
+        border: none;
+        background: none;
+        color: var(--text-muted);
+        font-family: var(--font-sans);
+        font-size: 17px;
+        cursor: pointer;
+      }
+      .course-title {
+        margin: auto 0 8px;
+        font-size: 24px;
+        font-weight: 700;
+        text-align: center;
+      }
+      .course-card {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        width: 100%;
+        max-width: 420px;
+        min-height: 84px;
+        margin: 0 auto;
+        padding: 14px 16px;
+        border: 1px solid var(--border-light);
+        border-radius: 24px;
+        background: var(--bg-panel-solid);
+        color: var(--text-main);
+        box-shadow: var(--shadow-md);
+        font-family: var(--font-sans);
+        text-align: left;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .course-card:last-child {
+        margin-bottom: auto;
+      }
+      .course-code {
+        flex: none;
+        width: 54px;
+        height: 54px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 16px;
+        background: #da6320;
+        color: #fff;
+        font-size: 19px;
+        font-weight: 700;
+      }
+      .course-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .course-name {
+        display: block;
+        font-size: 19px;
+        font-weight: 700;
+      }
+      .course-level {
+        display: block;
+        margin-top: 3px;
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
       /* "Ask Lelik": created by script on the interpreter page only, so /cabinet/call is unchanged. */
       .ask-btn {
         width: 280px;
@@ -886,7 +972,10 @@
           "state.mic_blocked": "Microphone blocked",
           "state.could_not_connect": "Could not connect",
           "mode.interpreter": "Interpreter",
-          "mode.tutor": "Spanish tutor",
+          "mode.tutor": "Tutor",
+          "course.title": "Which lesson?",
+          "course.level": "Level {level}",
+          "state.course_unavailable": "This lesson is not available",
           "state.mode_unavailable": "This mode is not available",
           "button.call": "Call",
           "button.hangup": "Hang up",
@@ -950,7 +1039,10 @@
           "state.mic_blocked": "Мікрофон заблоковано",
           "state.could_not_connect": "Не вдалося з'єднатися",
           "mode.interpreter": "Перекладач",
-          "mode.tutor": "Репетитор іспанської",
+          "mode.tutor": "Тьютор",
+          "course.title": "Який урок?",
+          "course.level": "Рівень {level}",
+          "state.course_unavailable": "Цей урок недоступний",
           "state.mode_unavailable": "Цей режим недоступний",
           "button.call": "Подзвонити",
           "button.hangup": "Завершити",
@@ -988,7 +1080,7 @@
           "save.refused": "Диск відхилив файл",
           "save.no_chat": "Немає чату для надсилання",
           "save.sent_project": "Надіслано в проєкт",
-          "save.no_project": "До репетитора не прив’язано проєкт",
+          "save.no_project": "До тьютора не прив’язано проєкт",
           "save.failed": "Не вдалося зберегти, спробуйте ще раз",
           "save.too_long": "Текст дзвінка задовгий для файлу",
           "save.saving": "Зберігаю…",
@@ -1014,7 +1106,10 @@
           "state.mic_blocked": "Microphone bloqué",
           "state.could_not_connect": "Connexion impossible",
           "mode.interpreter": "Interprète",
-          "mode.tutor": "Tuteur d'espagnol",
+          "mode.tutor": "Tuteur",
+          "course.title": "Quelle leçon ?",
+          "course.level": "Niveau {level}",
+          "state.course_unavailable": "Cette leçon n'est pas disponible",
           "state.mode_unavailable": "Ce mode n'est pas disponible",
           "button.call": "Appeler",
           "button.hangup": "Raccrocher",
@@ -1078,7 +1173,10 @@
           "state.mic_blocked": "Micrófono bloqueado",
           "state.could_not_connect": "No se pudo conectar",
           "mode.interpreter": "Intérprete",
-          "mode.tutor": "Tutor de español",
+          "mode.tutor": "Tutor",
+          "course.title": "¿Qué lección?",
+          "course.level": "Nivel {level}",
+          "state.course_unavailable": "Esta lección no está disponible",
           "state.mode_unavailable": "Este modo no está disponible",
           "button.call": "Llamar",
           "button.hangup": "Colgar",
@@ -1199,11 +1297,124 @@
           el.className = "mode-label";
           document.querySelector(".controls").prepend(el);
         }
-        el.textContent = t(`mode.${window.VOICE_MODE}`);
+        el.textContent = courseInCall() || t(`mode.${window.VOICE_MODE}`);
       }
+
+      /* ── Tutor courses ───────────────────────────────── */
+      // The tutor page has one button. With two open courses or more it opens the choice screen, and a tap on a card
+      // starts the call of that course (`project` in the start's body); with one, or none, or a list that could not be
+      // read, it starts at once and names no course: the server sends the call where the last one went.
+      const COURSES_URL = "/api/voice/tutor-courses";
+      const courses = { list: [], picked: null, calling: null, started: false, view: null };
+
+      // The course of the call on the screen, from the start of the call on; null before the first one and when none is
+      // known. A call that named no course is the `last` one's.
+      function courseInCall() {
+        if (window.VOICE_MODE !== "tutor" || !courses.started) return null;
+        const course = courses.calling || courses.list.find((c) => c.last);
+        return course ? course.name : null;
+      }
+
+      // The course this start names; from here on it is the call's.
+      function takeCourse() {
+        if (window.VOICE_MODE !== "tutor") return null;
+        const course = courses.picked;
+        courses.picked = null;
+        courses.calling = course || courses.list.find((c) => c.last) || null;
+        courses.started = true;
+        renderModeLabel();
+        return course;
+      }
+
+      async function loadCourses() {
+        if (window.VOICE_MODE !== "tutor") return;
+        try {
+          const resp = await authFetch(COURSES_URL, { credentials: "same-origin" });
+          if (!resp.ok) return; // keep the last list
+          const body = await resp.json();
+          if (!body || !Array.isArray(body.courses)) return;
+          courses.list = body.courses;
+          renderModeLabel();
+          if (courses.view && !courses.view.hidden) {
+            if (courses.list.length > 1) renderCourseView();
+            else closeCourseView();
+          }
+        } catch (e) {
+          // offline or a bad body: keep the last list
+        }
+      }
+
+      function courseCard(course) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "course-card";
+        const code = document.createElement("span");
+        code.className = "course-code";
+        code.setAttribute("aria-hidden", "true");
+        code.textContent = (course.language || course.name.slice(0, 1)).toUpperCase();
+        const text = document.createElement("span");
+        text.className = "course-text";
+        const name = document.createElement("span");
+        name.className = "course-name";
+        name.textContent = course.name;
+        text.append(name);
+        if (course.level) {
+          const level = document.createElement("span");
+          level.className = "course-level";
+          level.textContent = t("course.level").replace("{level}", course.level);
+          text.append(level);
+        }
+        card.append(code, text);
+        card.addEventListener("click", () => {
+          closeCourseView();
+          courses.picked = course;
+          startCall();
+        });
+        return card;
+      }
+
+      function renderCourseView() {
+        if (!courses.view) {
+          courses.view = document.createElement("div");
+          courses.view.className = "course-view";
+          courses.view.hidden = true;
+          courses.view.setAttribute("role", "dialog");
+          courses.view.setAttribute("aria-modal", "true");
+          document.body.append(courses.view);
+        }
+        const back = document.createElement("button");
+        back.type = "button";
+        back.className = "course-back";
+        back.textContent = `‹ ${t("save.back")}`;
+        back.addEventListener("click", closeCourseView);
+        const title = document.createElement("h2");
+        title.className = "course-title";
+        title.textContent = t("course.title");
+        courses.view.textContent = "";
+        courses.view.append(back, title, ...courses.list.map(courseCard));
+        courses.view.setAttribute("aria-label", t("course.title"));
+      }
+
+      function openCourseView() {
+        renderCourseView();
+        courses.view.hidden = false;
+        const first = courses.view.querySelector(".course-card");
+        if (first) first.focus();
+      }
+
+      function closeCourseView() {
+        courses.view.hidden = true;
+        btn.focus();
+      }
+
+      // A course opened or closed elsewhere shows when the page is looked at again.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && !inCall) loadCourses();
+      });
 
       function applyTranslations() {
         renderModeLabel();
+        if (courses.view && !courses.view.hidden) renderCourseView();
         document.title = t("app.title");
         document.getElementById("back-link").textContent = t("back.cabinet");
         document.getElementById("mic-summary").textContent = `⚙ ${t("mic.label")}`;
@@ -3146,6 +3357,7 @@
         const myToken = ++callToken;
         inCall = true;
         resetLiveText();
+        const course = takeCourse(); // the tutor's card that was tapped; null: the start names no course
         renderButton("connecting");
         setState(t("state.connecting"));
         // Must run synchronously in this tap handler, before any await — iOS only allows
@@ -3251,7 +3463,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(
               window.VOICE_MODE
-                ? { sdp: pc.localDescription.sdp, mid: tx.mid, mode: window.VOICE_MODE }
+                ? { sdp: pc.localDescription.sdp, mid: tx.mid, mode: window.VOICE_MODE,
+                    ...(course ? { project: course.project } : {}) }
                 : { sdp: pc.localDescription.sdp, mid: tx.mid },
             ),
           });
@@ -3269,7 +3482,9 @@
           if (startResp.status === 409) {
             handledState = true;
             const conflict = await startResp.json().catch(() => ({}));
-            setState(t(conflict.error === "mode_unavailable" ? "state.mode_unavailable" : "state.busy"));
+            const refusals = { mode_unavailable: "state.mode_unavailable", course_unavailable: "state.course_unavailable" };
+            setState(t(refusals[conflict.error] || "state.busy"));
+            if (conflict.error === "course_unavailable") loadCourses();
             throw new Error("busy");
           }
           if (!startResp.ok) {
@@ -3277,6 +3492,7 @@
           }
           const startBody = await startResp.json();
           const startedCallId = startBody.call_id;
+          if (course) courses.list = courses.list.map((c) => ({ ...c, last: c.project === course.project }));
           if (myToken !== callToken) {
             // Superseded while POST /api/voice/web-call was in flight: hangupCall() ran with
             // the global callId still null (nothing to notify from its side) and already reset
@@ -3378,6 +3594,8 @@
       btn.addEventListener("click", () => {
         if (inCall) {
           hangupCall();
+        } else if (window.VOICE_MODE === "tutor" && courses.list.length > 1) {
+          openCourseView();
         } else {
           startCall();
         }
@@ -3417,6 +3635,7 @@
       refreshMicList();
       ensureSession();
       syncServerLanguage();
+      loadCourses();
     </script>
   </body>
 </html>

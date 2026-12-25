@@ -206,3 +206,14 @@ async def test_a_call_that_resumed_and_dropped_again_still_goes_on_at_its_pace()
     await _submit(app, resume_handle=HANDLE, resume_provider="xai", pace={"started": "slow", "changes": []})
 
     assert (await _redeem(app))["voice_pace"] == {"start": "slow", "remembered": False}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("next_course, resumed", [("palabras", True), ("vokabeln", False)])
+async def test_a_dropped_lesson_resumes_only_in_a_call_of_the_same_course(next_course, resumed):
+    store = _Store({call_kind_key("t0"): {"call_kind": "web", "mode": "tutor", "project": "palabras"},
+                    ticket_key("t1"): {**_ticket_record("tutor"), "project": next_course}})
+    app = _app(store)
+    await _submit(app, call_id="t0", resume_handle=HANDLE, resume_provider="xai")
+
+    assert (await _redeem(app)).get("resume") == ({"handle": HANDLE} if resumed else None)

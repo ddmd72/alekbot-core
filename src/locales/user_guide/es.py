@@ -251,6 +251,8 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Llamadas con Lelik", blocks=(
         "**Desde el navegador**: el botón de llamada en la primera pantalla del Cabinet. Sin marcar ni llamada de "
         "vuelta, y el sonido es más claro. Cómo se abre la pantalla de la llamada se ajusta en Cabinet → Ajustes → "
         "Voz → Modos de llamada.",
+        "**Varios cursos**: un solo botón, «Tutor», para todos los idiomas. Si tienes dos cursos o más, primero pregunta "
+        "qué lección; toca la que quieras y la llamada empieza.",
         "Durante la llamada Lelik consulta él mismo tu memoria y datos rápidos en internet. Un encargo («recuérdame…», "
         "«mándame los enlaces») se lo pasa al bot y sigue hablando; el bot te da el resultado en el chat.",
         "Cuando cuelgas, llega al chat una nota breve si le contaste a Lelik algo que vale la pena recordar: sobre tu "
@@ -502,10 +504,10 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Llamar a Lelik", blocks=(
         "apagada y el teléfono en el bolsillo."),
     Bullets((
         "**Lelik**: tócalo en la pantalla de inicio. La llamada empieza enseguida.",
-        "**Intérprete** y **Tutor de español**: dos toques, para que un roce accidental no llame. Tras el primero, la fila "
+        "**Intérprete** y **Tutor**: dos toques, para que un roce accidental no llame. Tras el primero, la fila "
         "dice «Toca otra vez para llamar». Tócala otra vez antes de tres segundos.",
-        "**Desde el icono de la app**: mantén el dedo sobre el icono y elige «Llamar a Lelik», «Intérprete» o «Tutor de "
-        "español». La app se abre y llama; no hace falta un segundo toque.",
+        "**Desde el icono de la app**: mantén el dedo sobre el icono y elige «Llamar a Lelik», «Intérprete» o "
+        "«Tutor». La app se abre y llama; no hace falta un segundo toque.",
         "**Con la voz**: pídeselo a Siri (ver Frases para Siri).",
         "**Decirle a Lelik dónde estás**: pulsa «Dónde estoy» durante la llamada.",
     )),

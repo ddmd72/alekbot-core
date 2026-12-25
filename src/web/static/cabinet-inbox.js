@@ -341,6 +341,7 @@
         const files = (e.card && e.card.files) || [];
         const sub = [ctx.time ? ownerInboxAt(e.occurred_at) : `${ownerInboxDay(e.occurred_at)}, ${ownerInboxAt(e.occurred_at)}`];
         if (ctx.box) sub.push(ownerInboxBoxName(e.type_id));
+        if (e.card && e.card.course) sub.push(e.card.course);
         if (e.status === "failed") sub.push(t("inbox.failed_step").replace("{step}", e.failed_step || ""));
         else if (files.length) sub.push(t("inbox.files").replace("{n}", files.length));
         else if (e.card && e.card.lines && e.card.lines.length && ownerInboxMinutes(e.card)) sub.push(ownerInboxMinutes(e.card));

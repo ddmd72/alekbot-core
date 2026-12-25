@@ -11,7 +11,7 @@ Twilio webhook can share one implementation instead of two copies drifting
 apart.
 """
 import asyncio
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
 from src.domain.call_local_tool import CALL_LOCAL_TOOLS_FIELD
 from src.domain.coaching_hooks import Feed, FeedHook, no_feed
@@ -19,6 +19,7 @@ from src.domain.project import Project
 from src.domain.secret_digest import fingerprint
 from src.domain.voice_call_pace import PACE_CONFIG_FIELD, PACE_REMEMBERED_FIELD
 from src.domain.voice_control_protocol import LOCATION_AT_START_FIELD
+from src.domain.voice_course import CALL_PROJECT_FIELD, VoiceCourseUnavailable
 from src.domain.voice_language_pair import INTERPRETER_LANGUAGES_FIELD
 from src.domain.voice_mode import UnsupportedVoiceMode, VoiceMode
 from src.domain.voice_pace import VoicePace
@@ -132,18 +133,27 @@ class VoiceCallSetupService:
             await asyncio.sleep(poll_s)
         return True
 
-    async def _fed(self, user_id: str, mode: VoiceMode) -> Optional[Feed]:
-        """Hook 6 for the open project the user's voice binding names; None without one, without a feed (no read then)
-        or when the binding cannot be read: logged, and the call goes on unfed, as a type's own failed render does."""
+    async def _fed(self, user_id: str, mode: VoiceMode,
+                   chosen: Optional[Project]) -> Tuple[Optional[Project], Optional[Feed]]:
+        """Hook 6 and the project it was asked with: `chosen`, the one the caller named for this call, else the open
+        project the user's voice binding names. (None, None) without either, without a feed (no read then) or when the
+        binding cannot be read: logged, and the call goes on unfed, as a type's own failed render does. A call whose
+        caller named the project is never run unfed: it would be somebody else's lesson (`VoiceCourseUnavailable`)."""
+        if chosen is not None:
+            feed = await self._feed(chosen, mode.value)
+            if feed is None:
+                raise VoiceCourseUnavailable(chosen.slug)
+            return chosen, feed
         if self._feed is no_feed:
-            return None
+            return None, None
         try:
             project = await self._bound_project(user_id)
         except Exception:
             logger.error(f"voice setup: the voice binding of {user_id} could not be read; the call runs unfed",
                          exc_info=True)
-            return None
-        return await self._feed(project, mode.value) if project is not None else None
+            return None, None
+        feed = await self._feed(project, mode.value) if project is not None else None
+        return (project, feed) if feed is not None else (None, None)
 
     async def _pace(self, user_id: str, mode: VoiceMode, feed: Optional[Feed]) -> Optional[dict]:
         """How fast the call starts and whether a change in it is kept for the next one (`PACE_CONFIG_FIELD`); None when
@@ -159,13 +169,16 @@ class VoiceCallSetupService:
 
     async def prepare(self, ticket: str, user_id: str, account_id: str, call_kind: str,
                       mode: VoiceMode = VoiceMode.LELIK, *, control_token_sha256: Optional[str] = None,
-                      location_at_start: bool = False, interpreter_languages: Optional[dict] = None) -> None:
+                      location_at_start: bool = False, interpreter_languages: Optional[dict] = None,
+                      project: Optional[Project] = None) -> None:
         """`control_token_sha256` (web calls, VOICE_CALL_CONTROL_CHANNEL_RFC §4.1) rides on the ticket record, so the
         relay gets it with the session config; only the digest, never the token. `location_at_start` (NATIVE_CALL_APP_RFC
         §5.6) writes `LOCATION_AT_START_FIELD` on the record, which orders the relay to offer the `geo_start` feature;
         absent otherwise, so existing records are unchanged. `interpreter_languages` (`{"mine": code, "target": code | None}`)
         is the interpreter call's default pair, written as `INTERPRETER_LANGUAGES_FIELD` for the relay; only an
-        interpreter call passes it."""
+        interpreter call passes it. `project` is the open project the caller named for this call: it goes before the
+        voice binding, and the call is refused (`VoiceCourseUnavailable`, the marker and ticket released) when its type
+        gives the call nothing."""
         control: dict = {"control_token_sha256": control_token_sha256} if control_token_sha256 else {}
         if location_at_start:
             control[LOCATION_AT_START_FIELD] = True
@@ -182,7 +195,7 @@ class VoiceCallSetupService:
             # provider's lesson profile (Lelik's lesson role), with the type's block appended as data after the prompt;
             # its opening rides the call-kind record, so the end-of-call report knows where the call goes. A call
             # nothing feeds gets none of it.
-            feed = await self._fed(user_id, mode)
+            fed_from, feed = await self._fed(user_id, mode, project)
             session = await agent.session_config(user_id=user_id, account_id=account_id, mode=mode,
                                                  lesson=feed is not None)
             kind_record = {"call_kind": call_kind, "mode": mode.value}
@@ -192,7 +205,8 @@ class VoiceCallSetupService:
                 if pace["remembered"]:
                     # The end-of-call report remembers a changed pace only for such a call.
                     kind_record[PACE_REMEMBERED_FIELD] = True
-            if feed is not None:
+            if feed is not None and fed_from is not None:
+                control[CALL_PROJECT_FIELD] = kind_record[CALL_PROJECT_FIELD] = fed_from.slug
                 session = {**session, "instructions": f"{session['instructions']}\n\n{feed.block}"}
                 kind_record.update(feed.opening)
                 if feed.tools:
@@ -209,6 +223,11 @@ class VoiceCallSetupService:
         except UnsupportedVoiceMode:
             # A refusal, not a fault: free the marker and ticket, no alert; the caller answers 409.
             logger.warning(f"voice setup: mode {mode.value!r} unavailable for {user_id}")
+            await self.release(ticket, user_id)
+            raise
+        except VoiceCourseUnavailable:
+            # A refusal too; what could not be read was logged where it was read.
+            logger.warning(f"voice setup: the course named for the call of {user_id} cannot take it")
             await self.release(ticket, user_id)
             raise
         except Exception as exc:

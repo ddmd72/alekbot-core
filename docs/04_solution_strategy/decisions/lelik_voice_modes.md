@@ -1,4 +1,4 @@
-# Lelik voice modes v1: interpreter and Spanish tutor
+# Lelik voice modes v1: interpreter and tutor
 
 **Status:** Done (v1)
 

@@ -45,5 +45,5 @@ def build_companion_inbox(db_client: Any, env_config: EnvironmentConfig, *, cont
         transcriber=documents.transcriber, users=identity.user_repo, workspace_service=container.workspace_service,
         key_version=key_version, notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user,
         skills=container.skill_service, digest_key=boot.digest_key, language_service=languages.resolver,
-        call_text_files=companions.call_text_files, store=store)
+        call_text_files=companions.call_text_files, store=store, courses=companions.courses)
     return CompanionInbox(companions, owner_inbox)

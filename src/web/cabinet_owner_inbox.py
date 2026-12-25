@@ -173,6 +173,7 @@ def _card_json(card: Optional[InboxCard]) -> Optional[Dict[str, Any]]:
         "sender": card.sender, "sender_kind": card.sender_kind.value if card.sender_kind is not None else None,
         "duration_s": card.duration_s, "cut_short": card.cut_short, "file": card.file,
         "lines": [{"who": line.who.value, "text": line.text} for line in card.lines],
+        **({"course": card.course} if card.course else {}),
     }
 
 

@@ -408,7 +408,12 @@ paths (a host service they name is imported under `TYPE_CHECKING` only, as befor
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
   `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
-- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type. Its call carries `pace` (`CallPace`): how fast Lelik
+- `course_choice_service.py` (`CourseChoiceService`, the type's `VoiceCourses`, `domain/voice_course.py`): the open courses a
+  tutor call can name (the list, the check of a named one, the choice moving the binding) and a kept call's course name. What
+  a course's records say of it comes from `coaching_setup.learning_course_summary` (`learning:language` and `frame` over the
+  store; None for a project with no programme, which is then no course); `domain/coaching_types/learning/course_name.py` names
+  it. The contract: [NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md).
+- `lesson_call_item_type.py`: the owner inbox's `lesson_call` item type; its card names the course. Its call carries `pace` (`CallPace`): how fast Lelik
   spoke and what the learner asked for; absent when nothing departed from the usual speed.
 - `words_ledger_service.py` (P8): `learner_record`'s writes and reads (`WordsLedgerService.learner_record`: a word or a
   block written by kind, `due_today` with each word's asking direction from the project's mode, `topic_map`,

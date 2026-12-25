@@ -190,7 +190,7 @@ sign-in (§5.3), and only if that fails, the Google sign-in.
 ### 5.5 The app
 
 **Home screen.** Three large buttons, one per mode, in the modes' existing colours (interpreter green, tutor orange),
-each starting a call in that mode. On opening, if the session lacks a fresh proof, the app runs the Face ID step-up at
+each starting a call in that mode; the tutor's asks which course first when there is more than one (§5.8). On opening, if the session lacks a fresh proof, the app runs the Face ID step-up at
 once, so the call button answers immediately; a call started more than 5 minutes later asks for Face ID again.
 
 **Calling.** The call is a CallKit outgoing call: the green status pill, the lock-screen controls, mute and hang-up from
@@ -206,7 +206,7 @@ stays enabled, so the screen goes off as usual and the call goes on.
   (`AVRoutePickerView`), Share my location (CoreLocation when-in-use, sent as the `geo` frame);
 - interpreter: Ask Lelik (arm/disarm over `/ctl`), Show and Flip (large text for the other person; keeps the screen on
   while open);
-- tutor: To project;
+- tutor: To project, and the name of the course the call is of (§5.8);
 - after the call (all modes): the Save menu (copy text, file to chat, file to drive; To project for the tutor).
 
 **Languages.** The app's UI languages are the call page's four (uk, en, fr, es), chosen by the same
@@ -251,6 +251,49 @@ service URL comes from a git-ignored configuration file; the callback is that ho
 app id of its association file comes from a knob (`NATIVE_APP_APPLE_ID`, never in the repo). The server side of §5.2–§5.3 is built
 in this repository with its usual rules (hexagonal placement, tests, the living-docs contract). The app is distributed
 by TestFlight to its testers; any whitelisted user could sign in, nothing in the server is owner-specific.
+
+### 5.8 The course of a tutor call
+
+A learner can have more than one open course. The tutor stays one button on every screen, named for a tutor of any
+language. With two open courses or more it opens a choice screen with a card per course (its name, its language's code
+and the level it works towards), and a tap on a card starts the call at once. With one course, or none, the button starts
+the call as before and names no course. During the call the screen shows the course's name.
+
+A course is an open Learning project with a programme. The server keeps no second memory of the last choice: the choice
+moves the voice binding (`UserProfile.tutor_project`), the one pointer the tutor's offer in the chat moves too, so a start
+that names no course (an older app, an old open page) goes to the course called last.
+
+**The list.** `GET /api/voice/tutor-courses`, behind the Cabinet session:
+
+```json
+{"courses": [{"project": "palabras", "name": "Spanish", "language": "es", "level": "A2", "last": true},
+             {"project": "toy-course", "name": "Toylang", "language": null, "level": null, "last": false}]}
+```
+
+- `project`: the slug the start names the course by. `name`: the language in the owner's UI language; for a language no
+  course pack covers, the name the learner gave it; the project's title while no language is recorded; the title after the
+  language (`Spanish · Title`) when two open courses share one.
+- `language`: the language's code, `null` when no code stands for it. `level`: `A1` to `C2`, the course's `frame`; `null`
+  before the course has one.
+- `last`: a start that names no course goes to this one; at most one is `true`, and none is when nothing is bound.
+- The oldest course comes first. No course: an empty list.
+- `404`: an older server, or one without courses; `503 {"error": "unavailable"}`: the courses could not be read. In both a
+  client keeps its last list, or starts the tutor without a choice.
+
+**The start.** `POST /api/voice/web-call` takes an optional `project` (a slug) with `"mode": "tutor"`; the other modes ignore
+it, and absent or `null` it is a start as before.
+
+- `409 {"error": "course_unavailable"}`: the course is closed, unknown, another user's, no course, or could not be read. It is
+  checked before anything is claimed, so no call starts, a running call goes on, and no other course is called in its place.
+  A client says so, reads the list again and lets the caller choose.
+- `400 {"error": "invalid request"}`: `project` is not a text.
+- The binding moves once the call is set up; a move that fails is logged and the call goes on.
+
+**A dropped call.** The project a call is fed from is on its ticket and its call-kind record (`project`), and the provider's
+conversation handle is kept with it: a re-dial goes on with the dropped lesson only when it is a call of the same course.
+
+**After the call** nothing changes: the call's opening names its project, and To project sends the call there, whatever the
+binding names by then. The Cabinet's card of a kept call names its course.
 
 ## 6. Security
 

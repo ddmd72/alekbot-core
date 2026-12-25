@@ -22,6 +22,7 @@ from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
 from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
+from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
@@ -29,7 +30,7 @@ from ..services.coaching_types.learning.tutor_call_service import CallDelivery, 
 from ..services.task_dispatch_service import TaskDispatchService
 from ..services.user_notification_service import UserNotificationService
 from .coaching_engine_setup import CoachingEngine
-from .coaching_setup import learning_call_course, learning_call_mark, learning_course_cutoff
+from .coaching_setup import learning_call_course, learning_call_mark, learning_course_cutoff, learning_course_summary
 from .project_setup import ProjectBasis, Projects
 
 
@@ -47,6 +48,14 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
         course=learning_call_course(basis.coaching_registry, basis.coaching_store,
                                     KeptCallScenes(inbox) if inbox is not None else None),
         marked=learning_call_mark(basis.coaching_registry, basis.coaching_store))
+
+
+def build_course_choice(*, projects: Projects, basis: ProjectBasis, user_repo: UserRepository) -> Optional[CourseChoiceService]:
+    """The courses a caller chooses from; None without the voice binding the choice moves."""
+    if projects.tutor_binding is None:
+        return None
+    return CourseChoiceService(projects.store, user_repo, projects.tutor_binding,
+                               learning_course_summary(basis.coaching_registry, basis.coaching_store))
 
 
 def tutor_review_cutoff(coaching: Optional[CoachingEngine]) -> Optional[Callable[[str, str], Awaitable[Optional[int]]]]:
