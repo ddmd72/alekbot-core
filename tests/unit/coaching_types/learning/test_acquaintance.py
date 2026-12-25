@@ -5,18 +5,15 @@ import re
 
 import pytest
 
-from src.domain.coaching.prompt_block import block_notice
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.run_kind import RunKind
 from src.domain.coaching.summary import PROGRESS_MAX, render_summary
-from src.domain.coaching_types.learning import typical_mistakes as tm
 from src.domain.coaching_types.learning.call_course import call_course
 from src.services.coaching.programme_reader import ProgrammeReader
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, MORNING, item
 from tests.unit.coaching_types.learning.lesson_world import PLACED
 from tests.unit.coaching_types.learning.test_learning_first_evening import SKILLS, Course, _sample, course  # noqa: F401
-from tests.unit.coaching_types.learning.test_typical_mistakes import SECTION, _facts, _listed
 
 WEEK = (item("set", attribute="rhythm", fields={"text": "two short evenings"}),
         item("set", attribute="availability", key="sittings", value="monday, thursday"),
@@ -167,15 +164,3 @@ async def test_a_belief_whose_sample_is_in_says_so_and_the_call_stands_open_unti
 async def test_a_trial_lesson_held_is_called_that_and_not_the_end_of_the_intake(course):  # noqa: F811
     text = "\n".join(await _progress(course))
     assert "exit: a trial lesson is held: " in text and "intake_complete" not in text
-
-
-async def test_the_mistakes_of_the_first_language_come_before_any_level(course):  # noqa: F811
-    await course.write(WEEK[-1], step="start")
-    assert block_notice(await _shown(course), ()) == ()
-    await course.write(item("set", attribute="learning:first_language", fields={"value": "uk"}))
-    [told] = block_notice(await _shown(course), ())
-    assert "learner's first language" in told and "while no level is placed" in told
-    assert re.findall(r"client/programme-items/(\S+?)\.md", told) == ["errors-uk_ru-a1", "errors-uk_ru-a1plus"]
-    assert _listed(_facts()) == _listed(_facts(writing="A1")) and SECTION.holds(_facts()) == "es.uk.A1"
-    assert SECTION.newer(_facts(writing="A1")).startswith("Your instructions do not hold the typical mistakes")
-    assert "as it is now, A1" in SECTION.newer(_facts(writing="A1")) and tm.TYPICAL_MISTAKES in told

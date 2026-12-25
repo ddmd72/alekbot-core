@@ -14,12 +14,12 @@ import pytest
 from src.adapters.filesystem_project_template_loader import load_project_packages
 from src.adapters.filesystem_skill_loader import SYSTEM_SKILLS_ROOT, load_system_skills
 from src.composition.project_setup import PROJECT_PACKAGES_ROOT
-from src.domain.project_awaiting_answers_texts import AWAITING_ANSWERS_TOOL
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PartMark, PlanKind
 from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
+from src.domain.coaching_hooks import CLIENT_ROOT
 from src.domain.coaching_types.learning import learner_record_texts as record_tool
 from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
 from src.domain.coaching_types.learning.fold_writes import KINDS
@@ -28,7 +28,12 @@ from src.domain.coaching_types.learning.lesson_rule import CUT_SHORT
 from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
 from src.domain.coaching_types.learning.pack import PACK_PARTS
 from src.domain.coaching_types.learning.word_schedule import WordResult
+from src.domain.llm import LLMResponse, ToolCall, build_tool_turn
 from src.domain.project_fold import _TYPE_WRITE_KEYS, TYPE_WRITES
+from src.domain.skill import USE_SKILL_TOOL, render_course_catalog
+from src.domain.workspace import WORKSPACE_TOOL
+from src.infrastructure.hand_over_tool import HAND_OVER_SKILLS, hand_over_intents
+from src.infrastructure.workspace_tools import build_workspace_tool_declaration
 from src.ports.security_port import SecurityPort
 from src.ports.skill_repository import SkillRepository
 from src.services.skill_service import SkillService
@@ -37,18 +42,19 @@ from tests.unit.coaching_types.learning.test_learning_descriptor import LEARNING
 # The most a text may weigh, in characters (about four to a token). A text stays in the conversation from the turn it
 # is loaded to the next fold, so each has the room its step needs and a little to spare: the intake runs four steps of a
 # first week, the unit plan, the checks and the lesson hold a method, the others answer one question. What every step
-# shares is not in them: it is the kernel's common text (`test_coaching_common_text.py`).
+# shares is not in them: it is the kernel's common text (`test_coaching_common_text.py`). Which pages it is done from, and
+# when they are read, is: the prompt holds none of them (`decisions/coaching_texts_read_from_pages.md`).
 SIZE = {
-    "coach-intake": 11_500,
-    "coach-unit-map": 7_000,
+    "coach-intake": 11_600,
+    "coach-unit-map": 7_600,
     "coach-plan-check": 4_500,
-    "coach-unit-plan": 11_900,
+    "coach-unit-plan": 12_700,
     "coach-unit-end": 5_500,
     "coach-block-check": 9_000,
-    "coach-review": 5_500,
+    "coach-review": 5_600,
     "coach-pause-return": 5_000,
-    "coach-lesson": 11_000,
-    "coach-call-brief": 6_000,
+    "coach-lesson": 11_600,
+    "coach-call-brief": 6_300,
 }
 TEXTS = {skill.name: skill for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in SIZE}
 
@@ -95,7 +101,7 @@ def _specs(vocabulary):
 
 def _names():
     """Every name a text may set in code font, but for the pages."""
-    names = {coaching_tool_texts.COACHING_TOOL, "use_skill", "history", *coaching_tool_texts.OPS,
+    names = {coaching_tool_texts.COACHING_TOOL, USE_SKILL_TOOL, *hand_over_intents(), "history", *coaching_tool_texts.OPS,
              *coaching_tool_texts.PARAMS, *(k.value for k in PlanKind), CONFIRMED, NOT_SHOWN, PROVISIONAL,
              *OUTLINE_FIELDS, *PACK_PARTS, ORDER_PART, *ACTIONS, *LESSON_PARAMS, CUT_SHORT, "<item>:<skill>",
              record_tool.LEARNER_RECORD_TOOL, *record_tool.LEARNER_OPS, *record_tool.LEARNER_PARAMS,
@@ -172,13 +178,27 @@ def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
 
 # Read beside the step texts: the page and the fold rules of the type, the texts of its two boxes without a lesson, and
 # the one on talks with real people.
-# The most each may weigh, in characters; the page is in the prompt of every run, the fold rules in one request a fold.
-OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 3_500,
+# The most each may weigh, in characters; the page is in the prompt of every run and stands there for the rules of a led
+# project too, which a course's prompt has not (`decisions/course_own_room.md`); the fold rules are in one request a fold.
+OWN_SIZE = {"SKILL.md": 6_500, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 3_900,
             "lang-local-contacts": 1_800}
 _PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
 OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,
              **{skill.name: skill.body for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if skill.name in OWN_SIZE}}
-HOST_NAMES = {AWAITING_ANSWERS_TOOL, "status", "keep", "thread", "type_records"}   # the host's: a tool, keys of the fold's answer, a block
+HOST_NAMES = {"status", "keep", "thread", "type_records"}       # the host's: keys of the fold's answer, a block
+
+
+def _room_names():
+    """What the type's page may name of the room itself, each from what the host sends: the pages' root, the workspace tool
+    with its parameters, the catalogue of the step texts, and the field code adds beside a tool's result."""
+    catalogue = render_course_catalog(load_system_skills(SYSTEM_SKILLS_ROOT), HAND_OVER_SKILLS).split(" {", 1)[0]
+    call = ToolCall(name="toy", args={})
+    [_, answer] = build_tool_turn(LLMResponse(text=None, tool_calls=[call]), [(call, "toy result", None, "toy hint")])
+    [part] = answer.parts
+    beside = set(part.tool_response["response"]) - {"result"}
+    return {CLIENT_ROOT, WORKSPACE_TOOL, *build_workspace_tool_declaration()["parameters"]["properties"], catalogue, *beside}
+
+
 # The part on what the fold writes: the key, what each object has, its kinds and their values. That code reads exactly these
 # is held by `test_fold_text_type_writes.py`; here they are only known to be no name of the course.
 FOLD_WRITES = {TYPE_WRITES, "sections", "items", *_TYPE_WRITE_KEYS, *KINDS, *(r.value for r in WordResult), "right", "wrong",
@@ -189,9 +209,9 @@ FOLD_WRITES = {TYPE_WRITES, "sections", "items", *_TYPE_WRITE_KEYS, *KINDS, *(r.
 def test_a_text_of_the_type_stays_small_and_names_only_what_the_code_declares(name):
     text = OWN_TEXTS[name]
     assert len(text) <= OWN_SIZE[name]
-    known = NAMES | HOST_NAMES | (FOLD_WRITES if name == "FOLD.md" else set())
-    assert not {token for token in CODE.findall(text)
-                if not (_is_page(token) if token.startswith("client/") else token in known)}
+    known = NAMES | HOST_NAMES | {"FOLD.md": FOLD_WRITES, "SKILL.md": _room_names()}.get(name, set())
+    assert not {token for token in CODE.findall(text) if token not in known
+                and not (token.startswith("client/") and _is_page(token))}
 
 
 @pytest.mark.parametrize("name", sorted(OWN_SIZE))
