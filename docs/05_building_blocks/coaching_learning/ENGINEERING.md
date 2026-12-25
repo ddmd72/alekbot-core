@@ -409,7 +409,7 @@ paths (a host service they name is imported under `TYPE_CHECKING` only, as befor
   block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
   `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
 - `course_choice_service.py` (`CourseChoiceService`, the type's `VoiceCourses`, `domain/voice_course.py`): the open courses a
-  tutor call can name (the list, the check of a named one, the choice moving the binding) and a kept call's course name. What
+  tutor call can name (the list, the check of a named one, the choice moving the binding, and `course_of_call`, where a call that names none goes) and a kept call's course name. What
   a course's records say of it comes from `coaching_setup.learning_course_summary` (`learning:language` and `frame` over the
   store; None for a project with no programme, which is then no course); `domain/coaching_types/learning/course_name.py` names
   it. The contract: [NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md).

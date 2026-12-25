@@ -92,10 +92,14 @@ class VoiceCallSetupService:
                  *, digest_key: bytes, ticket_ttl_s: int = 300, one_call_ttl_s: int = 3600,
                  feed: FeedHook = no_feed,
                  bound_project: Callable[[str], Awaitable[Optional[Project]]] = _no_bound_project,
-                 remembered_pace: Callable[[str], Awaitable[Optional[VoicePace]]] = _no_remembered_pace) -> None:
+                 remembered_pace: Callable[[str], Awaitable[Optional[VoicePace]]] = _no_remembered_pace,
+                 course_of_call: Optional[Callable[[str], Awaitable[Optional[Project]]]] = None) -> None:
         # Hook 6 and what it is asked about: the open project the user's voice binding names (`VoiceBoundProject`).
         self._feed = feed
         self._bound_project = bound_project
+        # The same question for a tutor call that names no course (`VoiceCourses.course_of_call`: the binding, else the
+        # only open course); None: the binding alone answers it. The other modes never ask it.
+        self._course_of_call = course_of_call
         # How fast an ordinary tutor call starts (`TutorPaceService.remembered`); never raises.
         self._remembered_pace = remembered_pace
         self._store = ephemeral_store
@@ -136,7 +140,7 @@ class VoiceCallSetupService:
     async def _fed(self, user_id: str, mode: VoiceMode,
                    chosen: Optional[Project]) -> Tuple[Optional[Project], Optional[Feed]]:
         """Hook 6 and the project it was asked with: `chosen`, the one the caller named for this call, else the open
-        project the user's voice binding names. (None, None) without either, without a feed (no read then) or when the
+        project the user's voice binding names (for a tutor call, `course_of_call`). (None, None) without either, without a feed (no read then) or when the
         binding cannot be read: logged, and the call goes on unfed, as a type's own failed render does. A call whose
         caller named the project is never run unfed: it would be somebody else's lesson (`VoiceCourseUnavailable`)."""
         if chosen is not None:
@@ -147,7 +151,8 @@ class VoiceCallSetupService:
         if self._feed is no_feed:
             return None, None
         try:
-            project = await self._bound_project(user_id)
+            read = self._course_of_call if mode is VoiceMode.TUTOR and self._course_of_call else self._bound_project
+            project = await read(user_id)
         except Exception:
             logger.error(f"voice setup: the voice binding of {user_id} could not be read; the call runs unfed",
                          exc_info=True)

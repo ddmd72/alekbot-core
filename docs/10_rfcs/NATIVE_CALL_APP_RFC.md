@@ -260,8 +260,17 @@ and the level it works towards), and a tap on a card starts the call at once. Wi
 the call as before and names no course. During the call the screen shows the course's name.
 
 A course is an open Learning project with a programme. The server keeps no second memory of the last choice: the choice
-moves the voice binding (`UserProfile.tutor_project`), the one pointer the tutor's offer in the chat moves too, so a start
-that names no course (an older app, an old open page) goes to the course called last.
+moves the voice binding (`UserProfile.tutor_project`), the one pointer the tutor's offer in the chat moves too.
+
+**A start that names no course** (one course only, an older app, an old open page) goes, in this order, to:
+
+1. the project the binding names, when it is open (a Learning project without a programme included);
+2. the only open course, when nothing open is bound and exactly one course is open: the course called last was closed, or no
+   choice was ever made;
+3. none: the call is an ordinary tutor call, bound to no project. So it is too when nothing is bound and the courses cannot
+   be read.
+
+Only tutor calls follow it; the binding is not moved by it.
 
 **The list.** `GET /api/voice/tutor-courses`, behind the Cabinet session:
 
@@ -275,7 +284,8 @@ that names no course (an older app, an old open page) goes to the course called 
   language (`Spanish · Title`) when two open courses share one.
 - `language`: the language's code, `null` when no code stands for it. `level`: `A1` to `C2`, the course's `frame`; `null`
   before the course has one.
-- `last`: a start that names no course goes to this one; at most one is `true`, and none is when nothing is bound.
+- `last`: a start that names no course goes to this one, by the rule above and the same code
+  (`CourseChoiceService.course_of_call`); at most one is `true`, and none is when such a call would go to no listed course.
 - The oldest course comes first. No course: an empty list.
 - `404`: an older server, or one without courses; `503 {"error": "unavailable"}`: the courses could not be read. In both a
   client keeps its last list, or starts the tutor without a choice.

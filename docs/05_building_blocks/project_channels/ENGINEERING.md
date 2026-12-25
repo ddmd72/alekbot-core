@@ -1762,7 +1762,8 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   project the voice binding names, read by the host's `VoiceBoundProject`; Learning's part `coaching_setup.learning_feed`,
   P8), or for the open course the caller named with the call's start, which goes before the binding
   (`CourseChoiceService`, [NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md); a named course that gives no `Feed`
-  refuses the call, `VoiceCourseUnavailable`). The `Feed` brings the block, the opening and, for a course, the three lists the learner can ask for
+  refuses the call, `VoiceCourseUnavailable`); a tutor call that names none, with nothing open bound, takes the only open
+  course when there is exactly one (`course_of_call`). The `Feed` brings the block, the opening and, for a course, the three lists the learner can ask for
   (`learnt_phrases`, `phrases_under_review`, `next_phrases`; `domain/coaching_types/learning/call_word_lists.py`, the
   [Learning map](../coaching_learning/ENGINEERING.md)). A bound project that is no course has no list; an unbound call
   has nothing of this, and its ticket is unchanged. A fed call's ticket and call-kind record also carry `project`, the slug

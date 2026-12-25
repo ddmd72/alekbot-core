@@ -90,3 +90,33 @@ def test_the_start_sends_the_tapped_course_and_a_refused_one_says_so_and_starts_
     assert 'course_unavailable: "state.course_unavailable"' in start
     assert 'if (conflict.error === "course_unavailable") loadCourses();' in start
     assert HTML.count("startCall();") == 2                   # the button and a tapped card
+
+
+@needs_node
+def test_the_page_behind_is_inert_while_the_choice_screen_is_open_and_only_then():
+    out = _run("""const page = [label, btn], inert = () => page.map((el) => !!el.inert); const seen = [inert()];
+      btn.click(); seen.push(inert(), !!courses.view.inert);
+      document.querySelector(".course-back").click(); seen.push(inert());
+      btn.click(); cards()[0].click(); seen.push(inert()); return { seen };""", courses=_TWO)
+    assert out["seen"] == [[False, False], [True, True], False, [False, False], [False, False]]
+
+
+@needs_node
+def test_escape_is_back_and_nothing_else_is():
+    out = _run("""const key = (k) => document.listeners.keydown.forEach((fn) => fn({ key: k })); key("Escape");
+      btn.click(); key("a"); const other = shown(); key("Escape");
+      return { other, open: shown(), started, focus: document.activeElement === btn };""", courses=_TWO)
+    assert out == {"other": True, "open": False, "started": [], "focus": True}
+
+
+@needs_node
+def test_the_focus_survives_a_refresh_of_the_list():
+    out = _run("""btn.click(); const card = cards()[1]; card.focus(); await loadCourses();
+      const same = document.activeElement === card && cards()[1] === card;
+      const on = () => document.activeElement.getAttribute("data-project") || document.activeElement.className;
+      const drawn = () => courses.view.children.includes(document.activeElement);
+      const more = { project: "parole", name: "Italian", language: "it", level: null, last: false };
+      reply = { status: 200, courses: [more, ...courses.list] }; await loadCourses(); const moved = [on(), drawn()];
+      reply = { status: 200, courses: courses.list.slice(0, 2) }; await loadCourses();
+      return { same, moved, gone: [on(), drawn()] };""", courses=_TWO)
+    assert out == {"same": True, "moved": ["toy", True], "gone": ["course-back", True]}

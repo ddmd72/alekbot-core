@@ -135,3 +135,35 @@ async def test_a_stored_course_says_its_language_and_the_level_it_works_towards(
     await world.wrote(turn.coaching("goals", item("set", attribute="frame", fields={"value": "A2"})))
     assert await read(USER, SLUG) == CourseSummary(language="es", level="A2")
     assert await read(USER, "no-programme") is None
+
+
+# ------------------------------------------------------------------- a call that names no course, and the list's `last`
+
+ES, DE = CourseSummary("es"), CourseSummary("de")
+
+
+@pytest.mark.parametrize("records, pointer, closed, goes, last", [
+    ({"palabras": ES, "vokabeln": DE}, None, ["vokabeln"], "palabras", ["palabras"]),
+    ({"palabras": ES, "vokabeln": DE}, "vokabeln", ["vokabeln"], "palabras", ["palabras"]),
+    ({"palabras": ES}, None, [], "palabras", ["palabras"]),
+    ({"palabras": ES, "vokabeln": DE}, None, [], None, []),
+    ({"palabras": ES, "vokabeln": DE}, "vokabeln", [], "vokabeln", ["vokabeln"]),
+    ({"palabras": ES, "notes": None}, "notes", [], "notes", []),
+    ({"notes": None}, None, [], None, []),
+], ids=["cleared-one-left", "closed-still-named", "never-bound-one", "two-none-bound", "bound", "bound-outside-the-list",
+        "no-course"])
+async def test_a_call_that_names_no_course_goes_to_the_bound_project_else_to_the_only_course(records, pointer, closed,
+                                                                                            goes, last):
+    service, users = await _service(records, pointer=pointer, closed=closed)
+    project = await service.course_of_call("u1")
+    assert (project.slug if project else None) == goes
+    assert [c.project for c in await service.open_courses("u1", EN) if c.last] == last
+    assert users.pointer == pointer                                     # the rule moves no binding
+
+
+async def test_courses_that_cannot_be_read_leave_the_bound_project_its_call_and_an_unbound_call_unbound():
+    broken = {"palabras": RuntimeError("store down")}
+    bound, _ = await _service(broken, pointer="palabras")
+    unbound, _ = await _service(broken)
+    assert (await bound.course_of_call("u1")).slug == "palabras"
+    assert await unbound.course_of_call("u1") is None

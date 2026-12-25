@@ -265,3 +265,24 @@ async def test_the_pace_a_call_starts_at_and_whether_a_change_is_kept(mode, feed
 
     assert store.data[ticket_key("t1")].get(PACE_CONFIG_FIELD) == on_ticket
     assert (PACE_REMEMBERED_FIELD in store.data[call_kind_key("t1")]) is remembers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, asked", [(VoiceMode.TUTOR, "only-course"), (VoiceMode.LELIK, "garden-shed"),
+                                         (VoiceMode.INTERPRETER, "garden-shed")])
+async def test_only_a_tutor_call_asks_for_the_course_of_a_call_that_names_none(mode, asked):
+    reads, fed = [], []
+
+    def reader(slug):
+        async def read(user_id):
+            reads.append(slug)
+            return SimpleNamespace(user_id=user_id, slug=slug, template="toy")
+        return read
+
+    async def feed(project, name):
+        fed.append((project.slug, name))
+        return None
+    service = VoiceCallSetupService(MemoryStore(), AsyncMock(), AsyncMock(return_value=_ModeAgent()), digest_key=b"k" * 32,
+                                    feed=feed, bound_project=reader("garden-shed"), course_of_call=reader("only-course"))
+    await service.prepare("t1", "u1", "a1", "web", mode)
+    assert reads == [asked] and fed == [(asked, mode.value)]

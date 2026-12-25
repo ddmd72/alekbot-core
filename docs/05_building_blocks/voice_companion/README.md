@@ -138,7 +138,8 @@ tutor. The lesson exists on the one provider that has the tutor mode.
 
 **Which course.** The tutor is one button for every language. With two open courses or more it opens a choice screen with a
 card per course, and a tap on a card starts that course's call; with one, the call starts at once. The course called last is
-where a call that names none goes, an older app's included. A course that was closed meanwhile is refused with no call
+where a call that names none goes, an older app's included; when that one was closed and a single course is left, the call
+goes to it. A course that was closed meanwhile is refused with no call
 started, never replaced by another, and a dropped lesson goes on only in a call of the same course
 ([NATIVE_CALL_APP_RFC §5.8](../../10_rfcs/NATIVE_CALL_APP_RFC.md)).
 

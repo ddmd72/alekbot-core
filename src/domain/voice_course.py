@@ -18,6 +18,7 @@ Public interface:
     VoiceCourses
         .open_courses(user_id, ui_language) -> Tuple[VoiceCourse, ...]
         .open_course(user_id, slug) -> Optional[Project]
+        .course_of_call(user_id) -> Optional[Project]
         .chosen(user_id, slug) -> None
 """
 from dataclasses import dataclass
@@ -57,6 +58,11 @@ class VoiceCourses(Protocol):
 
     async def open_course(self, user_id: str, slug: str) -> Optional[Project]:
         """The caller's own open course `slug`, or None. A store error raises."""
+        ...
+
+    async def course_of_call(self, user_id: str) -> Optional[Project]:
+        """The open project of a tutor call that names no course (the `last` one of the list, when it is a course), or
+        None: the call is unbound. A store error that hides the binding raises."""
         ...
 
     async def chosen(self, user_id: str, slug: str) -> None:

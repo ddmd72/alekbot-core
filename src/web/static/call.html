@@ -1303,9 +1303,9 @@
       /* ── Tutor courses ───────────────────────────────── */
       // The tutor page has one button. With two open courses or more it opens the choice screen, and a tap on a card
       // starts the call of that course (`project` in the start's body); with one, or none, or a list that could not be
-      // read, it starts at once and names no course: the server sends the call where the last one went.
+      // read, it starts at once and names no course: the server sends the call where the last one went, or to the only course.
       const COURSES_URL = "/api/voice/tutor-courses";
-      const courses = { list: [], picked: null, calling: null, started: false, view: null };
+      const courses = { list: [], picked: null, calling: null, started: false, view: null, behind: [] };
 
       // The course of the call on the screen, from the start of the call on; null before the first one and when none is
       // known. A call that named no course is the `last` one's.
@@ -1333,9 +1333,11 @@
           if (!resp.ok) return; // keep the last list
           const body = await resp.json();
           if (!body || !Array.isArray(body.courses)) return;
+          const same = JSON.stringify(body.courses) === JSON.stringify(courses.list);
           courses.list = body.courses;
           renderModeLabel();
-          if (courses.view && !courses.view.hidden) {
+          // An unchanged list is not drawn again: a card must not be replaced under a finger.
+          if (!same && courses.view && !courses.view.hidden) {
             if (courses.list.length > 1) renderCourseView();
             else closeCourseView();
           }
@@ -1348,6 +1350,7 @@
         const card = document.createElement("button");
         card.type = "button";
         card.className = "course-card";
+        card.setAttribute("data-project", course.project);
         const code = document.createElement("span");
         code.className = "course-code";
         code.setAttribute("aria-hidden", "true");
@@ -1382,6 +1385,7 @@
           courses.view.setAttribute("aria-modal", "true");
           document.body.append(courses.view);
         }
+        const held = [...courses.view.children].find((el) => el === document.activeElement);
         const back = document.createElement("button");
         back.type = "button";
         back.className = "course-back";
@@ -1393,19 +1397,34 @@
         courses.view.textContent = "";
         courses.view.append(back, title, ...courses.list.map(courseCard));
         courses.view.setAttribute("aria-label", t("course.title"));
+        // Drawn again while open (a new list, another language): the focus stays on its card, or on Back when that is gone.
+        if (held) {
+          const project = held.getAttribute("data-project");
+          const cards = [...courses.view.querySelectorAll(".course-card")];
+          (cards.find((card) => card.getAttribute("data-project") === project) || back).focus();
+        }
       }
 
       function openCourseView() {
         renderCourseView();
         courses.view.hidden = false;
+        // The page behind takes neither focus nor taps nor a screen reader until the screen closes.
+        courses.behind = [...document.body.children].filter((el) => el !== courses.view && !el.inert);
+        courses.behind.forEach((el) => { el.inert = true; });
         const first = courses.view.querySelector(".course-card");
         if (first) first.focus();
       }
 
       function closeCourseView() {
         courses.view.hidden = true;
+        courses.behind.forEach((el) => { el.inert = false; });
+        courses.behind = [];
         btn.focus();
       }
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && courses.view && !courses.view.hidden) closeCourseView();
+      });
 
       // A course opened or closed elsewhere shows when the page is looked at again.
       document.addEventListener("visibilitychange", () => {
