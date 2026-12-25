@@ -3,7 +3,8 @@
 Human docs: docs/05_building_blocks/project_channels/README.md
 
 **Date:** 2026-12-07
-**Status:** Live in project channels
+**Status:** Live in project channels, except those of a type with a room of its own (a course, 2026-12-25): its records say
+what is open, so its runs have neither the tool nor the part (`course_own_room.md`). The fold still sweeps older entries
 **Scope:** `src/domain/project_awaiting_answers.py`, `src/domain/project_awaiting_answers_texts.py`,
 `src/services/project_awaiting_answers_service.py`, `src/adapters/firestore_project_awaiting_answers.py`,
 `src/infrastructure/project_awaiting_answers_tools.py`, the sweep in `src/services/project_fold_task.py` and

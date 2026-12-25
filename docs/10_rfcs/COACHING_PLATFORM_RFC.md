@@ -185,7 +185,7 @@ injected alone into the one host service that calls it (§5.7). It never imports
 | Facts, due kinds, agenda, return entry, gate decision | `src/domain/coaching/{facts,due_kinds,coaching_agenda,return_entry,gate}.py` | domain |
 | Switches (defaults, a type's overrides) | `src/domain/coaching/switches.py` (a frozen `Switches` dataclass) | domain |
 | Pages and the summary (kernel sections, the strands of §5.3.4) | `src/domain/coaching/pages/*.py`, `summary.py`, `strands.py`, `standing.py`, `open_points.py` | domain |
-| What the kernel puts into the project block (hook 7), and what the summary says of an older block | `src/domain/coaching/prompt_block.py`; the reads `src/services/coaching/prompt_parts.py` | domain, services |
+| What a programme puts into the project block (hook 7) | `src/services/coaching/prompt_parts.py` | services |
 | The store port | `src/ports/coaching_store_port.py` (`CoachingStorePort`) | ports |
 | The Firestore store | `src/adapters/firestore_coaching_store.py` (`FirestoreCoachingStore`) | adapters |
 | Writes (the five ops), sittings, root, inbound contact, engine reader, day tick and task, gate, return, plan check task, after-write dispatch, the hook implementations | `src/services/coaching/{write_service,sitting_service,root_service,contact_service,engine_reader,day_tick_task,day_task,reminder_gate,return_service,plan_check_task,after_write,kernel_hooks}.py` | services |
@@ -666,7 +666,7 @@ unless a live file of the project stands at that very path: then it is the file,
   (`VIEW_MAX_BYTES`, `src/domain/workspace.py`) with a code header "window k of m". A size test renders the three-year fixture's
   largest unit and level check. The concluding write cites the evidence ids it read; a window none of whose ids is
   cited makes the write `uncited_conclusion`, shown on the gate page.
-- **Type pages** come from `views` (Learning: `levels.md`, `words.md`, `can-dos.md`, `programme-items/<part>.md`, `check-<skill>.md`).
+- **Type pages** come from `views` (Learning: `typical-mistakes.md`, `levels.md`, `words.md`, `can-dos.md`, `programme-items/<part>.md`, `check-<skill>.md`).
   A page that shows more than the facts hold declares it (P16d, `Page.reads`; the table is in `extension/views.py`): the values of a
   `keyed: open` attribute, those written in the last days, an evidence kind's last days, a part of the pack copy in force, a ledger of the type's own.
   The kernel reads them only when that page is opened, each to a bound, and a page cut at its bound says so.
@@ -795,13 +795,10 @@ round trip more. That cost grows with the last 140 days, and by the plan version
 type's facts, which bring the ledgers they were made of (`TypeFacts.ledgers`), so the client waits no round longer. Each
 fails alone: "not computed" stands in its place and the rest of the summary is whole.
 
-**As built: what stands in the cached prompt instead, and how the summary keeps it true.** The unit's plan in force is
-whole in the project block (hook 7, §5.7), for any type: its unit and version, its page, its prose, every line with
-every field, and where the ids are explained (the type's words). The strands still give the next line whole and name the
-one after it: which line is next moves within a generation, and the block does not say it. The block is frozen for a generation, so a plan version,
-another unit or a type's section that came later is told by the summary, in every run kind: its last lines name what is
-in force and its page, or say that the unit whose plan the block holds has ended. These lines come on top of the summary's bound, only
-between the change and the next fold. A block that holds what the records hold gets none.
+**As built: what is longer stands on a page.** The unit's plan in force, with every line and field, is the page the summary
+names beside the unit; the step texts say when the coach reads it. The cached prompt holds no text of the programme's: it did
+for a while, with lines in the summary on what was newer than the block (`decisions/coaching_texts_read_from_pages.md` says
+why that ended).
 
 #### 5.3.5 Notes
 
@@ -1188,6 +1185,7 @@ class TypeDescriptor:            # src/domain/coaching/descriptor.py; built by t
                                  # 8, `services`: the I/O half, TypeServices, registered beside it (§5.5.8)
     hints_stay: bool = False     # not a point: the hints of a run stay in the talk until the fold (decisions/hints_stay_in_the_talk.md)
     writes_at_fold: bool = False # not a point: the fold may write to the records through the type's half (decisions/fold_writes_type_records.md)
+    own_room: bool = False       # not a point: Smart sends the type's runs a short start prompt of their own (decisions/course_own_room.md)
 
 class CoachingRegistry:          # src/domain/coaching/registry.py
     def entry(self, package: str) -> RegisteredType: ...     # descriptor + resolved Switches
@@ -1280,12 +1278,8 @@ it (`lesson_rule.py` holds what Learning declares, §5.6.2).
 pages are split by), client artefacts (files they keep), and **feeds**: named renders a host consumer pulls through
 hook 6 (Learning: the voice call config).
 
-**As built: `Views.prompt`** (`PromptView`) is what a type puts into the project block beside the unit's plan, which is
-the kernel's. Where the ids a plan names are explained is on the box, with the pages the summary names
-(`NamedThings.pages`; `addresses(facts)` when the type has several sorts of id to tell apart). A `PromptSection` is a stable reference
-text under a key of its own, for any type: `parts` chooses from the programme's pack copy, `render` writes it, `holds`
-names the state it is in (what it depends on, never the day) and `newer` is the line the summary gives when that state
-has moved on since the block was built. Startup refuses a section whose key the block already uses.
+**As built: a type's reference text is a page** like any other, with its reads declared; there is no seam of its own for
+it. Where the ids a plan names are looked up is on the box, with the pages the summary names (`NamedThings.pages`).
 
 #### 5.5.6 `policies` (6) and the texts
 
@@ -1392,7 +1386,7 @@ subscribes to known attributes.
 | `…/item_clock.py` | the clock's rule as one table: the ladder of `word_schedule.py` (`STEP_DAYS` 1, 4, 10, 25, 60, 150) with the corrected-phrase hold, as functions (P16e: no `ItemClock` protocol while the ladder is the one implementation); beside it `…/ledger_rules.py` (from P5b2): the words line's fields, code fields, a new line's values and the clock check, named by `template.yaml`'s `rules: words` and resolved by the template loader (§6.2 row 11) | `word_schedule.py`, `project_template.py`'s WORDS rows |
 | `…/learner_record_write.py`, `…/topic_map.py` | the words ledger's pure rules (code-owned fields, word origin, the lesson cap outside a course) and the topic blocks | the same files (moved in P6, after P5b1's and P5b2's cuts) |
 | `…/tutor_lesson_opening.py`, `…/tutor_call_review_texts.py`, `…/voice_lesson_note.py`, `…/lesson_call.py` | the call opening (task and line), the review header, the lesson note; each its own module, since the relay reads one of them and must not grow by the rest | the same files (moved in P6) |
-| `…/typical_mistakes.py` | `Views.prompt`: where a plan's ids are explained, and the section `typical_mistakes`, the mistakes usual for the learner's first language up to their level (the higher of writing and speaking, else the frame), from the first-language layer of the programme's own pack copy, grouped by how to correct them; what shows only in speech and records that only sum up others are left out by the records' own fields | new |
+| `…/typical_mistakes.py` | the page `typical-mistakes.md`: the mistakes usual for the learner's first language up to their level (the higher of writing and speaking, else the frame, else A1), from the first-language layer of the programme's own pack copy, grouped by how to correct them, each with its id; what shows only in speech and records that only sum up others are left out by the records' own fields. The fold gets its text before the places to look (hook 8) | new |
 | `src/services/coaching_types/learning/words_ledger_service.py` | `words.md` and `topics.md` through `WorkspaceStorePort`; the `learner_record` ops (word add and result, park, drop, reset, block add and update, `due_today`, `topic_map`, `send_sheet`) and the lesson ops (`lesson open line=<line|trial>`, `lesson close line_ran=…`) | the learner cases of `WorkspaceService` (`:1085-1176`, `:1291`, `:1322-1378`) |
 | `…/fact_provider.py`, `type_services.py` | `content_due` = words due today; `smaller`; typed facts; the words ledger's rows; `after_write` of `unit_plan` | new |
 | `…/call_review_task.py`, `…/call_handoff_service.py`, `…/tutor_binding_service.py`, `…/call_service.py`, `…/lesson_call_item_type.py` | the voice tutor's flow, unchanged in value except the call-day write (P5a); the call review opens the day's lesson sitting through the sitting interface (P16) | `tutor_*`, `lesson_call_item_type.py` |
@@ -1584,7 +1578,7 @@ tasks are not a hook: composition registers `coaching_day_tick` and `coaching_da
 | 4 | `reminder_fire(note, now)` | `ExecuteReminderTask` before `notify` (`src/services/execute_reminder_task.py:136`) | a new optional parameter (the class is under the cap) | `GateAnswer` (`run` · `hold`) |
 | 5 | `lifecycle` (`created`, `closed`, `reopened`) | `_create_project` after the files and before the record (`src/services/project_command_service.py:730-737`); `close_project` (`:383`); the reopen in `bind_here` (`:607-609`) | `ProjectCommandQueues` (`:178-185`): its `tutor_binding` field is replaced by `lifecycle` (`ProjectCommandService` stays at 12) | created: the root written create-only and the type's seed; a crash between leaves a root under no record, completed by the same command repeated. closed/reopened: the day run stops or resumes; the type's close handling (the tutor binding cleared); a reopen of a coaching project without a root is refused. **As built (P8):** `lifecycle(event, project) -> Optional[LifecycleRefusal]`, None allowing; created with the record about to be stored (`ProjectSessionService.new_project`, stored after the hook), closed after the close's writes, reopened before the reopen's write, so a refusal there stops the reopen with `PROJECT_REOPEN_REFUSED` and its reason and writes nothing; this row names no refusal at a create or a close, so one there is logged and ignored; a raise propagates. **As built (P18):** a fourth event, `bound`, before an open project that exists already is given a channel, refused without a root by the reopen's words. **As built: the close is on the programme's record.** The host clears a close when the project is opened again, so a course would go on after weeks as if nothing had happened. The kernel's part writes one value of `project_closed` at the opening, for every type (`project_closing.py`): the client days of both, and the outcome; nothing at the close, since nobody reads the programme until the opening and the host's record still holds the close then. It comes before the host's write, so a failure leaves the project closed. A chat's summary gives the two days and says nothing of what to do about them |
 | 6 | `feed(project, name)` | the voice call setup (`src/services/voice_call_setup_service.py:149-153`) | replaces its `tutor_calls` parameter | the type's named render (the call block, the opening to keep, the call-local tools and their data). **As built (P8):** `feed(project, name) -> Optional[Feed]`, `name` the call's mode; a feed may also name the pace of the call (`Feed.pace`, None: nothing said of it); the host resolves the project: `VoiceBoundProject` (`src/services/voice_bound_project.py`) reads the voice binding (`UserProfile.tutor_project`) and the project store, open projects only, no type named, injected into the call setup as one callable beside `feed`; with no binding or no feed the hook is not asked (with no feed nothing is read); a failed read runs the call unfed |
-| 7 | `prompt_parts(user_id, project)` | `ProjectPromptService.load`, when a generation's project block is built and at no other time | a new optional parameter of that service | `PromptParts(parts, holds)`: the keys the block gets (name, comment, text) and one opaque name for each state of the records they show. **As built:** `PromptPartsReader` (`src/services/coaching/prompt_parts.py`) gives the unit's plan in force whole, for any type, then the type's own sections (`Views.prompt`, §5.5.5); the host stores `holds` in the generation's prefix (`RequestFrame.block_holds`) and hands it back to `RunStart.summary_beside`, so the summary says what is newer than the block; a failed read never costs the turn: the host builds the block without the parts for that turn, neither held nor stored; a project of no registered type costs no read and its block is byte for byte as before (`decisions/coaching_parts_in_the_project_block.md`) |
+| 7 | `prompt_parts(user_id, project)` | `ProjectPromptService.load`, when a generation's project block is built and at no other time | a new optional parameter of that service | `PromptParts(parts, holds)`: the keys the block gets (name, comment, text) and one opaque name for each state of the records they show. **As built:** `PromptPartsReader` (`src/services/coaching/prompt_parts.py`) answers with `read_root` alone, the `client/` root the block's folder line names; `parts` and `holds` are empty for every type, and the host's side of them stays until it is taken out of Smart's shared path; a failed read never costs the turn: the host builds a block for that turn, neither held nor stored; a project of no registered type costs no read (`decisions/coaching_texts_read_from_pages.md`) |
 | 8 | `fold_records(user_id, project, moment)` | `ProjectFoldTask`, before the fold's one call | `FoldSideServices`, a bundle that exists | `FoldRecords(text, handoff)`: what the programme's records hold at the fold, shown as the request's `type_records` block, and how the Handoff section is stored, the status of the last sitting under its own day. **As built (added after the first seven):** `FoldRecordsReader` (`src/services/coaching/fold_records.py`; `decisions/coaching_status_at_the_fold.md`); what the fold makes of it is said in the type's `FOLD.md` |
 | 9 | `fold_writes(user_id, project, moment, items)` | `ProjectFoldTask`, after the files landed and before the cut, for a type that declares `writes_at_fold` | `FoldSideServices` | `FoldWritten(written, already, refused)`: what the fold's answer asked to be observed on the records and code let through. Never raises. **As built (added last):** `FoldWriter` (`src/services/coaching/fold_writes.py`) over the type's half (`TypeFold`, `src/domain/coaching/extension/fold.py`; `decisions/fold_writes_type_records.md`) |
 

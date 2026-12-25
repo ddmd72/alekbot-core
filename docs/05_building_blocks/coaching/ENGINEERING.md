@@ -43,7 +43,7 @@ the engine (P13) and the plan checker (P15) follow.
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring; what the type shows in the project block: `PromptView`, `PromptSection`), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
 | `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`), and `value_sets`: the sets of ids only the type's data knows, by the name a field's `values_from` gives; and `unit_plan_rule`, by which a type refuses a unit plan as a whole |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` and `packs/` text and the host's YAML loader |
@@ -294,8 +294,7 @@ P12's (below).
 | `src/services/coaching/client_pages.py` | `ClientPagesService`: `read`, `texts` (every page a path names, for one search: what the pages share, the root, the facts, the copy, the values and the plans, is read once for the call, `page_reads.Once`), `listing`, `history` for one project's programme; refusals are `WorkspaceRefused` |
 | `src/services/coaching/page_reads.py` | what a type's page declares it reads beside the facts, read when it is opened: the keys of an open attribute and a ledger's rows to `PAGE_READ_LIMIT` (2,000), evidence in its window (one query for all its kinds), an open attribute's earliest due values to `DUE_READ_LIMIT` (30; with a sitting open, the keys `PageRead.line_keys` makes of its line and `PageRead.plan_keys` of the ids its plan touches instead), a part of the pack copy in force (`pack_reads.py`, shared with the plan check); a page cut at the limit says so. A run's start performs no page's reads; a chat's performs `strands.state_reads` by the same rules, all at once and each failing alone (`read_state`) |
 | `src/services/coaching/kernel_hooks.py` | hook 1 also reads the programme after `settle`, renders the summary for the run's kind (`run_kind`: chat with the owner; a reminder's run; a call review, a background run with a record day; any other background run as a reminder's), opens a later attempt with what the earlier ones recorded (`CoachingWriteService.recorded`), tallies the tool's answers and, at `RunStart.finish`, keeps the state of the sitting's plan and logs the run line |
-| `src/domain/coaching/prompt_block.py` | what the kernel puts into the project block, for any type: the unit's plan in force whole (`unit_plan_text`); the names of what a block holds (`plan_state`, `section_state`); `block_notice`, the summary's last lines when the block is behind the records |
-| `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: the plan, then the type's sections (`Views.prompt`) over the pack copy in force; asked when a generation's block is built; a failed read raises, and the host builds a block without the parts for that turn |
+| `src/services/coaching/prompt_parts.py` | hook 7, `PromptPartsReader.parts`: whether the project has a programme, so that its block names `client/`; one read, asked when a generation's block is built; a failed read raises, and the host builds a block without it for that turn |
 | `src/domain/coaching/fold_view.py` | hook 8's texts, pure: `fold_text`, what the fold is shown of the records; `held_since`, whether a sitting was held in the folded session; `handoff`, how the Handoff section is stored under its day |
 | `src/services/coaching/fold_records.py` | hook 8, `FoldRecordsReader.records`: one read of the programme as for a chat (`state=True`), the summary's strands uncut, every counted fact; a failed read is said in the block, never raised; for a type with a half of the fold also the places to look (`TypeFold.places`), before the counted facts |
 | `src/domain/coaching/extension/fold.py` | what the kernel and a type's half of the fold tell each other: `FoldTalk` (the folded turns, their client days, what each has on record, what of these days quotes a file), `FoldItem`, `FoldResult`, the protocol `TypeFold`; `result_of`, what the coaching tool's answer to one item came to |
@@ -314,16 +313,13 @@ adds `client/` only when the registry holds a type. `coaching_prompt_parts` buil
 (`TypeEntry.fold`, for a descriptor with `writes_at_fold`; one without the other writes nothing and is logged) and
 `coaching_fold_writes` hook 9 over them.
 
-**In the cached prompt** (hook 7; `decisions/coaching_parts_in_the_project_block.md`): the project block of a programme
-holds `unit_plan`, then a key per section of the type's, and its folder line names `client/` beside the project's folder
-(`PromptParts.read_root`, given whenever the programme has a root). The kernel owns the first for every type and reads
-no meaning in the second: a type gives a section's text, the state it is in and the line that says it has moved on. Where a plan's
-ids are explained is the box's own declaration (`NamedThings.where`), the one the strands look an id up by. The block is frozen for a generation, so the summary ends with what is newer than the
-block that is sent (`RunStart.summary_for`, asked by Smart with the stored prefix's own `block_holds`): a plan version or
-another unit with its page (the summary gives its next line already), or, when the block holds a unit's plan and no
-unit is under way, that this unit has ended; then each section's own line. A new generation's block is built from what is
-in force then. When a read of these parts fails, the turn runs on the stored prefix, or on a block without them that is
-neither held nor stored (`ProjectPromptContext.incomplete`).
+**In the cached prompt** (hook 7; `decisions/coaching_texts_read_from_pages.md`): the project block of a programme names
+`client/` beside the project's folder (`PromptParts.read_root`, given whenever the programme has a root), and nothing of
+the programme's own. The unit's plan is a page the summary names beside the unit, a type's reference text a page of the
+type's (`Views.pages`); the type's page and the step texts say when each is read. When the read fails, the turn runs on
+the stored prefix, or on a block that is neither held nor stored (`ProjectPromptContext.incomplete`). The host still takes
+keys and names of states from the hook (`PromptParts.parts`, `holds`, `RunStart.summary_for`, `RequestFrame.block_holds`);
+no type fills them, and taking them out of Smart's shared path is deferred.
 
 **At the fold** (hook 8; `decisions/coaching_status_at_the_fold.md`). The coach of the next generation comes in with none
 of the talk; its own word on how the sitting went is the section Handoff of `state.md`, which stands in every turn's state
@@ -480,12 +476,13 @@ short pause. P21 takes the line over.
 `coaching_current/_last_note` beside the exits' documents (read in the same batched get), so a note-only call puts its
 step at work.
 
-**The summary has a second reader.** Smart hands `RunStart.summary`, without the lines on an older project block, to the
+**The summary has a second reader.** Smart hands `RunStart.summary` to the
 playbook pilot, whose ranker reads it as where the course stands when it chooses the run's hints
 (`project_channels/ENGINEERING.md` § 16, "Learning's hints"); a run that hook 1 gave no `programme` has none.
 A type may declare that its hints stay in the talk (`TypeDescriptor.hints_stay`): `CoachingRegistry.hints_stay` names those
 types to Smart (`ProjectRunHooks.hints_stay`) and to the project session service, and the kernel does nothing else with it
-(`project_channels/ENGINEERING.md` § 2, "The hints that stay in the talk").
+(`project_channels/ENGINEERING.md` § 2, "The hints that stay in the talk"). `TypeDescriptor.own_room` reaches Smart the same
+way: the type's runs then get a short start prompt of their own (`decisions/course_own_room.md`).
 
 **The cards whose moment code counts** (`cards.py`, `extension/dues.CardKind`). A type declares a kind with its card
 file, the runs it is counted in, a sentence for its fact and one pure `evaluate(facts)`, which gives nothing, one

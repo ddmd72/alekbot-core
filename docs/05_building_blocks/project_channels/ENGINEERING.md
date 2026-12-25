@@ -686,7 +686,8 @@ batching rail, other people, requests beside the project, runs without the owner
 `SKILL.md` holds what differs by type: the room, what is said back for the fold, the ways of working, the first and
 later sessions. It comes first because it opens the room; a passage that reads differently by type stays in the type
 file. `FOLD.md` has no common layer: the two types' fold texts share sentences only inside paragraphs that name
-type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6).
+type-specific sections. Smart runs a project turn on its own prompt profile, `smart_project` (Smart map § Flows, 6); a type with a room of its
+own (Learning) on `smart_course`, with or without the pilot (§ 17).
 
 A third layer, `src/skills/projects/coaching/SKILL.md`, holds what every step of a coached programme shares
 (COACHING_PLATFORM_RFC §5.5.6). It stands between the type's text and the common one, and under the pilot after the
@@ -1406,7 +1407,7 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   (`warm()`, one minimal call). Its log lines carry `log_label="MemoryRanker"`; the chain ranking's keep the
   default `[ChainRanker]` prefix.
 - **Smart's side.** The profile is `smart_project_pilot`: `PROTOCOL_PROJECT_STANDING_RULES` replaces
-  `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6.
+  `PROTOCOL_PROJECT_LEAD`. See Smart orchestrator § Flows, 6. A type with a room of its own keeps its own profile (§ 17).
 - **Placement rides only its run.** A code-placed body is never a stored turn: at run start it is a keyed turn-local text
   part (after the turn note and event header; ranked: the behaviour hints block; the selector mode: under
   `PLACED_ENTRIES_HEADER`); in a run, ranked: the delegated-result event card's text inside the result's `guidance`
@@ -1437,7 +1438,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
 
 The bot's short-term memory (RAM) of what it started and waits on; never a project record (HDD: `state.md`, `log.md`,
 the registries). Owner, 2026-12-07: the asker writes the entry, because only the asker knows why it asked. Decision and alternatives:
-`decisions/awaiting_answers_list.md`.
+`decisions/awaiting_answers_list.md`. A type with a room of its own (§ 17) has neither the tool nor the part; the fold
+still sweeps entries from before.
 
 - **Record.** In a project run Smart declares the tool `awaiting_answers` (one tool list per generation, so on every run of
   the project, whoever starts it). One call adds one entry: `asked` (`owner` | `async-call`), `question`, `why`, optional
@@ -1932,12 +1934,20 @@ host call site (the first six since P8):
   `OWNER_RETURN_GAP_DAYS` knob). `finish` gets `RunEnd.skills_loaded`, the skills the run's own `use_skill` results
   showed (`skill.skill_bodies_in` over the run's tool activity; none when the run raised), and `RunEnd.answers`; a
   failure there is logged.
+- **A room of its own** (`own_room`, `TypeDescriptor.own_room`, filled from `CoachingRegistry.own_room`; Learning;
+  decision `decisions/course_own_room.md`): Smart sends the runs of such a type one short start prompt: the profile
+  `smart_course` with the type's answer keys in its output format, the hand-over tool
+  (`src/infrastructure/hand_over_tool.py`), the type's own skills, the standing directives and location without life facts,
+  no `draft_skill` and no awaiting-answers list. Chosen by the type alone, so it is one prefix for every run kind, with the
+  pilot or without it. Two prompt documents ship by upload before the code: the profile and `OUTPUT_FORMAT_JSON_COURSE`;
+  without either every turn of the type fails before a model call. Smart's side: Smart map, "A room of its own".
 - **The answer keys of a type** (`src/domain/answer_field.py`; decision `decisions/project_type_answer_key.md`; the
   coaching kernel declares one, `sitting_state`, for a type whose sittings have a plan: Learning). `ProjectRunHooks.answer_fields` maps a project type to its `AnswerField`s (name, description); the
   kernel's part or a type's own may declare one, `joined_run_hooks` joins them by type, and a name in use in the answer
   object or declared twice refuses startup. For a type with keys, every Smart run of its projects asks for them,
   required and never empty, in the response schema after the note's keys, and in a system-prompt block after the
-  project block (`render_answer_fields`; Claude's only carrier); both are in the prefix, so a new or reworded key
+  project block (`render_answer_fields`; Claude's only carrier; in a room of its own the profile's output format carries
+  them instead); both are in the prefix, so a new or reworded key
   rebuilds a running generation's prefix once, through the schema's digest, while a change of the block's own wording
   needs a raise of `PREFIX_VERSION`. With no keys the schema, the prompt and `prefix_key` are what they are without the
   seam. `RunEnd.answer(name)` says what came of a key: `GIVEN` with the value (scrubbed with the turn's key), `MISSING`

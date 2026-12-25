@@ -20,9 +20,9 @@ fields (the "what was done" a close and an amendment write), and its sitting rul
 **What a line works on** (`named`, of the box that makes sittings). A line may name things by id, as an exercise or an
 item of a list; `NamedThings` says which fields hold them, what answers one and which page explains one. From this one
 declaration the kernel says of a line what was answered and what still lacks an answer (`strands.py`), closes a sitting
-of it (`line_rule.py`), and tells the coach where an id is looked up, under a message (`pages`) and beside the unit's
-plan in the project block (`where`). An answer that names nothing is kept and counts toward nothing, so the answer to its
-write says so (`unnamed`); code does not guess what it was of. Nothing is asked of a type that declares none.
+of it (`line_rule.py`), and tells the coach under a message where an id is looked up (`pages`). An answer that names
+nothing is kept and counts toward nothing, so the answer to its write says so (`unnamed`); code does not guess what it
+was of. Nothing is asked of a type that declares none.
 
 **What a type answers in a ledger of its own** (`NamedThings.own_ledger`): a part of a sitting's plan may name an id the
 type vouched for (`sitting_interface.py`, `known`) whose answers are never evidence, since the type keeps them in its own
@@ -212,18 +212,15 @@ class KnownMark:
 class NamedThings:
     """The things a line names (module docstring): the fields of a plan line, and of a sitting's record, that hold their
     ids; the evidence fields that name one; the kinds that answer one; and the type's pages (or a folder of them) an id
-    is looked up in. `addresses`, for a type whose ids are of several sorts, says in words which page holds which, by
-    what the attributes of its `PromptView` say ("": nothing explains them); without it the pages stand for all.
-    `open_points`: what was planned and not reached is kept in sight, as it declares. `own_ledger`: whether an id is
-    answered in the type's own ledger, never by evidence. `other_names`: the fields of the evidence that name something
-    followed by its own id though no line names it, so evidence that fills one of them does say what it is of. `known`: how
-    the coach calls one known."""
+    is looked up in. `open_points`: what was planned and not reached is kept in sight, as it declares. `own_ledger`:
+    whether an id is answered in the type's own ledger, never by evidence. `other_names`: the fields of the evidence that
+    name something followed by its own id though no line names it, so evidence that fills one of them does say what it is
+    of. `known`: how the coach calls one known."""
 
     line_fields: Tuple[str, ...] = ()
     evidence_fields: Tuple[str, ...] = ()
     answers: Tuple[Answer, ...] = ()
     pages: Tuple[str, ...] = ()
-    addresses: Optional[Callable[[Facts], str]] = None
     open_points: Optional[OpenPoints] = None
     own_ledger: Optional[Callable[[str], bool]] = None
     other_names: Tuple[str, ...] = ()
@@ -263,10 +260,6 @@ class NamedThings:
     def look_up(self) -> str:
         """Where an id is looked up, in a few words: the pages. "" when there are none."""
         return ", ".join(f"client/{page}" for page in self.pages)
-
-    def where(self, facts: Facts) -> str:
-        """The same for the project block, which has room to say which page holds which sort of id."""
-        return self.addresses(facts) if self.addresses is not None else f"grep it in {self.look_up}" if self.pages else ""
 
 
 def _nothing(facts: Facts, plan: DayPlan) -> Tuple[str, ...]:

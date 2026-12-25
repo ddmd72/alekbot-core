@@ -59,10 +59,12 @@ except for their import paths, but for the first group (P16a):
   say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
   lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
-  `typical_mistakes.py` is what the tutor has in its cached prompt beside the unit's plan (`Views.prompt`): the mistakes
-  usual for the learner's first language up to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to correct them
-  (its docstring says which records and why). It also words where the ids a plan names are explained (`addresses`), which
-  `descriptor.py` puts on the lesson's box, beside the pages they are looked up in (`NamedThings`).
+  `typical_mistakes.py` renders one page more, `typical-mistakes.md`: the mistakes usual for the learner's first language up
+  to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to
+  correct them (its docstring says which records and why). The tutor reads it before a lesson and before it mends or
+  records sentences of the learner's own, as the type's page and the step texts say; it gives the id an error is recorded
+  by. With no first language on record, or one no pack covers, it says so in one line. The fold opens no page, so
+  `LearningFold.places` puts the page's text before the places.
 - **What the fold may write** (the kernel's `TypeFold`, `extension/fold.py`): `fold_writes.py` says for each kind of item
   (`result`, `heard`, `verdict`, `sample`, `error`) what it means, what must hold and why it is refused. Nobody sees these
   writes, so where code cannot tell, it refuses: what the learner had been sent that day, or in the answer they replied to,
@@ -434,9 +436,10 @@ build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
 skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`.
 **The type's own page and fold rules say only what no other text a course reads says.** `SKILL.md` stands before the
-kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), which of
-the projects' standing rules do not hold in a course (what is taught is not proposed, explained or waited on; no reminder but one the learner asks for; a placed
-hint is weighed), what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
+kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), what the
+tutor has in front of it and where the rest is (the step texts, the unit's plan, the typical mistakes, the other pages,
+the assistant's memory), what is never shown to the learner, who decides what, how a matter is carried through and what
+goes before what, what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
 makes the fold the evening's analyst first and its clerk second. It starts from what only the fold can do (read the
 evening whole, with the hints and the kept notes beside their turns, against `type_records`) and from its reader, the
 tutor who comes in from nothing at the next message or at the next daily message, acts on Handoff and cannot check it.
