@@ -408,7 +408,7 @@ document per key** under `coaching_current/{attribute}/keys/{key}`.
 #### 5.2.7 Never erased
 
 - Log records are immutable: no update, no delete (I3). A change is a new record that `supersedes` the old one; a
-  same-day correction supersedes with `why: correction`.
+  same-day correction supersedes with `why: correction`, a plan's later version of the day without it (§5.3.1).
 - Sitting records change only by code transitions (`open → closed`) and additions to `amendments`.
 - No TTL and no `purge_after` on any coaching collection: the existing TTL registry test
   (`tests/unit/test_ttl_registry.py`, which scans every writer of `expires_at`/`purge_after`) covers the adapter.
@@ -490,7 +490,7 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
     a file; a source the kind does not take, or not for that value of its field (`sources_by`, §5.5.2); a code kind; a span without its typed fields or
     overlapping; a write in a day run; **a coach write without `why`** (I10, ruling 24); **a second value of a
     code-read attribute by the same step on the same client day** unless it supersedes the first with
-    `why: correction` (I2; the first `outcome` of a list entry, the next thing known of it, is no second value, nor is
+    `why: correction` (I2; a `plan` is held to no such word, below; the first `outcome` of a list entry, the next thing known of it, is no second value, nor is
     what a pause's entry left open and the client says later that day, nor the first `phase` or `bound_for` a step writes
     after the step `plan_check` answered a check's findings that day: the checked plan's mend). A refusal gives every reason that needs no read;
   - *kept, flagged*: a concluder's write citing no evidence of a gate page's window (`uncited_conclusion`);
@@ -507,21 +507,35 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
   several, and a quote for a kind that comes from the whole turn and never from a quote is left out, the answer saying so.
 - **A plan's answer names what of it was not kept** (P16h): the plan is saved with the rest, and the answer says how to
   put it back. It names each outline line as sent, its field and the reason: a line that is no object, a declared field
-  of the wrong kind or over its length, an entry of a list of ids that is no id (an object, or words beside an id; the
+  of the wrong kind, an entry of a list of ids that is no id (an object, or words beside an id; the
   other entries stay). It names an outline that is no list, a `derived_from` whose label no item of the call has or
   whose id no saved plan has (kept as written), and an `in_force` that is no flag. It also names a line that has a field
   without the ones the type says it needs beside it (`plan_fields.line_needs`): saved as sent, since a gap is no fault that
   should cost a plan. A type may still refuse a unit plan as a whole (`TypeDescriptor.unit_plan_rule`, given the outline and
   the entries the plan cites that are on record): the answer then names the lines and what to write, and what was left out beside it.
+- **A line of a plan is changed alone** (`decisions/coaching_plan_line_alone.md`). An entry of `outline` with `line`, a number,
+  stands for that line of the version named in `derived_from`, with the fields sent beside it in place of its own and null
+  taking one out; an entry without `line` is a new line. The entries' order is the new plan's, and a line not listed is not in
+  it. The `text` of the version in `derived_from` stays when none is sent, and its `cites` beside those sent, whether an entry
+  points or not; the cite of an entry ended since does not. A first plan points at nothing: with no version named and none saved,
+  `line` is dropped. A unit of a programme plan under another number than it had, with no `lineage` named, is said in the answer
+  with the lineage to send. Code stores a whole new version, so every
+  reader is as before. Refused, saying what to send: such an entry without `derived_from`, a line the base has not, a base of
+  another kind or `for`, a base that a newer version was made from (the newest is named). Lines taken over unchanged from the
+  plan in force are not judged again by the type's rule. An outline of such entries alone brings a finished version into force.
+- **A `plan` is never refused for a second version that day** (I2 as amended): code sets `supersedes` on the value it brings
+  into force when the step's earlier one of that client day is for the same `for`. I2 holds for every other value.
 - **Words over their maximum are kept to it, and the answer says so** (P16h): how much of how much, for a note, the
-  coach's note on evidence and the client's words; the rest goes in a second note, or a quote of the part that matters.
+  coach's note on evidence, the client's words, and a text of a plan's line, which is cut at a whole word (a list written in
+  one text after a whole part) and mended by changing that line alone; the rest of the others goes in a second note, or a quote of the part that matters.
 - **An outline's line, declared**: `what`, `lineage`, `kind`, `size` and `success`, which every type's texts read a
   unit by, and the type's line fields, a text one with the length it takes, one of a few words with them, one that another
   needs beside it with that field. A line keeps any other field as given.
 - **A turn re-run** (Smart re-runs a whole turn on another provider, `src/agents/core/smart_response_agent.py:451-519`):
   the no-op key holds across attempts; in a later attempt `plan` of the same kind and `for`, and `observe` of the same
   kind and `about`, answer with the first attempt's id whatever their wording or quoted span (HR M14); `add` and `note`
-  key on turn, attribute or topic and normalised value. The re-run attempt starts with a turn-local note of what the
+  key on turn, attribute or topic and normalised value; a plan that changes lines of a version keys on that version too, since it
+  is no repeat of the plan an earlier attempt wrote. The re-run attempt starts with a turn-local note of what the
   turn already recorded.
 - **What the coach never writes:** dates, ids, provenance, sitting records, findings, pack copies, epochs, the engine's
   marks, counts, clocks, a span's end day, the unit opened by a unit plan in force.
@@ -817,7 +831,8 @@ code reads, never a gate's evidence, never the only home of a wish, date, goal o
    status=accepted|rejected why=…`; a revision cites the findings it accepted.
 4. **I7 at coming into force:** a `set` of `programme_plan` (or `in_force: true` on the plan) brings a milestone version
    into force only if a finding set exists for it or for the version it derives from, every finding is answered and
-   the accepted ones are cited. Otherwise the version is kept, not in force, and the answer says why.
+   the accepted ones are cited. Otherwise the version is kept, not in force, and the answer says why. "Derives from" holds
+   through versions in between that have no check of their own, so a version kept out for one missing cite is mended from itself.
 5. **At a frame's first plan (PP-34's code clause, AR F32):** while the programme plan's check is pending, its first
    unit plan may come into force marked `under_check: <plan version>` without its own check; the first unit runs, no
    second unit is planned, and the line pointer advances as usual. When the programme plan comes into force, the mark
@@ -827,7 +842,8 @@ code reads, never a gate's evidence, never the only home of a wish, date, goal o
    next run. The switch's rehearsal runs this case (P18).
 6. A unit plan put in force opens the unit (lineage from the outline, attempt counted by code) and sets the pointer to
    its first line, stamped with the plan, version and attempt. A revision of the unit already running goes on in the
-   same attempt; the answer names the next line and says that a line listed again is offered again, since code cannot
+   same attempt (a sitting still open on a line of the older version moves the pointer on when it closes `done` and the new
+   version's next line is that very line, or when the close names the line to take next and the new version has it); the answer names the next line and says that a line listed again is offered again, since code cannot
    tell which of the new lines an earlier version already ran.
 
 #### 5.3.7 The step at work: what reaches the model on every turn (d4.3)
@@ -1462,7 +1478,7 @@ subscribes to known attributes.
   wrong and the phrases missed, by their ids, and how fast the voice partner spoke when it was not as asked
   (`learning:call_pace`, code's); what happened in the call's scene, which the review writes into a sample's `note`, stands until the next call. A call whose task is a measure (the intake's
   sample, a line's check tasks, the unit's final task after its last line) is judged by the scale the chat uses for it.
-- **How the voice partner talks in a call** stands beside a plan line's `call` (800 characters): `talk`, in words, and `pace`
+- **How the voice partner talks in a call** stands beside a plan line's `call` (2,000 characters): `talk`, in words, and `pace`
   (`very_slow`, `slow`, `unhurried`, `natural`). The coach writes both (`coach-call-brief`), the pace from a table by level that
   is where one starts; code fills in what is missing (`call_talk.py`: a pace the learner asked for in a call, else the
   table's, else the stage's), so no call of a course is without them. The block names both, and `Feed.pace` carries the pace to the call setup.

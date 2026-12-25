@@ -4,10 +4,13 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
 
 - **the plan check** (a `plan`, a `set programme_plan`, a `set finding`, a `set plan_check`; `check_log_read.py`): the `plan_check` document (its value's id
   goes with the read: the commit answers `stale` when it, or a plan in force, changed in between, and the service
-  reads again), the history of `plan_check`, every saved plan version and the history of both kinds' value in force
+  reads again), the history of `plan_check`, every saved plan version (the one whose lines an
+  outline's entries point at among them) and the history of both kinds' value in force
   (`CheckLog`), and the findings of client days from the oldest candidate's pending on (`records_on(plan_finding)`)
   naming a candidate's plan and version: every open check, and the checks of the version named and the one it derives
   from;
+- **the ended entries a saved version cites** (a `plan`): the lists that versions of the same plan name in their cites, since
+  a version made from one does not take over the cite of an entry ended by now;
 - **the setting's change** (a programme `plan`): the history of `setting`, the latest record whose value differs from
   the one before it;
 - **the type milestones** (a `plan` of a kind a type milestone checks): the projection of the non-keyed attributes,
@@ -47,7 +50,7 @@ Public interface:
 """
 from dataclasses import replace
 from datetime import date
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from ...domain.coaching import known_marks
 from ...domain.coaching.descriptor import TypeDescriptor
@@ -56,14 +59,14 @@ from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.extension.vocabulary import VALUE_FIELD, KeyKind
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
-                                      UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind, RecordKind)
+                                      UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus, PlanKind, RecordKind)
 from ...domain.coaching.open_points import LetGoRead, lines_ahead, open_line, planned_things
 from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
 from ...domain.coaching.plan_check import CheckLog, Triggers, frame_in_force, programme_of
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import PackCopy, PlanFinding, PlanRecord, ValueRecord
-from ...domain.coaching.references import Reference, latest_sitting, parse_reference, resolved, unit_line
+from ...domain.coaching.references import RESOLVED, Reference, latest_sitting, parse_reference, resolved, unit_line
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.write_call import Op, WriteItem
@@ -124,6 +127,8 @@ class WriteReads:
         if kind == UNIT_PLAN_ATTR and args.get("in_force") is True:
             found["units"] = await self._units(run)
         if item.op is Op.PLAN:
+            found["ended"] = await self._ended(run, descriptor, [
+                p for p in plans if (p.plan_kind, p.for_) == (kind, str(args.get("for") or "").strip())])
             found["holding"] = await self._holding(run, descriptor, kind, day)
             if kind == PROGRAMME_PLAN:
                 found["triggers"] = Triggers(await self._setting_changed(run))
@@ -164,6 +169,18 @@ class WriteReads:
         versions = set(candidates.items())
         findings = tuple(r for r in page.records if isinstance(r, PlanFinding) and (r.plan, r.version) in versions)
         return {"checks": log, "check_id": check_id, "findings": findings}
+
+    async def _ended(self, run: CoachingRun, d: TypeDescriptor, versions: List[PlanRecord]) -> FrozenSet[str]:
+        """The list entries the saved `versions` cite by name that are ended; one the projection holds no longer is."""
+        lists = tuple(a.key for a in d.attributes if a.key_kind is KeyKind.LIST)
+        cited = {ref.partition(RESOLVED)[0] for p in versions for ref in p.cites if RESOLVED in ref}
+        entries = [r for r in (parse_reference(name, lists) for name in cited) if r is not None and r.attribute and r.key]
+        if not entries:
+            return frozenset()
+        docs = (await self._store.read_projection(run.user_id, run.slug, tuple(sorted({r.attribute for r in entries})))).docs
+        standing = {(name.attribute, v.key) for name, doc in docs.items() for v in doc.values
+                    if v.status != EntryStatus.ENDED.value}
+        return frozenset(r.text for r in entries if (r.attribute, r.key) not in standing)
 
     async def _setting_changed(self, run: CoachingRun) -> Optional[Tuple[date, Any]]:
         history = (await self._store.history(run.user_id, run.slug, SETTING)).records

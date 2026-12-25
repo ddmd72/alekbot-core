@@ -33,7 +33,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, but for the fields that name things (the kernel's rule of a line), the outcome as it was | stays | same |
-| the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version | a line the new version words as an older one did goes on from it: its evenings before the revision count; a line worded anew is begun by nothing |
+| the plan revised in between | the open one stays open, on the line of the version it runs | the first line of the new version; when that is the open one's own line, worded as before, its close by `done` moves on from it, and the line a close names moves it as above, when the new version has that line, worded as before | a line the new version words as an older one did goes on from it: its evenings before the revision count; a line worded anew is begun by nothing |
 | the unit's last line done | closed | none left; the stamp stays | done: the unit's end comes due |
 | a new unit, a new attempt | the open one stays open, and its close moves nothing | the first line of the plan that came into force | nothing of another attempt counts |
 | the trial | as any other | never moves | none |
@@ -106,7 +106,7 @@ from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
-from .line_versions import fields_of, same_line, since
+from .line_versions import fields_of, id_in, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
@@ -467,6 +467,26 @@ def _done_already(record: SittingRecord, line: SittingLine, sittings: Iterable[S
                and isinstance(s.line, SittingLine) and same_line(s.line, line, versions) for s in sittings)
 
 
+def _after_revision(pointer: PointerMark, record: SittingRecord, line: SittingLine, sittings: Sequence[SittingRecord],
+                    versions: Sequence[PlanRecord], taught: bool, named: Optional[str]) -> Optional[PointerMark]:
+    """Where the pointer goes once `line` of an older version is closed, a line being the same one by its words
+    (`line_versions.py`): to the line the coach `named`, an id of that older version, when the version in force has it; else,
+    when the line is `taught` and the pointer stands on it, to the first line after it not done yet; else it stays. A line
+    of another unit or attempt moves nothing."""
+    plan = next((p for p in versions if p.envelope.id == pointer.plan), None)
+    if plan is None or plan.for_ != line.unit or pointer.attempt != line.attempt:
+        return None
+    wanted = id_in(replace(line, line=named), plan, versions) if named is not None else None
+    if wanted is not None:
+        return replace(pointer, line=wanted) if wanted != pointer.line else None
+    if not taught or pointer.line is None or id_in(line, plan, versions) != pointer.line:
+        return None
+    lines = line_ids(plan.for_, plan.outline)
+    there = replace(line, plan=pointer.plan, version=pointer.version)
+    return replace(pointer, line=next((i for i in lines[lines.index(pointer.line) + 1:]
+                                       if not _done_already(record, replace(there, line=i), sittings, versions)), None))
+
+
 def advance(rule: Optional[SittingRule], pointer: Optional[PointerMark], judged: Judged, was: Optional[Outcome],
             sittings: Sequence[SittingRecord] = (), versions: Sequence[PlanRecord] = ()) -> Optional[PointerMark]:
     """The one place the pointer moves by a sitting: where it goes, or None when it stays (the table above). `was` is
@@ -476,13 +496,14 @@ def advance(rule: Optional[SittingRule], pointer: Optional[PointerMark], judged:
     line = record.line
     if rule is None or pointer is None or not isinstance(line, SittingLine) or line.line not in view.lines:
         return None                                     # no line of a plan: a trial, or a plan that was not read
-    if (pointer.plan, pointer.version, pointer.attempt) != (line.plan, line.version, line.attempt):
-        return None                                     # the plan was revised, or another unit or attempt runs
+    taught = judged.verdict.outcome is Outcome.DONE and was is not Outcome.DONE
     proposed = rule.advance(view, judged.verdict)
     named = proposed is not None and proposed in view.lines and proposed == record.record.get(NEXT_LINE_FIELD)
-    taught = judged.verdict.outcome is Outcome.DONE and was is not Outcome.DONE
     later = any(s.box == record.box and s.performed_on > record.performed_on for s in sittings)
     by_the_coach = view.closer is not None and view.closer not in _KERNEL_CLOSERS and not later
+    if (pointer.plan, pointer.version, pointer.attempt) != (line.plan, line.version, line.attempt):
+        return _after_revision(pointer, record, line, sittings, plan_versions(rule, versions), taught,
+                               proposed if named and by_the_coach else None)
     if not (named and by_the_coach) and not (taught and pointer.line == line.line):
         return None
     following = view.lines[view.lines.index(line.line) + 1:]

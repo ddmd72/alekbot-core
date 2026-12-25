@@ -4,7 +4,7 @@ imports no YAML library.
 
 The mapping mirrors the shapes of `extension/vocabulary.py`, key for key: `attributes`, `evidence_kinds`,
 `plan_fields`, `frame_values`, `setting_values`, `sources`, `origins`, `break_kinds`, `type_facts`. A field is
-`{name, kind, values}` (`kind` defaults to text; a number may add `minimum` and `maximum`, a text `maximum`); an
+`{name, kind, values}` (`kind` defaults to text; a number may add `minimum` and `maximum`, a text `maximum` and `parted`); an
 enumeration is written by its value (`layer: belief`, `key_kind: keyed_open`, `merge: standing`, `practice: none`); a
 pair (`anchor_values`) is a two-item list; a standing scheme is `{levels, epoch_steps, override_steps}`; `part_fields`
 maps a part to its fields; the plan's `line_needs` maps a line field to the fields it needs beside it; an evidence kind's `sources_by` is `{field: <name>, <value>: [sources], ...}`. An unknown key, a missing required key or a value no enumeration holds raises `ValueError`

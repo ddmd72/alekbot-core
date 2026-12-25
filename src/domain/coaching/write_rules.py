@@ -21,7 +21,8 @@ domain. The write service (`src/services/coaching/write_service.py`) applies the
   a span's end day, a unit result's stamped unit and attempt and the version of a plan in force are code's fields.
 - **I2.** A second value of a code-read attribute (one with a typed field other than text: code reads no text,
   §5.2.1) by the same step on the same client day is refused, unless it corrects the first: its `why` then starts
-  with the word `correction` and it supersedes the first. A list entry is keyed by its entry id. The first `outcome`
+  with the word `correction` and it supersedes the first. A `plan` brought into force is not held to it: its version says what
+  it replaces (`write_ops`). A list entry is keyed by its entry id. The first `outcome`
   of an entry is no second value of what was noted but the next thing known of it (an event noted in the morning, over in
   the evening), so it needs no such reason and supersedes nothing, as on any later day; an outcome that is there already,
   or another field changed with it, is held to I2. The same of a pause whose client answers in the evening what the entry
@@ -47,6 +48,7 @@ Public interface:
     steps_run(descriptor), epoch_steps(descriptor), registered_sets(descriptor)
     coerce_fields(specs, raw, registered) -> (values, problems)
     kept_fields(specs, raw, registered) -> (values, what was left out)
+    within_limits(specs, raw) -> (raw with no text over its field's length, the texts cut: (field, kept, sent))
     is_code_read(attribute), is_correction(why), same_day_record(doc, key, step, day)
     first_outcome(attribute, held, given), completes_pause(attribute, held, given), after_check(attribute, doc, step)
     placed_beliefs(descriptor), is_told(values), ending_steps(step, to, held, ended), held_at_end(descriptor, step)
@@ -223,6 +225,32 @@ def kept_fields(specs: Tuple[FieldSpec, ...], raw: Mapping[str, Any],
         else:
             kept.update(values)
     return kept, tuple(dropped)
+
+
+def _cut_whole(text: str, limit: int, parted: str) -> str:
+    """The start of `text` within `limit` characters that breaks nothing: up to its last whole part for one whose parts
+    `parted` divides, else, or when the first part alone is longer, up to its last whole word. Only a word longer than
+    the limit is cut inside."""
+    room = text[:limit + 1]
+    parts = room.rpartition(parted)[0].rstrip() if parted else ""
+    if parts:
+        return parts
+    words = room if room[-1].isspace() else re.sub(r"\S+$", "", room)
+    return words.rstrip() or text[:limit]
+
+
+def within_limits(specs: Tuple[FieldSpec, ...],
+                  raw: Mapping[str, Any]) -> Tuple[Dict[str, Any], Tuple[Tuple[str, int, int], ...]]:
+    """`raw` with each declared text over its field's length cut to it (`_cut_whole`), and which were: the field, the
+    characters kept and the characters sent. A plan's text is never lost for being long (§5.3.1)."""
+    out, cuts = dict(raw), []
+    for spec in specs:
+        sent = raw.get(spec.name)
+        if spec.kind is FieldKind.TEXT and spec.maximum is not None and isinstance(sent, str) and len(sent) > spec.maximum:
+            sent = sent.strip()
+            out[spec.name] = kept = sent if len(sent) <= spec.maximum else _cut_whole(sent, int(spec.maximum), spec.parted)
+            cuts += [(spec.name, len(kept), len(sent))] if len(kept) < len(sent) else []
+    return out, tuple(cuts)
 
 
 def is_code_read(attribute: Attribute) -> bool:

@@ -32,6 +32,10 @@ a revision of a settled plan in force comes into force, names no gate):
    descends from through its kind that has a check, only when not passed), nor by a check of an abandoned version
    (released), and every check that holds one back closes when its own version, or one derived from it, comes in.
 
+**"Derived from W"** holds through versions in between that have no check of their own (`CheckLog.by_check`): a line of a
+version kept out of force, or of one in force `unchecked`, is changed in a version made from that one, and it holds what the
+check asked for as its source does. A version with a check of its own answers for itself, and those made from it for that check.
+
 **The milestones at a save** (`milestones_at_save`): every one that holds, in this order, the first naming the check:
 - `first_plan`: the programme plan's version 1 for its `for` (versions count per kind and `for`, §5.2.3);
 - `after_reintake`: intake's latest write of `bound_for` (its exit), `setting_change`: the last time the setting's
@@ -85,6 +89,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
+from functools import cached_property
 from typing import Callable, Iterable, List, Mapping, Optional, Tuple
 
 from . import coaching_tool_texts as texts
@@ -242,6 +247,16 @@ class CheckLog:
         return replace(self, records=self.records + ((record,) if record is not None else ()),
                        plans={**self.plans, plan.envelope.id: plan})
 
+    @cached_property
+    def by_check(self) -> Mapping[str, PlanRecord]:
+        """The saved versions, each one without a check of its own standing as derived from the nearest checked version it
+        descends from (module docstring), so that "derived from the checked version" is asked of `derived_from` alone."""
+        found = {}
+        for id_, plan in self.plans.items():
+            source = self._checked_ancestor(plan) if self.pending_of(id_) is None else None
+            found[id_] = replace(plan, derived_from=source.envelope.id) if source is not None else plan
+        return found
+
     def in_force(self, kind: str) -> Optional[ValueRecord]:
         values = self.forced.get(kind, ())
         return values[-1] if values else None
@@ -265,7 +280,7 @@ class CheckLog:
     def passed_by(self, pending: ValueRecord) -> Optional[ValueRecord]:
         kind = self.kind_of(pending) or ""
         return _passing_value(str(pending.fields.get("plan") or ""), _when(pending.envelope),
-                             self.forced.get(kind, ()), self.plans)
+                             self.forced.get(kind, ()), self.by_check)
 
     def is_open(self, pending: ValueRecord) -> bool:
         return self.passed_by(pending) is None
@@ -295,19 +310,24 @@ class CheckLog:
         held = self.holding(kind, for_, saved)
         return held[-1] if held else None
 
-    def ancestor_check(self, plan: PlanRecord) -> Optional[str]:
-        """The check of the nearest version `plan` descends from (by `derived_from`, among versions of its kind) that
-        has a check of its own, when that check has not passed: the plan it checked. None when no such version exists
-        or its check passed; a loop in `derived_from` ends the walk."""
+    def _checked_ancestor(self, plan: PlanRecord) -> Optional[PlanRecord]:
+        """The nearest version `plan` descends from (by `derived_from`, among versions of its kind) that has a check of its
+        own; a loop in `derived_from` ends the walk."""
         seen = {plan.envelope.id}
         source = self.plans.get(plan.derived_from or "")
         while source is not None and source.plan_kind == plan.plan_kind and source.envelope.id not in seen:
-            pending = self.pending_of(source.envelope.id)
-            if pending is not None:
-                return source.envelope.id if self.is_open(pending) else None
+            if self.pending_of(source.envelope.id) is not None:
+                return source
             seen.add(source.envelope.id)
             source = self.plans.get(source.derived_from or "")
         return None
+
+    def ancestor_check(self, plan: PlanRecord) -> Optional[str]:
+        """The check of the nearest checked version `plan` descends from, when that check has not passed: the plan it
+        checked. None when no such version exists or its check passed."""
+        source = self._checked_ancestor(plan)
+        pending = self.pending_of(source.envelope.id) if source is not None else None
+        return source.envelope.id if source is not None and pending is not None and self.is_open(pending) else None
 
     def _frame(self, pending: ValueRecord) -> Optional[str]:
         checked = self.plans.get(str(pending.fields.get("plan") or ""))
@@ -454,7 +474,7 @@ def mark_end(log: CheckLog, marked: Optional[ValueRecord], plan: PlanRecord) -> 
     source = log.plans.get(checked)
     if source is not None and source.for_ != plan.for_:
         return MarkEnd()                # another frame's plan leaves the mark
-    continues = plan.envelope.id == checked or plan.derived_from == checked
+    continues = plan.envelope.id == checked or log.by_check.get(plan.envelope.id, plan).derived_from == checked
     return MarkEnd(ends=True, replan=not continues, checked=checked)
 
 

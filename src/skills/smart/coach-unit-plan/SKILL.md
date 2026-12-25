@@ -143,11 +143,11 @@ not taught twice.
 
 ## Changing the unit under way
 
-- Read the plan in force first, whole, on the page the summary names beside the unit: the new version is written from it,
-  and a line or a field you did not see is lost.
-- Save a new version of the same unit with **only the lines still to run**: its first line is offered next, so a line
-  already held and listed again would be taught again. The success stays unless it was wrong or its reason is gone:
-  then it and `cites` move too.
+- Read the plan in force first, whole, on the page the summary names: a change must fit the rest.
+- Save one `derived_from` it, with `in_force` or it never runs, and **only the lines still to run**, an open
+  lesson's among them: its first is offered next, so one held already is taught again. Name a line that stays by
+  number (`line`), only the changed fields beside it; a new one is whole. The success stays unless wrong or its
+  reason is gone: then send new prose.
 - **A line begun twice, or two lessons running that fell short**: the cause before the change. Too much planned: split
   the line into lines that each end. Too hard: other material, a smaller step, a gap underneath filled first. No
   chance to speak: a call. If the evening was short, or the talk worth more, keep it.

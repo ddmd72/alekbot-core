@@ -44,7 +44,7 @@ from typing import Any, Final, Iterable, Mapping, Optional, Tuple
 from ...code_signal import cut_at_word
 from ...voice_pace import VoicePace
 
-CALL_MAX: Final[int] = 800
+CALL_MAX: Final[int] = 2000
 GIVES_MAX: Final[int] = 300
 TALK_MAX: Final[int] = 300
 PACES: Final[Tuple[VoicePace, ...]] = (VoicePace.VERY_SLOW, VoicePace.SLOW, VoicePace.UNHURRIED, VoicePace.NATURAL)
