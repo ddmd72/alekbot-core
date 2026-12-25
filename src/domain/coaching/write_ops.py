@@ -21,6 +21,8 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   kinds, refused when it overlaps another, and closes the day's open sittings when it starts today, in the same
   transaction: each judged by its box's rule over what it holds, so nothing recorded is lost, its outcome `partial`
   and the pointer where it stood (`sittings.close_for_pause`, over the reads of `PreRead.sittings`).
+- **A value only the type can judge** (`TypeDescriptor.value_rule`): refused with the type's reason, over the fields as they
+  would be stored and what the rule reads in the same transaction.
 - **An entry's end:** `set` on a list entry with the field `status` `ended` closes it (an agreed move or an event is
   cancelled the same way); an entry already closed, a pause (it ends by its first active day) and any other status are
   refused. A `last_replan` marks the open re-plan triggers its field `triggers` names `taken`, in the same
@@ -495,6 +497,9 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         docs += (DocName(UNIT_PLAN_ATTR),)
     if answered is not None:
         docs += (DocName(UNIT_PLAN_ATTR),) + tuple(d for d in _check_docs(ctx)[1:] if d != doc_name)
+    rule = ctx.descriptor.value_rule
+    ruled = rule.reads.get(name) if rule is not None else None          # None: the rule is not asked of this attribute
+    docs += tuple(d for d in map(DocName, ruled or ()) if d not in docs)
     counters = (_VALUE, _EPOCH) + ((name,) if adding else ())
     opens_epoch = epoch_steps(ctx.descriptor) if name == BOUND_FOR else ()
     aside = ctx.run.planning and name == BOUND_FOR and ctx.step == UNIT_PLAN      # goes with the plan `_prepare_plan` refuses
@@ -534,6 +539,10 @@ def _prepare_value(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepar
         if name == UNIT_RESULT:
             fields = unit_end.result_fields(current, reads.doc(DocName(UNIT)).value(), values)
             problem_ = unit_end.part_problem(fields)
+            if problem_:
+                return _refused(problem_)
+        if rule is not None and ruled is not None:
+            problem_ = rule.problem(name, fields, Facts(ctx.day, {n: reads.doc(DocName(n)).values for n in ruled}))
             if problem_:
                 return _refused(problem_)
         still_open = []

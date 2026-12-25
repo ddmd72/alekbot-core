@@ -10,13 +10,14 @@
 attributes:
   # The level of each skill, held apart. A conclusion of the early check is confirmed, one of the skill check or the
   # level change measured; any other step's is provisional (`concluders`). The intake opens an epoch, so what was
-  # placed before it no longer binds; the level change's conclusion stands whatever is in force.
+  # placed before it no longer binds; the level change's conclusion stands whatever is in force. The values are the
+  # half-levels of the scale (`pack.HALVES`) between the two ends; which of them a course meets is its pack's.
   - key: "learning:level"
     layer: belief
     key_kind: parts
     parts: [listening, reading, speaking, writing]
     fields:
-      - {name: value, kind: enum, values: [pre_A1, A1, A1+, A2, A2+, B1, B1+, B2, beyond]}
+      - {name: value, kind: enum, values: [pre_A1, A0, A1, A1+, A2, A2+, B1, B1+, B2, B2+, C1, C2, C2+, beyond]}
     merge: standing
     standing:
       levels: [confirmed, measured]
@@ -29,7 +30,7 @@ attributes:
   - key: "learning:level_certified"
     layer: belief
     fields:
-      - {name: level, kind: enum, values: [A1, A2, B1, B2]}
+      - {name: level, kind: enum, values: [A1, A2, B1, B2, C1, C2]}
       - {name: status, kind: enum, values: [done, not_done]}
     anchor_values:
       - [status, done]
@@ -222,7 +223,8 @@ plan_fields:
     practice: [talk, pace]
   line_at_hand: [call, call_gives, practice, talk, pace]
 
-frame_values: [A1, A2, B1, B2]
+# The whole levels, `pack.LEVELS`. A course aims as far as its pack goes: `value_rule.py` refuses what is past it.
+frame_values: [A1, A2, B1, B2, C1, C2]
 setting_values: [book_led, mixed, task_led]
 
 origins:

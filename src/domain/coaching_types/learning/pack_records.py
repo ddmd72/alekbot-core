@@ -4,7 +4,8 @@
 Public interface:
     said(facts, attribute, key=None) -> the value in force as text, "" for none
     standing_at(level, frame) -> the half-level a skill with that `learning:level` stands at in a course aimed at `frame`,
-        None past the last one: `pre_A1` is A1, where the pack starts, and no level yet is the frame's first half-level
+        None past the last one: `pre_A1` is the first there is, and no level yet is the frame's first. It is a place on
+        the scale, and a pack may have nothing there: a skill then stands at the next half-level the pack has
     taken(parts, kind, halves) -> the records of one kind still taught at `halves`, the lower half-levels first
 """
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 from typing import AbstractSet, Any, Final, List, Mapping, Optional
 
 from ...coaching.api import Facts, PackRecords
-from .pack import HALVES
+from .pack import HALVES, level_of
 
 _PRE_A1: Final[str] = "pre_A1"
 
@@ -23,7 +24,7 @@ def said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
 
 
 def standing_at(level: str, frame: str) -> Optional[str]:
-    now = HALVES[0] if level == _PRE_A1 else level or frame
+    now = HALVES[0] if level == _PRE_A1 else level or next((half for half in HALVES if level_of(half) == frame), frame)
     return now if now in HALVES else None
 
 

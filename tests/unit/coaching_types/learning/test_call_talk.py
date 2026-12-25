@@ -266,3 +266,9 @@ def test_the_tool_says_of_each_what_it_takes_and_that_a_call_has_it():
     assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too; a line with practice has it too"
     assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too; " \
         "a line with practice has it too"}
+
+
+@pytest.mark.parametrize("level, pace", [("A0", VoicePace.VERY_SLOW), ("B2+", VoicePace.NATURAL), ("C1", VoicePace.NATURAL),
+                                         ("C2", VoicePace.NATURAL), ("C2+", VoicePace.NATURAL)])
+def test_a_start_from_nothing_is_as_slow_as_a1_and_all_above_b2_is_as_people_talk(level, pace):
+    assert LEVEL_PACE[level] is pace and level_pace((level,)) is pace

@@ -10,7 +10,7 @@ may refer to.
 from .bound_programme import BoundProgramme
 from .breaks import covers, span_end
 from .coaching_tool_texts import modality_refusals
-from .descriptor import TypeDescriptor
+from .descriptor import TypeDescriptor, ValueRule
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
@@ -57,6 +57,6 @@ __all__ = [
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
-    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
+    "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
     "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "silence", "span_end", "type_page", "with_line_rule",
 ]

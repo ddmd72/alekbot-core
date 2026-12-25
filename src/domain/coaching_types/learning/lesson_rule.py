@@ -16,6 +16,8 @@ only what a language course has to say:
   nothing of the kind of an item or of a check task, so those rest on nothing.
 - **What a lesson's plan may work on** beside what the unit's plan names: any item, spelling rule, can-do or check task the
   packs teach (`CourseThings.ids`), since a lesson may take up what an earlier unit left open, and the learner's own words.
+- **What evidence may name** (`mistakes`, `items_of`, `mistakes_of`) takes in what the packs have retired: a course teaches from
+  its own copy, in which the thing may still be taught, and an answer to it must be kept. No plan is asked to take it up.
 - **An item is called known** by a label `known_paper` or `known_use` of one skill (`LabelOf`). What went wrong with it is an
   error or a verdict that names the item, or an error that names a typical mistake of it, in that skill or in none named:
   what was typed says nothing of the label of speaking, nor the other way round. An error of the mistake alone is
@@ -108,17 +110,17 @@ class CourseThings:
 
     @property
     def mistakes(self) -> Tuple[str, ...]:
-        """The typical mistakes of every pack that are still in use: what the evidence of an error may name (`mistake`)."""
-        return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors if not e.retired))
+        """The typical mistakes of every pack: what the evidence of an error may name (`mistake`)."""
+        return tuple(dict.fromkeys(e.id for pack in self.packs for e in pack.errors))
 
     def items_of(self, facts: Facts) -> Tuple[str, ...]:
-        """The items and spelling rules still taught by the packs of the course's language: what a verdict may name."""
+        """The items and spelling rules of the packs of the course's language: what a verdict may name."""
         return tuple(dict.fromkeys(i for pack in self._taught(facts) for i in (
-            *(r.id for r in pack.items if not r.retired), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
+            *(r.id for r in pack.items), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
 
     def mistakes_of(self, facts: Facts) -> Tuple[str, ...]:
-        """The typical mistakes in use of the packs of the course's language."""
-        return tuple(dict.fromkeys(e.id for pack in self._taught(facts) for e in pack.errors if not e.retired))
+        """The typical mistakes of the packs of the course's language."""
+        return tuple(dict.fromkeys(e.id for pack in self._taught(facts) for e in pack.errors))
 
     def mistaken_items(self, facts: Facts) -> Mapping[str, str]:
         """The course item each typical mistake of the course's language belongs to, of those that belong to one. Two

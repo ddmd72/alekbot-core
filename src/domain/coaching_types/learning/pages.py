@@ -5,7 +5,7 @@ and to judge, and the summary never carries. Pure.
 |---|---|---|
 | `levels.md` | the level of each skill, the skills with none yet, the certified level, the stage | nothing |
 | `words.md` | the learner's phrases by list: learnt, under review (`word_lists.py` defines both), then the dropped ones and the lines whose clock does not read | the words ledger |
-| `can-dos.md` | every can-do of the course with what the learner does with it | the can-dos' values; the copy's seven can-do parts |
+| `can-dos.md` | every can-do of the course with what the learner does with it | the can-dos' values; the copy's can-do parts |
 | `typical-mistakes.md` | what people of the learner's first language usually get wrong up to their level (`typical_mistakes.py`) | the copy's parts of that layer |
 | `programme-items/<part>.md` | one part of the pack copy, each record whole; a course item with what the learner does with it in each skill | that part; for the course items the items' labels |
 
@@ -15,13 +15,15 @@ it became so: a write that only sets the next check renews it (how old a label i
 label stands why**, the reason its last write gave, cut at a word: the evidence behind it is not read here. A retired
 record is shown, and says so: it may stand in what was recorded.
 
-There is a page for every part a copy may hold, so that no text the tutor plans or judges by is out of its reach: the
-part's name has the half-level, and `errors-<layer>-<half>` the first-language layer.
+There is a page for every part a copy of the packs held may have, so that no text the tutor plans or judges by is out of its
+reach: the part's name has the half-level, and `errors-<layer>-<half>` the first-language layer. The packs held may have more
+than the course's copy, made when its level began: such a page says that the copy lacks it and when the course gets more
+(`NOT_IN_COPY`), so that nobody plans from a level that is not there.
 
 Public interface:
     LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_LEDGER
-    pages(layers) -> tuple[Page, ...]                layers: the names of the packs' first-language layers; every page but
-                                                     `typical-mistakes.md`
+    pages(layers, halves) -> tuple[Page, ...]        layers, halves: the names of the packs' first-language layers and the
+                                                     half-levels they have; every page but `typical-mistakes.md`
 """
 from __future__ import annotations
 
@@ -38,8 +40,11 @@ from .word_lists import learnt, under_review
 
 LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER = "levels.md", "words.md", "can-dos.md", "programme-items/"
 NO_COPY: Final[str] = "(the course has no copy of a pack, or its copy holds no such part)"
+NOT_IN_COPY: Final[str] = (
+    "(the course's own copy of its pack holds no such part, so nothing here can be planned or judged by: another version of the "
+    "pack, or another language's, has it. A course takes the newest version with the first plan of its next level)")
 WORDS_LEDGER: Final[str] = "words"                                  # the ledger the type's services read
-_CAN_DO_PARTS: Final = tuple(f"cando-{half_slug(half)}" for half in HALVES)
+_CAN_DO: Final[str] = "cando-"                                      # the parts that hold can-dos
 _LABELLED: Final = ("grammar", "sounds", "phrases")                 # the parts that hold course items
 _SHAKY: Final[str] = "shaky"                                       # the label a reason stands beside
 _WHY_SHOWN: Final[int] = 160                                       # and the characters of it shown
@@ -133,7 +138,7 @@ def _by_item(values: Iterable[ValueRecord]) -> Dict[str, List[str]]:
 def _can_dos(facts: Facts, extra: PageExtra) -> str:
     held = {value.key: value for value in extra.values.get(CAN_DO, ())}
     lines: List[str] = []
-    for record in (r for part in _CAN_DO_PARTS for r in extra.parts.get(part, ())):
+    for record in (r for part, records in extra.parts.items() if part.startswith(_CAN_DO) for r in records):
         value = held.pop(record["id"], None)
         lines += page_lines(record["id"], "can_do", " · ".join(
             [record["half"], record["skill"], record["text"], *(["retired"] if record.get("retired") else []),
@@ -161,27 +166,27 @@ class _PartPage:
                 [*([record["half"]] if record.get("half") else []), record["text"], *rest,
                  *labels.get(record["id"], [])]))
         return type_page(f"{ITEMS_FOLDER}{self.part}.md", "one part of the course's own copy of its pack.",
-                         lines or [NO_COPY])
+                         lines or [NO_COPY if extra.held_parts is None else NOT_IN_COPY])
 
 
-def _parts(layers: Iterable[str]) -> List[str]:
+def _parts(layers: Iterable[str], halves: Tuple[str, ...]) -> List[str]:
     """Every part a copy may hold, by the shapes of `PACK_PARTS`."""
     names: List[str] = []
     for shape in PACK_PARTS:
         named = [shape.replace("<layer>", layer) for layer in layers] if "<layer>" in shape else [shape]
         names += [name.replace("<half>", half_slug(half)) for name in named
-                  for half in (HALVES if "<half>" in name else HALVES[:1])]
+                  for half in (halves if "<half>" in name else HALVES[:1])]
     return names
 
 
-def pages(layers: Iterable[str]) -> Tuple[Page, ...]:
+def pages(layers: Iterable[str], halves: Iterable[str] = HALVES) -> Tuple[Page, ...]:
     """The pages (module docstring)."""
-    labels = PageRead(PageSource.ATTRIBUTE, ITEM_LABEL)
+    labels, named = PageRead(PageSource.ATTRIBUTE, ITEM_LABEL), _parts(tuple(layers), tuple(halves))
     parts = tuple(Page(f"{ITEMS_FOLDER}{part}.md", _PartPage(part), (
         PageRead(PageSource.PACK_PART, part), *([labels] if part.partition("-")[0] in _LABELLED else [])))
-        for part in _parts(tuple(layers)))
+        for part in named)
     return (Page(LEVELS_PAGE, _levels),
             Page(WORDS_PAGE, _words, (PageRead(PageSource.LEDGER, WORDS_LEDGER),)),
             Page(CAN_DOS_PAGE, _can_dos, (PageRead(PageSource.ATTRIBUTE, CAN_DO),
-                                          *(PageRead(PageSource.PACK_PART, part) for part in _CAN_DO_PARTS))),
+                                          *(PageRead(PageSource.PACK_PART, part) for part in named if part.startswith(_CAN_DO)))),
             *parts)

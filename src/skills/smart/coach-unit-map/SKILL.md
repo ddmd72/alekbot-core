@@ -14,8 +14,8 @@ points start together. Every unit plan is cut from a line of the map, the level 
 was taught, and an independent check reads it before it binds. So a good map answers two questions for each open point
 of the level: in which unit does it come, and in what role. A bad one is a list of themes that would fit anybody.
 
-It is a skeleton, not a script. The next two units are firm; the later ones say what they must carry and will be cut
-again when you know more.
+It is a skeleton, not a script. The next two units are firm; the later ones say what they must carry and are cut again
+when you know more.
 
 Code numbers the units in the order of the outline (u1, u2 and on), keeps versions, asks for the check at a milestone
 and holds the map back until the check is answered.
@@ -24,10 +24,10 @@ and holds the map back until the check is answered.
 
 `client/about.md` (goals, situations and events with dates, the week), `client/levels.md`, `client/can-dos.md`, and of
 the pack `client/programme-items/` (`client/index.md` has the exact names): the half-levels from where each skill
-stands until the level ends (a level is two of them, the second named with a plus), `order-<half>` for the order inside
+stands until the level ends (a plus is part of its level, `A0` of `A1`), `order-<half>` for the order inside
 each, `sounds`, `phrases`, `errors-<layer>-<half>`. At a revision also the plan in force and what the trigger says. If
 a fact the map turns on is missing, name it in the plan's prose and plan the part that does not depend on it; do not
-invent it.
+invent it. Name there too a skill at `beyond` the pack now reaches past, to be placed anew.
 
 **What is known about the learner beyond this course.** Your instructions do not hold it: the assistant's memory does.
 So search it (`search_memory`), unless the talk above already shows the answer, for their work and days, the people and
@@ -37,7 +37,7 @@ their word, and what the map would turn on counts as missing until they have sai
 
 ## What goes in
 
-Take every open point of the level and give it a place, with a role:
+Give every open point of the level a place, with a role:
 - not known: new, in one unit, and met again in later ones; one meeting teaches nothing;
 - `known_paper`: a task that cannot be done without it, so it moves from paper into talk; it is not taught again;
 - `shaky` below the level: an early reminder, before something is built on it;
@@ -60,7 +60,7 @@ units of its own.
    format and pass rule afresh, and place a trial in that format early enough to act on.
 2. Then what supplies the language later units need, in the pack's order: what is built on comes first.
 3. Then what the learner needs sooner, and last what is simpler.
-Judge the load by the work and not by the number of points. A point that needs many forms or a new way of thinking
+Judge the load by the work, not the number of points. A point that needs many forms or a new way of thinking
 fills three or four weeks alongside everything else, so heavy ones do not start together.
 
 ## The units

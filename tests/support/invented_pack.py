@@ -4,9 +4,10 @@ that does not exist: the files of one `packs/<code>/` folder. Nothing here is ta
     pack_files(changes) -> {path inside the folder: text}
     replaced(name, old, new) -> the same with one text of one file changed
     under(files, code) -> {`<code>/<path>`: text}      as `TypePackage.pack_files` carries them
+    LADDER, ladder_files(code, halves)                 a pack of half-levels of its own choice, with gaps, A0 to C2+
 """
 from types import MappingProxyType
-from typing import Dict, Mapping
+from typing import Dict, Mapping, Tuple
 
 MANIFEST = """code: tt
 version: 3
@@ -116,3 +117,30 @@ def replaced(name: str, old: str, new: str) -> Dict[str, str]:
 def under(files: Mapping[str, str], code: str = "tt") -> Dict[str, str]:
     """The files as a type's `packs/` folder carries them."""
     return {f"{code}/{name}": text for name, text in files.items()}
+
+
+# A pack that starts from nothing, leaves out A1+, B1+ and B2+, and ends above C2. Its ids have four digits.
+LADDER = ("A0", "A1", "A2", "A2+", "B1", "B2", "C1", "C2", "C2+")
+
+
+def ladder_files(code: str = "tt", halves: Tuple[str, ...] = LADDER) -> Dict[str, str]:
+    """An invented pack of the half-levels `halves`: at the nth of them the grammar item G100n, the can-dos CD100n (reading)
+    and CD101n (speaking), the typical error XL100n and one step that teaches them."""
+    names = {half: f"levels/{half.lower().replace('+', 'plus')}.md" for half in halves}
+    whole = {half: half.rstrip("+") for half in halves}
+    places = list(enumerate(halves))
+    ids = [f"{kind}{n}" for n, _ in places for kind in ("G100", "CD100", "CD101", "XL100")]
+    return {
+        "pack.yaml": MANIFEST.replace("code: tt", f"code: {code}").replace("[testish, Testisch]", f"[{code}ish]"),
+        "course_map.md": "".join(f"- G100{n} · toy item {half} · correct from {whole[half]}\n" for n, half in places),
+        "registers.md": "- FG1: toy group one\n- TG001: toy genre one\n",
+        **{names[half]: f"""- CD100{n} · read toy thing {half} · skill: reading · half: {half} · genres: TG001 · prompts: p1 a toy sign; p2 a toy page · uses: G100{n}
+- CD101{n} · say toy thing {half} · skill: speaking · half: {half} · cells: FG1.{whole[half]} · prompts: p1 a toy desk; p2 a toy call
+- G100{n} · toy item {half}
+## Order inside the half-level
+1. Toy step, G100{n} → CD100{n}, CD101{n}
+""" for n, half in places},
+        "l1/uk_ru.md": "".join(f"- XL100{n} · toy error {half} · item: none (toy list) · appears: {half} · correct from: "
+                               f"{whole[half]}, prompt\n" for n, half in places),
+        "checks.md": f"- CHK01 · a toy text · check: both · covers: {', '.join(f'CD100{n}' for n, _ in places)}\n",
+        "ids.lock": "".join(f"{id_}\n" for id_ in (*ids, "CHK01", "TG001"))}

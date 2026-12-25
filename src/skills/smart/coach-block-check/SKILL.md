@@ -37,7 +37,7 @@ since a line waits for all its tasks; teach nothing they test in between.
 
 **What they show.** Score each with `learning:check_task`, its `task`, and `score` out of `max`: a key by its share
 right, talk and writing in bands: 0 far from the level, 1 near, 2 reached, 3 above. At A1 and A2 the bands are for the
-language used and for getting the task done; at B1 and B2 for coherence and fit to the genre, accuracy, range and
+language used and for getting the task done; from B1 up for coherence and fit to the genre, accuracy, range and
 fluency. A mistake counts only on a form the pack counts from this level on: missing what nobody asks yet is not a
 fault. Record `learning:can_do_attempt` for each can-do they tried, with its `prompt` and `help`: `alone`, managed
 with no help beyond what the can-do itself allows; `with_help`, managed with help; `not_done`, tried and not managed
@@ -86,7 +86,7 @@ force. Decide by these, not by how long it took or what would please:
   level stay.
 - **The full level**, open only once listening too has been measured: both pairs passed, every item of the level done or
   excused with a reason, its can-dos counted. The levels, `learning:level_certified` with this `level` and `done`,
-  `frame` the next level, `bound_for` goals: what they want may have changed too.
+  `frame` the next level while the pack has one, `bound_for` goals: what they want may have changed too.
 - **The full level but for speaking or listening that was not shown**, the usual end of a map while listening is left
   for later: the other skills move, the certificate stays `not_done`, `frame` moves on, `bound_for` plan, and the next
   map carries every open speaking point of this level; listening stays open. Nobody waits at the end of a map for a call.

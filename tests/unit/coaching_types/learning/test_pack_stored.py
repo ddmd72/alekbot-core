@@ -10,7 +10,7 @@ from src.domain.coaching.stored_pack import StoredPack
 from src.domain.coaching_types.learning import pack as records
 from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.pack_stored import PACK_LAYOUT, pack_of, stored_of
-from tests.support.invented_pack import pack_files, replaced, under
+from tests.support.invented_pack import ladder_files, pack_files, replaced, under
 
 SHIPPED = PROJECT_PACKAGES_ROOT / "types" / "learning" / "packs"
 
@@ -54,6 +54,12 @@ def test_a_pack_comes_back_from_the_store_as_it_was(pack):
     assert stored.parts == records.parts_of(pack) and list(stored.parts) == list(records.parts_of(pack))
 
 
+def test_a_pack_of_the_longer_scale_comes_back_and_one_stored_in_the_first_layout_is_still_read():
+    long = _parsed(ladder_files())
+    assert stored_of(long).layout == 2 and pack_of(_through_a_store(stored_of(long))) == long
+    assert pack_of(replace(_through_a_store(STORED), layout=1)) == PACK
+
+
 def test_every_record_is_named_once_in_the_packs_order():
     assert STORED.ids == ("G01", "G02", "G03", "G04", "S01", "H01", "F01", "F02", "CD001", "CD002", "CD003", "CD004",
                           "CD005", "CD006", "XL001", "XL002", "XL003", "XL004", "CHK01", "CHK02", "FG1", "FN001", "FN002",
@@ -93,6 +99,7 @@ SHAPES = {
         "parts": "grammar-<half> sounds phrases cando-<half> errors-<layer>-<half> checks lists-<half> registers order-<half>",
     },
 }
+SHAPES[2] = {**SHAPES[1], "id": r"[A-Z]{1,3}\d{2,4}[a-z]?", "halves": "A0 A1 A1+ A2 A2+ B1 B1+ B2 B2+ C1 C2 C2+"}
 
 
 def test_the_stored_shape_is_the_one_its_layout_number_names():

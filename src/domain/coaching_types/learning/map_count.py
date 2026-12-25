@@ -6,7 +6,8 @@ checker reads one half-level ahead of each skill, and a mended map is checked by
 and refuses nothing, for only the coach knows what is left out on purpose:
 
 - **The points** are those of the course's own copy: the can-dos of each skill, and the grammar, phrases and sounds of
-  every half-level any skill still has before it, from where it stands until the frame ends. The skills
+  every half-level any skill still has before it, from where it stands until the frame ends (the frame A1 takes in A0, a level
+  its half with a plus; what the pack has nothing at brings nothing). The skills
   the course leaves for later (`LATER_SKILLS`) are left out: a map takes none of their can-dos, as its text says.
 - **A place** is the id in the `items` or `can_dos` of any unit. **With no place, but not missing**: a grammar point, phrase
   or sound whose label in any skill says known in use, too early or excused; a can-do done alone or excused.
@@ -23,7 +24,7 @@ from __future__ import annotations
 from typing import Any, Dict, FrozenSet, List, Mapping, Sequence, Set, Tuple
 
 from ...coaching.api import Facts, PackRecords, PlanCount
-from .pack import HALVES, half_slug
+from .pack import HALVES, LEVELS, half_slug, level_of
 from .pack_records import said, standing_at, taken
 from .vocabulary import ASKED_SKILLS, CAN_DO, ITEM_LABEL, LEVEL
 
@@ -36,9 +37,9 @@ Outline = Sequence[Mapping[str, Any]]
 
 def _to_the_end(frame: str, facts: Facts) -> Dict[str, FrozenSet[str]]:
     """The half-levels each skill has before it, its own included, to the end of `frame`; none for an unknown frame."""
-    if frame not in HALVES:
+    if frame not in LEVELS:
         return {}
-    end = HALVES.index(f"{frame}+" if f"{frame}+" in HALVES else frame)
+    end = max(at for at, half in enumerate(HALVES) if level_of(half) == frame)
     found: Dict[str, FrozenSet[str]] = {}
     for skill in ASKED_SKILLS:
         now = standing_at(said(facts, LEVEL, skill), frame)

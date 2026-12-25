@@ -4,14 +4,19 @@
 what its `pack` point asks for. This module holds the records of one family on purpose, waiving the one-public-class
 rule (RFC §4.1).
 
-- **Ids.** `PACK_ID`: one to three capitals, two or three digits, an optional small letter. The capitals say what a
+- **Ids.** `PACK_ID`: one to three capitals, two to four digits, an optional small letter. The capitals say what a
   record is: G grammar, S a sound to produce, H a sound to recognise, F a phrase block (the four kinds of course item);
   CD a can-do, XL a typical transfer error, CHK a check task; FG a function group, FN a function, NE a vocabulary area,
   NG a general notion, OR spelling, TG a text genre (the lists). A group is `FG<n>` and a cell `FG<n>.<level>`.
-  A step of the order inside a half-level is `ST<half><nn>`: the half-level's place from 1 and the step's number, `ST103`
-  for the third step of A1 and `ST100` for what goes on along every step of it. Code makes it, no file writes it and
+  A step of the order inside a half-level is `ST<half><nn>`: the half-level's place in `HALVES`, A1 at 1, and the step's
+  number, `ST103` for the third step of A1 and `ST100` for what goes on along every step of it. Code makes it, no file writes it and
   `ids.lock` does not list it: it names a place in this version's order, not a record that keeps its meaning.
-- **Halves.** The seven half-levels in order, `A1` to `B2`; a file and a stored part spell `A1+` as `a1plus`.
+- **Halves.** `HALVES` is the scale: every half-level there is, in its order, which is the common framework's and so the same
+  for every language. **A pack has the ones it has something to teach at** (`Pack.halves`; of a copy, `halves_of` its parts'
+  names): one may start at A0, have no B2+ or end above C2, and "the next half-level" is the next one of that pack. Places in
+  `HALVES` compare, and no more than that: they stand in the ids of steps, so a new half-level never moves an old one.
+  `LEVELS` are the whole levels a course aims at: a half-level with a plus belongs to its level, and A0, what is learnt
+  from nothing, is the first part of A1 (`level_of`). A file and a stored part spell `A1+` as `a1plus`.
 - **Fields.** What code reads of a line has a name here; the rest of the line stays in `fields` as text (its source,
   `see`, `split from`, a field this version does not know). `retired` is why a record is no longer taught: it stays in the
   pack and in a copy, since what was stored under its id must stay readable, and no plan is asked to cover it.
@@ -23,7 +28,8 @@ record each. These names are stored in every copy
 (`coaching_code_pack_copies/{pc-N}/parts/{part}`): they are frozen as every stored name is.
 
 Public interface:
-    PACK_ID, HALVES, PACK_PARTS, half_slug(half)
+    ID, PACK_ID, HALVES, LEVELS, PACK_PARTS
+    half_slug(half), level_of(half), halves_of(names of parts) -> the half-levels they teach, in order
     PackItem, CanDo, CheckTask, L1Error, ListEntry, OrderStep, Layer, Pack
     parts_of(pack) -> {part: records as maps}
 """
@@ -31,20 +37,34 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field, fields
-from typing import Any, Dict, Final, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple
 
-PACK_ID: Final = re.compile(r"[A-Z]{1,3}\d{2,3}[a-z]?")
-HALVES: Final[Tuple[str, ...]] = ("A1", "A1+", "A2", "A2+", "B1", "B1+", "B2")
+ID: Final[str] = r"[A-Z]{1,3}\d{2,4}[a-z]?"
+PACK_ID: Final = re.compile(ID)
+HALVES: Final[Tuple[str, ...]] = ("A0", "A1", "A1+", "A2", "A2+", "B1", "B1+", "B2", "B2+", "C1", "C2", "C2+")
+LEVELS: Final[Tuple[str, ...]] = ("A1", "A2", "B1", "B2", "C1", "C2")
 # A stored part's name, or its shape: a copy holds one document per half-level where the angle brackets say so, so that
 # none comes near a document's size limit.
 PACK_PARTS: Final[Tuple[str, ...]] = ("grammar-<half>", "sounds", "phrases", "cando-<half>", "errors-<layer>-<half>",
                                       "checks", "lists-<half>", "registers", "order-<half>")
 GRAMMAR, SOUND_PRODUCE, SOUND_RECOGNISE, PHRASE = "grammar", "sound_produce", "sound_recognise", "phrase"
+_TEACHING: Final[Tuple[str, ...]] = ("grammar", "cando", "order")      # the parts that show a half-level is taught
 
 
 def half_slug(half: str) -> str:
     """A half-level as a file and a part spell it: `A1+` is `a1plus`."""
     return half.lower().replace("+", "plus")
+
+
+def level_of(half: str) -> str:
+    """The whole level a half-level is part of (module docstring)."""
+    return "A1" if half == "A0" else half.rstrip("+")
+
+
+def halves_of(parts: Iterable[str]) -> Tuple[str, ...]:
+    """The half-levels the named parts teach, in order. A list or an error of a half-level is no sign that it is taught."""
+    named = {name.rpartition("-")[2] for name in parts if name.partition("-")[0] in _TEACHING}
+    return tuple(half for half in HALVES if half_slug(half) in named)
 
 
 @dataclass(frozen=True)
@@ -162,6 +182,12 @@ class Pack:
     checks: Tuple[CheckTask, ...]
     lists: Tuple[ListEntry, ...]
     order: Tuple[OrderStep, ...] = ()
+
+    @property
+    def halves(self) -> Tuple[str, ...]:
+        """The half-levels it has something to teach at, in order."""
+        taught = {record.half for family in (self.items, self.can_dos, self.order) for record in family}
+        return tuple(half for half in HALVES if half in taught)
 
     @property
     def cells(self) -> Tuple[str, ...]:

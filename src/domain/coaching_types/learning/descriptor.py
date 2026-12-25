@@ -30,6 +30,7 @@ from .pack_stored import pack_of
 from .pack_use import pack_spec
 from .plan_scenes import scene_problems
 from .steps import PREDICATES, STEPS
+from .value_rule import value_rule
 from .typical_mistakes import TYPICAL_MISTAKES
 from .views import views
 from .vocabulary import FIRST_LANGUAGE, ITEM_LABEL, LANGUAGE, OTHER, PACKAGE, learning_vocabulary, vocabulary_with
@@ -77,4 +78,5 @@ def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bo
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
-                          hints_stay=True, writes_at_fold=True, own_room=True, unit_plan_rule=scene_problems)
+                          hints_stay=True, writes_at_fold=True, own_room=True, unit_plan_rule=scene_problems,
+                          value_rule=value_rule(things.packs))
