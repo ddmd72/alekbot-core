@@ -67,7 +67,8 @@ from ...ports.llm_port import (
 from ...ports.session_store import SessionStore
 from ...ports.prompt_builder_port import PromptBuilderPort
 from ...ports.llm_port import AgentExecutionContext
-from ...infrastructure.task_execution_resolver import ExecutionOverride, project_execution_override
+from ...infrastructure.task_execution_resolver import (ExecutionOverride, project_execution_override,
+                                                      run_execution_override)
 from ...domain.project import (
     HISTORY_SESSION_ID_KEY,
     HISTORY_WINDOW_FULL,
@@ -88,7 +89,8 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, SPOKEN_TURN_KEY,
+    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, RUN_EXECUTION_KEY,
+    SPOKEN_TURN_KEY,
     USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY,
     TURN_SPOKEN_METADATA_KEY, record_day_of,
 )
@@ -180,6 +182,9 @@ class _EffectiveExecution:
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
     # A run rebuilt on another provider after a rotation: its turn stores no native items (NATIVE_TURN_HISTORY_RFC §4.2).
     rotated: bool = False
+    # The run goes on a setting of its own in its project's place (`RUN_EXECUTION_KEY`): it never rotates, and neither
+    # claims the generation's prefix nor leaves a request frame (decisions/course_call_review_on_openai.md).
+    run_pinned: bool = False
 
 
 class SmartResponseAgent(BaseAgent):
@@ -463,8 +468,9 @@ class SmartResponseAgent(BaseAgent):
                 return await self._run(message, eff)
             except TranscriptLockedError as e:
                 clock = CURRENT_TURN_CLOCK.get()
-                if clock is not None and clock.marked:
-                    # A long turn's budget is one clock; a rotation restarts the whole run on it.
+                if eff.run_pinned or (clock is not None and clock.marked):
+                    # A long turn's budget is one clock; a rotation restarts the whole run on it. A run pinned to its
+                    # own setting fails: its caller tries it again on the project's.
                     self._on_agent_error(e)
                     return AgentResponse.failure(
                         task_id=message.task_id,
@@ -526,6 +532,9 @@ class SmartResponseAgent(BaseAgent):
           3. Agent defaults (``self.execution_context`` and
              ``self._default_thinking_effort``).
 
+        Between 1 and 2 stand the pins: the run's own setting (``RUN_EXECUTION_KEY``) unless it equals the
+        project's, else the project's (``PROJECT_EXECUTION_KEY``).
+
         ``thinking_effort`` resolution (the caller's context wins, per
         TASK_COMPLEXITY_EXECUTION_SETTINGS_RFC):
           ``message.context["thinking_effort"]`` → the override's
@@ -535,9 +544,15 @@ class SmartResponseAgent(BaseAgent):
         override: Optional[ExecutionOverride] = (
             explicit if isinstance(explicit, ExecutionOverride) else None
         )
+        run_pinned = False
         if override is None:
             setting = self._project_setting(message.context.get(PROJECT_EXECUTION_KEY))
-            if setting is not None:
+            own = self._project_setting(message.context.get(RUN_EXECUTION_KEY))
+            if own is not None and own != setting:
+                # One equal to the project's is no pin: the run is the project's, on its stored prefix.
+                override = run_execution_override(self.resolver.context_builder, self.user_config, own)
+                run_pinned = True
+            elif setting is not None:
                 override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY))
         pinned = override is not None and override.pinned
         if override is None:
@@ -567,6 +582,7 @@ class SmartResponseAgent(BaseAgent):
             ctx=override.execution_context,
             thinking_effort=thinking,
             cache_lifetime=override.cache_lifetime,
+            run_pinned=run_pinned,
         )
 
     @staticmethod
@@ -1059,7 +1075,9 @@ class SmartResponseAgent(BaseAgent):
 
             response_schema = self._response_schema_for(project_full=project is not None, answer_fields=answer_fields)
             prefix: Optional["ProjectPrefix"] = None
-            if project is not None and project.prefixes is not None:
+            # A run on a setting of its own claims nothing: the store keeps one prefix per project, another key
+            # would replace it, and the project's next run would pay for a cold one. It sends what it assembled.
+            if project is not None and project.prefixes is not None and not eff.run_pinned:
                 # One prefix per generation, whoever runs the request (§5.3; decisions/
                 # project_prefix_frozen_per_generation.md): what was just assembled is only the candidate; the request
                 # sends the generation's stored prefix when its key matches, else this one, stored first-writer-wins.
@@ -1293,7 +1311,7 @@ class SmartResponseAgent(BaseAgent):
                     metadata[TOOL_ACTIVITY_METADATA_KEY] = _with_note(note, metadata[TOOL_ACTIVITY_METADATA_KEY])
                 metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
-            if project:
+            if project and not eff.run_pinned:
                 # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
                 # The prefix is the generation's, the anchor this turn's own.
                 frame = (prefix.frame if prefix is not None
@@ -1427,7 +1445,9 @@ class SmartResponseAgent(BaseAgent):
         else:
             header = f"{event.header}\n{pointers}" if pointers else event.header
             text = keyed_header(header, list(event.lines), turn_key)
-        part = MessagePart(text=text, turn_local=turn_local)
+        # An event that holds outside text (`TurnEvent.outside`) stays a user item where turn-local parts would not.
+        part = MessagePart(text=text, turn_local=turn_local,
+                           third_party=event is not None and event.outside and turn_local)
         return [*history[:-1], last.model_copy(update={"parts": [*last.parts, part]})]
 
     def _offer_projects(self, message: AgentMessage, project_turn: bool, user_id: Optional[str],

@@ -91,6 +91,10 @@ prefix never changes mid-session; every change reaches it at the fold.
 - **The main chat is unchanged.** Every change is gated on project mode, and a golden test pins the main chat's Smart
   requests.
 
+**Exception (2026-12-25).** A run on a setting of its own (`RUN_EXECUTION_KEY`, unequal to the project's) sends the
+prefix it assembled, claims none and leaves no request frame: the store keeps one prefix per project, and another key
+would replace it. See `course_call_review_on_openai.md`.
+
 ## Alternatives
 
 - **Drop the account parts from project prompts.** This gives the most stable prefix and costs nothing to store, but

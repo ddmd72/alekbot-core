@@ -30,6 +30,7 @@ from src.infrastructure.task_execution_resolver import (
     ExecutionOverride,
     TaskExecutionResolver,
     project_execution_override,
+    run_execution_override,
 )
 from src.ports.llm_port import (
     AgentExecutionContext,
@@ -416,4 +417,25 @@ def test_a_projects_setting_resolves_through_smart_pinned_with_the_long_cache_li
     assert (override.pinned, override.cache_lifetime) == (True, CacheLifetime.LONG)
     assert asked == [("smart", empty_user_config,
                       ComplexitySettings(tier=PerformanceTier.BALANCED, provider_override="grok"),
+                      {"cache_lifetime": CacheLifetime.LONG, "apply_model_pin": False, "project": True})]
+
+
+def test_a_runs_own_setting_resolves_as_a_projects_does_with_no_fallback_provider(empty_user_config):
+    asked = []
+
+    class Builder:
+        def resolve_for_task(self, agent_type, config, settings, **options):
+            asked.append((agent_type, settings, options))
+            return _make_ctx().model_copy(update={
+                "cache_lifetime": options["cache_lifetime"], "fallback_provider": MagicMock(spec=LLMPort),
+                "fallback_model_name": "other-model", "fallback_provider_name": "other"})
+
+    setting = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+
+    override = run_execution_override(Builder(), empty_user_config, setting)
+
+    ctx = override.execution_context
+    assert (ctx.fallback_provider, ctx.fallback_model_name, ctx.fallback_provider_name) == (None, None, None)
+    assert (override.pinned, override.thinking_effort, override.cache_lifetime) == (True, "high", CacheLifetime.LONG)
+    assert asked == [("smart", ComplexitySettings(tier=PerformanceTier.PERFORMANCE, provider_override="openai"),
                       {"cache_lifetime": CacheLifetime.LONG, "apply_model_pin": False, "project": True})]

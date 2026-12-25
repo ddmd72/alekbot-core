@@ -6,7 +6,7 @@ import re
 import time
 import anthropic
 from anthropic import types, AsyncAnthropic
-from typing import List, Any, Optional, Dict, Tuple
+from typing import List, Any, Mapping, Optional, Dict, Tuple
 from ..ports.llm_port import (
     LLMPort,
     LLMResponse,
@@ -21,6 +21,7 @@ from ..ports.llm_port import (
 from ..domain.llm import CacheLifetime, FinishReason, USER_TURN_SYSTEM_ANCHOR, build_persona_anchor, own_words_end
 from ..domain.project_cache_schedule import PING_LEAD_S
 from ..domain.system_fingerprint import wrap_system
+from ..domain.text_arguments import declare_as_text, read_from_text, text_argument_names, write_as_text
 from ..domain.user import PerformanceTier
 from ..domain.drive_image_mime import MAX_VISION_IMAGE_BYTES, VISION_MIME_TYPES
 from ..domain.document_limits import native_ceiling
@@ -421,8 +422,11 @@ class ClaudeAdapter(LLMPort):
         cache_last_message = bool(
             cache_config and cache_config.enabled and cache_config.cache_last_message
         )
+        # The arguments this request's tools take as text (decisions/claude_list_arguments_as_text.md).
+        text_arguments = text_argument_names(tools or [])
         claude_messages = await self._convert_messages(
             messages, cache_last_message=cache_last_message, cache_marker=cache_marker,
+            text_arguments=text_arguments,
         )
 
         # Convert tools to Anthropic format
@@ -672,7 +676,25 @@ class ClaudeAdapter(LLMPort):
                     http_status=200,
                 )
 
+        if text_arguments:
+            llm_response.tool_calls = [self._read_text_arguments(c, text_arguments) for c in llm_response.tool_calls]
         return llm_response
+
+    @staticmethod
+    def _read_text_arguments(call: ToolCall, text_arguments: Mapping[str, Tuple[str, ...]]) -> ToolCall:
+        """The call as the domain carries it: the arguments its tool takes as text read into their value. Only the
+        domain call changes: the tool_use block in `raw_content` stays as the model wrote it, so the history sends the
+        same string back."""
+        names = text_arguments.get(call.name)
+        if not names:
+            return call
+        args, unread = read_from_text(call.args, names)
+        for item in unread:
+            logger.warning(
+                "[ClaudeAdapter] event=text_argument_unread tool=%s argument=%s position=%d length=%d",
+                call.name, item.name, item.position, item.length,
+            )
+        return call.model_copy(update={"args": args})
 
     def _model_dependent_params(
         self,
@@ -1090,6 +1112,7 @@ class ClaudeAdapter(LLMPort):
         messages: List[Message],
         cache_last_message: bool = False,
         cache_marker: Optional[Dict[str, Any]] = None,
+        text_arguments: Optional[Mapping[str, Tuple[str, ...]]] = None,
     ) -> List[Dict[str, Any]]:
         claude_messages = []
         # Claude message index -> index of the last block of the user's own words, for a message whose parts end in
@@ -1160,7 +1183,7 @@ class ClaudeAdapter(LLMPort):
                         "type": "tool_use",
                         "id": tool_id,
                         "name": p.tool_call.name,
-                        "input": p.tool_call.args
+                        "input": write_as_text(p.tool_call.args, (text_arguments or {}).get(p.tool_call.name, ()))
                     })
                     last_tool_result = None
                     logger.debug(f"[ClaudeAdapter]   Part {part_idx}: tool_call name={p.tool_call.name} id={tool_id}")
@@ -1399,10 +1422,12 @@ class ClaudeAdapter(LLMPort):
         claude_tools = []
         for tool in tools:
             if isinstance(tool, dict):
+                schema = tool.get("parameters", {"type": "object", "properties": {}})
+                names = text_argument_names([tool]).get(tool["name"])
                 claude_tools.append({
                     "name": tool["name"],
                     "description": tool.get("description", ""),
-                    "input_schema": tool.get("parameters", {"type": "object", "properties": {}})
+                    "input_schema": declare_as_text(schema, names) if names else schema
                 })
         return claude_tools
 

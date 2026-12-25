@@ -10,9 +10,12 @@ identifiers a model chose) and stay outside the key, look-alikes neutralised. Th
 the request in memory and never stored. Only background paths set the key (`UserNotificationService.notify`); a chat
 turn never does.
 
+`outside`: the lines hold text from outside the system (a call's own words), so an adapter with a per-turn developer
+channel keeps the part a user item (`MessagePart.third_party`). Written to the context only when true.
+
 Public interface:
     TURN_EVENT_KEY             the run context's key
-    TurnEvent                  header + lines; `to_context()`, `TurnEvent.from_context(context)`
+    TurnEvent                  header + lines + outside; `to_context()`, `TurnEvent.from_context(context)`
 """
 from dataclasses import dataclass
 from typing import Any, Dict, Final, Mapping, Optional, Tuple
@@ -25,9 +28,10 @@ class TurnEvent:
     """`header`: code-written, keyed by the orchestrator; `lines`: what it introduces, never keyed."""
     header: str
     lines: Tuple[str, ...] = ()
+    outside: bool = False
 
     def to_context(self) -> Dict[str, Any]:
-        return {"header": self.header, "lines": list(self.lines)}
+        return {"header": self.header, "lines": list(self.lines), **({"outside": True} if self.outside else {})}
 
     @classmethod
     def from_context(cls, context: Mapping[str, Any]) -> Optional["TurnEvent"]:
@@ -40,4 +44,4 @@ class TurnEvent:
             return None
         if not all(isinstance(line, str) for line in lines):
             return None
-        return cls(header=header, lines=tuple(lines))
+        return cls(header=header, lines=tuple(lines), outside=value.get("outside") is True)

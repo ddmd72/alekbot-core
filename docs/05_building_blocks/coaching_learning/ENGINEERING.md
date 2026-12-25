@@ -147,6 +147,9 @@ desk per run; its docstring is the table of every action in every state of the e
   nothing of it: it hands it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan
   came, and what the packs teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is
   kept also when the close is refused, and the answer says both.
+- **The lists of `learner_record` are text arguments** (`records`, `evidence`, `lesson_plan`;
+  `decisions/claude_list_arguments_as_text.md`). One that does not read as JSON is refused (`records`) or named beside
+  the desk's answer (`evidence`, `lesson_plan`), and the call is failed.
 - **An answer does not repeat the summary**: the plan, what is answered and what is not, and the days a line was begun on
   stand in the next turn's summary. Only a close names what is missing, since that is why the line stays.
 - **A line one of whose things nobody reached is left by `next_line`** at a close, naming the line that follows too; what was
@@ -331,6 +334,11 @@ the project has a programme; before that a call, its file and its review are wha
   They are the same `tutor_call_review` task with its number and a schedule time, no scheduler and no task type of their own;
   the hours are waking ones, since a review that comes through answers in the channel. Its header says that it is late, for
   the learner to be told so, and its records are of the call's day like those of a first review.
+- **The first run of the first try goes on OpenAI** (`call_tries.REVIEW_EXECUTION`: tier `PERFORMANCE`, thinking
+  `high`), not on the project's setting; a redelivery, every later try and a call sent again run on the project's. The
+  task hands it to `notify(run_execution=)`; what Smart does with such a run is in the smart orchestrator's map, § 6
+  ([`decisions/course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md)).
+  The call's text is outside material, so its event says so (`TurnEvent.outside`) and stays a user item there.
 - **How a call stands whose review failed is `learning:call_unread`**, written by code through `tutor_call_record.py`
   (`Actor.CODE`, so no step counts as at work) and by code alone (`EvidenceKind.by_code`: the coach's tool neither declares its
   fields nor takes it, so no review can call its own call read). The log is never changed, so the newest mark of a file counts: `until`, the

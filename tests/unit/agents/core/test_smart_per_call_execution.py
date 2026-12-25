@@ -18,8 +18,9 @@ Per:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Optional
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -27,7 +28,11 @@ from src.agents.core.smart_response_agent import (
     SmartResponseAgent,
     _EffectiveExecution,
 )
-from src.domain.agent import AgentConfig, AgentIntent, AgentMessage
+from src.domain.agent import AgentConfig, AgentIntent, AgentMessage, AgentStatus
+from src.domain.llm import CacheLifetime
+from src.domain.exceptions import LLMServerError
+from src.domain.project import ProjectExecutionSetting
+from src.domain.project_turn_keys import PROJECT_EXECUTION_KEY, RUN_EXECUTION_KEY
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.infrastructure.task_execution_resolver import (
     ExecutionOverride,
@@ -40,6 +45,8 @@ from src.ports.llm_port import (
 )
 from src.adapters.in_memory_provider_resilience import InMemoryProviderResilience
 from tests.support.model_settings import resolved
+from tests.support.scripted_llm import ScriptedLLM, tools
+from tests.support.tool_e2e import smart_rig
 
 
 # --------------------------------------------------------------------------- #
@@ -355,3 +362,65 @@ class TestPinnedOverride:
         eff = smart._resolve_effective(_make_message(execution_override=plain, thinking_effort="low"))
 
         assert eff.thinking_effort == "low"
+
+
+_PROJECTS = ProjectExecutionSetting(provider="claude", tier=PerformanceTier.BALANCED)
+_RUNS = ProjectExecutionSetting(provider="openai", tier=PerformanceTier.PERFORMANCE, thinking_effort="high")
+
+
+def _settings_resolve(smart, llm=None, fallback=None):
+    """The context builder hands out a context named after the setting's provider, with a fallback provider on it."""
+    def resolve_for_task(agent_type, config, settings, cache_lifetime=CacheLifetime.STANDARD, **options):
+        ctx = _make_ctx(model_name=f"{settings.provider_override}-model", tier=settings.tier)
+        return ctx.model_copy(update={
+            "provider": llm if llm is not None else ctx.provider, "provider_name": settings.provider_override,
+            "cache_lifetime": cache_lifetime, "fallback_provider": fallback, "fallback_model_name": "other-model",
+            "fallback_provider_name": "other"})
+
+    smart.resolver.context_builder = SimpleNamespace(resolve_for_task=resolve_for_task, type_model=lambda *a: None)
+
+
+def _run_message(own: ProjectExecutionSetting) -> AgentMessage:
+    message = _make_message(thinking_effort="low")
+    message.context[PROJECT_EXECUTION_KEY] = _PROJECTS.model_dump(mode="json")
+    message.context[RUN_EXECUTION_KEY] = own.model_dump(mode="json")
+    return message
+
+
+class TestARunsOwnSetting:
+    """`RUN_EXECUTION_KEY`: one run on a setting of its own in its project's place."""
+
+    def test_it_beats_the_projects_setting_and_has_no_fallback(self, smart):
+        _settings_resolve(smart, fallback=MagicMock(spec=LLMPort))
+
+        eff = smart._resolve_effective(_run_message(_RUNS))
+
+        assert (eff.ctx.model_name, eff.thinking_effort, eff.run_pinned) == ("openai-model", "high", True)
+        assert (eff.ctx.fallback_provider, eff.ctx.fallback_model_name, eff.ctx.fallback_provider_name) == (
+            None, None, None)
+
+    def test_one_equal_to_the_projects_is_no_pin(self, smart):
+        _settings_resolve(smart)
+
+        eff = smart._resolve_effective(_run_message(_PROJECTS))
+
+        assert (eff.ctx.model_name, eff.run_pinned) == ("claude-model", False)
+        assert eff.ctx.fallback_provider_name == "other"
+
+    @pytest.mark.parametrize("script, calls", [
+        ([LLMServerError("overloaded", http_status=529)], 1),
+        # A tool round locks the transcript; the same provider is retried, then the run would rotate.
+        ([tools(("no_such_tool", {})), *[LLMServerError("overloaded", http_status=529)] * 3], 4),
+    ], ids=["first-call", "mid-run"])
+    async def test_a_failed_call_fails_the_run_and_reaches_no_other_provider(self, script, calls):
+        llm, fallback = ScriptedLLM(script), ScriptedLLM([])
+        smart = smart_rig(llm, resolver=MagicMock(spec=TaskExecutionResolver))
+        _settings_resolve(smart, llm=llm, fallback=fallback)
+
+        with patch("src.agents.base_agent.asyncio.sleep", new=AsyncMock()):
+            response = await smart.execute(_run_message(_RUNS))
+
+        assert response.status == AgentStatus.FAILED
+        assert (len(llm.requests), llm.pending()) == (calls, 0)
+        assert fallback.requests == [] and fallback.unanswered == 0
+        smart.resolver.next_provider_override.assert_not_called()

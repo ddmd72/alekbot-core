@@ -173,7 +173,7 @@ def test_the_marks_the_lessons_text_explains_are_the_ones_a_part_takes():
 # Read beside the step texts: the page and the fold rules of the type, the texts of its two boxes without a lesson, and
 # the one on talks with real people.
 # The most each may weigh, in characters; the page is in the prompt of every run, the fold rules in one request a fold.
-OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 2_800,
+OWN_SIZE = {"SKILL.md": 2_600, "FOLD.md": 14_200, "lang-word-review": 2_300, "lang-call-review": 3_500,
             "lang-local-contacts": 1_800}
 _PACKAGE = load_project_packages(PROJECT_PACKAGES_ROOT).type_package("learning")
 OWN_TEXTS = {"SKILL.md": _PACKAGE.skill_text.split("---\n", 2)[2], "FOLD.md": _PACKAGE.fold_text,

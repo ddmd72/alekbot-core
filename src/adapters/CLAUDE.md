@@ -304,6 +304,11 @@ retry) lives with each agent (see `src/agents/CLAUDE.md`).
     truncation (parser `unparseable source=deliver`). Cloud Logging drops `extra=` fields: grep the message
     text `event=llm_response_parse source=deliver outcome=truncated` and `[LlmResponseParse] source=deliver`.
 
+- **Claude and a list or object argument:** the next request shows a tool call's list or object with every non-Latin
+  letter escaped, several times the tokens of a string. A declaration that carries `"text_arguments": [names]` (top-level
+  properties) is sent with those as strings and read back by `ClaudeAdapter`; the other adapters ignore the key
+  (`src/domain/text_arguments.py`, `decisions/claude_list_arguments_as_text.md`).
+
   The native path has no synthesized `respond` tool. Its schema is shaped
   for Anthropic's grammar compiler first: `_nullable_to_union` (`nullable:True` → `["<type>","null"]`
   union) then `_make_strict` (`additionalProperties:false` on every object; drop unsupported keywords

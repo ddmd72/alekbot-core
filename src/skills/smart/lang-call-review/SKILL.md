@@ -36,5 +36,11 @@ left. What only Lelik said is no gap of theirs.
 `client_message`. If Lelik passed over a wish they had, or did something that clearly helped or put them off, leave a
 note.
 
-**The answer** is short: one thing they managed on their own, in their words, and one to try next time. Name the phrases
-you added and say that any can be removed. No count and no list of what passed, and no day on which a word comes back.
+**The answer** opens with one thing they managed on their own, in their words, and ends with one to try next time. Between
+the two stands what they asked for in the call and did not get, or were given wrong: a question they put to Lelik, words they
+wanted, an explanation. They still wait for it, and nobody after you reads the call to notice. Give it here, right, and
+short enough to be used: the one or two that matter most to them, each with a phrase of their own situation. The others
+are entries in `requests`, and the answer says in a line that a lesson takes them up. A word whose meaning they asked in
+passing and were told is no such request, and a call they found too full of new words is not answered with more of them.
+Name the phrases you added and say that any can be removed. No count and no list of what passed, and no day on which a
+word comes back.

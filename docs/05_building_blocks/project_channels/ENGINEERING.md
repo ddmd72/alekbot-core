@@ -409,7 +409,8 @@ process broke every project's cache on each new instance. The marking keeps its 
 before the generation they are shown in exists (the fold that starts it), and the key is server-only, never
 `project.current_key` or anything else a model sees.
 
-**The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`). Smart builds the tools, the system
+**The generation's prefix** (`decisions/project_prefix_frozen_per_generation.md`; a run on a setting of its own,
+`decisions/course_call_review_on_openai.md`, stays outside it: it claims nothing). Smart builds the tools, the system
 prompt and the response schema on every project run, as a candidate frame, and sends what
 `ProjectPrefixService.prefix_for` (`src/services/project_prefix_service.py`) returns: the frame stored in the
 record's `frames/prefix` while its `prefix_key` (`domain/project.py::prefix_key`: generation, block stamp, provider,
@@ -2021,6 +2022,9 @@ sets any of them. Each flag is read on the path below.
   site fails. A new Smart run kind also gets a builder in `tests/unit/agents/core/test_smart_project_prefix.py`,
   which compares every Smart run kind at the SDK boundary (Claude, OpenAI), across two processes, across account
   drift and across midnight and DST. The main chat is pinned apart: `test_smart_main_chat_golden.py`.
+  **One exception:** a run on a setting of its own (`RUN_EXECUTION_KEY`, unequal to the project's; today the first
+  try of a course's call review) sends the prefix it assembled, claims none and leaves no request frame, so the stored
+  one stays as the next run of the project reads it (`decisions/course_call_review_on_openai.md`).
 - **The history is the next turn's cache prefix up to the previous owner message** (RFC §5.3, delta 2026-12-03). The
   owner's own words lead the last user message and are what the store keeps; the anchor and the notes are
   `MessagePart.turn_local` parts after them, never stored (the flag is excluded from every dump). The stored owner turn
