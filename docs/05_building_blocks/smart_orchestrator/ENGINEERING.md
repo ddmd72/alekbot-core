@@ -312,7 +312,8 @@ either history key is set.
    above), the history mark, and the request frame (the generation's prefix frame when the service is wired, else
    `SmartResponseAgent._request_frame`: provider, model, thinking effort, system prompt,
    tools, response schema, generation and its key, and the provider's cache keep-alive interval for the model and
-   lifetime), which the handler stores after an owner turn for the fold and the cache keep-alive to resend. When the
+   lifetime), which the handler stores after an owner turn, and `notify` after a background
+   turn the talk may go on from, for the fold and the cache keep-alive to resend. When the
    turn showed inbox items, their `Inbox note:` record heads the tool activity (so it heads the stored model message,
    never the own words) and `INBOX_SHOWN_METADATA_KEY` carries the shown ids, which the handler takes once the turn is
    stored.

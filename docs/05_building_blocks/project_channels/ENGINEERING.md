@@ -229,7 +229,7 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    the request frame stamped with the turn's seq, then
    `ProjectFoldScheduler.after_owner_turn` enqueues the idle fold (its delay from the stored frame's provider, § 10)
    and, over the ceiling, the ceiling fold, then, when
-   the frame was stored, `ProjectKeepaliveScheduler.after_owner_turn` enqueues the first cache keep-alive ping (§ 10). A
+   the frame was stored, `ProjectKeepaliveScheduler.after_turn` enqueues the first cache keep-alive ping (§ 10). A
    reply that is the fallback's is stored as an unanswered owner turn (the owner's message alone). A turn that passed
    the long-turn mark goes the same way: `_finish_long_turn` stores its answer through `_save_project_owner_turn`
    (`message_at`, frame, folds, keep-alive, the inbox take), and `LongTurnService.mark` writes no pair into a project
@@ -433,7 +433,7 @@ raised with any change to how Smart builds the frame, so a deploy never reuses a
 frame always carries `EXTERNAL_REMINDER` as a second static block after the project block: members' turns arrive
 wrapped as outside content, and a turn-local block would break the stored prefix (version 2; version 3: the
 coaching types a project prompt is built with, Learning first).
-Known limits: the keep-alive interval (`keepalive_s`) is the first writer's of the key; two processes whose caches
+Known limit: two processes whose caches
 disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
 other's prefix until their caches refresh, which the main service's single instance limits to a deploy's overlap.
 
@@ -995,13 +995,19 @@ taken, and nothing of it changes until it is reopened. Archive cleanup (deleting
 
 `decisions/project_cache_keepalive.md`; RFC §5.4, delta 2026-12-03. A project turn reads its history from the provider's
 prompt cache; after a pause longer than the cache's lifetime the next turn writes the whole prefix again. A request
-that reads the prefix refreshes its lifetime, so after an owner turn the keep-alive pings it while the owner may still
-come back.
+that reads the prefix refreshes its lifetime, so after a turn the talk may go on from the keep-alive pings it while the
+owner may still come back.
+
+Which runs those are is one flag (`decisions/project_cache_follows_the_talk.md`): the owner's turn always, a background
+run unless whoever starts it passes `notify(talk_follows=False)` (a call's review) or posts nothing (`post=False`, a plan
+run). `project_execution_override` turns it into the lifetime of the run's cache writes (`project_cache_lifetime`: `long`
+or `standard`); the fold and the plan checker ask for `standard` themselves. A `standard` request reads what a `long` one
+wrote; a `long` request does not take over what a `standard` one wrote.
 
 1. The interval is the adapter's (`LLMPort.cache_keepalive_s(model, lifetime)`): Claude 3300 s for the `long`
    lifetime (one-hour entries), OpenAI 1500 s on the models with the 30-minute retention (`_deprecates_retention`),
    None elsewhere; each is the cache's lifetime less `PING_LEAD_S` (5 min), so the lifetime is read back from the
-   interval (`cache_ttl_s`). Smart puts it on the request frame (`RequestFrame.keepalive_s`); a frame without one
+   interval (`cache_ttl_s`). Smart puts it on the run's request frame (`RequestFrame.keepalive_s`); a frame without one
    schedules no ping.
 2. **One rule times the pings and the idle fold** (`src/domain/project_cache_schedule.py::project_cache_schedule`,
    from the owner turn, window W 2 h, margin M 10 min): the turn's read leaves the cache warm to its lifetime; while
@@ -1010,15 +1016,16 @@ come back.
    fold at 1:45. OpenAI: pings at 0:25, 0:50, 1:15, 1:40, warm to 2:10, fold at 2:00. Keep-alive off: no ping, the
    fold at 0:50 (Claude) or 0:20 (OpenAI). A turn without a stored frame or a provider without an interval: the fold
    at `DEFAULT_IDLE_S` (7500 s).
-3. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the owner
-   turn and its frame are stored, and the next one after each ping that read the cache, at the same interval while the
-   schedule holds one more (`KeepalivePing.has_next`) and it falls before the chain's deadline, the owner turn's time
+3. `ProjectKeepaliveScheduler` (the one enqueue site of `project_keepalive`) enqueues the first ping after the
+   turn and its frame are stored (`after_turn`: the handler for an owner turn, `ProjectSessionTarget.keep_warm` for a
+   background one, which starts no fold), and the next one after each ping that read the cache, at the same interval while the
+   schedule holds one more (`KeepalivePing.has_next`) and it falls before the chain's deadline, the turn's time
    plus `CHAIN_SPAN` (2 h, a backstop). Task names: `KeepalivePing.dedup_key`.
 4. `ProjectKeepaliveTask` checks the switch, the deadline, the user (fresh), the project (gone, closed, unbound), the
-   generation, the owner turn (a later one stored or under way), a running long turn, then calls
+   generation, a later owner turn (stored or under way), a running long turn, then calls
    `ProjectKeepaliveAgent` once. Statuses and the log line: `docs/07_deployment/SCHEDULERS.md`.
 5. `ProjectKeepaliveAgent` builds no prompt: it re-sends the stored frame (system, tools, schema, model, thinking
-   effort, key) and the session's turns up to and including the frame's owner turn, rendered as Smart renders the
+   effort, key) and the session's turns up to and including the frame's turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
    that turn left out and the turn anchor appended as a turn-local part when that turn sent one. Smart records that on
    the frame it stores for the owner turn (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame

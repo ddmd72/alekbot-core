@@ -290,11 +290,12 @@ class ProjectFoldAgent(BaseAgent):
         return added
 
     def _execution(self, session: ProjectSession, frame: RequestFrame) -> AgentExecutionContext:
-        """The project's setting as Smart's project turn resolves it (a pinned override, the long cache lifetime); a
-        frame that resolution would not have produced cannot read the cache, nor can a frame without its key."""
+        """The project's setting as Smart's project turn resolves it (a pinned override); a
+        frame that resolution would not have produced cannot read the cache, nor can a frame without its key. No talk follows a fold (the next
+        turn starts another generation), so what it must write goes to the short cache."""
         setting = session.project.execution
         override = project_execution_override(self._resolver.context_builder, self._user_config, setting,
-                                              session.project.template)
+                                              session.project.template, talk_follows=False)
         resolved = override.execution_context
         if not frame.generation_key:
             raise _FoldFailure(FOLD_STALE_FRAME, "the frame carries no generation key")

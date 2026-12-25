@@ -89,7 +89,7 @@ from ...domain.playbook import PlaybookTrace, with_guidance_sentence
 from ...domain.run_project import run_zone_scope
 from ...domain.project_turn_keys import (
     HISTORY_MARK_METADATA_KEY, HISTORY_NEXT_SEQ_KEY, LAST_PROMPT_TOKENS_METADATA_KEY, NATIVE_ITEMS_METADATA_KEY,
-    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, RUN_EXECUTION_KEY,
+    PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY, RUN_EXECUTION_KEY, TALK_FOLLOWS_KEY,
     SPOKEN_TURN_KEY,
     USER_MESSAGE_AT_METADATA_KEY, TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY,
     TURN_SPOKEN_METADATA_KEY, record_day_of,
@@ -548,12 +548,14 @@ class SmartResponseAgent(BaseAgent):
         if override is None:
             setting = self._project_setting(message.context.get(PROJECT_EXECUTION_KEY))
             own = self._project_setting(message.context.get(RUN_EXECUTION_KEY))
+            talk_follows = message.context.get(TALK_FOLLOWS_KEY) is not False
             if own is not None and own != setting:
                 # One equal to the project's is no pin: the run is the project's, on its stored prefix.
-                override = run_execution_override(self.resolver.context_builder, self.user_config, own)
+                override = run_execution_override(self.resolver.context_builder, self.user_config, own,
+                                                  talk_follows=talk_follows)
                 run_pinned = True
             elif setting is not None:
-                override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY))
+                override = self._project_override(setting, message.context.get(PROJECT_TYPE_KEY), talk_follows)
         pinned = override is not None and override.pinned
         if override is None:
             override = self.resolver.resolve(message.context, self.user_config)
@@ -598,9 +600,11 @@ class SmartResponseAgent(BaseAgent):
             logger.error("[SmartResponseAgent] project execution setting unreadable: %s", e)
             raise
 
-    def _project_override(self, setting: ProjectExecutionSetting, project_type: Optional[str]) -> ExecutionOverride:
+    def _project_override(self, setting: ProjectExecutionSetting, project_type: Optional[str],
+                          talk_follows: bool) -> ExecutionOverride:
         """The project's execution setting, applied to every turn (`project_execution_override`)."""
-        return project_execution_override(self.resolver.context_builder, self.user_config, setting, project_type)
+        return project_execution_override(self.resolver.context_builder, self.user_config, setting, project_type,
+                                          talk_follows=talk_follows)
 
     @staticmethod
     def _request_frame(request: LLMRequest, eff: _EffectiveExecution, generation: int, *,
@@ -1312,12 +1316,15 @@ class SmartResponseAgent(BaseAgent):
                 metadata[INBOX_SHOWN_METADATA_KEY] = InboxShown(
                     item_ids=tuple(item.item_id for item in inbox_shown), generation=project.generation, note=note)
             if project and not eff.run_pinned:
-                # The request this turn sent, for the fold to resend (§5.5); the handler keeps it after an owner turn.
-                # The prefix is the generation's, the anchor this turn's own.
+                # The request this turn sent, for the fold and the keep-alive to resend (§5.5); whoever stores the turn
+                # keeps it. The prefix is the generation's; the anchor and the cache's interval are this turn's own
+                # (the run that built the prefix may have been one no talk follows).
                 frame = (prefix.frame if prefix is not None
                          else self._request_frame(base_request, eff, project.generation, block_stamp=project.stamp,
                                                    block_holds=project.block_holds))
-                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={"turn_anchor": turn_anchor})
+                metadata[REQUEST_FRAME_METADATA_KEY] = frame.model_copy(update={
+                    "turn_anchor": turn_anchor,
+                    "keepalive_s": eff.ctx.provider.cache_keepalive_s(frame.model, eff.cache_lifetime)})
             if history_summary:
                 metadata["response_summary"] = history_summary
             if summary_task:

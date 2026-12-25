@@ -293,7 +293,7 @@ def build_application_graph(config: dict, db_client: Any) -> ApplicationGraph:
                                         session_store=container.session_store, media_storage=delivery.media_storage,
                                         link_service=delivery.link_service, languages=languages,
                                         inactive_users=identity.inactive_users,
-                                        project_target=ProjectSessionTarget(routing.channel_binding_adapter, projects.sessions, identity.user_repo))
+                                        project_target=ProjectSessionTarget(routing.channel_binding_adapter, projects.sessions, identity.user_repo, keepalive=projects.keepalive_scheduler))
     main_setting = main_setting_source(container.config_service, container.context_builder)
     draft_events = build_draft_events(ops.task_queue, languages.localization_port, projects)
     project_commands = build_project_commands(

@@ -124,7 +124,8 @@ What a project costs is counted apart from the rest of the owner's usage. The pr
 workroom says how much the project spent in the last 7 days (today and the six days before, by the UTC calendar), how
 much since counting began, and how that splits into the work of its turns (the owner's and members' messages, its own
 reminders and other background runs in the channel, with everything they asked other specialists to do), the cache
-pings that keep its conversation warm between messages, its folds and, in a project whose plans were checked, those
+pings that keep its conversation warm between messages (for up to two hours after your message, and after one it sent
+first), its folds and, in a project whose plans were checked, those
 checks. When nothing was counted yet it says so. The
 owner can also ask the assistant what a project costs, in its channel or in the main chat. Counting began when this was
 deployed: work done before was never counted, so for an older project "since" is that day, not its creation. The numbers

@@ -3,13 +3,14 @@ table: `notify`, `notify_document_link`). `resolve` reads the channel's binding 
 `is_workroom` tells the notification resolver to skip a project channel as a last-active fallback (§5.8);
 `workroom` finds where a project's own reminder fires (the project's bound channel, when its binding still names the
 project, §5.8) and `holds` re-checks that channel just before the post;
-`append_background` stores the pair as a background turn of the project session, which is not owner activity.
+`append_background` stores the pair as a background turn of the project session, which is not owner activity;
+`keep_warm` keeps that turn's request frame and starts the prompt cache's pings when the talk may go on from it.
 """
 from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import TYPE_CHECKING, Optional
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any, Optional
 
-from ..domain.project import ProjectExecutionSetting, project_session_id
+from ..domain.project import ProjectExecutionSetting, ProjectTurn, RequestFrame, project_session_id
 from ..domain.channel_binding import ChannelBinding
 from ..domain.turn_note import ReplyNote
 from ..ports.channel_binding_port import ChannelBindingPort
@@ -17,6 +18,7 @@ from ..ports.user_repository import UserRepository
 from ..utils.logger import logger
 
 if TYPE_CHECKING:
+    from .project_keepalive_scheduler import ProjectKeepaliveScheduler
     from .project_session_service import ProjectSessionService
 
 
@@ -35,10 +37,12 @@ class ProjectTarget:
 
 class ProjectSessionTarget:
     def __init__(self, bindings: ChannelBindingPort, sessions: "ProjectSessionService",
-                 users: Optional[UserRepository] = None) -> None:
+                 users: Optional[UserRepository] = None,
+                 keepalive: Optional["ProjectKeepaliveScheduler"] = None) -> None:
         self._bindings = bindings
         self._sessions = sessions
         self._users = users       # reads the owner's Slack identity for the workroom mention; None: no mention
+        self._keepalive = keepalive       # the pings after a background turn (`keep_warm`); None: none are sent
 
     async def owner_slack_id(self, user_id: str) -> Optional[str]:
         """The owner's Slack user id (their `slack` platform identity) for the mention that opens a project
@@ -118,11 +122,31 @@ class ProjectSessionTarget:
     async def append_background(self, target: ProjectTarget, *, turn_id: str, text: str, answer: str,
                                 tool_activity: str = "", prompt_tokens: Optional[int] = None, sent_text: str = "",
                                 message_at: Optional[datetime] = None, note: Optional[ReplyNote] = None,
-                                run_started_at: Optional[datetime] = None, hints: str = "") -> None:
-        await self._sessions.append_background_turn(
+                                run_started_at: Optional[datetime] = None, hints: str = "") -> Optional[ProjectTurn]:
+        return await self._sessions.append_background_turn(
             target.owner_id, target.slug, turn_id=turn_id, text=text, tool_activity=tool_activity, answer=answer,
             prompt_tokens=prompt_tokens, sent_text=sent_text, message_at=message_at, note=note,
             run_started_at=run_started_at, **({"hints": hints} if hints else {}))
+
+    async def keep_warm(self, target: ProjectTarget, turn: Optional[ProjectTurn], frame: Any) -> None:
+        """After a stored background turn the talk may go on from (the day's message): its request frame is kept and the
+        prompt cache's pings start, as after an owner turn (decisions/project_cache_keepalive.md), so the answer to it
+        reads the cache for as long. No turn or no frame (the run was not on the project's prefix), or a frame of
+        another provider than the project's (a run that failed over): nothing, the kept frame stays, since the fold
+        could not resend this one. A failed write is logged: the answer then pays for a cold prompt, nothing else."""
+        if self._keepalive is None or turn is None or not isinstance(frame, RequestFrame):
+            return
+        if target.execution is not None and frame.provider != target.execution.provider:
+            logger.info("[ProjectTarget] the turn of %s ran on %s; its frame is not kept", target.slug, frame.provider)
+            return
+        stamped = frame.model_copy(update={"owner_seq": turn.seq, "saved_at": datetime.now(timezone.utc)})
+        try:
+            stored = await self._sessions.save_request_frame(target.owner_id, target.slug, stamped)
+        except Exception:
+            logger.error("[ProjectTarget] request frame not stored for %s", target.slug, exc_info=True)
+            return
+        if stored:
+            await self._keepalive.after_turn(target.owner_id, target.slug, turn, stamped)
 
     async def keep_silent_note(self, target: ProjectTarget, note: ReplyNote, run_started_at: datetime) -> bool:
         return await self._sessions.keep_silent_note(target.owner_id, target.slug, note, run_started_at)

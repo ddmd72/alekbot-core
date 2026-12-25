@@ -318,8 +318,7 @@ class ProjectStorePort(ABC):
 
     @abstractmethod
     async def save_request_frame(self, user_id: str, slug: str, frame: RequestFrame) -> bool:
-        """Store the frame of an owner turn, replacing the stored one only when that belongs to an earlier owner turn
-        (a lower `owner_seq`); True when stored, False when kept or no such project. Raises `ProjectContentTooLarge`
+        """Store the frame of a turn (`owner_seq`), replacing the stored one only when that belongs to an earlier turn; True when stored, False when kept or no such project. Raises `ProjectContentTooLarge`
         for a frame one commit cannot hold."""
 
     @abstractmethod

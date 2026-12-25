@@ -45,8 +45,8 @@ from ..domain.project_close_reminders import CloseReminder, close_reminders_fram
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY, ProjectExecutionSetting
 from ..domain.turn_note import ReplyNote
 from ..domain.project_turn_keys import (
-    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, RUN_EXECUTION_KEY,
-    RUN_FILE_KEY,
+    LAST_PROMPT_TOKENS_METADATA_KEY, PROJECT_EXECUTION_KEY, PROJECT_TYPE_KEY, RECORD_DAY_KEY, REQUEST_FRAME_METADATA_KEY,
+    RUN_EXECUTION_KEY, RUN_FILE_KEY, TALK_FOLLOWS_KEY,
     TOOL_ACTIVITY_METADATA_KEY, TURN_HINTS_METADATA_KEY, TURN_NOTE_METADATA_KEY, USER_MESSAGE_AT_METADATA_KEY, RunFile,
 )
 from ..domain.fact_review_task import SYSTEM_FRAME_PREFIX
@@ -725,6 +725,7 @@ class UserNotificationService:
         turn_id: Optional[str] = None,
         post: bool = True,
         run_execution: Optional[ProjectExecutionSetting] = None,
+        talk_follows: bool = True,
     ) -> NotifyResult:
         """
         Send a background notification to the user's channel.
@@ -775,6 +776,9 @@ class UserNotificationService:
                 of the same event. None: the run has none, as every notification before it.
             run_execution: the setting this one run goes on in place of its project's (context
                 `RUN_EXECUTION_KEY`). Read only where the run carries a project's setting; None: the project's.
+            talk_follows: False for a run in a project's workroom that the owner is not expected to answer soon (a call's
+                review): its prompt goes to the short cache and no ping keeps it. True: the prompt is kept as after an
+                owner turn. A run of which nothing is posted (`post`) is never followed.
             post: False for a run made for its own work alone (a coaching programme's plan run): whatever it answers,
                 nothing is sent and no turn is stored, and it may end with no answer; what a project's run noted for the
                 next one is kept as a silent run's is. The result says ``delivered=False`` with the agent's status.
@@ -785,6 +789,7 @@ class UserNotificationService:
                 that stopped being the project's gets the post in the owner's primary instead, and the turn is still
                 stored in the project's session.
         """
+        talk_follows = talk_follows and post
         sla = self._notification_sla[kind]
         workroom: Optional["ProjectTarget"] = None
         if project_slug and self._project_target is None:
@@ -879,7 +884,8 @@ class UserNotificationService:
                 # Any run into a project's workroom is pinned to the project's setting, as an owner turn there is.
                 **({PROJECT_EXECUTION_KEY: running.execution.model_dump(mode="json"),
                     PROJECT_TYPE_KEY: running.project_type,
-                    **({RUN_EXECUTION_KEY: run_execution.model_dump(mode="json")} if run_execution is not None else {})}
+                    **({RUN_EXECUTION_KEY: run_execution.model_dump(mode="json")} if run_execution is not None else {}),
+                    **({} if talk_follows else {TALK_FOLLOWS_KEY: False})}
                    if running is not None and running.execution is not None else {}),
                 **({"thinking_effort": thinking_effort} if thinking_effort else {}),
                 **({"task_complexity": task_complexity} if task_complexity else {}),
@@ -974,7 +980,7 @@ class UserNotificationService:
                         said = meta.get(USER_MESSAGE_AT_METADATA_KEY)
                         note = meta.get(TURN_NOTE_METADATA_KEY)
                         hints = meta.get(TURN_HINTS_METADATA_KEY)
-                        await self._project_target.append_background(
+                        turn = await self._project_target.append_background(
                             project, turn_id=fire_key or f"notify:{uuid.uuid4().hex}", text=stored_alert, answer=text,
                             sent_text=sent_text,
                             message_at=message_instant(said) if isinstance(said, (int, float))
@@ -983,6 +989,8 @@ class UserNotificationService:
                             prompt_tokens=meta.get(LAST_PROMPT_TOKENS_METADATA_KEY),
                             note=note if isinstance(note, ReplyNote) else None, run_started_at=run_started_at,
                             **({"hints": hints} if isinstance(hints, str) and hints else {}))
+                        if talk_follows:
+                            await self._project_target.keep_warm(running or project, turn, meta.get(REQUEST_FRAME_METADATA_KEY))
                         if workroom is not None:
                             logger.info("[ProjectTurn] background turn stored for %s (%s)", workroom.slug,
                                         origin_detail or kind.value)

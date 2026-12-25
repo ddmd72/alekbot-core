@@ -5,8 +5,8 @@ stdlib and pydantic only.
 Why it exists. A project turn reads its history from the provider's prompt cache and writes only its new tail; after a
 pause longer than the cache's lifetime the next turn writes the whole prefix again (system, tools, history). A request
 that READS the cached prefix refreshes its lifetime (Claude's 1-hour entries, OpenAI's 30-minute ones), for about 5% of
-the input price per token. So after an owner turn the keep-alive pings: one request that re-sends the last owner turn's
-prefix, shortly before the cache would expire, again at the same interval for as many pings as the turn's cache
+the input price per token. So after a turn the talk may go on from (the owner's, or a run that posted something they may
+answer) the keep-alive pings: one request that re-sends that turn's prefix, shortly before the cache would expire, again at the same interval for as many pings as the turn's cache
 schedule holds (`project_cache_schedule`: the rule the idle fold's delay comes from too), and never past the chain's
 deadline (the owner turn's time plus `CHAIN_SPAN`, a backstop). The interval is the provider's own
 (`LLMPort.cache_keepalive_s`, carried by the request frame); a provider with none gets no ping.
@@ -62,7 +62,7 @@ class KeepaliveStatus(str, Enum):
 
 
 class KeepalivePing(BaseModel):
-    """The payload of one ping (`/worker` body without `task_type`). `seq` is the owner turn the chain belongs to and
+    """The payload of one ping (`/worker` body without `task_type`). `seq` is the turn the chain belongs to and
     `generation` the session generation it ran in; `provider` and `model` the frame's; `interval_s` the provider's
     keep-alive interval; `deadline` the epoch second after which no ping is sent; `ping` the index in the chain, from 1.
     Never the generation's provenance key: it stays inside the system."""

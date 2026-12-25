@@ -17,7 +17,7 @@ first checks, in this order, and sends nothing (200, one `[ProjectKeepalive]` IN
 - the session was cut since (`stale_generation`: a fold ran, the system prompt changed);
 - a later owner turn is stored or under way (`superseded`: it scheduled its own chain);
 - a long turn of the user runs (`long_turn_active`: the next turn offers `cancel_long_turn`, so its tools differ);
-- the frame is not this turn's, or the project's provider or model changed since (`stale_frame`, decided by the
+- the frame is not this turn's (a later turn the talk may go on from left its own), or the project's provider or model changed since (`stale_frame`, decided by the
   agent with no call; `no_project` when the agent found the project gone).
 Otherwise it sends ONE ping. A ping that failed (`failed`) or that read less than it wrote or sent uncached
 (`missed`: the prefix was gone or no longer matches) ends the chain: a ping that misses writes the whole prefix, and a
@@ -25,7 +25,7 @@ chain of them would cost more than it saves. After a hit the next ping is enqueu
 falls before the deadline (`ProjectKeepaliveScheduler.next_ping`).
 
 Deliveries. Every outcome answers 200 (a malformed body 400): a failed ping is not retried, the chain just ends, and the
-next owner turn starts a new one. The task name is deterministic per owner turn and ping index, so a redelivered ping
+next owner turn starts a new one. The task name is deterministic per turn and ping index, so a redelivered ping
 does not enqueue its successor twice; a name dedupes only for about an hour (`decisions/worker_task_dedup.md`), and a
 late redelivery past that costs one more cache read at most per ping index, because the deadline and the stored owner
 turn bound the chain whatever a name does. Nothing is stored or delivered: the answer is discarded.
@@ -127,7 +127,7 @@ class ProjectKeepaliveTask:
         state = project.session
         if state.generation != ping.generation:
             return KeepaliveStatus.STALE_GENERATION, ""
-        if state.last_owner_seq != ping.seq or state.owner_turn_in_progress(now, OWNER_TURN_STALE):
+        if (state.last_owner_seq or 0) > ping.seq or state.owner_turn_in_progress(now, OWNER_TURN_STALE):
             return KeepaliveStatus.SUPERSEDED, ""
         if await self._long_turns.list_running(ping.user_id):
             return KeepaliveStatus.LONG_TURN_ACTIVE, ""

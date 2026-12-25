@@ -900,8 +900,8 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   `docs/07_deployment/SCHEDULERS.md` § Tasks without a Scheduler job.
 - **Project cache keep-alive.** `PROJECT_CACHE_KEEPALIVE` (main service; on unless `0`/`false`/`no`/`off`;
   `src/infrastructure/project_flags.py::cache_keepalive_enabled`, read at every call; no deploy key): the kill switch of the pings that
-  keep a project's prompt cache alive for two hours after an owner turn (`decisions/project_cache_keepalive.md`). Off,
-  no owner turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
+  keep a project's prompt cache alive for two hours after an owner turn or a posted background one (`decisions/project_cache_keepalive.md`). Off,
+  no turn schedules a ping and a ping already queued sends nothing (`disabled`); the idle fold of a turn made
   while it is off runs ten minutes before the turn's own cache cools (Claude 0 h 50, OpenAI 0 h 20).
 - **The model of Learning projects.** `LEARNING_PROJECT_MODEL` (main service; empty by default;
   `src/composition/coaching_setup.py::learning_model`, read at every run; no deploy key): the Claude model every Learning
