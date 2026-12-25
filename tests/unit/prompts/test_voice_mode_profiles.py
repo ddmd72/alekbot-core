@@ -6,10 +6,12 @@ import re
 import pytest
 
 from src.domain.coaching_types.learning.tutor_call_block import MustSayWord, render_tutor_block
+from src.domain.voice_language_pair import LANGUAGE_NAMES
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from tests.support import prompt_vocabulary as pv
 
 BASE = pv.load_profile("lelik_xai")
+USER_TOKENS = pv.SNAPSHOT / "tokens" / "user"
 # Tokens that serve only the plain call's MCP tools; the modes get no MCP (LELIK_VOICE_MCP_RFC O7).
 PLAIN_CALL_ONLY = ("VOICE_TOOL_DATA_LELIK",)
 # The provenance rule reads the keyed call-opening note, which only a LELIK-mode call carries
@@ -122,3 +124,14 @@ def test_the_lesson_delegation_token_is_the_bare_one_without_the_send_to_chat_bl
     lesson_tokens = pv.load_profile("lelik_xai_lesson")["tokens"]
     assert "PROTOCOL_LELIK_DELEGATION_BARE" not in lesson_tokens
     assert lesson_tokens["PROTOCOL_LELIK_DELEGATION_LESSON"] == {"order": 200, "non_overridable": True}
+
+
+def test_the_lesson_role_names_no_language_and_takes_it_from_the_block():
+    doc = pv.ser.token_from_file((USER_TOKENS / "VOICE_PERSONA_LESSON.groovy").read_text(encoding="utf-8"))
+    role, block = doc["content"], render_tutor_block({"language": "Dutch"}, "", ())
+
+    assert pv.load_profile("lelik_xai_lesson")["tokens"]["VOICE_PERSONA_LESSON"] == {"order": 20, "non_overridable": True}
+    assert not [name for name in LANGUAGE_NAMES.values() if re.search(rf"\b{name}\b", role)]
+    assert "learning the language that language in the block names" in role and 'language: "Dutch"' in block
+    # The Spanish text it came from stays, so going back is the profile's one line.
+    assert (USER_TOKENS / "VOICE_PERSONA_LESSON_ES.groovy").exists()

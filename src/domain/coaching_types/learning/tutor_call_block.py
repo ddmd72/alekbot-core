@@ -16,7 +16,7 @@ the task the call is for, what is known of the call itself (`KNOWN_OF_THE_CALL`:
 only when it is known), and a must_say_today that takes in the phrases on hold (`call_word_lists.course_must_say`). Its
 framing says of the lists what they are and no more, since the lesson role says how to run them. The framing sentence above the data is model text; the data below it are values, each written as a JSON
 string so a word cannot close the block or pose as a line of it. How to run the lesson is not here: a call with this
-block runs Lelik's lesson role (`VOICE_PERSONA_LESSON_ES`, profile `lelik_xai_lesson`), which states it.
+block runs Lelik's lesson role (`VOICE_PERSONA_LESSON`, profile `lelik_xai_lesson`), which states it.
 
 The module holds the word and the call's lists on purpose (one concept), waiving the one-public-class rule.
 

@@ -225,7 +225,8 @@ The tests run whole evenings over the real hooks, kernel and ledger: `test_lesso
 the project has a programme; before that a call, its file and its review are what
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
 - **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
-  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages, the learner's wishes
+  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages (the lesson role is one
+  text for all of them and takes the one it teaches from the block's `language`), the learner's wishes
   (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them)
   and the task: in the intake a first sample of their speech, in code's words; else the scene that waits (below); after the
   unit's last line, until its result is written, the unit's final task as the course's map words

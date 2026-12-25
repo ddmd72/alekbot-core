@@ -132,7 +132,8 @@ to wait; where our relay does, the relay waits.
 **The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher
 leading a short lesson, and gets the phrases due today with their meanings. The lesson role leads the call through a
 warm-up, a scene from the learner's life and a close, and guards Lelik's own words: the learner's screen shows what he
-says, so a phrase he says first can no longer count as recalled. An unbound tutor call keeps the free-conversation
+says, so a phrase he says first can no longer count as recalled. The role is one text for every language: the course
+says which language the lesson is held in. An unbound tutor call keeps the free-conversation
 tutor. The lesson exists on the one provider that has the tutor mode.
 
 A lesson has two tools: the trip to Alek, and sending the call to the learner's Learning project, in place of the

@@ -1748,7 +1748,9 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   no id, since the call's review never scores them); a failure is logged and the call goes on without it. A tutor
   call with the block is a lesson: `VoiceCallSetupService.prepare` asks `LelikAgent.session_config(lesson=True)`, which
   builds the provider's `lesson_profile` (`VoiceProviderProfile`; on xAI `lelik_xai_lesson`, `lelik_xai_tutor` with
-  Lelik's lesson role `VOICE_PERSONA_LESSON_ES` in the persona slot), and the role states how the lesson runs and how
+  Lelik's lesson role `VOICE_PERSONA_LESSON` in the persona slot, one text for every language: the block's `language`
+  names the one taught; `VOICE_PERSONA_LESSON_ES`, the Spanish text it came from, stays in the store to go back to by
+  the profile alone), and the role states how the lesson runs and how
   a word is judged; an unbound tutor call keeps `lelik_xai_tutor`. Only xAI has the tutor and lesson profiles (OpenAI
   refuses the tutor mode). `prepare` also writes the call's opening (`tutor_lesson_opening.LessonOpening`: slug, ids,
   words, and in a call of a course alone `task` and the `pace` its block named) on the call's call-kind record (`OPENING_FIELD`, `tutor_opening`); an unbound tutor call has none. The host
