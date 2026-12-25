@@ -13,7 +13,7 @@ that calls it is built.
 | `programme_lifecycle` | hook 5's kernel part: a new project of a registered type gets its programme's root, and a project without one is not reopened; the no-op with no type registered. It is joined before Learning's | `ProjectCommandService` |
 | `learning_lifecycle` | hook 5: a close releases the voice tutor's binding to the project, whatever its type (owner decision R3) | `ProjectCommandService` |
 | `learning_services` | Learning's services from the host ports (`LearningServices`: its facts, its words ledger, the stage mirror) | its `TypeEntry` |
-| `learning_fold` | Learning's half of the fold: the places to look and the rules of what may be written (`LearningFold`) | its `TypeEntry` |
+| `learning_fold` | Learning's half of the fold: the typical mistakes with their ids, the places to look and the rules of what may be written (`LearningFold`) | its `TypeEntry` |
 | `learning_call_course` | what a tutor call takes from its course (P16g): the kernel's small read of the programme, turned into Learning's `CallCourse`; None while Learning is not registered | `build_tutor_calls` |
 | `learning_call_mark` | how a sent call stands whose review failed (`call_unread.py`), for one the learner sends again; no call is marked while Learning is not registered | `build_tutor_calls` |
 | `learning_course_cutoff` | the hour the day of a sent call's course ends at (P16g), None for a project that is no course; None itself while Learning is not registered | `TutorCallReviewTask` |
@@ -26,7 +26,7 @@ that calls it is built.
 | `build_coaching_services` | each registered type's I/O half (`TypeServices`) by package id, built once from the host ports a type may use (`ServicesDeps`). The one mapping every consumer holds | `coaching_engine_setup.build_coaching_reads` |
 | `coaching_kernel` | the same, with `settle` and the status mirror kept for the day task (one instance of each, P13), and the sittings for a type's own tools (P16f) | `coaching_engine_setup` |
 | `learning_lessons` | what `learner_record` keeps a course's lesson with (P16f); None while Learning is not registered | `learning_run_hooks` |
-| `coaching_prompt_parts` | hook 7: the unit's plan in force and the type's own sections in the project block (`PromptPartsReader`); the no-op with no type registered | `ProjectPromptService` |
+| `coaching_prompt_parts` | hook 7: the `client/` root a programme's project block names (`PromptPartsReader`); the no-op with no type registered | `ProjectPromptService` |
 | `coaching_fold_records` | hook 8: what the programme's records hold at a fold, and the day code puts on the Handoff section (`FoldRecordsReader`); the no-op with no type registered | `ProjectFoldTask` |
 | `coaching_folds`, `coaching_fold_writes` | hook 9: the halves of the types that write their records at the fold (`TypeEntry.fold`), built once, and what writes the items of a fold's answer through them (`FoldWriter`); the no-op without a half | `coaching_engine_setup`, `ProjectFoldTask` |
 | `coaching_export` | the data export's twelfth source (§5.7): each programme's root and records under their stored names, one at a time; a project with no root yields nothing | `UserDataExportService` |
@@ -45,8 +45,9 @@ from ..config.environment import EnvironmentConfig
 from ..domain.coaching.descriptor import TypeDescriptor
 from ..domain.coaching.bound_programme import BoundProgramme
 from ..domain.coaching.extension.fold import TypeFold
-from ..domain.coaching.extension.services import TypeServices
+from ..domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ..domain.coaching.extension.vocabulary import EvidenceKind
+from ..domain.coaching.facts import Facts
 from ..domain.coaching.names import RECORD_COLLECTIONS, RecordKind
 from ..domain.coaching.store_calls import stored_data
 from ..domain.coaching.store_schema import StoreSchema
@@ -93,6 +94,7 @@ from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
+from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
@@ -119,6 +121,7 @@ from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
 from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.fold_writes import FoldWriter, KernelWrite
 from ..services.coaching.kernel_hooks import KernelRunHooks
+from ..services.coaching.page_reads import Once, read_page_extra
 from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
 from ..services.coaching.prompt_parts import PromptPartsReader
@@ -128,7 +131,7 @@ from ..services.coaching.write_service import CoachingWriteService, OnCheck
 from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.fact_provider import LearningFacts
-from ..services.coaching_types.learning.fold_writes import LearningFold
+from ..services.coaching_types.learning.fold_writes import LearningFold, Mistakes
 from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
 from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
@@ -146,7 +149,8 @@ class ServicesDeps:
     (None: this deployment has no working files), the guard that knows each project's ledgers, and the kernel's mode
     mirror (`ModeMirror.mirror`) for a type that decides its project's mode (None: no mirror). `words` and `services` are
     what the graph has built once and a type's half of the fold uses too: the words ledger behind `learner_record`, and the
-    types' services by package id (None, and none: the half builds its own)."""
+    types' services by package id (None, and none: the half builds its own). `records`: the kernel's store, from which the
+    half reads a page for the fold (None: it gives the fold none)."""
 
     projects: ProjectStorePort
     workspace_store: Optional[WorkspaceStorePort]
@@ -154,6 +158,7 @@ class ServicesDeps:
     mirror_mode: Optional[MirrorMode] = None
     words: Optional[WordsLedgerService] = None
     services: Mapping[str, TypeServices] = field(default_factory=dict)
+    records: Optional[CoachingStorePort] = None
 
 
 @dataclass(frozen=True)
@@ -189,14 +194,25 @@ def _course_things(descriptor: TypeDescriptor) -> CourseThings:
     return points.rests_on if points is not None and isinstance(points.rests_on, CourseThings) else CourseThings(())
 
 
+def _mistakes_text(records: CoachingStorePort, descriptor: TypeDescriptor) -> Mistakes:
+    """The text of the course's typical mistakes page, as the tutor would open it, for a reader that has the facts."""
+    page = next(p for p in descriptor.views.pages if p.name == TYPICAL_MISTAKES_PAGE)
+
+    async def text(programme: ProgrammeRef, facts: Facts) -> str:
+        return page.render(facts, await read_page_extra(records, None, programme, page.reads, facts, facts.day, Once()))
+    return text
+
+
 def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[TypeFold]:
     """Learning's half of the fold (RFC §5.7, hooks 8 and 9), the `fold` factory its `TypeEntry` names: over
-    `learner_record`'s service, the words ledger and what the packs teach; None without a workspace."""
+    `learner_record`'s service, the words ledger, what the packs teach and the typical mistakes' page; None without a
+    workspace."""
     words = deps.words or build_words_ledger(deps.workspace_store, deps.registry_guard)
     if words is None:
         return None
     services = deps.services.get(ProjectType.LEARNING.value) or learning_services(deps)
-    return LearningFold(words.learner_record, services.ledger, _course_things(descriptor))
+    return LearningFold(words.learner_record, services.ledger, _course_things(descriptor),
+                        _mistakes_text(deps.records, descriptor) if deps.records is not None else None)
 
 
 # What a new Learning project starts on (owner decision): Claude at

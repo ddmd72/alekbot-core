@@ -256,3 +256,67 @@ def test_every_page_of_the_shipped_pack_can_be_viewed_whole():
         ids = {r["id"] for records in held.values() for r in records}
         for line in text.split("\n")[1:]:
             assert len(line) <= VIEW_MAX_LINE_CHARS and (not held or not line or line.split(" ")[0] in ids), line
+
+
+MISTAKES = "typical-mistakes.md"
+
+
+async def _mistakes(course, *told):
+    """The ids the page lists, after the learner's `told` ((attribute, key, value), ...), and its text."""
+    for n, (attribute, key, said) in enumerate(told):
+        await course.append(value(f"val-91{n}", attribute, {"value": said}, DAY, n, key=key))
+    text = await course.pages.read(USER, SLUG, MISTAKES)
+    return re.findall(r"^- (XL\d+)", text, re.M), text
+
+
+def _tongue(said):
+    return "learning:first_language", None, said
+
+
+async def test_the_typical_mistakes_page_lists_those_of_the_first_language_by_how_to_correct_them(course):
+    found, text = await _mistakes(course, _tongue("uk"))
+    title, about, body = text.split("\n\n")
+    assert title == "# Typical mistakes" and "what to expect, never what this learner did" in " ".join(about.split())
+    assert body.split("\n") == [
+        "Shown at once, and the learner mends it; until it is taught, only the right form said back:",
+        "- XL001 G01 · toy error one",
+        "A word or a phrase: corrected once it is taught, until then only the right form said back:",
+        "- XL004 · toy error four",
+        "A mistake's whole record: grep its id in one page at a time, the first holds the most: "
+        "client/programme-items/errors-uk_ru-a1.md, client/programme-items/errors-uk_ru-a1plus.md.", ""]
+
+
+def _levels(**judged):
+    return [("learning:level", skill, level) for skill, level in judged.items()]
+
+
+@pytest.mark.parametrize("told, beyond_a", [
+    (_levels(writing="A1", speaking="B1"), True),                              # the higher of the two that produce
+    (_levels(writing="A1", speaking="A2+", reading="B2"), False),
+    (_levels(writing="beyond"), True), (_levels(writing="pre_A1"), False),
+    ([("frame", None, "B1")], True), ([("frame", None, "B1"), *_levels(speaking="A1")], False),
+    ([], False)])                                                              # nobody placed yet: what is met at A1
+async def test_the_typical_mistakes_page_goes_by_the_level_the_learner_produces_at_now(course, told, beyond_a):
+    assert (await _mistakes(course, _tongue("uk"), *told))[0] == ["XL001", "XL004", *(["XL003"] if beyond_a else [])]
+
+
+@pytest.mark.parametrize("language, told", [("es", []), ("es", [_tongue("other")]), ("other", [_tongue("uk")])])
+async def test_with_no_list_the_typical_mistakes_page_says_why_and_what_to_do(kit_db, language, told):
+    course = Course(kit_db)
+    await course.open(language)
+    found, text = await _mistakes(course, *told)
+    assert not found and text.count("\n") == 1 and "first language is not on record yet" in text
+    assert "record an error with no `mistake`" in text
+    assert MISTAKES in await course.pages.listing(USER, SLUG, "") and f"- {MISTAKES}: " in await course.pages.read(
+        USER, SLUG, "index.md")
+
+
+def test_the_fullest_typical_mistakes_page_of_the_shipped_pack_can_be_viewed_whole():
+    parts = parts_of(next(p for p in parse_packs(SHIPPED.packs, load_yaml_text) if p.code == "es"))
+    [page] = [p for p in descriptor(SHIPPED).views.pages if p.name == MISTAKES]
+    held = {read.name: parts[read.name] for read in page.reads if read.name in parts}
+    text = page.render(facts(value("v-1", "learning:language", {"value": "es"}),
+                             value("v-2", "learning:first_language", {"value": "ru"}),
+                             value("v-3", "learning:level", {"value": "B2"}, key="writing")), PageExtra(parts=held))
+    assert text.count("\n- XL") > 100 and len(text.encode("utf-8")) <= VIEW_MAX_BYTES
+    assert all(len(line) <= VIEW_MAX_LINE_CHARS for line in text.split("\n"))

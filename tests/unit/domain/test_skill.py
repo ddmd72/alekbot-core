@@ -10,6 +10,7 @@ from src.domain.skill import (
     skill_bodies_in,
     fold_skill_contexts,
     render_catalog,
+    render_course_catalog,
     render_skill_md,
     skill_stub,
     visible_skill_names,
@@ -106,6 +107,15 @@ class TestCatalog:
         assert "    - flight-status — Use when the owner asks about a flight." in text
         assert "    - b-skill — Use when b." in text
         assert "call use_skill BEFORE acting" in text
+
+    def test_a_course_lists_its_own_step_texts_alone_and_none_that_another_text_names(self):
+        step = _skill(name="toy-step", description="Use for a step.").model_copy(update={"project_types": ["learning"]})
+        handed = step.model_copy(update={"name": "toy-hand-over"})
+        text = render_course_catalog([_skill(), step, handed], {"toy-hand-over"})
+        assert text.startswith("available_skills {\n    // The step texts of this course.")
+        assert [line for line in text.splitlines() if line.startswith("    - ")] == ["    - toy-step — Use for a step."]
+        assert "offer to save it" not in text
+        assert render_course_catalog([_skill(), handed], {"toy-hand-over"}) is None
 
 
 class TestFoldSkillContexts:

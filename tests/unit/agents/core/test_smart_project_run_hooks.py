@@ -4,14 +4,27 @@ project and the run (who, the context, the host's record binding when the projec
 turn, its handlers answer its tools, writing through the run's workspace session, its summary lines end the owner's
 words keyed in the system's voice, and a text write to a registry its tool writes is refused. A toy type part over a
 Goal project's catalogue: nothing here names a real type."""
+import re
+from dataclasses import replace
 from typing import Any, Dict, List, Tuple
 
-from src.domain.coaching_hooks import ProjectRun, ProjectRunHooks, ProjectView, RunStart
+import pytest
+
+from src.domain.answer_field import AnswerField
+from src.domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN, ProjectRun, ProjectRunHooks, ProjectView, RunStart
 from src.domain.llm import ToolCall
+from src.domain.playbook import GUIDANCE_FIELD_SENTENCE
+from src.domain.project_awaiting_answers_texts import AWAITING_ANSWERS_TITLE
 from src.domain.system_fingerprint import wrap_system
 from src.domain.workspace import WorkspaceCall, WorkspaceResult
 from src.infrastructure.delegation_engine import ToolResult
+from src.infrastructure.hand_over_tool import build_hand_over_tool_declaration, hand_over_intents
+from src.infrastructure.playbook_pilot import PlaybookPilot
+from src.services.workspace_service import WorkspaceService
+from tests.support.denied_profile import delegate_tool
 from tests.support.scripted_llm import ScriptedLLM, tool_results, tools
+from tests.unit.agents.core.project_prefix_world import ACCOUNT, AccountPromptBuilder, Process
+from tests.unit.agents.core.test_smart_playbook_pilot import DELIVER, PLAYBOOK, _PilotWorld, _Selector
 from tests.unit.agents.core.test_smart_project_cache_prefix import OWN, SLUG, USER, _owner_message, _system_message
 from tests.unit.agents.core.test_smart_project_catalogue import HEAD, MATERIALS, MATERIALS_MODULE, _world
 from tests.unit.agents.core.turn_key_world import KEY
@@ -175,3 +188,152 @@ async def test_run_start_is_told_the_zone_origin_and_generation_and_binds_a_hand
     assert (run.zone, run.run_origin) == (ZONE, "chat") and run.serial is not None
     assert project is not None and run.generation == project.generation
     assert dict(tool_results(llm))[TOY] == "Tool note: toy line one kept."
+
+
+# ----------------------------------------------------------------------------- a room of its own (`own_room`)
+# decisions/course_own_room.md: the type alone decides it, so the request's prefix is one whoever starts the run, with the
+# project pilot or without it. The world is the prefix tests', its project of the `goal` type the stub playbook knows.
+
+STEP, HANDED, PERSONAL = "toy-step", "hand-over-mail", "shed-check"
+DIRECTIVE = "Answer in short paragraphs"
+FORMAT = "    output_format {\n        toy_state: the state\n    }"
+LEFT_OUT = {"draft_skill", "awaiting_answers"}
+
+
+class _RoomSkills:
+    async def list_skills(self, user_id, project_type=None):
+        from src.domain.skill import Skill
+        scoped = [Skill(name=n, description=f"Use for {n}.", body="Look at the roof first.", project_types=["goal"])
+                  for n in (STEP, HANDED)]
+        return [*scoped, Skill(name=PERSONAL, description="When the shed is checked", body="Look.", version=1)]
+
+
+class _RoomFacts:
+    async def get_biographical_context_cached(self, owner_id: str, limit: int = 100):
+        return [{"text": "Alex lives at 12 Oak Street in Springfield"}, {"text": DIRECTIVE, "directive": True}]
+
+
+class _RoomProcess(Process):
+    """A process whose Smart serves the `goal` type, in a room of its own (`own`) or not, over a prompt whose tokens
+    read `tokens`; `pilot`: the project pilot is on."""
+
+    def __init__(self, world, own: bool, pilot: bool, tokens: str) -> None:
+        super().__init__(world)
+        self.own, self.pilot, self.tokens = own, pilot, tokens
+        self.builders: List[Any] = []
+
+    def smart(self, llm):
+        agent = super().smart(llm)
+        builder = _RoomBuilder(self.world.account, self.tokens)
+        self.builders.append(builder)
+        fields = (AnswerField("toy_state", "Where the shed work stands after this reply."),)
+        agent.prompt_builder, agent.repository, agent.skill_service = builder, _RoomFacts(), _RoomSkills()
+        agent.workspace_service = WorkspaceService(self.world.workspace).with_playbook(PLAYBOOK)
+        agent._project_awaiting_answers = self.world.asks
+        agent._playbook_pilot = PlaybookPilot(PLAYBOOK, selector=_Selector([])) if self.pilot else None
+        agent._project_run_hooks = ProjectRunHooks(answer_fields={"goal": fields},
+                                                   own_room=frozenset({"goal"} if self.own else ()))
+        return agent
+
+
+class _RoomBuilder(AccountPromptBuilder):
+    """The prefix world's builder over the profile's text; a template asked for again after it was dropped is counted."""
+
+    def __init__(self, account, tokens: str) -> None:
+        super().__init__(replace(account, tokens=tokens))
+        self.dropped: List[Tuple[Any, ...]] = []
+
+    def invalidate_agent_prompt(self, agent_type, account_id=None, user_id=None) -> None:
+        self.dropped.append((agent_type, account_id, user_id))
+
+
+async def _room(*, own: bool = True, pilot: bool = False, tokens: str = FORMAT):
+    world = _PilotWorld(_Selector([]))
+    world.asks = _Asks()
+    await world.create()
+    world.process = _RoomProcess(world, own, pilot, tokens)
+    return world
+
+
+class _Asks:
+    """The awaiting-answers list, counting its reads."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    async def list_open(self, user_id, slug):
+        self.reads += 1
+        return []
+
+
+def _day_run(monkeypatch) -> str:
+    from tests.unit.agents.core import project_prefix_world as prefix_world
+    monkeypatch.setitem(prefix_world._NOTIFY, "day_run", {
+        **prefix_world._NOTIFY["project_reminder"], "fire_key": None,
+        "origin_detail": COACHING_DAY_RUN_ORIGIN.removeprefix("background:")})
+    return "day_run"
+
+
+async def test_an_own_room_sends_one_prefix_for_every_run_kind_with_the_pilot_or_without_it(monkeypatch):
+    kinds = ("project_reminder", "tutor_call", _day_run(monkeypatch))
+    sent = []
+    for pilot in (False, True):
+        for kind in ("owner_turn", *kinds):         # each a generation's first request: it builds the prefix itself
+            sent.append(await (await _room(pilot=pilot)).run(kind))
+
+    def system(request) -> str:
+        return re.sub(r'nonce="\w+"', 'nonce="n"', request.system_instruction)    # drawn from the project's record
+    for r in sent:
+        assert (r.tools, r.response_schema) == (sent[0].tools, sent[0].response_schema)
+        assert system(r) == system(sent[0])
+
+
+@pytest.mark.parametrize("pilot", [False, True])
+async def test_what_an_own_room_changes_and_what_the_same_project_has_without_it(pilot):
+    own, other = await _room(pilot=pilot), await _room(own=False, pilot=pilot)
+    room, plain = await own.owner_turn(OWN[0]), await other.owner_turn(OWN[0])
+    names, before = ([t["name"] for t in r.tools] for r in (room, plain))
+    assert LEFT_OUT <= set(before) and names == [n for n in before if n not in LEFT_OUT]
+    assert "propose_project_text" in names
+    offered = delegate_tool(room.tools)["description"]
+    assert offered == build_hand_over_tool_declaration(hand_over_intents())["description"]
+    assert GUIDANCE_FIELD_SENTENCE not in offered
+
+    [call], [was] = own.process.builders[0].calls, other.process.builders[0].calls
+    assert call["agent_type"] == "smart_course" and was["agent_type"] != "smart_course"
+    assert [f["text"] for f in call["biographical_facts"]] == [DIRECTIVE] and len(was["biographical_facts"]) == 2
+    assert call.get("include_location", True) and call.get("include_directives", True)
+    assert f"- {STEP} —" in call["skills_catalog"]
+    assert HANDED not in call["skills_catalog"] and PERSONAL not in call["skills_catalog"]
+    assert all(f"- {n} —" in was["skills_catalog"] for n in (STEP, HANDED, PERSONAL))
+
+    assert "project_answer_keys" not in room.system_instruction and "project_answer_keys" in plain.system_instruction
+    assert room.response_schema == plain.response_schema and "toy_state" in room.response_schema["required"]
+    told = ["\n".join(p.text or "" for p in r.messages[-1].parts) for r in (room, plain)]
+    assert AWAITING_ANSWERS_TITLE not in told[0] and AWAITING_ANSWERS_TITLE in told[1]
+    assert (own.asks.reads, other.asks.reads) == (0, 1)
+
+
+async def test_an_own_rooms_use_skill_still_loads_a_skill_its_catalogue_does_not_list():
+    world = await _room()
+    world.scripts.append([tools(("use_skill", {"name": PERSONAL})), tools(("use_skill", {"name": "toy-guess"})), DELIVER])
+    await world.owner_turn(OWN[0])
+    loaded, missed = [result for _, result in tool_results(world.llms[0])]
+    assert f'[Skill "{PERSONAL}" v1]' in loaded
+    assert all(name in missed for name in (STEP, HANDED, PERSONAL))
+
+
+@pytest.mark.parametrize("tokens", [
+    pytest.param("SYSTEM", id="no output format"),
+    pytest.param("    output_format {\n    }", id="a format that does not name the type's key"),
+])
+async def test_an_own_rooms_turn_fails_on_a_prompt_without_its_answer_form_and_drops_the_cached_one(tokens):
+    from src.domain.agent import AgentStatus
+    world = await _room(tokens=tokens)
+    llm = ScriptedLLM([])
+    message = _owner_message(OWN[0])
+    message.context.update(user_id=USER, account_id=ACCOUNT)
+    response = await world.process.smart(llm).execute(message)
+    assert response.status == AgentStatus.FAILED and "smart_course" in response.error
+    assert llm.requests == [] and await world.store.get_prefix_frame(USER, SLUG) is None
+    assert world.process.builders[0].dropped == [("smart_course", ACCOUNT, USER)]

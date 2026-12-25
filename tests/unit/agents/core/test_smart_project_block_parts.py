@@ -1,8 +1,7 @@
-"""What a frozen project block holds, and the summary beside it, through a real Smart (COACHING_PLATFORM_RFC §5.7 hook 7,
-§5.3.4; decisions/project_prefix_frozen_per_generation.md): the kernel's hooks as composition builds them over the toy
-type, the project and the coaching records in one store, two processes with their own block caches. A plan version
-written within a generation leaves the prompt's bytes as they are and is told in the summary's own part, whatever
-process runs the turn; the next generation's prompt holds it and the summary is silent again."""
+"""A coached project's block in the cached prompt, and the summary beside it, through a real Smart (COACHING_PLATFORM_RFC
+§5.7 hook 7, §5.3.4; decisions/coaching_texts_read_from_pages.md): the kernel's hooks as composition builds them over the
+toy type, the project and the coaching records in one store, two processes with their own block caches. The plan is in the
+summary and on its page, never in the prompt, and a block built while the programme could not be read is never kept."""
 import json
 
 import pytest
@@ -12,6 +11,7 @@ from src.composition.coaching_setup import coaching_prompt_parts, coaching_run_h
 from src.domain.coaching.envelope import TurnRef
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching.summary_texts import SUMMARY_HEADER
+from src.domain.coaching_hooks import ProjectRunHooks, PromptParts, RunStart
 from src.domain.project import ProjectExecutionSetting, RequestFrame
 from src.domain.user import PerformanceTier, UserBotConfig
 from src.services.coaching.after_write import AfterWriteDispatch
@@ -84,56 +84,45 @@ def _summary(request) -> str:
     return text
 
 
-BEHIND = "is no longer the one in force"
-
-
-async def test_the_plan_is_in_the_cached_prompt_and_a_newer_one_in_the_summary_until_the_fold(world):
-    first = await world.owner_turn(host.OWN[0])
-    assert "u1:l1 · drill: stand" in first.system_instruction and "client/plans/unit_plan-u1-v1.md" in first.system_instruction
-    assert BEHIND not in _summary(first)
-
-    await world.plan("hop", "p-2")
-    second = await world.owner_turn(host.OWN[1])
-    assert second.system_instruction == first.system_instruction
-    assert BEHIND in _summary(second) and "client/plans/unit_plan-u1-v2.md" in _summary(second)
-    assert _summary(second).count('u1:l1 · drill: "hop"') == 1                         # the summary's own next line
-    assert len(second.messages[-1].parts) == len(first.messages[-1].parts)            # no part beside the summary's
-
-    # Another process reads the newer version while it builds its own block, but sends the stored prefix: the summary
-    # speaks of the block that is sent.
-    third = await world.owner_turn(host.OWN[2], CoachedProcess(world))
-    assert third.system_instruction == first.system_instruction and BEHIND in _summary(third)
-    # Nothing of the notice is stored: the next turn re-sends the owner's words alone.
-    assert not any(BEHIND in (p.text or "") for m in third.messages[:-1] for p in m.parts)
-
-    await world.cut()
-    folded = await world.owner_turn("the next drill, please")
-    assert "u1:l1 · drill: hop" in folded.system_instruction and "drill: stand" not in folded.system_instruction
-    assert BEHIND not in _summary(folded)
-
-
 async def _down(*args, **kwargs):
     raise RuntimeError("the store is down")
 
 
-async def test_a_turn_whose_plan_read_fails_is_answered_on_its_own_prefix_and_stores_none(world, monkeypatch):
+PAGES = "client/"
+
+
+async def test_the_plan_is_in_the_summary_and_never_in_the_cached_prompt_whatever_version_is_in_force(world):
+    first = await world.owner_turn(host.OWN[0])
+    await world.plan("hop", "p-2")
+    second = await world.owner_turn(host.OWN[1])
+    third = await world.owner_turn(host.OWN[2], CoachedProcess(world))
+    assert first.system_instruction == second.system_instruction == third.system_instruction
+    assert 'drill: "stand"' in _summary(first) and 'drill: "hop"' in _summary(second) and 'drill: "hop"' in _summary(third)
+    await world.cut()
+    folded = await world.owner_turn("the next drill, please")
+    for request in (first, folded):
+        assert PAGES in request.system_instruction
+        assert not any(said in request.system_instruction for said in ("unit_plan", "drill: stand", "drill: hop"))
+
+
+async def test_a_turn_whose_programme_cannot_be_read_is_answered_on_its_own_prefix_and_stores_none(world, monkeypatch):
     with monkeypatch.context() as patched:
-        patched.setattr(world.coaching, "plans", _down)
+        patched.setattr(world.coaching, "read_root", _down)
         for own in host.OWN[:2]:                                                       # a lasting fault blocks no turn
             failing = await world.owner_turn(own)
-            assert "project {" in failing.system_instruction and "unit_plan: '''" not in failing.system_instruction
+            assert "project {" in failing.system_instruction and PAGES not in failing.system_instruction
             assert await world.store.get_prefix_frame(host.USER, host.SLUG) is None
     healed = await world.owner_turn(host.OWN[2])
-    assert "u1:l1 · drill: stand" in healed.system_instruction
+    assert PAGES in healed.system_instruction
     assert (await world.store.get_prefix_frame(host.USER, host.SLUG)).system_prompt == healed.system_instruction
 
 
-async def test_a_turn_whose_plan_read_fails_on_a_cold_process_sends_the_stored_prefix(world, monkeypatch):
+async def test_a_cold_process_that_cannot_read_the_programme_sends_the_stored_prefix(world, monkeypatch):
     first = await world.owner_turn(host.OWN[0])
     with monkeypatch.context() as patched:
-        patched.setattr(world.coaching, "plans", _down)
+        patched.setattr(world.coaching, "read_root", _down)
         failing = await world.owner_turn(host.OWN[1], CoachedProcess(world))
-    assert failing.system_instruction == first.system_instruction and "u1:l1 · drill: stand" in first.system_instruction
+    assert failing.system_instruction == first.system_instruction and PAGES in first.system_instruction
 
 
 async def test_an_incomplete_block_is_never_stored_when_the_stored_prefix_has_another_key(world, monkeypatch):
@@ -141,19 +130,31 @@ async def test_an_incomplete_block_is_never_stored_when_the_stored_prefix_has_an
     stored = await world.store.get_prefix_frame(host.USER, host.SLUG)
     await world.cut()                                                                  # a new generation, another key
     with monkeypatch.context() as patched:
-        patched.setattr(world.coaching, "plans", _down)
+        patched.setattr(world.coaching, "read_root", _down)
         failing = await world.owner_turn(host.OWN[1], CoachedProcess(world))
-    assert "unit_plan: '''" not in failing.system_instruction
+    assert PAGES not in failing.system_instruction
     assert await world.store.get_prefix_frame(host.USER, host.SLUG) in (stored, None)
-    assert "unit_plan: '''" in (await world.owner_turn(host.OWN[2])).system_instruction
+    assert PAGES in (await world.owner_turn(host.OWN[2])).system_instruction
 
 
-async def test_the_stored_prefix_keeps_what_its_block_holds_and_a_frame_from_before_reads_as_holding_nothing(world):
-    await world.owner_turn(host.OWN[0])
+async def test_the_summary_is_asked_beside_what_the_stored_prefix_holds_whatever_the_process_built(world):
+    """The host's seam for a block that holds texts of a type's: no type fills it now, and Smart still carries it."""
+    def process(state):
+        async def parts(user_id, project):
+            return PromptParts(holds=(state,), read_root=PAGES)
+
+        async def run_start(project, run):
+            return RunStart(summary=("plain",), summary_for=lambda holds: (f"beside {', '.join(holds)}",))
+        made = CoachedProcess(world)
+        made.prompts = ProjectPromptService(world.store, world.workspace, nonce_key=host.DIGEST_KEY,
+                                            prefixes=ProjectPrefixService(world.store), prompt_parts=parts)
+        made.hooks = ProjectRunHooks(run_start=run_start)
+        return made
+
+    for own, state in zip(host.OWN[:2], ("toy=1", "toy=2")):
+        request = await world.owner_turn(own, process(state))
+        assert any("beside toy=1" in (p.text or "") for p in request.messages[-1].parts)
     frame = await world.store.get_prefix_frame(host.USER, host.SLUG)
-    [held] = frame.block_holds
-    assert held.startswith("unit_plan=")
-    owners = await world.store.get_request_frame(host.USER, host.SLUG)
-    assert owners.block_holds == frame.block_holds
+    assert frame.block_holds == ("toy=1",) == (await world.store.get_request_frame(host.USER, host.SLUG)).block_holds
     old = {k: v for k, v in json.loads(frame.model_dump_json()).items() if k != "block_holds"}
-    assert RequestFrame(**old).block_holds == ()
+    assert RequestFrame(**old).block_holds == ()                # a frame stored before the field was

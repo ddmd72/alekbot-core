@@ -53,8 +53,8 @@ there will be to decide by.
 
 ## The conclusion (`return_end`)
 
-After the second lesson, or when no line is left to run, decide one thing: can the next lines be built on what came
-back.
+After the second lesson, or when no line is left to run, decide one thing: can the next lines, as the unit's plan has them on
+the page the summary names, be built on what came back.
 - **Yes**: go on. `bound_for` sitting, or unit_plan when the unit has no line left.
 - **The ground is missing**, when most of the unit is shaky or what the next lines need is not there: one
   `replan_trigger` that says which, for the key lessons to be repeated shorter or the course to go one unit back;

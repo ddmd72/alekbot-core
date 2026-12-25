@@ -194,7 +194,7 @@ def test_the_call_review_adds_the_lacked_phrases_by_its_own_rule_and_records_no_
     # tutor's to weigh, by what the unit needs, since no text of a course sets a number.
     assert "only if the learner says so" not in review
     assert "What they reached for and lacked**, so that Lelik gave it or mended their attempt into it" in review
-    assert "What the unit under way needs goes to words.md first" in review and "the rest is left" in review
+    assert "What the unit under way needs goes to `client/words.md` first" in review and "the rest is left" in review
     assert "What only Lelik said is no gap of theirs" in review
     # Pronunciation reaches the record as what was heard, never as a score.
     assert "where he asked for a word again or mended a sound, the `note` names the word and the sound" in review

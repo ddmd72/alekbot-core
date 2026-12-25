@@ -917,6 +917,8 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   documents (`PROTOCOL_PROJECT_STANDING_RULES`, `PROTOCOL_PLAYBOOK_SELECTOR`, `OUTPUT_FORMAT_PLAYBOOK_SELECTOR`,
   `playbook_selector_v1`, the profiles `playbook_selector` and `smart_project_pilot`) ship by `snapshot_upload.py`, not by
   deploy. Decision record: `decisions/project_pm_playbook_pilot.md`.
+- **The course's prompt documents.** `OUTPUT_FORMAT_JSON_COURSE` and the profile `smart_course` ship by `snapshot_upload.py`,
+  before the deploy whose code names them: without either every turn of a course fails (`decisions/course_own_room.md`).
 - **Project playbook ranking.** `PROJECT_PLAYBOOK_RANKING` (main service; **off** unless `1`/`true`/`yes`/`on`;
   `project_flags.playbook_ranking_enabled`, read once when the graph is built, so a change needs a new revision): under
   the pilot, an owner turn is ranked by the chain ranking service (Gemini Decisions API) over the moment tree instead of
