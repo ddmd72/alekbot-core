@@ -106,6 +106,10 @@ except for their import paths, but for the first group (P16a):
   - `map_count.py`: what the answer to every write of a map says of it (`PackSpec.plan_count`): the points of the level, from
     where each skill stands to the frame's end, that have no unit and no label that settles them, and the new points beside
     each unit's lessons. Its docstring is the rule. `pack_records.py`: what it shares with `pack_use.py`.
+  - `pack_stored.py`, `pack_upload.py`: the pack as Firestore keeps it and back, with `PACK_LAYOUT`, the number of that
+    shape; and what an upload may not do (lose an id, take another pack's name) and changes. They serve the command
+    `python -m scripts.coaching.language_pack`, put together in `src/composition/language_pack_setup.py`. The bot reads the
+    folder above, not the store, for now (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`).
 - The course's words:
   `topic_map.py` (a block's status from `words.md`), `phrase_sheet.py`.
 - The cards whose moment code counts: `cards.py` (each kind with the runs it is counted in, when it is pending and when

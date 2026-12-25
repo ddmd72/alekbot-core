@@ -3,6 +3,8 @@ covers:
   src/domain/coaching/
   src/ports/coaching_store_port.py
   src/adapters/firestore_coaching_store.py
+  src/ports/coaching_pack_store_port.py
+  src/adapters/firestore_coaching_pack_store.py
   src/services/coaching/
   src/infrastructure/coaching/
   src/agents/coaching_plan_checker_agent.py
@@ -88,6 +90,8 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
 | `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page; `values_due` its earliest due values to a limit and `values_of` those of given keys, for a chat |
 | `src/adapters/firestore_coaching_store.py` | `FirestoreCoachingStore`: the layout (module docstring; `../../08_concepts/DATABASE_SCHEMA.md` §3.8a), the codec, every method in a transaction where it writes, the read `meter` |
+| `src/domain/coaching/stored_pack.py` | a type's pack apart from any programme: `StoredPack` (one version), `PackPassport` (the names, the highest version, the version in force per layout) and `moved`, the rule of that pointer |
+| `src/ports/coaching_pack_store_port.py`, `src/adapters/firestore_coaching_pack_store.py` | the packs' own store (`../../04_solution_strategy/decisions/coaching_packs_in_firestore.md`; `../../08_concepts/DATABASE_SCHEMA.md` §3.8b): a version is created whole and never changed. Only the upload command uses it; the bot reads no pack from it yet |
 
 Composition: `coaching_setup.build_coaching_store` builds it in `project_setup.build_project_basis` over
 `StoreSchema.of(registry.descriptors())`, and `coaching_setup.coaching_export` hands it to the data export as its

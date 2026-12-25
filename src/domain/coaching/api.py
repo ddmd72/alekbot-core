@@ -39,6 +39,7 @@ from .sitting_day import agreed_days, agreed_on
 from .sitting_interface import SittingAnswer, SittingInterface, SittingStanding
 from .sitting_plan import Planned, PlanPart, SittingPlan, plan_schema
 from .standing import Standing
+from .stored_pack import PackPassport, StoredPack
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
 from .write_call import WriteAnswer
@@ -51,11 +52,11 @@ __all__ = [
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
-    "PackContent", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",
+    "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",
     "PromptSection", "PromptView",
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
-    "StateView", "StepUse", "StepsSpec",
+    "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "Verdict", "Views", "Vocabulary", "WriteAnswer",
     "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "silence", "span_end", "type_page", "with_line_rule",

@@ -1972,8 +1972,9 @@ REQ-ARCH and the wall share one resolver (AR §2.4). The wall also scans
 `importlib.import_module` and `__import__` calls with a literal under `src/*/coaching*`; `TYPE_CHECKING` imports are
 excluded, as REQ-ARCH excludes them.
 1. **(P1)** `src/domain/coaching/**`, `src/services/coaching/**`, `src/infrastructure/coaching/**`,
-   `src/ports/coaching_store_port.py`, `src/adapters/firestore_coaching_store.py` and `src/domain/coaching_hooks.py`
-   never import `coaching_types` or a module on the Learning list;
+   `src/ports/coaching_store_port.py`, `src/adapters/firestore_coaching_store.py`,
+   `src/ports/coaching_pack_store_port.py`, `src/adapters/firestore_coaching_pack_store.py` and
+   `src/domain/coaching_hooks.py` never import `coaching_types` or a module on the Learning list;
 2. **(P1)** a type package imports from the kernel only `src.domain.coaching.api` (domain, services and infrastructure
    alike), and never another type package. This closes the gap REQ-ARCH-22 leaves open: it compares only the first
    path segment after `services/` (`:961-998`), so `coaching_types/learning` → `coaching_types/fitness` passes it;

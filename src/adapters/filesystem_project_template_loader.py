@@ -275,6 +275,14 @@ def _read(path: Path) -> str:
         raise TemplateError(f"{path}: not UTF-8 text: {e}") from e
 
 
+def load_text_folder(folder: Path) -> Dict[str, str]:
+    """The text files under `folder` by relative POSIX path, read as a type's `packs/` folder is: a language pack that
+    lies outside the packages (`composition/language_pack_setup.py`). TemplateError when there is no such folder."""
+    if not folder.is_dir():
+        raise TemplateError(f"{folder}: no such folder")
+    return _skeleton(folder)
+
+
 def _skeleton(folder: Path) -> Dict[str, str]:
     """The text files under `folder` by relative POSIX path (dot-named entries skipped; a symlink or a file that is not
     UTF-8 text refused): a skeleton's starting files, a type's `packs/` and `coaching/` data; empty when absent."""

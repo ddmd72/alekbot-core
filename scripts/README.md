@@ -19,6 +19,7 @@ scripts/
 │       ├── upload_components.py
 │       ├── upload_kernel.py
 │       └── upload_prod.py
+├── coaching/         # language_pack.py: store a language pack as a new version, or put a stored one in force
 ├── prompt/           # Prompt debugging/comparison
 ├── vectors/          # Vector / embedding diagnostics
 │   └── ...

@@ -18,10 +18,14 @@ KERNEL_DIRS: Tuple[str, ...] = (
     "src/infrastructure/coaching/",
 )
 # Single kernel files outside those directories. Rule 1 names the first three; the plan checker agent is the kernel's
-# too (RFC §4.1: "The plan checker (tool-less, built per call)"), so the wall holds it to the kernel's rules.
+# too (RFC §4.1: "The plan checker (tool-less, built per call)"), so the wall holds it to the kernel's rules. The pack
+# store's port and adapter are the kernel's as the programme store's are: they speak only its types and name no type
+# package (decisions/coaching_packs_in_firestore.md).
 KERNEL_FILES: Tuple[str, ...] = (
     "src/ports/coaching_store_port.py",
     "src/adapters/firestore_coaching_store.py",
+    "src/ports/coaching_pack_store_port.py",
+    "src/adapters/firestore_coaching_pack_store.py",
     "src/domain/coaching_hooks.py",
     "src/agents/coaching_plan_checker_agent.py",
 )
