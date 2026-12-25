@@ -316,6 +316,21 @@ def test_the_milestones_and_what_each_checks():
     assert LEARNING.steps.milestones_off == () and LEARNING.steps.intake_complete == "intake_complete"
 
 
+def test_its_runs_are_a_room_of_their_own_from_the_declaration_to_the_run():
+    """`own_room` reaches Smart (hooks 1 and 2's pair), built as composition builds it; the toy type declares nothing."""
+    from src.composition.coaching_setup import coaching_run_hooks
+    from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+    from src.domain.coaching_hooks import ProjectRunHooks, joined_run_hooks
+    from tests.fixtures.coaching_types import toy
+    assert LEARNING.own_room and not toy.descriptor().own_room
+    assert build_coaching_kernel(PACKAGES, [ENTRY]).own_room() == {"learning"}
+    own = CoachingRegistry.build([TypeRegistration(replace(toy.descriptor(), own_room=True),
+                                                   assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    pair = coaching_run_hooks(own, store=None, services={})
+    assert pair.own_room == own.own_room() == {toy.PACKAGE}
+    assert joined_run_hooks(pair, ProjectRunHooks(own_room=frozenset({"other"}))).own_room == {toy.PACKAGE, "other"}
+
+
 async def test_its_hints_stay_in_the_talk_from_the_declaration_to_the_run_and_to_the_history():
     """`hints_stay` reaches Smart (hooks 1 and 2's pair) and the session service, each built as composition builds it;
     the toy type declares nothing and keeps nothing."""
@@ -346,12 +361,13 @@ async def test_its_hints_stay_in_the_talk_from_the_declaration_to_the_run_and_to
         assert sum("### hint one" in (p.text or "") for m in history for p in m.parts) == shown
 
 
-def test_the_types_text_says_that_earlier_hints_stay_since_the_shared_rules_say_they_do_not():
-    """The rules every project shares tell the coach that earlier turns never show their hints."""
+def test_the_types_text_says_to_which_message_a_hint_belongs_since_earlier_ones_stay():
+    """The hints of past turns stand in the talk beside those for now, so the text says that each belongs to the message it
+    stands under, and the headings code writes tell the two apart."""
     from src.composition.project_setup import PROJECT_PACKAGES_ROOT
     from src.domain.moment_pointer import CURRENT_HEADING, KEPT_HEADING
     text = " ".join((PROJECT_PACKAGES_ROOT / "types" / "learning" / "SKILL.md").read_text(encoding="utf-8").split())
     assert LEARNING.hints_stay
-    assert "Here past turns keep theirs" in text
-    assert "those for now are headed for the current turn" in text and "for the current turn" in CURRENT_HEADING
-    assert "current turn" not in KEPT_HEADING
+    assert "one placed under an earlier message belongs to that message" in text
+    assert "for the current turn" in CURRENT_HEADING
+    assert "current turn" not in KEPT_HEADING and "came with the turn above" in KEPT_HEADING
