@@ -19,7 +19,7 @@ from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 async def test_the_basis_reads_the_coaching_store_for_a_registered_types_project_and_is_a_no_op_with_none(monkeypatch):
     take_registration_back(monkeypatch)
     assert project_setup.build_project_basis(EvalDb(), EnvironmentConfig()).prompt_parts is no_prompt_parts
-    monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages: REGISTRY)
+    monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages, packs=None: REGISTRY)
     basis = project_setup.build_project_basis(EvalDb(), EnvironmentConfig())
     asked = []
 

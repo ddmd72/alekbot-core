@@ -497,7 +497,7 @@ async def test_the_application_hands_the_pilot_the_cards_of_its_own_registered_t
     from tests.unit.coaching.write_world import REGISTRY
     given = []
     take_registration_back(monkeypatch)     # the registry below holds the toy type alone; the services must agree with it
-    monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages: REGISTRY)
+    monkeypatch.setattr(project_setup, "build_coaching_kernel", lambda packages, packs=None: REGISTRY)
     monkeypatch.setattr(application_graph, "install_playbook_pilot", lambda *a, **k: given.append(k.get("signal_cards")))
     graph = await prod_graph.build(monkeypatch)
     try:

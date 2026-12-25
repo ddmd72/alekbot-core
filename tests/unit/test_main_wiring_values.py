@@ -78,8 +78,8 @@ async def _instrumented_boot(monkeypatch, caplog, *, without_invoker_identity: b
     mcp_real = main.build_mcp_components
     settings_real = main.load_settings
 
-    def graph(config: dict, db: Any) -> Any:
-        seen["app"] = graph_real(config, db)
+    def graph(config: dict, db: Any, packs: Any) -> Any:
+        seen["app"] = graph_real(config, db, packs)
         return seen["app"]
 
     def gate(accepted: Any, *args: Any, **kwargs: Any) -> Any:
