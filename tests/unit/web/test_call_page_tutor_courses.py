@@ -1,6 +1,6 @@
 """The tutor's choice of a course on the call page (NATIVE_CALL_APP_RFC §5.8): one button, a choice
-screen with a card per open course when there are two or more, a tap on a card starting the call at once, and the course's
-name during the call. The page's own block and button handler run under node (skipped without node)."""
+screen with a card per open course when there are two or more, where the first tap arms a card and the second one starts
+its call, and the course's name during the call. The page's own block and button handler run under node (skipped without node)."""
 import json
 
 from tests.unit.web.call_page_harness import FAKE_DOM, HTML, block, needs_node, run_node
@@ -31,13 +31,14 @@ def _run(body: str, *, courses, mode="tutor", status=200):
 
 
 @needs_node
-def test_two_courses_open_the_choice_screen_and_a_tapped_card_starts_its_call_at_once():
-    out = _run("""const before = label.textContent; btn.click();
+def test_two_courses_open_the_choice_screen_and_only_the_second_tap_on_a_card_starts_its_call():
+    out = _run("const before = label.textContent;" + _CLOCK + """
       const open = shown(), none = started.length, texts = cards().map((c) => c.children.map((x) => x.textContent));
-      cards()[1].click();
-      return { before, open, none, texts, started, after: shown(), label: label.textContent };""", courses=_TWO)
+      cards()[1].click(); const first = [started.length, shown(), label.textContent];
+      after(400); cards()[1].click();
+      return { before, open, none, texts, first, started, after: shown(), label: label.textContent };""", courses=_TWO)
     assert out == {"before": "Tutor", "open": True, "none": 0, "texts": [["ES", "SpanishLevel A2"], ["T", "Toylang"]],
-                   "started": ["toy"], "after": False, "label": "Toylang"}
+                   "first": [0, True, "Tutor"], "started": ["toy"], "after": False, "label": "Toylang"}
 
 
 @needs_node
@@ -95,10 +96,11 @@ def test_the_start_sends_the_tapped_course_and_a_refused_one_says_so_and_starts_
 @needs_node
 def test_the_page_behind_is_inert_while_the_choice_screen_is_open_and_only_then():
     out = _run("""const page = [label, btn], inert = () => page.map((el) => !!el.inert); const seen = [inert()];
-      btn.click(); seen.push(inert(), !!courses.view.inert);
+""" + _CLOCK + """seen.push(inert(), !!courses.view.inert);
       document.querySelector(".course-back").click(); seen.push(inert());
-      btn.click(); cards()[0].click(); seen.push(inert()); return { seen };""", courses=_TWO)
-    assert out["seen"] == [[False, False], [True, True], False, [False, False], [False, False]]
+      btn.click(); cards()[0].click(); seen.push(inert(), started.length);
+      after(400); cards()[0].click(); seen.push(inert(), started.length); return { seen };""", courses=_TWO)
+    assert out["seen"] == [[False, False], [True, True], False, [False, False], [True, True], 0, [False, False], 1]
 
 
 @needs_node
