@@ -89,7 +89,7 @@ def build_coaching_reads(basis: ProjectBasis, workspace_store: Optional[Workspac
                         ModeMirror(basis.store, basis.coaching_store).mirror, words)
     services = build_coaching_services(deps)
     return CoachingReads(services, ProgrammeReader(basis.coaching_store, basis.coaching_registry, services),
-                         coaching_folds(basis.coaching_registry, replace(deps, services=services)), words)
+                         coaching_folds(basis.coaching_registry, replace(deps, services=services, records=basis.coaching_store)), words)
 
 
 class CoachingWiring(NamedTuple):

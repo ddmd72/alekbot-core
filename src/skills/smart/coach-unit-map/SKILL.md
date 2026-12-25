@@ -24,9 +24,16 @@ and holds the map back until the check is answered.
 
 `client/about.md` (goals, situations and events with dates, the week), `client/levels.md`, `client/can-dos.md`, and of
 the pack `client/programme-items/` (`client/index.md` has the exact names): the half-levels from where each skill
-stands until the level ends (a level is two of them, the second named with a plus), `order-<half>` for the order inside each, `sounds`, `phrases`,
-`errors-<layer>-<half>`. At a revision also the plan in force and what the trigger says. If a fact the map turns on is
-missing, name it in the plan's prose and plan the part that does not depend on it; do not invent it.
+stands until the level ends (a level is two of them, the second named with a plus), `order-<half>` for the order inside
+each, `sounds`, `phrases`, `errors-<layer>-<half>`. At a revision also the plan in force and what the trigger says. If
+a fact the map turns on is missing, name it in the plan's prose and plan the part that does not depend on it; do not
+invent it.
+
+**What is known about the learner beyond this course.** Your instructions do not hold it: the assistant's memory does.
+So search it (`search_memory`), unless the talk above already shows the answer, for their work and days, the people and
+places of their life, what lies ahead of them, what they like and have tried before. It helps you choose; it can be
+old, and they did not say it here. So it may suggest a theme or an order, but nothing of it goes into the record as
+their word, and what the map would turn on counts as missing until they have said it.
 
 ## What goes in
 

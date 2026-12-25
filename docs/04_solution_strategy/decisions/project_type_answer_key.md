@@ -30,6 +30,9 @@ same purpose is a call it may leave out.
   template, so on that provider the answer form that comes later in the prompt does not list the key. A type that
   declares one therefore also names it in its own per-turn text, and the misses on that provider are measured before
   anything relies on the value.
+- **In a room of its own the profile's form carries the key** (2026-12-25, `course_own_room.md`): the output format lists
+  the type's keys with the others, so the block is not sent, and a prompt that does not name each key fails the turn. The
+  schema, the parsing and the outcomes are the same.
 - **The first one** is the coaching kernel's `sitting_state` (`src/domain/coaching/sitting_state.py`), for every type whose
   sittings have a plan (Learning). Its misses are counted by the run line's `state`
   (`docs/07_deployment/LOGGING.md`).
@@ -68,6 +71,7 @@ the fold reads only its own text, and no hook hears of it.
 - **A callable `answer_fields(project)` beside `project_tools`.** It could read more than the type and could not be
   checked before the first run. A table by type allows neither.
 - **A key in the answer token.** It would reach every project, and need a token upload for every type's wording.
+  That holds for the token all projects share; a type with a profile of its own has its own form (above).
 - **The schema alone.** One provider never shows it to the model once tools are in play.
 - **Raise `PREFIX_VERSION` when a key is declared.** It would rebuild the prefix of every project; the schema's digest
   in the key already rebuilds those of the type.

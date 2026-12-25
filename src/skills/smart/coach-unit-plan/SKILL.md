@@ -20,6 +20,13 @@ The unit's entry in the map (`client/programme.md`, the plan's page in `client/p
 unit, `client/words.md` for how much is waiting to be repeated, `client/open-points.md` for what earlier plans did not
 reach, and the summary's open `requests`, wishes and `engagement`. Plan one unit whole; leave the next as the map has it.
 
+**What is known about the learner beyond this course.** Your instructions do not hold it: the assistant's memory does. So
+search it (`search_memory`), unless the talk above already shows the answer, for what bears on this
+unit: how they live with its theme, whom they deal with there, what they have been through with it, what they like,
+what their weeks look like. It helps you choose; it can be
+old, and they did not say it here. So it may colour a theme, a scene or a person, but
+nothing of it goes into the record as their word, and a line that would hang on it is preceded by one that asks.
+
 ## From the end backwards
 
 **First, the talk as it goes in life.** Before the task and the lines, picture how the thing goes where they live, and
@@ -136,6 +143,8 @@ not taught twice.
 
 ## Changing the unit under way
 
+- Read the plan in force first, whole, on the page the summary names beside the unit: the new version is written from it,
+  and a line or a field you did not see is lost.
 - Save a new version of the same unit with **only the lines still to run**: its first line is offered next, so a line
   already held and listed again would be taught again. The success stays unless it was wrong or its reason is gone:
   then it and `cites` move too.

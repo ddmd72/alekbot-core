@@ -1,0 +1,26 @@
+agent_id: smart_course
+blueprint_id: universal_agent_v1
+tokens:
+  ARCHETYPE_INTELLECTUAL_SNIPER:
+    order: 20
+  HUMOR_PRESET_RANEVSKAYA:
+    order: 60
+  LANG_MIRROR:
+    non_overridable: false
+    order: 300
+  OUTPUT_FORMAT_JSON_COURSE:
+    non_overridable: true
+    order: 100
+  POLICY_ANTI_GUARDIAN:
+    order: 330
+  POLICY_PRIVACY:
+    order: 310
+  POLICY_WITTY_ACCENTUATION:
+    order: 340
+  PROTOCOL_LONG_TURNS:
+    non_overridable: true
+    order: 260
+  VIBE_BATTLE_WEARY:
+    order: 30
+  VOICE_APHORISTIC:
+    order: 40

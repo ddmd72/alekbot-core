@@ -23,7 +23,7 @@ pack, is content and not code: it can be kept in the bot's database, each versio
 its own copy, so a new version reaches it only when it plans its next stage. The tests run all this
 on a toy type of their own; Learning is the first type real projects use. The first piece in the code was the seam the bot reaches the kernel through, and all of its hooks
 are now called by the bot: what a project's type adds when a run of the project starts, and the tools it brings; the
-read-only pages the bot may look at; what of the programme stands in the project's standing instructions; whether a
+read-only pages the bot may look at; that a programme's project has such pages; whether a
 project's reminder may fire; a project being opened, closed, reopened or given a channel;
 and what a voice call is given when it starts. Learning answers four of them with what the bot used to do in its own
 code (its record tool, the note on a voice-note turn, releasing the voice tutor when its project closes, the lesson a
@@ -88,16 +88,15 @@ The message is for a client who is not there. While a sitting is open or the two
 again an hour later, but never late in the evening: then the day passes without it. After a sitting held that day it does not come at all, and what is due waits for the next day. A day
 on which nobody was invited is never held against the client as a missed one.
 
-## What the coach always has in front of it
+## What the coach has in front of it, and what it opens
 
-Two things are too important to be left on a page the coach has to think of opening. The plan of the unit under way
-stands whole in the project's instructions: what its sittings add up to, and what every line still ahead will need, so
-that today's sitting is built towards them. And a type may add a reference text of its own there; Learning adds the
-mistakes people of the learner's first language usually make up to the learner's level, each group with how loudly to
-correct it. Instructions are paid for once a conversation stretch and reread cheaply, which is why whole texts can stand
-there, and why they change only when the conversation folds. If a new plan, another unit or another level comes into force
-before that, or the unit ends, the summary under the client's message says so and names the page to read instead. If these
-texts cannot be read for a moment, the client still gets an answer, and the next message tries again.
+Under every message the coach gets a summary of where the programme stands: the next sitting whole, what is due, what
+waits. Everything longer stands on a page the coach opens when the step it is at calls for it: the plan of the unit under
+way, and any reference text of the type. Learning's is the page of the mistakes people of the learner's first language
+usually make up to the learner's level, each group with how loudly to correct it. The instructions of a course say that
+these pages exist and what each is for, and the text of each step says which of them to read first. So a page is read
+fresh, with a plan changed an hour ago or a level found today already in it, and nothing is carried through every
+conversation in case it might be needed.
 
 What the coach means to do in the sitting that is open is a smaller plan of its own. A type can ask for it when a sitting
 opens: a reason and up to eight parts. It then stands whole in the summary under every message until the sitting closes,
@@ -189,6 +188,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - The design: [COACHING_PLATFORM_RFC.md](../../10_rfcs/COACHING_PLATFORM_RFC.md) (§0 in plain words, §4.1 where every
   piece lives, §7 the enforcement tests, §13 the build plan).
 - The decisions D1–D7: [coaching_platform_no_dual_mode.md](../../04_solution_strategy/decisions/coaching_platform_no_dual_mode.md).
+- Why the unit's plan and the reference texts are pages and not part of the instructions: [coaching_texts_read_from_pages.md](../../04_solution_strategy/decisions/coaching_texts_read_from_pages.md).
 - Why the hints stay in the talk: [hints_stay_in_the_talk.md](../../04_solution_strategy/decisions/hints_stay_in_the_talk.md).
 - What the fold may write to the records, and why code decides: [fold_writes_type_records.md](../../04_solution_strategy/decisions/fold_writes_type_records.md).
 - How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).

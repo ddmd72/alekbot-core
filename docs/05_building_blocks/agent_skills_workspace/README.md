@@ -82,6 +82,9 @@ What they are not:
 6. A system skill may name the project types it belongs to. Such a skill is offered only while the bot works in a
    project of one of those types; in the main chat and in other projects it is not offered. A skill that names no
    type is offered everywhere. A skill naming a type that does not exist stops the boot.
+7. In a course's channel the catalog lists only the course's own texts. The texts on handing work to a specialist are
+   named by the hand-over tool instead, and the owner's other skills are not listed. All of them still load by name, and a
+   wrong name is answered with every name there is.
 
 **The workspace.**
 1. Smart gets one tool, with a small set of commands: view, search, create, edit, insert, copy, rename, delete,
@@ -142,6 +145,7 @@ What they are not:
 - [Agent skills RFC](../../10_rfcs/AGENT_SKILLS_RFC.md): the catalog, how a body lives in history, authoring and text files.
 - [Agent workspace RFC](../../10_rfcs/AGENT_WORKSPACE_RFC.md): the owner's decisions, the storage design, the tool
   contract, reminders, and the review criterion.
+- [A course's channel is a room of its own](../../04_solution_strategy/decisions/course_own_room.md): the short catalog.
 - [Agent skills](../../04_solution_strategy/decisions/agent_skills.md) and
   [agent workspace storage](../../04_solution_strategy/decisions/agent_workspace_storage.md).
 - [Project workspace gate](../../04_solution_strategy/decisions/project_workspace_gate.md) and

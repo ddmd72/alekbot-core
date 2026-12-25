@@ -304,7 +304,7 @@ either history key is set.
    scrubbed with the turn's key and returned in the metadata (`TURN_NOTE_METADATA_KEY`); the stored note comes back as a
    turn-local hint part (project channels ENGINEERING, the turn note). An empty reply of a run that may be silent carries its note in
   the failure's metadata, and the note comes back as a part of its own. A type's own answer keys
-   (`ProjectRunHooks.answer_fields`; none declared today) join that schema and add one static block after the project
+   (`ProjectRunHooks.answer_fields`; Learning has one) join that schema and add one static block after the project
    block; their values come from the same object and go to the type's `finish` alone (`RunEnd.answers`; project channels
    ENGINEERING § 17). An answer that is an object of the note's and those keys alone is an empty reply
    (`extract_note(silent_keys=)`, logged `outcome=keys_only`), never text to send.
@@ -347,6 +347,19 @@ composition, off by default). Smart then holds a `PlaybookPilot` and a project t
   words of the owner's says how they came, as a voice note or typed (`TURN_SPOKEN_METADATA_KEY`), for the stored turn.
 - The turn note carries the pointers (the anchor, turn-local, never stored); the workspace tool is declared with the
   read-only `playbook/` root. A success calls `pilot.commit`, any other end `pilot.end`.
+
+**A room of its own** (`ProjectRunHooks.own_room`; Learning; `decisions/course_own_room.md`). For a project of such a type,
+whoever starts the run and with the pilot or without it, a project turn differs in these points:
+- The profile is `smart_course`. Its output format names the type's answer keys, so `render_answer_fields` is not sent; the
+  schema still has them. `_check_own_room_prompt` fails the turn, and drops the cached template, when the assembled prompt
+  has no output format or lacks a key. A missing profile fails it at the blueprint.
+- Of the biographical read only the standing directives go in; the location stays.
+- `delegate_to_specialist` is `hand_over_tool.build_hand_over_tool_declaration` over the offered intents, without the
+  pilot's guidance sentence. An intent new to Smart's offer needs a line there, or a course cannot use it
+  (`tests/unit/infrastructure/test_hand_over_tool.py`).
+- The catalogue is `render_course_catalog`: the skills scoped to project types, without the hand-over texts the tool names.
+  `use_skill` still serves every skill of the run.
+- No `draft_skill` and no `awaiting_answers` (tool, part, read). The workspace tool always names `playbook/`.
 
 ## Invariants and traps
 

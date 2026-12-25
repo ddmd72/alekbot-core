@@ -49,8 +49,10 @@ from ...domain.project_catalogue_texts import CATALOGUE_TOOL, LEARNING_TOOL
 from ...infrastructure.workspace_tools import (WorkspaceSession, build_workspace_tool_declaration, make_workspace_handler,
                                              serialized)
 from ...infrastructure.project_catalogue_tools import make_record_handler, record_tool_declarations
-from ...domain.skill import (DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, skill_bodies_in,
-                             visible_skill_names)
+from ...domain.skill import (DRAFT_SKILL_TOOL, USE_SKILL_TOOL, Skill, render_catalog, render_course_catalog,
+                             skill_bodies_in, visible_skill_names)
+from ...domain.fact_lifecycle import is_directive
+from ...infrastructure.hand_over_tool import HAND_OVER_SKILLS, build_hand_over_tool_declaration
 from ...ports.long_turn_registry import LongTurnRegistry
 from ...infrastructure.long_turn_tools import (
     CANCEL_LONG_TURN_TOOL,
@@ -155,6 +157,11 @@ _PROJECT_PROMPT_PROFILE = "smart_project"
 # The project pilot's profile (alek-ops design project_pm_concept.md, "Pilot"): smart_project with PROTOCOL_PROJECT_LEAD
 # replaced by PROTOCOL_PROJECT_STANDING_RULES; used only while Smart holds the pilot (PROJECT_PLAYBOOK_PILOT).
 _PROJECT_PILOT_PROMPT_PROFILE = "smart_project_pilot"
+# The profile of a project type with a room of its own (`ProjectRunHooks.own_room`, decisions/course_own_room.md), with
+# the pilot or without it. Its output format carries the type's answer keys, so a prompt without that section or a key
+# is refused: the assembly skips a token that is not uploaded, and caches what is left.
+_OWN_ROOM_PROMPT_PROFILE = "smart_course"
+_OWN_ROOM_REQUIRED_SECTION = "output_format {"
 
 
 def _nonce() -> str:
@@ -724,6 +731,9 @@ class SmartResponseAgent(BaseAgent):
             # Hooks 1 and 2 (COACHING_PLATFORM_RFC §5.7), outside the pilot: what the project's type adds to this run,
             # and its own tools, from its template alone (one tool list per generation).
             type_tools: Tuple[Dict[str, Any], ...] = ()
+            # A room of its own comes from the project's type alone, never from who runs it or from the pilot: what
+            # it changes below is in the generation's one prefix.
+            own_room = project is not None and project.project_type in self._project_run_hooks.own_room
             loaded_now: Set[str] = set()        # the skills this execution loads, as `use_skill` loads them
             if project is not None:
                 view = ProjectView(slug=project.slug, project_type=project.project_type,
@@ -779,7 +789,7 @@ class SmartResponseAgent(BaseAgent):
                     prompt_user_id, failed_out=failed_reads,
                     project_type=(project.project_type or None) if project else None),
                 self._place_and_board(message, project is not None, prompt_user_id),
-                self._open_asks(prompt_user_id, project),
+                self._open_asks(prompt_user_id, None if own_room else project),
             ]
             if pilot is not None and pilot_trace is not None:
                 # The ranking of the run's start pieces (D18; none: no call) or, without it, the owner turn's selector,
@@ -803,6 +813,10 @@ class SmartResponseAgent(BaseAgent):
                     len(enriched_context.get("facts", [])),
                     len(biographical_facts)
                 )
+
+            if own_room:
+                # What is known of the owner's life is searched there when it is needed; their standing orders hold.
+                biographical_facts = [f for f in biographical_facts if isinstance(f, dict) and is_directive(f)]
 
             email_for_triage = message.context.get("email_for_triage")
             extra_static_blocks = None
@@ -829,7 +843,7 @@ class SmartResponseAgent(BaseAgent):
                 prompt_extra["open_projects"] = open_projects
             if project:
                 extra_static_blocks = [*(extra_static_blocks or []), project.block]
-                if answer_fields:
+                if answer_fields and not own_room:      # there the profile's output format carries them
                     # From the type alone, so the same on every run of the generation (decisions/
                     # project_type_answer_key.md). None declared: the prompt is as without the seam, byte for byte.
                     extra_static_blocks.append(render_answer_fields(answer_fields))
@@ -848,7 +862,8 @@ class SmartResponseAgent(BaseAgent):
                 extra_static_blocks = [*(extra_static_blocks or []), *reminder]   # the one insertion
 
             system_prompt = await self.prompt_builder.build_for_agent(
-                agent_type=((_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
+                agent_type=_OWN_ROOM_PROMPT_PROFILE if own_room else (
+                            (_PROJECT_PILOT_PROMPT_PROFILE if pilot_trace is not None else _PROJECT_PROMPT_PROFILE)
                             if project else _PROMPT_PROFILE),
                 user_id=prompt_user_id,
                 account_id=account_id,
@@ -858,10 +873,12 @@ class SmartResponseAgent(BaseAgent):
                 kb_preamble=True,
                 agent_notes=agent_notes,
                 extra_static_blocks=extra_static_blocks,
-                skills_catalog=render_catalog(skills),
+                skills_catalog=render_course_catalog(skills, HAND_OVER_SKILLS) if own_room else render_catalog(skills),
                 session_key=turn_key,
                 **prompt_extra,
             )
+            if own_room:
+                self._check_own_room_prompt(system_prompt, answer_fields, prompt_user_id, account_id)
 
             clock = CURRENT_TURN_CLOCK.get()
             if clock is not None:
@@ -904,8 +921,9 @@ class SmartResponseAgent(BaseAgent):
                 and (project_tools or self._entry_chain_holds(message)))
             offer_projects = self._offer_projects(message, project_tools, prompt_user_id, chat_place)
             offered, turned_off = await self._offered_intents(offer_external_tasks, prompt_user_id, offer_projects)
-            tools = self._get_tool_declarations(offer_external_tasks, offered, turned_off)
-            if pilot_trace is not None:
+            tools = ([build_hand_over_tool_declaration([i["name"] for i in offered])] if own_room
+                     else self._get_tool_declarations(offer_external_tasks, offered, turned_off))
+            if pilot_trace is not None and not own_room:
                 # The guidance field of a delegated result is declared once, on the delegate tool (U6).
                 tools = [with_guidance_sentence(tools[0]), *tools[1:]]
             local_tools = None
@@ -915,7 +933,7 @@ class SmartResponseAgent(BaseAgent):
                 local_tools = {
                     USE_SKILL_TOOL: make_use_skill_handler(skills, visible_skill_names(clean_history), loaded_now),
                 }
-                if self.skill_service and (owner_present or project_tools):
+                if self.skill_service and (owner_present or project_tools) and not own_room:
                     tools.append(build_draft_skill_tool_declaration())
                     local_tools[DRAFT_SKILL_TOOL] = make_draft_skill_handler(
                         lambda s, ch: self.skill_service.draft(prompt_user_id, s, ch)
@@ -949,7 +967,8 @@ class SmartResponseAgent(BaseAgent):
 
             # The awaiting-answers list's record tool: declared on every run of the project (one tool list per generation, §5.3),
             # whoever runs it; a run without the owner may record too (a reminder run that asks him something).
-            if project is not None and self._project_awaiting_answers is not None and prompt_user_id:
+            # A room of its own has neither the tool nor the part: its records say what is open.
+            if project is not None and self._project_awaiting_answers is not None and prompt_user_id and not own_room:
                 log, owner, slug = self._project_awaiting_answers, prompt_user_id, project.slug
                 tools.append(build_awaiting_answers_declaration())
                 local_tools = dict(local_tools or {})
@@ -980,7 +999,7 @@ class SmartResponseAgent(BaseAgent):
             # Every path, interactive or not (D2, D5): background writes are labelled with their origin, not
             # forbidden. Outside `if skills:` — a skills-store failure must not take the workspace away (§7.1).
             if self.workspace_service and prompt_user_id:
-                tools.append(build_workspace_tool_declaration(playbook=pilot_trace is not None))
+                tools.append(build_workspace_tool_declaration(playbook=own_room or pilot_trace is not None))
                 local_tools = dict(local_tools or {})
                 local_tools[WORKSPACE_TOOL] = make_workspace_handler(
                     self.workspace_service,
@@ -1052,7 +1071,7 @@ class SmartResponseAgent(BaseAgent):
                     awaiting_answers_part_text(bool(asks_open), can_record=can_record, readable=asks_open is not None),
                     [f"- {entry_line(e)}" for e in (asks_open or [])], turn_key)
 
-            if (project is not None and self._project_awaiting_answers is not None and clean_history
+            if (project is not None and self._project_awaiting_answers is not None and not own_room and clean_history
                     and clean_history[-1].role == "user"):
                 end_last_user_message(render_asks(True))
                 asks_slot = (len(clean_history) - 1, len(clean_history[-1].parts) - 1)
@@ -1593,6 +1612,18 @@ class SmartResponseAgent(BaseAgent):
                 return await write(call, slug, name, args, record_day or local_date(time.time(), zone))
             return make_record_handler(write_record, session)
         return bind
+
+    def _check_own_room_prompt(self, prompt: str, fields: Sequence[AnswerField], user_id: Optional[str],
+                               account_id: Optional[str]) -> None:
+        """Raises, and so fails the turn, when the assembled prompt of a room of its own has no output format or one
+        that does not name every key of the type's answer. The assembly's cached template is dropped, so the next turn
+        reads the tokens again."""
+        missing = [m for m in (_OWN_ROOM_REQUIRED_SECTION, *(f"{f.name}:" for f in fields)) if m not in prompt]
+        if not missing:
+            return
+        self.prompt_builder.invalidate_agent_prompt(_OWN_ROOM_PROMPT_PROFILE, account_id=account_id, user_id=user_id)
+        raise RuntimeError(f"prompt {_OWN_ROOM_PROMPT_PROFILE} lacks {', '.join(missing)}: its output format token is "
+                           "not uploaded, or is an older one")
 
     async def _open_asks(self, user_id: Optional[str], project: Any) -> Optional[List[AskEntry]]:
         """The project's open awaiting-answers entries; [] without a project or the service; None when the read fails."""
