@@ -154,11 +154,25 @@ def test_both_layouts_are_read_side_by_side_and_their_names_compared():
         parse_packs({**under(FILES), **under(OLD, "uu")}, load_yaml_text)
 
 
-@pytest.mark.parametrize("name", sorted(FILES))
+@pytest.mark.parametrize("name", sorted(n for n in FILES if not n.startswith("levels/")))
 def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
     files = {n: t for n, t in FILES.items() if n != name}
     with pytest.raises(TemplateError, match=f"packs/tt/{name}: missing"):
         parsed(files)
+
+
+@pytest.mark.parametrize("name, untaught", [
+    ("levels/a1.md", "G01"), ("levels/a1plus.md", "G02"), ("levels/a2.md", "G04"), ("levels/a2plus.md", "G03"),
+    ("levels/b1.md", "F01"), ("levels/b1plus.md", "F02")])
+def test_a_level_file_missing_is_refused_by_an_item_it_alone_taught(name, untaught):
+    """Which half-levels a pack has is its own choice, so the file is not asked for by its name."""
+    with pytest.raises(TemplateError, match=f"packs/tt/course_map.md: line .*{untaught} is taught at no half-level"):
+        parsed({n: t for n, t in FILES.items() if n != name})
+
+
+def test_the_file_of_a_half_level_that_teaches_nothing_may_be_missing():
+    without = parsed({n: t for n, t in FILES.items() if n != "levels/b2.md"})
+    assert without == parsed(FILES) and "B2" not in without.halves
 
 
 @pytest.mark.parametrize("files, message", [
@@ -169,7 +183,7 @@ def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
     (pack_files({"pack.yaml": "- tt\n"}), "a mapping"),
     (pack_files({"pack.yaml": MANIFEST + "1: toy\n"}), "has the keys"),              # a key that is no text
     (pack_files({"l1/other.md": "x"}), "packs/tt/l1/other.md: no layer of the manifest names it"),
-    (pack_files({"levels/c1.md": "x"}), "packs/tt/levels/c1.md: unknown file"),
+    (pack_files({"levels/c1plus.md": "x"}), "packs/tt/levels/c1plus.md: unknown file"),
 ])
 def test_a_folder_between_the_two_layouts_is_refused_whole(files, message):
     with pytest.raises(TemplateError, match=message):

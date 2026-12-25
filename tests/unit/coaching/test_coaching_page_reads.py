@@ -118,8 +118,8 @@ async def test_a_page_costs_its_own_reads_and_another_page_none_of_them(world):
     await _pages(world).read(USER, SLUG, "gear.md")
     plain = world.kit.meter.take()
     await _open(world)
-    # two keys; four evidence records from the first day on; one copy, its part and one absent part
-    assert world.kit.meter.take() == plain + 2 + 4 + 1 + 2
+    # two keys; four evidence records from the first day on; one copy and its part; the one it does not name costs nothing
+    assert world.kit.meter.take() == plain + 2 + 4 + 1 + 1
     assert len(world.services.log_asked) == 1
 
 

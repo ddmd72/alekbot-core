@@ -199,7 +199,7 @@ async def test_a_page_reads_its_own_records_and_no_others(course):
         await course.lines(page)
         cost[page] = course.meter.take()
     assert cost["levels.md"] == cost["words.md"]                    # the facts alone: words.md is a file
-    assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 7      # the value, the copy, its seven parts
+    assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 5      # the value, the copy, its five parts
     assert cost["programme-items/grammar-a1.md"] == cost["programme-items/checks.md"] + 1 == cost["levels.md"] + 3
 
 
@@ -213,8 +213,10 @@ async def test_a_search_of_the_parts_reads_what_they_share_once(course):
     one_by_one = course.meter.take()
     await course.lines("levels.md")
     facts_alone = course.meter.take()
+    held = {f"programme-items/{part}.md" for part in course.raw("coaching_code_pack_copies")["pc-1"]["parts"]}
+    assert held < set(names)                        # the pack teaches less than its pages name: no read for the others
     found = dict(await course.pages.texts(USER, SLUG, "programme-items/"))
-    assert course.meter.take() == facts_alone + 1 + 3 + len(names)                    # the copy, the labels, a part each
+    assert course.meter.take() == facts_alone + 1 + 3 + len(held)                     # the copy, the labels, a part each
     assert one_by_one > len(names) * facts_alone
     assert {name: "\n".join(text.split("\n")[1:-1]) for name, text in found.items()} == alone
 

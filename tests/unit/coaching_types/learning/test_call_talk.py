@@ -65,8 +65,9 @@ def test_every_level_has_the_pace_it_starts_at():
     """The owner's table, a product rule."""
     assert list(LEVEL_PACE) == list(LEVELS)
     assert {level: pace.value for level, pace in LEVEL_PACE.items()} == {
-        "pre_A1": "very_slow", "A1": "very_slow", "A1+": "slow", "A2": "slow", "A2+": "slow",
-        "B1": "unhurried", "B1+": "unhurried", "B2": "natural", "beyond": "natural"}
+        "pre_A1": "very_slow", "A0": "very_slow", "A1": "very_slow", "A1+": "slow", "A2": "slow", "A2+": "slow",
+        "B1": "unhurried", "B1+": "unhurried", "B2": "natural", "B2+": "natural", "C1": "natural", "C2": "natural",
+        "C2+": "natural", "beyond": "natural"}
 
 
 def test_the_coachs_text_says_the_same_table():

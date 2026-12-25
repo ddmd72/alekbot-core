@@ -70,9 +70,9 @@ def test_every_record_is_named_once_in_the_packs_order():
 @pytest.mark.parametrize("stored, why", [
     (replace(STORED, layout=PACK_LAYOUT + 1), f"stored in layout {PACK_LAYOUT + 1}, this code reads up to {PACK_LAYOUT}"),
     (_with("grammar-a1", 0, colour="red"), "grammar-a1: a record holds 'colour'"),
-    (_with("cando-a1", 0, skill=None), "not the shape of layout 1.*skill"),
-    (replace(STORED, parts={**STORED.parts, "songs": ()}), "not the shape of layout 1.*songs"),
-    (replace(STORED, about={}), "not the shape of layout 1.*layers"),
+    (_with("cando-a1", 0, skill=None), f"not the shape of layout {PACK_LAYOUT}.*skill"),
+    (replace(STORED, parts={**STORED.parts, "songs": ()}), f"not the shape of layout {PACK_LAYOUT}.*songs"),
+    (replace(STORED, about={}), f"not the shape of layout {PACK_LAYOUT}.*layers"),
     (replace(STORED, parts={k: v for k, v in STORED.parts.items() if k != "checks"}), "differ: CHK01, CHK02"),
     (replace(STORED, ids=STORED.ids[1:]), "differ: G01"),
     (replace(STORED, ids=STORED.ids + ("G01",)), "differ: one twice"),

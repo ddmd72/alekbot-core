@@ -50,5 +50,5 @@ async def test_the_language_told_at_the_start_copies_every_part_of_its_pack(cour
 
 async def test_a_language_with_no_pack_starts_a_course_with_no_copy(course):
     answer = await course.writes.write(course.run, {"step": "start", "records": [
-        item("set", attribute="learning:language", fields={"value": "other", "name": "Testish"})]})
+        item("set", attribute="learning:language", fields={"value": "other", "name": "Toyish"})]})
     assert not answer.failed and course.raw("coaching_code_pack_copies") == {}
