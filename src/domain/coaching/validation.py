@@ -25,6 +25,7 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
   of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
   lines name things in, with a thing in each, and no record field the rule brings itself; no record field stands twice;
+- the attributes a rule of values is asked of, and those it reads, are declared and keep one document each;
 - open points are declared on a box that makes sittings, whose lines name things and whose answers are declared; the days
   they are checked on stand in an attribute of open keys with a day its values fall due on;
 - a box whose sittings open with a plan makes sittings, gives its word for one on one line, and names as opened by code
@@ -377,6 +378,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     for name in d.pack.select_by:       # the commit reads each attribute's one document
         if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(v)):
             say(f"pack: select_by {name!r} is no attribute with one document")
+    for name in sorted({n for asked, read in d.value_rule.reads.items() for n in (asked, *read)} if d.value_rule else ()):
+        if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(v)):
+            say(f"value_rule: {name!r} is no attribute with one document")
     for part in sorted({p for p in d.pack.parts if "/" in p or not p}):
         say(f"pack: part {part!r} is no document id")
     for name in d.pack.plan_count.values if d.pack.plan_count is not None else ():      # each is read whole, key by key

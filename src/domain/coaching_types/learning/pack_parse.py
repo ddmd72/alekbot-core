@@ -10,7 +10,7 @@ reference to an id the pack does not have, which only reads worse, is a test's t
 |---|---|
 | `pack.yaml` | `code`, `version`, `names`, `layers: {<layer>: {languages: [...], file: l1/<name>.md}}` |
 | `course_map.md` | the course items, full lines: `- G30 · <text> · <field>: <value> · …` |
-| `levels/<half>.md`, seven files | can-dos (item shape), the items this half-level teaches (`- G30 · <short name>`), and what it takes from the lists (`- FN001: …`); the order it is taught in (below) |
+| `levels/<half>.md`, one for each half-level the pack has (`pack.HALVES`) | can-dos (item shape), the items this half-level teaches (`- G30 · <short name>`), and what it takes from the lists (`- FN001: …`); the order it is taught in (below) |
 | `registers.md` | the lists: `- FN001: …`, a function group as `- FG1: …` |
 | `l1/<name>.md`, one per layer | the typical transfer errors, item shape |
 | `checks.md` | the check tasks, item shape |
@@ -29,7 +29,8 @@ the list has no order, and an id the pack does not hold is left out (a test hold
 
 **What it refuses** (TemplateError naming the file, and the line where there is one):
 - a manifest with a missing or unknown key, a code that is not its folder's, a version that is no whole number from 1, a
-  first language in two layers, a file missing or that the layout does not know;
+  first language in two layers, a file missing or that the layout does not know (which half-levels a pack has is its own
+  choice, so a level file is never asked for: one that was forgotten leaves its ids in the lock or its items untaught);
 - a line that starts as a record and does not read as one of its file, and an id written twice;
 - an item no half-level teaches, or two do; an item placed that the map does not hold;
 - a can-do of another half-level's file, of no skill, with fewer than two kinds of prompt, for listening or speaking
@@ -53,7 +54,7 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tup
 
 from ...project_template import TemplateError
 from .course_map import COURSE_MAP_FILE
-from .pack import (GRAMMAR, HALVES, PACK_ID, PHRASE, SHOWS_IN, SOUND_PRODUCE, SOUND_RECOGNISE, SPEECH, CanDo, CheckTask,
+from .pack import (GRAMMAR, HALVES, ID, PACK_ID, PHRASE, SHOWS_IN, SOUND_PRODUCE, SOUND_RECOGNISE, SPEECH, CanDo, CheckTask,
                    L1Error, Layer, ListEntry, OrderStep, Pack, PackItem, half_slug)
 
 PACK_FILE: Final[str] = "pack.yaml"
@@ -72,17 +73,18 @@ _LISTS = frozenset({"FG", "FN", "NE", "NG", "OR", "TG"})
 _CHECK_KINDS = frozenset({"level", "block", "both"})
 _BY_CELL, _BY_GENRE = frozenset({"listening", "speaking"}), frozenset({"reading", "writing"})
 
-_RECORD = re.compile(r"-\s+(?P<id>[A-Z]{1,3}\d{2,3}[a-z]?|FG\d)\b(?P<rest>.*)")
-_LISTED = re.compile(r"(?P<more>(?:, [A-Z]{2}\d{2,3})*): (?P<text>\S.*)")
+_RECORD = re.compile(rf"-\s+(?P<id>{ID}|FG\d)\b(?P<rest>.*)")
+_LISTED = re.compile(r"(?P<more>(?:, [A-Z]{2}\d{2,4})*): (?P<text>\S.*)")
 _FIELD = re.compile(r"(?P<name>[a-z][a-z0-9 ]*):\s+(?P<value>\S.*)")
 _BARE = re.compile(r"(?P<name>appears|correct from|counts from|recognise from|from)\s+(?P<value>\S.*)")
-_LEVEL = re.compile(r"[ABC][12]\+?")
-_CELL = re.compile(r"FG\d\.(?:A1|A2|B1|B2)")
+_LEVEL = re.compile(r"(?:A0|[ABC][12]\+?)")
+_CELL = re.compile(r"FG\d\.(?:A0|[ABC][12])")
 _PROMPT = re.compile(r"(?:^|;\s+)(p\d)\s+")
 _SEPARATOR = " · "
 _ORDER_HEADING = re.compile(r"#+ .*\bOrder inside the half-level")
 _STEP = re.compile(r"(?:(\d+)\.|-)\s+(\S.*)")
-_NAMED = re.compile(r"\b([A-Z]{1,3}\d{2,3}[a-z]?)\b(?:\s?[–-]\s?([A-Z]{1,3}\d{2,3}[a-z]?)\b)?")
+_NAMED = re.compile(rf"\b({ID})\b(?:\s?[–-]\s?({ID})\b)?")
+_CAN_DO = re.compile(r"\bCD\d{2,4}[a-z]?\b")
 _REASON = re.compile(r"\breason:\s*", re.IGNORECASE)
 
 
@@ -254,7 +256,7 @@ def _order(text: str, half: str, known: Iterable[str]) -> List[OrderStep]:
     for number, lines in steps:
         words, reason = [*_REASON.split(" ".join(lines), maxsplit=1), ""][:2]
         ids = _named(words, known)
-        out.append(OrderStep(f"ST{HALVES.index(half) + 1}{number:02d}", half, words.strip(" ·"),
+        out.append(OrderStep(f"ST{HALVES.index(half)}{number:02d}", half, words.strip(" ·"),
                              tuple(i for i in ids if _kind(i) != "CD"), tuple(i for i in ids if _kind(i) == "CD"),
                              reason.strip()))
     return out
@@ -286,13 +288,14 @@ def _can_do(line: _Line, half: str, skills: Tuple[str, ...]) -> CanDo:
 
 def _check_task(line: _Line) -> CheckTask:
     kind = line.get("check")
-    covers = tuple(dict.fromkeys(re.findall(r"\bCD\d{2,3}[a-z]?\b", line.get("covers"))))
+    covers = tuple(dict.fromkeys(_CAN_DO.findall(line.get("covers"))))
     if kind not in _CHECK_KINDS and not line.get("retired"):
         raise line.refuse(f"check: one of {', '.join(sorted(_CHECK_KINDS))}, not {kind!r}")
     return CheckTask(line.id, kind, line.text, covers, line.get("retired"), line.rest("check", "covers", "retired"))
 
 
-def _error(line: _Line, layer: Layer, items: Mapping[str, PackItem], full: Mapping[str, _Line]) -> L1Error:
+def _error(line: _Line, layer: Layer, items: Mapping[str, PackItem], full: Mapping[str, _Line],
+           halves: Iterable[str]) -> L1Error:
     named = PACK_ID.match(line.get("item"))
     # A list's entry (OR, FN) is no course item: it has no half-level of its own.
     item = named.group(0) if named is not None and _kind(named.group(0)) in _ITEM_PARTS else None
@@ -306,7 +309,7 @@ def _error(line: _Line, layer: Layer, items: Mapping[str, PackItem], full: Mappi
             own, its = line.level(name), full[item].level(name)
             if own is not None and its is not None and own != its and not line.get("retired"):
                 raise line.refuse(f"is '{name} {own}' and its item {item} '{name} {its}'")
-    elif appears in HALVES:
+    elif appears is not None and appears in halves:
         half = appears
     if half is None:
         raise line.refuse("names neither an item of the course nor a level of the course it appears at")
@@ -356,8 +359,8 @@ def _manifest(code: str, raw: Any) -> Tuple[int, Tuple[str, ...], Tuple[Layer, .
 
 
 def _files_problem(code: str, files: Mapping[str, str], layers: Tuple[Layer, ...]) -> Optional[str]:
-    wanted = {PACK_FILE, COURSE_MAP_FILE, REGISTERS, CHECKS, IDS_LOCK, *LEVEL_FILES, *(layer.file for layer in layers)}
-    missing, unknown = sorted(wanted - set(files)), sorted(set(files) - wanted)
+    wanted = {PACK_FILE, COURSE_MAP_FILE, REGISTERS, CHECKS, IDS_LOCK, *(layer.file for layer in layers)}
+    missing, unknown = sorted(wanted - set(files)), sorted(set(files) - wanted - set(LEVEL_FILES))
     if missing:
         return f"packs/{code}/{missing[0]}: missing"
     return f"packs/{code}/{unknown[0]}: no layer of the manifest names it" if unknown else None
@@ -370,6 +373,7 @@ def parse_pack(code: str, manifest: Any, files: Mapping[str, str], skills: Tuple
     problem = _files_problem(code, files, layers)
     if problem:
         raise TemplateError(problem)
+    levels = {name: half for name, half in LEVEL_FILES.items() if name in files}
     reader = _Reader(code, files)
     full = {line.id: line for line in reader.only(COURSE_MAP_FILE, *_ITEM_PARTS)}
     placed: Dict[str, str] = {}
@@ -381,7 +385,7 @@ def parse_pack(code: str, manifest: Any, files: Mapping[str, str], skills: Tuple
     for id_, text in registered:
         reader.new(id_, reader.where(REGISTERS))
         lists.append(ListEntry(id_, text))
-    for name, half in LEVEL_FILES.items():
+    for name, half in levels.items():
         lines, listed = reader.lines(name)
         for line in lines:
             if line.kind == "CD":
@@ -402,10 +406,10 @@ def parse_pack(code: str, manifest: Any, files: Mapping[str, str], skills: Tuple
     items = {id_: PackItem(id_, _ITEM_PARTS[line.kind], placed[id_], line.text, line.level("correct from"),
                            line.get("check"), line.get("retired"), line.rest("check", "retired"))
              for id_, line in full.items()}
-    errors = [_error(line, layer, items, full) for layer in layers for line in reader.only(layer.file, "XL")]
+    errors = [_error(line, layer, items, full, levels.values()) for layer in layers for line in reader.only(layer.file, "XL")]
     checks = [_check_task(line) for line in reader.only(CHECKS, "CHK")]
     reader.locked()
     known = {*items, *(c.id for c in can_dos), *(entry.id for entry in lists)}
-    order = [step for name, half in LEVEL_FILES.items() for step in _order(files[name], half, known)]
+    order = [step for name, half in levels.items() for step in _order(files[name], half, known)]
     return Pack(code, version, names, layers, tuple(items.values()), tuple(can_dos), tuple(errors), tuple(checks),
                 tuple(lists), tuple(order))

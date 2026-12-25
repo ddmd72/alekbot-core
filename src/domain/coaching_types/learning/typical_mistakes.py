@@ -22,7 +22,7 @@ below, less, by the records' own fields:
 **The level** is the higher of writing and speaking, the two skills a mistake shows in; with neither judged yet, the
 level the course aims at; with none of these, A1, for the first evenings are when the coach starts to weigh their
 mistakes, and the lists grow with the level: what is usual at A1 stands in every one. A mistake appears at a whole level, so `A1`
-and `A1+` show one list.
+and `A1+` show one list, and so does `A0`, the first part of A1 (`pack.level_of`).
 
 **How to correct**, relative to that level (`_how`): the words of `correct from` say whether the learner is made to
 mend it, only shown it, or never corrected; a mistake corrected from a later level is only said back until then.
@@ -31,8 +31,8 @@ Public interface:
     Cover = (pack code, first language, layer)
     TYPICAL_MISTAKES                     the value set `mistake` of an error draws from
     TYPICAL_MISTAKES_PAGE
-    mistakes_page(covers) -> Page        `covers`: for each pack of the record layout, each first language it covers and
-                                         the layer that does
+    mistakes_page(covers, halves) -> Page    `covers`: for each pack of the record layout, each first language it covers and
+                                         the layer that does; `halves`: the half-levels the packs have
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...coaching.api import Facts, Page, PageExtra, PageRead, PageSource
-from .pack import HALVES, SHOWS_IN, SPEECH, half_slug
+from .pack import HALVES, LEVELS, SHOWS_IN, SPEECH, half_slug, level_of
 from .pages import ITEMS_FOLDER
 from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL
 
@@ -67,9 +67,8 @@ ROUTINE: Final[str] = "Never corrected as a mistake: the usual way is taught as 
 SAID_BACK: Final[str] = "Not asked to mend at this level: only the right form said back"
 _GROUPS: Final[Tuple[str, ...]] = (MEND, LIGHT, WORD, ROUTINE, SAID_BACK)
 
-_LEVELS: Final[Tuple[str, ...]] = ("A1", "A2", "B1", "B2")
 _SOUNDS: Final[Tuple[str, ...]] = ("S", "H")
-_NAMED: Final = re.compile(r"\b[GSHF]\d{2,3}[a-z]?\b")                    # a course item's id
+_NAMED: Final = re.compile(r"\b[GSHF]\d{2,4}[a-z]?\b")                    # a course item's id
 _SUMS_UP: Final[str] = "as the items it names"                          # the pack's words, in `correct from`
 _NEVER: Final[str] = "never corrected"
 _PRODUCTIVE: Final[Tuple[str, ...]] = ("writing", "speaking")
@@ -81,12 +80,19 @@ def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
     return str(value.fields.get("value") or "") if value is not None else ""
 
 
-def _half(facts: Facts) -> str:
-    """The half-level the learner produces at (module docstring); empty while nothing says it."""
+def _level(facts: Facts) -> str:
+    """The whole level the learner produces at (module docstring); the first while nothing says it."""
     order = (_BEFORE, *HALVES, _BEYOND)
     judged = [level for level in (_said(facts, LEVEL, skill) for skill in _PRODUCTIVE) if level in order]
     half = max(judged, key=order.index) if judged else _said(facts, "frame")
-    return {_BEFORE: HALVES[0], _BEYOND: HALVES[-1]}.get(half, half if half in HALVES else "")
+    half = {_BEFORE: HALVES[0], _BEYOND: HALVES[-1]}.get(half, half)
+    return level_of(half) if half in HALVES else LEVELS[0]
+
+
+def _reached(at: str, level: str) -> bool:
+    """Whether what a record says of a level (`A2`, `B1+`, `B1-B2`: its first counts) is reached at `level`."""
+    named = level_of(at[:2])
+    return named in LEVELS and LEVELS.index(named) <= LEVELS.index(level)
 
 
 def _page(layer: str, half: str) -> str:
@@ -99,8 +105,7 @@ def _from(record: Mapping[str, Any]) -> str:
 
 
 def _appears_by(record: Mapping[str, Any], level: str) -> bool:
-    at = str((record.get("fields") or {}).get("appears") or "")[:2]
-    return at in _LEVELS and _LEVELS.index(at) <= _LEVELS.index(level)
+    return _reached(str((record.get("fields") or {}).get("appears") or ""), level)
 
 
 def _only_in_speech(record: Mapping[str, Any]) -> bool:
@@ -121,7 +126,7 @@ def _how(record: Mapping[str, Any], level: str) -> str:
         return SAID_BACK
     if not since:
         return WORD
-    if since[:2] not in _LEVELS or _LEVELS.index(since[:2]) > _LEVELS.index(level):
+    if not _reached(since, level):
         return SAID_BACK
     return LIGHT if "light" in said and "prompt" not in said and "focused" not in said else MEND
 
@@ -140,7 +145,7 @@ class _Mistakes:
     covers: Tuple[Cover, ...]
 
     def __call__(self, facts: Facts, extra: PageExtra) -> str:
-        pair, level = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _half(facts)[:2] or _LEVELS[0]
+        pair, level = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _level(facts)
         layer = next((layer for code, language, layer in self.covers if (code, language) == pair), None)
         names = [_page(layer, half) for half in HALVES] if layer is not None else []
         pages = {str(r["id"]): name for name in names for r in extra.parts.get(name, ())}
@@ -157,8 +162,8 @@ class _Mistakes:
         return "\n".join((_TITLE, "", _ABOUT, "", *lines, whole)) + "\n"
 
 
-def mistakes_page(covers: Iterable[Cover]) -> Page:
+def mistakes_page(covers: Iterable[Cover], halves: Iterable[str] = HALVES) -> Page:
     """See the module docstring. It reads every layer's parts, since a page's reads are declared, not chosen."""
-    kept = tuple(covers)
-    parts = dict.fromkeys(_page(layer, half) for _, _, layer in kept for half in HALVES)
+    kept, had = tuple(covers), tuple(halves)
+    parts = dict.fromkeys(_page(layer, half) for _, _, layer in kept for half in had)
     return Page(TYPICAL_MISTAKES_PAGE, _Mistakes(kept), tuple(PageRead(PageSource.PACK_PART, part) for part in parts))

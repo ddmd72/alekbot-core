@@ -18,7 +18,7 @@ from src.domain.coaching_types.learning.course_pack import (
     parse_course_pack,
     parse_packs,
 )
-from src.domain.coaching_types.learning.pack import HALVES, half_slug
+from src.domain.coaching_types.learning.pack import half_slug
 from src.domain.project_template import ProjectType, TemplateError
 
 PACKAGES = load_project_packages(PROJECT_PACKAGES_ROOT)
@@ -63,6 +63,7 @@ def test_two_packs_claiming_one_name_are_refused():
 
 SPANISH = next(p for p in learning_packs(PACKAGES) if p.code == "es")
 ITEMS = {item.id: item for item in SPANISH.items}
+TAUGHT = ("A1", "A1+", "A2", "A2+", "B1", "B1+", "B2")          # its half-levels, of the scale's twelve
 FILES = {path.partition("/")[2]: text for path, text in PACKAGES.types[ProjectType.LEARNING].pack_files.items()
          if path.startswith("es/")}
 ITEM_LINE = re.compile(r"^- ([GSHF]\d+[a-z]?) · ", re.MULTILINE)
@@ -82,8 +83,8 @@ def test_the_spanish_map_keeps_its_ids_and_each_parts_order():
     assert {part: [i for i in ids if i in ITEMS and ITEMS[i].part == part and not ITEMS[i].retired]
             for part, ids in first.items()} == first
     # one order of teaching: the map's, half-level by half-level, is the one each half-level's file lists
-    assert [half for half, _ in groupby(i.half for i in SPANISH.items if i.part == "grammar")] == list(HALVES)
-    for half in HALVES:
+    assert [half for half, _ in groupby(i.half for i in SPANISH.items if i.part == "grammar")] == list(TAUGHT)
+    for half in TAUGHT:
         listed = ITEM_LINE.findall(FILES[f"levels/{half_slug(half)}.md"])
         for letters in ("G", "SH", "F"):
             assert [i for i in listed if i[0] in letters] == [

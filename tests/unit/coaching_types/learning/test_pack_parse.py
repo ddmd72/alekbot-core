@@ -1,14 +1,17 @@
 """The record layout's parser (`src/domain/coaching_types/learning/pack_parse.py`) on an invented pack: what each line
 becomes, that nothing of a line is lost, and one case per refusal. The parser runs at every start of the bot, so a
 refusal here is a bot that does not start: each has a test naming what it guards."""
+import re
+
 import pytest
 
 from src.adapters.filesystem_project_template_loader import load_yaml_text
 from src.domain.coaching_types.learning.course_pack import CoursePack, parse_packs
 from src.domain.coaching_types.learning.pack_parse import _named
-from src.domain.coaching_types.learning.pack import CanDo, CheckTask, Layer, ListEntry, OrderStep, Pack, PackItem, parts_of
+from src.domain.coaching_types.learning.pack import (CanDo, CheckTask, Layer, ListEntry, OrderStep, Pack, PackItem,
+                                                      halves_of, parts_of)
 from src.domain.project_template import TemplateError
-from tests.support.invented_pack import FILES, MANIFEST, pack_files, replaced, under
+from tests.support.invented_pack import FILES, LADDER, MANIFEST, ladder_files, pack_files, replaced, under
 
 
 def parsed(files=FILES, code="tt") -> Pack:
@@ -151,11 +154,25 @@ def test_both_layouts_are_read_side_by_side_and_their_names_compared():
         parse_packs({**under(FILES), **under(OLD, "uu")}, load_yaml_text)
 
 
-@pytest.mark.parametrize("name", sorted(FILES))
+@pytest.mark.parametrize("name", sorted(n for n in FILES if not n.startswith("levels/")))
 def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
     files = {n: t for n, t in FILES.items() if n != name}
     with pytest.raises(TemplateError, match=f"packs/tt/{name}: missing"):
         parsed(files)
+
+
+@pytest.mark.parametrize("name, untaught", [
+    ("levels/a1.md", "G01"), ("levels/a1plus.md", "G02"), ("levels/a2.md", "G04"), ("levels/a2plus.md", "G03"),
+    ("levels/b1.md", "F01"), ("levels/b1plus.md", "F02")])
+def test_a_level_file_missing_is_refused_by_an_item_it_alone_taught(name, untaught):
+    """Which half-levels a pack has is its own choice, so the file is not asked for by its name."""
+    with pytest.raises(TemplateError, match=f"packs/tt/course_map.md: line .*{untaught} is taught at no half-level"):
+        parsed({n: t for n, t in FILES.items() if n != name})
+
+
+def test_the_file_of_a_half_level_that_teaches_nothing_may_be_missing():
+    without = parsed({n: t for n, t in FILES.items() if n != "levels/b2.md"})
+    assert without == parsed(FILES) and "B2" not in without.halves
 
 
 @pytest.mark.parametrize("files, message", [
@@ -166,7 +183,7 @@ def test_a_pack_of_records_with_any_one_file_missing_is_refused(name):
     (pack_files({"pack.yaml": "- tt\n"}), "a mapping"),
     (pack_files({"pack.yaml": MANIFEST + "1: toy\n"}), "has the keys"),              # a key that is no text
     (pack_files({"l1/other.md": "x"}), "packs/tt/l1/other.md: no layer of the manifest names it"),
-    (pack_files({"levels/c1.md": "x"}), "packs/tt/levels/c1.md: unknown file"),
+    (pack_files({"levels/c1plus.md": "x"}), "packs/tt/levels/c1plus.md: unknown file"),
 ])
 def test_a_folder_between_the_two_layouts_is_refused_whole(files, message):
     with pytest.raises(TemplateError, match=message):
@@ -277,3 +294,45 @@ def test_a_transfer_error_may_say_it_shows_only_in_speech_and_nothing_else_of_wh
     assert kept["XL003"].fields["shows in"] == "speech" and "shows in" not in kept["XL001"].fields
     with pytest.raises(TemplateError, match=r"packs/tt/l1/uk_ru\.md.*XL003 shows in: speech, or no such field, not 'writing'"):
         parsed(replaced("l1/uk_ru.md", "(toy list) · appears: B1", marked + "writing"))
+
+
+# --- a pack has the half-levels it has files for ---------------------------------------------------------------------
+
+
+def test_a_pack_may_start_from_nothing_leave_half_levels_out_and_end_above_c2_and_no_id_of_four_digits_is_lost():
+    pack = parsed(ladder_files())
+    assert pack.halves == LADDER == halves_of(parts_of(pack))
+    assert [i.id for i in pack.items] == [f"G100{n}" for n in range(len(LADDER))]
+    assert [(e.half, e.correct_from) for e in pack.errors][:3] == [("A0", "A0"), ("A1", "A1"), ("A2", "A2")]
+    assert pack.checks[0].covers == tuple(f"CD100{n}" for n in range(len(LADDER)))
+    assert pack.cells == ("FG1.A0", "FG1.A1", "FG1.A2", "FG1.B1", "FG1.B2", "FG1.C1", "FG1.C2")
+    assert pack.can_dos[0].uses == ("G1000",)
+    # A1 keeps the place 1 it always had, whatever stands before it
+    assert [(s.id, s.items) for s in pack.order] == [
+        (f"ST{place}01", (f"G100{n}",)) for n, place in enumerate((0, 1, 3, 4, 5, 7, 9, 10, 11))]
+
+
+def test_a_range_and_a_list_read_ids_of_four_digits():
+    assert _named("G998–G1001", {"G998", "G1000", "G1001", "G1002", "G99"}) == ("G998", "G1000", "G1001")
+    files = replaced("registers.md", "- FN001: toy function one\n- FN002:", "- FN001, FN1002: toy function one\n- FN002:")
+    files["ids.lock"] += "FN1002\n"
+    assert "FN1002" in {entry.id for entry in parsed(files).lists}
+
+
+@pytest.mark.parametrize("name, message", [
+    ("levels/a0.md", "G1000 is taught at no half-level"), ("levels/c2plus.md", "G1008 is taught at no half-level")])
+def test_a_level_file_that_was_forgotten_still_refuses_the_pack(name, message):
+    with pytest.raises(TemplateError, match=message):
+        parsed({n: t for n, t in ladder_files().items() if n != name})
+
+
+@pytest.mark.parametrize("name, old, new, message", [
+    ("levels/a0.md", "FG1.A0", "FG1.B0", "cells: 'FG1.B0' is no id"),
+    ("levels/a0.md", "- G1000 · toy item A0", "- G10000 · toy item A0", "taught at no half-level"),
+    ("l1/uk_ru.md", "appears: A2+", "appears: B2+", "names neither an item of the course nor a level"),     # not of this pack
+])
+def test_the_edges_of_what_the_longer_scale_reads(name, old, new, message):
+    files = ladder_files()
+    assert files[name].count(old) == 1
+    with pytest.raises(TemplateError, match=re.escape(message)):
+        parsed({**files, name: files[name].replace(old, new)})

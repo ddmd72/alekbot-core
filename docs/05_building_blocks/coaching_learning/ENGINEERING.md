@@ -58,7 +58,7 @@ except for their import paths, but for the first group (P16a):
   they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
   say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
   plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
-  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
+  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a part that only another held pack has a line that this copy lacks it; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
   `typical_mistakes.py` renders one page more, `typical-mistakes.md`: the mistakes usual for the learner's first language up
   to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to
   correct them (its docstring says which records and why). The tutor reads it before a lesson and before it mends or
@@ -96,11 +96,17 @@ except for their import paths, but for the first group (P16a):
     records, which then needs all its files.
   - `pack_parse.py`: the second layout, one record a line. A line that starts with `- ` and a pack id is a record or a
     refusal naming the file and line, never skipped. Its docstring lists the refusals. `ids.lock` holds every id the
-    pack ever had: a record is retired, never removed.
+    pack ever had: a record is retired, never removed. A pack has a file for each half-level it teaches at, any of
+    the scale `A0` to `C2+` (`HALVES` in `pack.py`).
   - `pack.py`: the frozen records, and `parts_of`, the records as a course's copy stores them, by part (the lists are
     `registers`, a register's own lines, and `lists-<half>`, what a half-level says of them; `order-<half>` the steps a
     half-level is taught in, read from its numbered list: items, can-dos, words and reason: the unit's map and plan texts read them, a lesson does not). The
-    files' other prose is in no part.
+    files' other prose is in no part. `Pack.halves` and `halves_of(part names)` say which half-levels a pack or a copy has:
+    what comes next is the next of those, never of the scale. A0 is part of level A1 (`level_of`).
+  - `value_rule.py`: what is refused of a value because of the packs held: `other` as the language with the name of one
+    there is a pack for, a `frame`, or a programme plan, past the last level of the course's pack, and a skill placed at a
+    half-level that pack lacks. `CourseThings` (`lesson_rule.py`) lets evidence name what a pack has retired, since a course's own copy may still teach it; `ids`, from which a lesson's plan
+    draws, leaves it out.
   - `packs/es/` under `src/skills/projects/types/learning/`: Spanish as spoken in Spain, A1 to B2 in the second layout. `test_pack_spanish_content.py` checks what the
     parser lets through: the counts, every id named anywhere, a check task for every can-do, room in every part.
   - `pack_use.py`: `pack_spec`, the kernel's pack point: the pack by `learning:language`, what a copy holds, and the
@@ -290,7 +296,7 @@ the project has a programme; before that a call, its file and its review are wha
 - **What the coach changes in today's line reaches tonight's call**: a lesson keeps the version of the plan it was opened by,
   and the call takes the fields the plan in force gives a line of the same words (`call_reader.py`). The task keeps the lesson's stamp.
 - **Where the pace starts** (`LEVEL_PACE`; the coach's text has the same table, a test compares them), by the lower of the
-  levels in listening and speaking: `very_slow` up to A1, `slow` from A1+ to A2+, `unhurried` at B1 and B1+, `natural` from
+  levels in listening and speaking: `very_slow` up to A1 (`A0` too), `slow` from A1+ to A2+, `unhurried` at B1 and B1+, `natural` from
   B2. The coach moves from it for the learner's wishes, for what earlier calls told, for the load asked for and for the
   scene. Where the coach named none, code takes the first of these it knows: the pace the learner last asked for in a call
   themselves; the level's; the stage's, which spans several levels and takes the slowest (`learning-words` and

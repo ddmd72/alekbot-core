@@ -65,8 +65,9 @@ def test_every_level_has_the_pace_it_starts_at():
     """The owner's table, a product rule."""
     assert list(LEVEL_PACE) == list(LEVELS)
     assert {level: pace.value for level, pace in LEVEL_PACE.items()} == {
-        "pre_A1": "very_slow", "A1": "very_slow", "A1+": "slow", "A2": "slow", "A2+": "slow",
-        "B1": "unhurried", "B1+": "unhurried", "B2": "natural", "beyond": "natural"}
+        "pre_A1": "very_slow", "A0": "very_slow", "A1": "very_slow", "A1+": "slow", "A2": "slow", "A2+": "slow",
+        "B1": "unhurried", "B1+": "unhurried", "B2": "natural", "B2+": "natural", "C1": "natural", "C2": "natural",
+        "C2+": "natural", "beyond": "natural"}
 
 
 def test_the_coachs_text_says_the_same_table():
@@ -266,3 +267,9 @@ def test_the_tool_says_of_each_what_it_takes_and_that_a_call_has_it():
     assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too; a line with practice has it too"
     assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too; " \
         "a line with practice has it too"}
+
+
+@pytest.mark.parametrize("level, pace", [("A0", VoicePace.VERY_SLOW), ("B2+", VoicePace.NATURAL), ("C1", VoicePace.NATURAL),
+                                         ("C2", VoicePace.NATURAL), ("C2+", VoicePace.NATURAL)])
+def test_a_start_from_nothing_is_as_slow_as_a1_and_all_above_b2_is_as_people_talk(level, pace):
+    assert LEVEL_PACE[level] is pace and level_pace((level,)) is pace

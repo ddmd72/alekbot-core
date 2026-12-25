@@ -37,7 +37,7 @@ from tests.support.coaching_store_kit import (
     sitting,
     value,
 )
-from tests.support.invented_pack import replaced, under
+from tests.support.invented_pack import ladder_files, replaced, under
 from tests.support.learning_kit import DAY, PACKAGES, facts, word, words_file
 from tests.unit.coaching.write_world import Clock, World, item
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
@@ -52,6 +52,7 @@ def _pack_files():
 
 
 LEARNING = descriptor(replace(SHIPPED, packs=_pack_files()))
+TEXTS = frozenset(use.skill for use in LEARNING.steps.uses) | {t for box in LEARNING.boxes for t in box.texts}
 
 
 class Course(CoachingStoreKit):
@@ -198,7 +199,7 @@ async def test_a_page_reads_its_own_records_and_no_others(course):
         await course.lines(page)
         cost[page] = course.meter.take()
     assert cost["levels.md"] == cost["words.md"]                    # the facts alone: words.md is a file
-    assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 7      # the value, the copy, its seven parts
+    assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 5      # the value, the copy, its five parts
     assert cost["programme-items/grammar-a1.md"] == cost["programme-items/checks.md"] + 1 == cost["levels.md"] + 3
 
 
@@ -212,8 +213,10 @@ async def test_a_search_of_the_parts_reads_what_they_share_once(course):
     one_by_one = course.meter.take()
     await course.lines("levels.md")
     facts_alone = course.meter.take()
+    held = {f"programme-items/{part}.md" for part in course.raw("coaching_code_pack_copies")["pc-1"]["parts"]}
+    assert held < set(names)                        # the pack teaches less than its pages name: no read for the others
     found = dict(await course.pages.texts(USER, SLUG, "programme-items/"))
-    assert course.meter.take() == facts_alone + 1 + 3 + len(names)                    # the copy, the labels, a part each
+    assert course.meter.take() == facts_alone + 1 + 3 + len(held)                     # the copy, the labels, a part each
     assert one_by_one > len(names) * facts_alone
     assert {name: "\n".join(text.split("\n")[1:-1]) for name, text in found.items()} == alone
 
@@ -320,3 +323,31 @@ def test_the_fullest_typical_mistakes_page_of_the_shipped_pack_can_be_viewed_who
                              value("v-3", "learning:level", {"value": "B2"}, key="writing")), PageExtra(parts=held))
     assert text.count("\n- XL") > 100 and len(text.encode("utf-8")) <= VIEW_MAX_BYTES
     assert all(len(line) <= VIEW_MAX_LINE_CHARS for line in text.split("\n"))
+
+
+NO_SUCH_PART = "the course's own copy of its pack holds no such part"
+
+
+async def test_the_page_of_a_half_level_the_courses_copy_lacks_says_so_and_when_the_course_gets_it(course):
+    """A newer pack with more half-levels is loaded over a course that copied the older one."""
+    newer = under(ladder_files("es"), "es")
+    registry = CoachingRegistry.build([TypeRegistration(descriptor(replace(SHIPPED, packs=newer)), TypeAssets(TEXTS, TEXTS))])
+    pages = ClientPagesService(ProgrammeReader(course.store, registry, {}), course.store, clock=lambda: at(DAY, 600))
+    [line] = (await pages.read(USER, SLUG, "programme-items/grammar-c1.md")).split("\n")[1:-1]
+    assert NO_SUCH_PART in line and "with the first plan of its next level" in line
+    assert "G01 grammar A1" in await pages.read(USER, SLUG, "programme-items/grammar-a1.md")
+    held = await pages.listing(USER, SLUG, "programme-items/")
+    assert "programme-items/cando-c2plus.md" in held and "programme-items/cando-b2plus.md" not in held
+
+
+async def test_a_part_the_copy_does_not_name_is_not_asked_of_the_store(course):
+    asked = []
+    read = course.store.read_pack_part
+
+    async def noted(user_id, slug, copy, part):
+        asked.append(part)
+        return await read(user_id, slug, copy, part)
+
+    course.store.read_pack_part = noted
+    await course.lines("can-dos.md")
+    assert asked == ["cando-a1", "cando-a1plus", "cando-a2", "cando-b1", "cando-b1plus"]        # the pack teaches at A2+ too

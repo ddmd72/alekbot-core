@@ -11,6 +11,7 @@ takes one of them alone, and a refusal names the closest.
 problems`, over the lines as they would be stored, what the plan cites by name (`<attribute>:<key>`, the references that
 resolved) and the numbers of the lines it takes over unchanged from the plan in force. A problem refuses the plan, whichever
 step writes it; a plan saved before is never judged again, so a type asks nothing new of the standing lines.
+`value_rule` is what the type asks of a value beyond its fields, where only its own data can tell (`ValueRule`).
 `policies` is the type's `POLICY_OVERRIDES`, applied to the kernel's switches once at startup.
 """
 from __future__ import annotations
@@ -29,6 +30,16 @@ from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import LET_GO
 
 UnitPlanRule = Callable[[Sequence[Mapping[str, Any]], Sequence[str], AbstractSet[int]], Tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class ValueRule:
+    """`problem(attribute, fields, facts)`: why the value of `attribute` is refused, "" when it stands. It is asked of the
+    attributes `reads` names, over the fields as they would be stored and the values in force of the attributes named
+    beside each, read in the write's own transaction; a value stored before is never judged again."""
+
+    reads: Mapping[str, Tuple[str, ...]]
+    problem: Callable[[str, Mapping[str, Any], Facts], str]
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,7 @@ class TypeDescriptor:
     # type, in which nothing of the ordinary project's stands (`ProjectRunHooks.own_room`). False: Smart's as for any project.
     own_room: bool = False
     unit_plan_rule: Optional[UnitPlanRule] = None
+    value_rule: Optional[ValueRule] = None
 
     def box(self, box_id: str) -> Box:
         found = next((b for b in self.boxes if b.id == box_id), None)

@@ -28,9 +28,9 @@ async def read_copy(store: CoachingStorePort, programme: ProgrammeRef, frame: Op
 
 async def read_parts(store: CoachingStorePort, programme: ProgrammeRef, copy: PackCopy,
                      names: Iterable[str]) -> Dict[str, Tuple[Mapping[str, Any], ...]]:
-    """The named parts of `copy`, one document each; one it does not hold is left out."""
+    """The named parts of `copy`, one document each; one its record does not name is not asked for."""
     parts: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
-    for name in names:
+    for name in (n for n in names if n in copy.parts):
         part = await store.read_pack_part(programme.user_id, programme.slug, copy.envelope.id, name)
         if part is not None:
             parts[name] = part.records

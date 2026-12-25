@@ -20,7 +20,7 @@ from src.domain.coaching_types.learning.pack import PACK_ID, PACK_PARTS, Pack, p
 from src.domain.coaching_types.learning.pack_use import pack_spec
 from src.domain.coaching_types.learning.vocabulary import SKILLS
 from tests.support.coaching_store_kit import env
-from tests.support.invented_pack import FILES, pack_files, under
+from tests.support.invented_pack import FILES, ladder_files, pack_files, under
 
 PACK_PARTS_HELD = ("order-a1", "order-a1plus", "order-a2", "order-b1", "sounds")
 PACK, = parse_packs(under(FILES), load_yaml_text)
@@ -264,3 +264,42 @@ def test_a_first_language_the_vocabulary_and_the_layers_disagree_on_is_refused(l
         files["l1/uk_ru.md"] = files["l1/uk_ru.md"].replace("l1: uk, ru", "l1: uk")
     with pytest.raises(ValueError, match=r"learning:first_language takes \['ru', 'uk'\], the packs' layers serve " + served):
         descriptor(_with(files))
+
+
+# --- a pack with half-levels of its own ------------------------------------------------------------------------------
+
+LONG, = parse_packs(under(ladder_files()), load_yaml_text)
+LONG_SPEC = pack_spec([LONG])
+
+
+def _reading(frame, level):
+    """The half-levels whose can-dos of reading the check of a plan for `frame` is given, all skills at `level`."""
+    held = facts(**{skill: level for skill in SKILLS if level})
+    text = content(LONG_SPEC, frame, held)
+    return next((t.partition(" at ")[2] for t in sections(text or "") if t.startswith("reading")), None)
+
+
+@pytest.mark.parametrize("level, two", [
+    ("pre_A1", "A0 and A1"), ("A0", "A0 and A1"), ("A1", "A1 and A2"), ("A1+", "A2 and A2+"), ("A2", "A2 and A2+"),
+    ("A2+", "A2+ and B1"), ("B1", "B1 and B2"), ("B1+", "B2 and C1"), ("B2", "B2 and C1"), ("B2+", "C1 and C2"),
+    ("C1", "C1 and C2"), ("C2", "C2 and C2+"), ("C2+", "C2+"), ("beyond", None)])
+def test_the_next_half_level_is_the_next_one_the_pack_has(level, two):
+    assert _reading("A1", level) == two
+
+
+@pytest.mark.parametrize("frame, two", [("A1", "A0 and A1"), ("A2", "A2 and A2+"), ("B1", "B1 and B2"), ("C2", "C2 and C2+")])
+def test_a_skill_nobody_placed_is_taken_from_the_first_half_level_of_the_frame(frame, two):
+    assert _reading(frame, None) == two
+
+
+def test_skills_far_apart_each_get_the_next_half_level_of_the_pack_and_not_of_one_another():
+    levels = facts(reading="A0", speaking="C2", writing="B1", listening="beyond")
+    found = sections(content(LONG_SPEC, "A1", levels))
+    assert {t.partition(",")[0]: t.partition(" at ")[2] for t in found if "can-dos" in t} == {
+        "reading": "A0 and A1", "speaking": "C2 and C2+"}
+    assert found["grammar"] == ["G1000", "G1001", "G1004", "G1005", "G1007", "G1008"]
+
+
+def test_a_level_above_what_an_older_copy_has_brings_nothing_of_it():
+    copy = tuple(SPEC.copy("tt").parts)
+    assert SPEC.part_reads("B2", facts(**{skill: "C1" for skill in SKILLS}), copy) == ()

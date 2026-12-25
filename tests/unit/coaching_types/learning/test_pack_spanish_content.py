@@ -17,6 +17,7 @@ SPANISH: Pack = next(pack for pack in learning_packs(PACKAGES) if pack.code == "
 FILES = {path.partition("/")[2]: text for path, text in PACKAGES.types[ProjectType.LEARNING].pack_files.items()
          if path.startswith("es/")}
 PARTS = parts_of(SPANISH)
+TAUGHT = ("A1", "A1+", "A2", "A2+", "B1", "B1+", "B2")          # the half-levels of the shipped pack, of the scale's twelve
 KNOWN = {record["id"] for records in PARTS.values() for record in records}
 
 NAMED = re.compile(r"\b(?:(?:G|S|H|F|CD|XL|CHK|FN|NE|NG|OR|TG)\d{2,3}[a-z]?|FG\d+)\b")     # FG1 of a cell FG1.B1 too
@@ -52,9 +53,10 @@ def test_every_id_the_pack_names_anywhere_is_one_of_its_records():
 
 
 def test_a_copy_has_every_declared_part_and_no_other():
+    assert SPANISH.halves == TAUGHT
     declared = set()
     for shape in PACK_PARTS:
-        for half in HALVES if "<half>" in shape else ("",):
+        for half in TAUGHT if "<half>" in shape else ("",):
             for layer in SPANISH.layers if "<layer>" in shape else (None,):
                 declared.add(shape.replace("<half>", half_slug(half)).replace("<layer>", layer.name if layer else ""))
     assert set(PARTS) == declared
@@ -67,7 +69,7 @@ def test_each_stored_part_has_room_to_grow(part):
 
 def test_the_registers_are_one_part_and_what_each_half_level_takes_from_them_another():
     assert [r["id"] for r in PARTS["registers"]] == [e.id for e in SPANISH.lists if e.half is None]
-    for half in HALVES:
+    for half in TAUGHT:
         entries = PARTS[f"lists-{half_slug(half)}"]
         assert [r["id"] for r in entries] == [e.id for e in SPANISH.lists if e.half == half]
         assert {r["half"] for r in entries} == {half}
@@ -95,7 +97,7 @@ def test_the_order_of_each_half_level_is_read_whole_and_teaches_every_item_of_it
 def test_the_orders_steps_are_numbered_from_one_without_a_gap_or_a_repeat():
     """The parser refuses no fault of this prose, since a refusal would stop the bot's start: a step whose number is
     mistyped, or whose line is no longer read as a step, is caught here and nowhere else."""
-    for position, half in enumerate(HALVES, 1):
+    for position, half in enumerate(TAUGHT, 1):
         ids = [step.id for step in SPANISH.order if step.half == half]
         along = [f"ST{position}00"] if half in ("A2", "A2+") else []           # what goes on along every step, said last
         steps = len(ids) - len(along)

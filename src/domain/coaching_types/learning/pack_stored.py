@@ -9,7 +9,8 @@ from it is the same. The records are those a course's copy holds (`pack.parts_of
 
 **`PACK_LAYOUT`** is the number of this shape. Raise it when a pack may hold what the code before the change cannot read:
 a field, a part or a half-level it does not know, another shape of an id. Code reads every layout up to its own, for an
-older version may still be in force. `test_pack_stored.py` pins the shape to the number.
+older version may still be in force: the records of 1 have the shape of 2, which added half-levels (A0, and those above B2)
+and ids of four digits. `test_pack_stored.py` pins the shape to the number.
 
 Public interface:
     PACK_LAYOUT
@@ -24,7 +25,7 @@ from typing import Any, Dict, Final, List, Mapping, Tuple
 from ...coaching.api import StoredPack
 from .pack import CanDo, CheckTask, L1Error, Layer, ListEntry, OrderStep, Pack, PackItem, parts_of
 
-PACK_LAYOUT: Final[int] = 1
+PACK_LAYOUT: Final[int] = 2
 LAYERS: Final[str] = "layers"
 _KIND: Final[Mapping[str, type]] = {            # by a part's name up to its first dash
     "grammar": PackItem, "sounds": PackItem, "phrases": PackItem, "cando": CanDo, "errors": L1Error,

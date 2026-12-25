@@ -14,6 +14,7 @@ from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.pack import parts_of
 from src.domain.coaching_types.learning.pages import pages
 from tests.support.coaching_store_kit import DAY, value
+from tests.support.invented_pack import ladder_files, under
 from tests.unit.coaching_types.learning.test_learning_records import LEARNING
 
 PACK = next(p for p in parse_packs(next(t for k, t in load_project_packages(PROJECT_PACKAGES_ROOT).types.items()
@@ -126,3 +127,28 @@ def test_each_line_gives_the_records_id_item_and_words_under_how_to_correct_it()
         tm.MEND: 19, tm.LIGHT: 8, tm.WORD: 18, tm.ROUTINE: 3, tm.SAID_BACK: 5}
     assert all(RECORDS[i].get("correct_from", "")[:2] == "A1" for i in groups[tm.MEND] + groups[tm.LIGHT])
     assert not any(RECORDS[i].get("correct_from") for i in groups[tm.WORD])
+
+
+@pytest.mark.parametrize("level, shown", [
+    ("pre_A1", 2), ("A0", 2), ("A1", 2), ("A2", 4), ("B1", 5), ("B2", 6), ("C1", 7), ("C2", 9), ("C2+", 9), ("beyond", 9)])
+def test_a_list_goes_as_far_as_the_whole_level_and_a0_is_part_of_a1(level, shown):
+    pack, = parse_packs(under(ladder_files()), load_yaml_text)
+    page = tm.mistakes_page((("es", "uk", "uk_ru"),), pack.halves)
+    parts = parts_of(pack)
+    text = page.render(_facts(writing=level), PageExtra(parts={read.name: parts[read.name] for read in page.reads}))
+    assert re.findall(r"^- (XL\d+)", text, re.M) == [f"XL100{n}" for n in range(shown)]
+    assert tm.MEND in text and tm.SAID_BACK not in text
+
+
+def test_a_mistake_corrected_from_a_level_above_is_only_said_back_and_one_that_sums_up_ids_of_four_digits_is_left_out():
+    files = ladder_files()
+    files["l1/uk_ru.md"] = files["l1/uk_ru.md"].replace("item: none (toy list) · appears: C2 ·", "item: G1007 · appears: C2 ·") \
+        .replace("appears: C1 · correct from: C1, prompt", "appears: C1 · correct from: C2, prompt") + (
+        "- XL1009 · toy sum · item: none · items: G1007 · appears: C1 · correct from: as the items it names\n")
+    files["ids.lock"] += "XL1009\n"
+    pack, = parse_packs(under(files), load_yaml_text)
+    page, parts = tm.mistakes_page((("es", "uk", "uk_ru"),), pack.halves), parts_of(pack)
+    text = page.render(_facts(writing="C1"), PageExtra(parts={read.name: parts[read.name] for read in page.reads}))
+    assert "- XL1006 · toy error C1" in text.split(tm.SAID_BACK)[1]
+    full = page.render(_facts(writing="C2"), PageExtra(parts={read.name: parts[read.name] for read in page.reads}))
+    assert "XL1007" in full and "XL1009" not in full

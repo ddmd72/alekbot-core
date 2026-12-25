@@ -10,8 +10,9 @@ version, so a course on it runs with no pack and no copy, as one whose language 
   skill stands at or comes to next: the grammar, sounds and phrases taught there, and the typical errors of the
   learner's first language that belong there, when a layer covers it, and the order those half-levels are taught in,
   each step with its reason, for a plan that leaves the order has to give its own. A skill with no level yet is taken at the
-  half-level its frame starts at; `pre_A1` stands at A1 (the pack starts there); B2 has no next half-level, and a skill
-  past B2 (`beyond`) brings nothing. Each line is an id and its words, with the level a mistake is corrected from: the
+  half-level its frame starts at; `pre_A1` stands at the first the pack has. The half-levels are the copy's own, read from the
+  names of its parts, so the next one of B2 is what this pack goes on with; its last has no next, and a skill past it
+  (`beyond`, or a level the pack does not reach) brings nothing. Each line is an id and its words, with the level a mistake is corrected from: the
   prompts, the sources and the retired records are left out, for the checker judges coverage by the words alone.
   It reads the programme's own copy, never the loaded pack: `part_reads` names the copy's parts at those half-levels
   (the sounds and phrases are one part each), about a dozen documents, read only when a plan is checked.
@@ -31,7 +32,8 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple
 from ...coaching.api import PACK_COPY_AT_FRAME, PACK_COPY_AT_START, Facts, PackContent, PackRecords, PackSpec
 from .course_pack import AnyPack
 from .map_count import MAP_COUNT
-from .pack import GRAMMAR, HALVES, PACK_PARTS, PHRASE, SOUND_PRODUCE, SOUND_RECOGNISE, Pack, half_slug, parts_of
+from .pack import (GRAMMAR, HALVES, PACK_PARTS, PHRASE, SOUND_PRODUCE, SOUND_RECOGNISE, Pack, half_slug, halves_of,
+                   parts_of)
 from .pack_records import said, standing_at, taken
 from .vocabulary import FIRST_LANGUAGE, LANGUAGE, LEVEL, SKILLS
 
@@ -42,13 +44,14 @@ _BY_HALF: Final[Tuple[str, ...]] = ("grammar-", "cando-", "errors-", "order-")
 _ORDER_TITLE: Final[str] = "the order the course teaches in; a plan may depart from it with a reason"
 
 
-def _halves(level: str, frame: str) -> Tuple[str, ...]:
-    """The current half-level and the next one of a skill at `level` in a course aimed at `frame`."""
+def _halves(level: str, frame: str, held: Iterable[str]) -> Tuple[str, ...]:
+    """The current half-level and the next one, of those the parts `held` teach, of a skill at `level` in a course aimed at
+    `frame`."""
     now = standing_at(level, frame)
     if now is None:
         return ()
-    at = HALVES.index(now)
-    return HALVES[at:at + 2]
+    ahead = HALVES[HALVES.index(now):]
+    return tuple(half for half in halves_of(held) if half in ahead)[:2]
 
 
 def _line(record: Mapping[str, Any]) -> str:
@@ -56,20 +59,21 @@ def _line(record: Mapping[str, Any]) -> str:
     return f"- {record['id']} · {record['half']} · {record['text']}" + (f" · corrected from {since}" if since else "")
 
 
-def _by_skill(frame: str, facts: Facts) -> Dict[str, Tuple[str, ...]]:
-    return {skill: _halves(said(facts, LEVEL, skill), frame) for skill in SKILLS}
+def _by_skill(frame: str, facts: Facts, held: Iterable[str]) -> Dict[str, Tuple[str, ...]]:
+    names = tuple(held)
+    return {skill: _halves(said(facts, LEVEL, skill), frame, names) for skill in SKILLS}
 
 
 def _part_reads(frame: str, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, ...]:
     """The copy's parts the content comes from: those of the half-levels it covers, and the parts that hold every one."""
-    halves = {half for some in _by_skill(frame, facts).values() for half in some}
+    halves = {half for some in _by_skill(frame, facts, held).values() for half in some}
     ends = tuple(f"-{half_slug(half)}" for half in halves)
     return tuple(name for name in held if halves and (
         name in _WHOLE or name.startswith(_BY_HALF) and name.endswith(ends)))
 
 
 def _part_for(frame: str, facts: Facts, parts: PackRecords) -> Optional[str]:
-    by_skill = _by_skill(frame, facts)
+    by_skill = _by_skill(frame, facts, parts)       # the parts read hold the two of every skill, so they give the same two
     halves = {half for held in by_skill.values() for half in held}
     sections: List[Tuple[str, List[str]]] = []
     can_dos = taken(parts, "cando", halves)

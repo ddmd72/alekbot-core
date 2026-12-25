@@ -72,7 +72,8 @@ class PageRead:
 @dataclass(frozen=True)
 class PageExtra:
     """What a page's reads gave, each by its declared name; `cut` names the ones that hold more than their limit, and
-    `unread`, of a chat's alone, the ones that failed."""
+    `unread`, of a chat's alone, the ones that failed. `held_parts`, for a page that reads parts of the pack: the names of all
+    the parts the copy in force has, None when there is no copy, so that a page can tell the one from the other."""
 
     values: Mapping[str, Tuple[ValueRecord, ...]] = field(default_factory=dict)
     evidence: Mapping[str, Tuple[EvidenceRecord, ...]] = field(default_factory=dict)
@@ -80,6 +81,7 @@ class PageExtra:
     ledgers: Mapping[str, Tuple[Mapping[str, Any], ...]] = field(default_factory=dict)
     cut: Tuple[str, ...] = ()
     unread: Tuple[str, ...] = ()
+    held_parts: Optional[Tuple[str, ...]] = None
 
 
 @dataclass(frozen=True)

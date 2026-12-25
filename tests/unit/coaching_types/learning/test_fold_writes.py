@@ -124,12 +124,18 @@ def test_nothing_passes_or_fails_where_what_had_been_shown_is_not_known(since, t
     ("sample", {}, Refusal.FIELDS), ("sample", {"help": "not_done"}, Refusal.FIELDS), ("error", {}, Refusal.FIELDS),
     ("verdict", {"item": "T1", "verdict": "right", "skill": "speaking"}, Refusal.FIELDS),
     ("verdict", {"item": ["T1"], "verdict": "right"}, Refusal.FIELDS),
-    ("verdict", {"item": "T2", "verdict": "right"}, Refusal.UNKNOWN_ID),                                    # retired
     ("verdict", {"item": "ZZ1", "verdict": "wrong"}, Refusal.UNKNOWN_ID),
     ("error", {"mistake": "TX9"}, Refusal.UNKNOWN_ID), ("error", {"mistake": "TX1", "item": "T9"}, Refusal.UNKNOWN_ID),
     ("can_do_attempt", {}, Refusal.KIND), ("", {}, Refusal.KIND)])
 def test_an_item_that_does_not_read_is_refused(kind, fields, why):
     assert _judged(talk(("toy uno", "Good.")), 1, kind, "toy uno", **fields) is why
+
+
+def test_a_verdict_may_name_an_item_the_pack_has_retired():
+    """The course's own copy may still teach it."""
+    assert next(i for pack in THINGS.packs for i in pack.items if i.id == "T2").retired
+    done = _judged(talk(("toy uno", "Good.")), 1, "verdict", "toy uno", item="T2", verdict="right")
+    assert isinstance(done, Observation) and done.record["fields"]["item"] == "T2" and done.record["about"] == ["T2"]
 
 
 @pytest.mark.parametrize("kind, fields", [

@@ -102,9 +102,10 @@ def test_every_id_a_can_do_uses_is_vouched_for_its_spelling_rules_too():
     assert not any(i.startswith(("FN", "NE", "NG", "TG", "XL")) for i in things.ids)     # lists nobody teaches from
 
 
-def test_a_typical_mistake_withdrawn_from_the_pack_is_offered_no_more():
+def test_a_typical_mistake_withdrawn_from_the_pack_may_still_be_named():
+    """A running course teaches from its own copy, which may still hold it; its list is made from that copy alone."""
     kept, gone = (SimpleNamespace(id=i, retired=why) for i, why in (("XL001", ""), ("XL002", "toy reason")))
-    assert CourseThings((SimpleNamespace(errors=(kept, gone)),)).mistakes == ("XL001",)
+    assert CourseThings((SimpleNamespace(errors=(kept, gone)),)).mistakes == ("XL001", "XL002")
 
 
 def test_the_ids_vouched_for_are_what_the_packs_teach_and_a_word_is_the_ledgers():

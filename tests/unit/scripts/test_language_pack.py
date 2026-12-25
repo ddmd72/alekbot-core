@@ -79,7 +79,7 @@ async def test_a_dry_run_says_what_it_would_do_and_writes_nothing_and_apply_does
     assert code == 0 and _stored(db) == {}
     assert "es: version 3 is new, 28 records in 17 parts; none is in force" in said and "nothing written" in said
     code, said = await command("upload", pack, "--apply")
-    assert code == 0 and "written: version 3 is in force" in said and _passport(db) == (3, {"1": 3})
+    assert code == 0 and "written: version 3 is in force" in said and _passport(db) == (3, {"2": 3})
     before = _stored(db)
     for again in (("upload", pack), ("upload", pack, "--apply")):           # run twice
         code, said = await command(*again)
@@ -106,7 +106,7 @@ async def test_a_new_version_tells_what_it_adds_retires_and_links_anew(db, folde
         (ERRORS, "toy error two · l1: uk · item: G02 (nearest)", "toy error two · l1: uk · item: OR01 · appears: A2"),
         (A1, "uses: G01, F01", "uses: G01"))
     code, said = await command("upload", later, "--apply")
-    assert code == 0 and "version 3 is in force" in said and _passport(db) == (5, {"1": 5})
+    assert code == 0 and "version 3 is in force" in said and _passport(db) == (5, {"2": 5})
     lines = [line.strip() for line in said.splitlines()]
     assert "ids added: 1 (F03)" in lines and "ids newly retired: 1 (XL003)" in lines and "links changed: 3" in lines
     assert "XL001 item: G01 -> G03" in lines and "XL002 item: G02 -> none" in lines and "CD001 uses: G01, F01 -> G01" in lines
@@ -148,15 +148,15 @@ async def test_the_step_back_is_dry_first_and_an_upload_of_the_later_one_then_sa
     await command("upload", folder(3), "--apply")
     await command("upload", folder(4), "--apply")
     code, said = await command("use", "es", 3)
-    assert code == 0 and "version 3 in place of 4" in said and "nothing written" in said and _passport(db) == (4, {"1": 4})
+    assert code == 0 and "version 3 in place of 4" in said and "nothing written" in said and _passport(db) == (4, {"2": 4})
     code, said = await command("use", "es", 3, "--apply")
-    assert code == 0 and "written: version 3 is in force" in said and _passport(db) == (4, {"1": 3})
+    assert code == 0 and "written: version 3 is in force" in said and _passport(db) == (4, {"2": 3})
     code, said = await command("use", "es", 3, "--apply")
     assert code == 0 and "in force already" in said
 
     code, said = await command("upload", folder(4), "--apply")
     assert code == 1 and "NOT in force: version 3 is in force" in said and "use es 4 --apply" in said
-    assert _passport(db) == (4, {"1": 3})
+    assert _passport(db) == (4, {"2": 3})
 
 
 async def test_after_a_step_back_an_upload_is_held_to_the_highest_version_and_told_against_the_one_in_force(db, folder, command):
@@ -165,9 +165,9 @@ async def test_after_a_step_back_an_upload_is_held_to_the_highest_version_and_to
     await command("upload", folder(4, *with_f03), "--apply")
     await command("use", "es", 3, "--apply")
     code, said = await command("upload", folder(5), "--apply")
-    assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"1": 3})
+    assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"2": 3})
     code, said = await command("upload", folder(5, *with_f03), "--apply")
-    assert code == 0 and "ids added: 1 (F03)" in said and _passport(db) == (5, {"1": 5})
+    assert code == 0 and "ids added: 1 (F03)" in said and _passport(db) == (5, {"2": 5})
 
 
 async def test_an_earlier_version_is_equal_though_the_pack_took_other_names_since(folder, command):
@@ -184,7 +184,7 @@ async def test_an_earlier_version_is_equal_though_the_pack_took_other_names_sinc
 async def test_only_a_stored_version_can_be_put_in_force(db, folder, command, argv, why):
     await command("upload", folder(3), "--apply")
     code, said = await command(*argv, "--apply")
-    assert code == 1 and why in said and _passport(db) == (3, {"1": 3})
+    assert code == 1 and why in said and _passport(db) == (3, {"2": 3})
 
 
 async def test_a_version_of_a_newer_shape_is_not_judged_nor_put_in_force_by_this_checkout(db, folder, command):
@@ -201,7 +201,7 @@ async def test_a_version_in_force_that_does_not_load_does_not_stop_the_one_that_
     db.collection(f"{PACKS}/es/versions/3/parts").docs["sounds"]["records"][0]["colour"] = "red"
     code, said = await command("upload", folder(4), "--apply")
     assert code == 0 and "not compared: es, version 3, sounds: a record holds 'colour'" in said
-    assert _passport(db) == (4, {"1": 4})
+    assert _passport(db) == (4, {"2": 4})
 
 
 async def test_every_run_names_the_place_it_is_about(folder, command):
@@ -280,7 +280,7 @@ async def test_an_upload_made_meanwhile_is_judged_again_before_anything_is_writt
     monkeypatch.setattr(FirestoreCoachingPackStore, "add", overtaken)
     code, said = await command("upload", folder(5), "--apply")
     assert outcomes == ["theirs", AddOutcome.ADDED, AddOutcome.CONFLICT]
-    assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"1": 4})
+    assert code == 1 and "version 4 has ids this one lost: F03" in said and _passport(db) == (4, {"2": 4})
 
 
 async def test_a_language_the_bot_never_named_goes_up_and_the_start_says_the_line_the_command_printed(

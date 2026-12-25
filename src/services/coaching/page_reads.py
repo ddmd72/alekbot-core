@@ -27,7 +27,7 @@ from ...domain.coaching.extension.services import ProgrammeRef, TypeServices
 from ...domain.coaching.extension.views import DUE_READ_LIMIT, PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import FRAME
-from ...domain.coaching.records import EvidenceRecord, ValueRecord
+from ...domain.coaching.records import EvidenceRecord, PackCopy, ValueRecord
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .pack_reads import read_copy, read_parts
@@ -76,9 +76,11 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
             cut.append(name)
     parts = tuple(r.name for r in reads if r.source is PageSource.PACK_PART)
     windows = {r.name: r.days for r in reads if r.source is PageSource.EVIDENCE}
+    copy = await _copy(store, programme, facts, once) if parts else None
     return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut),
                      evidence=await _evidence(store, programme, windows, facts.day, start_on) if windows else {},
-                     parts=await _parts(store, programme, parts, facts, once) if parts else {})
+                     parts=await read_parts(store, programme, copy, parts) if copy is not None else {},
+                     held_parts=copy.parts if copy is not None else None)
 
 
 async def read_state(store: CoachingStorePort, services: Optional[TypeServices], programme: ProgrammeRef,
@@ -100,6 +102,7 @@ async def read_state(store: CoachingStorePort, services: Optional[TypeServices],
     return PageExtra(values={k: v for e in found for k, v in e.values.items()},
                      evidence={k: v for e in found for k, v in e.evidence.items()},
                      parts={k: v for e in found for k, v in e.parts.items()},
+                     held_parts=next((e.held_parts for e in found if e.held_parts is not None), None),
                      ledgers={k: v for e in found for k, v in e.ledgers.items()},
                      cut=tuple(n for e in found for n in e.cut), unread=tuple(n for e in found for n in e.unread))
 
@@ -112,10 +115,8 @@ async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: 
                         and day - timedelta(days=days) <= e.envelope.on <= day) for kind, days in windows.items()}
 
 
-async def _parts(store: CoachingStorePort, programme: ProgrammeRef, names: Tuple[str, ...],
-                 facts: Facts, once: Once) -> Dict[str, Tuple[Mapping[str, Any], ...]]:
-    """The parts the copy in force holds; one it does not hold is left out."""
+async def _copy(store: CoachingStorePort, programme: ProgrammeRef, facts: Facts, once: Once) -> Optional[PackCopy]:
+    """The copy in force, whose record names the parts it holds."""
     frame = facts.value(FRAME)
-    copy = await once(("copy",), partial(
+    return await once(("copy",), partial(
         read_copy, store, programme, str(frame.fields.get("value")) if frame is not None else None))
-    return await read_parts(store, programme, copy, names) if copy is not None else {}

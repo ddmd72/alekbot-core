@@ -3,8 +3,11 @@ lessons (COACHING_PLATFORM_RFC §5.6.4). Learning's own descriptor over the inve
 the store kit. Every value is a marker."""
 import pytest
 
+from src.adapters.filesystem_project_template_loader import load_yaml_text
+from src.domain.coaching_types.learning.course_pack import parse_packs
 from src.domain.coaching_types.learning.map_count import MAP_COUNT
-from src.domain.coaching_types.learning.pack import parts_of
+from src.domain.coaching_types.learning.pack import half_slug, parts_of
+from tests.support.invented_pack import LADDER, ladder_files, under
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.test_pack_copy import course  # noqa: F401  the course over the invented pack
 from tests.unit.coaching_types.learning.test_pack_use import PACK, facts
@@ -104,3 +107,15 @@ def test_with_no_pack_only_the_load_is_told_and_odd_entries_break_nothing():
     assert MAP_COUNT.say("A1", facts(), {}, odd).startswith(
         "new grammar points, phrases and sounds in each unit's lessons: u1 0 in no size given · u2 1 in 2 · u3 0 in no")
     assert MAP_COUNT.say("A1", facts(), {}, ()) == "" and MAP_COUNT.reads("toy frame", facts(), ("phrases",)) == ()
+
+
+@pytest.mark.parametrize("frame, level, ahead", [
+    ("A1", "pre_A1", ["A0", "A1"]), ("A1", "A0", ["A0", "A1"]), ("A1", "A1", ["A1"]), ("A2", "A1", ["A1", "A2", "A2+"]),
+    ("B1", "B1", ["B1"]), ("B2", "B2", ["B2"]), ("C1", "B2+", ["C1"]), ("C2", "C2", ["C2", "C2+"]), ("C2", "beyond", [])])
+def test_a_frame_ends_with_the_last_half_level_the_pack_has_of_it(frame, level, ahead):
+    pack, = parse_packs(under(ladder_files()), load_yaml_text)
+    parts, held = parts_of(pack), facts(**{skill: level for skill in ("reading", "speaking", "writing")})
+    reads = MAP_COUNT.reads(frame, held, tuple(parts))
+    said = MAP_COUNT.say(frame, held, {name: parts[name] for name in reads}, ({},))
+    assert [half for half in LADDER if f"{half} grammar (1): G100{LADDER.index(half)}" in said] == ahead
+    assert [name for name in reads if name.startswith("cando")] == [f"cando-{half_slug(half)}" for half in ahead]

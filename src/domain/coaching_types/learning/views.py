@@ -29,7 +29,8 @@ Public interface:
     SECTIONS
     views(layers, covers, things) -> Views                   layers: the names of the packs' first-language layers;
                                                      covers: `typical_mistakes.Cover` of each language they serve;
-                                                     things: what the packs know of a line's things
+                                                     things: what the packs know of a line's things; the half-levels
+                                                     they have are those of the pages of a pack's parts
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ from .call_found import CALL_FOUND
 from .call_scene import scene_text
 from .call_unread import UNREAD_CALL, beside_line
 from .lesson_rule import CourseThings
+from .pack import HALVES
 from .pages import pages
 from .typical_mistakes import Cover, mistakes_page
 from .vocabulary import CALL_PACE, LEVEL, RETURN_PACE, STAGE
@@ -126,5 +128,7 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
-    return Views(pages=(mistakes_page(covers), *pages(layers)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL),
+    held = {half for pack in things.packs for half in pack.halves}
+    halves = tuple(half for half in HALVES if half in held)
+    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=beside_line)

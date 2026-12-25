@@ -1,14 +1,15 @@
 # Decision: a coaching type's packs are kept in Firestore, one immutable version at a time
 
 **Status:** Accepted (owner, 2026-12-25). Built so far: the store, the upload command, and the bot reading its packs from
-the store at start. The folder with the Spanish pack is still in the repository and in the image; the bot does not teach
+the store at start, and packs from A0 to C2+ (layout 2). The folder with the Spanish pack is still in the repository and in the image; the bot does not teach
 from it.
 **Date:** 2026-12-25
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching_learning/ENGINEERING.md ("The course's pack"), docs/08_concepts/DATABASE_SCHEMA.md (§3.8b)
 User guide: none — nothing a person can use changes
 **Scope:** `src/domain/coaching/stored_pack.py`, `src/ports/coaching_pack_store_port.py`,
-`src/adapters/firestore_coaching_pack_store.py`, `src/domain/coaching_types/learning/pack_stored.py`, `pack_upload.py`,
+`src/adapters/firestore_coaching_pack_store.py`, `src/domain/coaching_types/learning/pack_stored.py`, `pack_upload.py`, `pack.py`,
+`value_rule.py`,
 `src/composition/language_pack_setup.py`, `language_pack_start.py`, `scripts/coaching/language_pack.py`, `main.py`.
 
 ## Context
@@ -44,7 +45,21 @@ bot in the image, so every corrected line was a new version of the bot, and ever
 - **One line says which content runs**: code, version, number of parts, digest. The start logs it and the command prints
   it, so the two can be held side by side.
 
+- **A pack has its own half-levels** (layout 2). The scale is A0 to C2+, twelve rungs; a pack teaches at those it has a file
+  for, and "next" is the next one it has, so a pack may leave out B2+ or begin with A0. A0 is the first part of A1: no
+  course aims at it, and the lists by whole level count it as A1. A course aims and plans no further than the last level of its pack,
+  and a skill stands at a half-level the pack has.
+  Ids have two to four digits. A version stored in layout 1 is still read, and what a course on it is shown is unchanged.
+- **`other` is for a language there is no pack for.** With the name of a held one it is refused and names the code: the
+  course would run with no pack, and nobody would see it.
+- **Evidence may name what a pack has retired.** The bot holds the newest version, a running course teaches from its own
+  copy; without this an answer about a thing its copy still teaches was refused. No plan draws from what is retired.
+
 ## What was rejected
+
+- **A list of half-levels in `pack.yaml`.** The files already say it, and two places can disagree.
+- **Every pack on the full scale, with empty rungs.** The check of a plan would be given an empty half-level as the next one.
+- **The level limit in the coach's text alone.** An aim past the pack's end gives a course with nothing to teach from.
 
 - **The text files as they are.** Less code and equal bytes, but the bot would parse at every start, and a text a later
   parser refuses could be in force.

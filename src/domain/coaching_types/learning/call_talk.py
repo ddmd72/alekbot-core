@@ -22,7 +22,7 @@ then fills it in, and a call without a way of talking does not exist.
      | `learning-words` | A1 | `very_slow` |
      | `learning-sentences` | A1, A2 | `very_slow` |
      | `learning-grammar` | A2, B1 | `slow` |
-     | `learning-independent` | B1, B2 | `unhurried` |
+     | `learning-independent` | B1 and up | `unhurried` |
 
   4. `very_slow`.
 
@@ -50,10 +50,11 @@ TALK_MAX: Final[int] = 300
 PACES: Final[Tuple[VoicePace, ...]] = (VoicePace.VERY_SLOW, VoicePace.SLOW, VoicePace.UNHURRIED, VoicePace.NATURAL)
 # The values of `learning:level`, from the lowest up.
 LEVEL_PACE: Final[Mapping[str, VoicePace]] = {
-    "pre_A1": VoicePace.VERY_SLOW, "A1": VoicePace.VERY_SLOW,
+    "pre_A1": VoicePace.VERY_SLOW, "A0": VoicePace.VERY_SLOW, "A1": VoicePace.VERY_SLOW,
     "A1+": VoicePace.SLOW, "A2": VoicePace.SLOW, "A2+": VoicePace.SLOW,
     "B1": VoicePace.UNHURRIED, "B1+": VoicePace.UNHURRIED,
-    "B2": VoicePace.NATURAL, "beyond": VoicePace.NATURAL,
+    "B2": VoicePace.NATURAL, "B2+": VoicePace.NATURAL, "C1": VoicePace.NATURAL, "C2": VoicePace.NATURAL,
+    "C2+": VoicePace.NATURAL, "beyond": VoicePace.NATURAL,
 }
 
 
