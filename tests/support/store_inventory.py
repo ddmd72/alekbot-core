@@ -189,6 +189,8 @@ KITS: Dict[str, Tuple[str, ...]] = {
     _STORE + "firestore_project_awaiting_answers.FirestoreProjectAwaitingAnswers": (_A + "test_project_awaiting_answers_store_kit.py",),
     # The coaching kernel's store (COACHING_PLATFORM_RFC §5.2): the programme's log, projection and claims
     _STORE + "firestore_coaching_store.FirestoreCoachingStore": (_A + "test_coaching_store_kit.py",),
+    # The packs coaching types teach from (decisions/coaching_packs_in_firestore.md): versions, parts and the pointer
+    _STORE + "firestore_coaching_pack_store.FirestoreCoachingPackStore": (_A + "test_coaching_pack_store_kit.py",),
 }
 
 ALLOWLIST_FILE = REPO / "tests" / "unit" / "adapters" / "stateful_store_allowlist.txt"

@@ -28,7 +28,8 @@ and most adapters state the document layout in their module docstring.
   (the property returns the base `domain_prompt_tokens_v3`).
 - **Only two subcollections are prefixed** (`drive_transcript_windows`, `drive_transcript_parts`, from
   `EnvironmentConfig`), because Firestore collection-group ids are not scoped by parent. The others are unprefixed
-  literals: the skills' `versions` and `files`, skill drafts' `draft_files`, drive notes' `versions`.
+  literals: the skills' `versions` and `files`, skill drafts' `draft_files`, drive notes' `versions`, language
+  packs' `versions` and `parts`.
   **`draft_files` is a collection group with a TTL policy on `expires_at` across the whole database** (registry entry
   with `prefixed: false`): a subcollection named `draft_files` anywhere, in any environment, expires.
 - **Schema versions** appear in the names of the domain collections (`domain_users_v2`, `domain_facts_v2`,
@@ -271,6 +272,19 @@ One collection per client, `{p}coaching_client_days` (`EnvironmentConfig.coachin
 `{user_id}:{yyyy-mm-dd}`: `sent`, the slugs whose daily message that client day counted across the client's
 programmes. A calendar day is stored as its ISO string, a wall time as `hh:mm:ss`, an instant as a timestamp, an
 integer as a 64-bit integer.
+
+### 3.8b Language packs
+
+What Learning's courses teach from (`../04_solution_strategy/decisions/coaching_packs_in_firestore.md`). Written only by
+`python -m scripts.coaching.language_pack` through `FirestoreCoachingPackStore` (its module docstring defines the layout);
+the bot does not read it yet. No user's data, so in no export and in no account deletion. Versions are create-only and
+nothing is deleted: no TTL policy. No composite index.
+
+| Path | Id | What it holds |
+| :--- | :--- | :--- |
+| `{p}language_packs` (`EnvironmentConfig.language_packs_collection`) | the language code | the passport: `code`, `names`, `highest` (the highest version ever stored), `in_force` (the version by layout number), `updated_at` |
+| `versions` below it | the version number | `version`, `layout`, `about` (the first-language layers), `ids` (every record id, in the pack's order), `parts` (the parts' names, in order), `created_at` |
+| `parts` below a version | the part's name | `part`, `records`, as in a course's own copy (§3.8a) |
 
 ### 3.9 Owner inbox
 

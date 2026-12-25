@@ -810,6 +810,16 @@ class EnvironmentConfig:
         return f"{self.firestore_collection_prefix}coaching_client_days"
 
     @property
+    def language_packs_collection(self) -> str:
+        """
+        The language packs the Learning type teaches from (decisions/coaching_packs_in_firestore.md): doc id the language
+        code, the versions and their parts under it (`FirestoreCoachingPackStore`'s module docstring). No user's data.
+        No TTL policy.
+        Dev: development_language_packs
+        """
+        return f"{self.firestore_collection_prefix}language_packs"
+
+    @property
     def user_context_collection(self) -> str:
         """
         Get user context cache collection (infrastructure).
