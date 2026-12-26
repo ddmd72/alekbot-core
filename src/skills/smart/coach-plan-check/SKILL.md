@@ -44,18 +44,20 @@ review, in the second call too, when a reason of theirs has gone meanwhile; then
 `rejected`, last. Then the plan:
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
-  unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the checked one, mended only where an accepted
-  finding or its consequences reach, with each accepted finding in `cites` and `in_force` true. Its outline lists every
-  line or unit it is to have; one that stays is named by its number in the checked version (`line`) and not written again,
-  one you mend has beside the number only the fields that change. Every line of a unit
-  keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks in it, `talk` and `pace`
-  (`coach-call-brief`). Written by plan_check, it would leave this step open.
+  unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the checked one, or from the newest made from it
+  where there is one, mended only where an accepted finding or its consequences reach, with each accepted finding in
+  `cites` and `in_force` true. Its outline lists every line or unit it is to have; one that stays is named by its number
+  in the version derived from (`line`) and not written again, one you mend has beside the number only the fields that
+  change. Every line of a unit keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks
+  in it, `talk` and `pace` (`coach-call-brief`). Written by plan_check, it would leave this step open.
 - **Nothing accepted**: a map comes into force by `set` `programme_plan` to the checked version's id, the last item of
-  the same call. A unit plan comes into force by unit_plan, as a version derived from the checked one, with `in_force`,
+  the same call. A unit plan comes into force by unit_plan, as a version derived in the same way, with `in_force`,
   whose outline names every line by its number alone; if it is running already marked unchecked, the answers alone
   settle it.
 
 The unit now running goes on: what you accepted reaches the learner from the next unit. If the answer to the write
 opens a re-plan trigger, or an accepted finding makes the running unit teach something wrong, change that unit's
 remaining lines through `coach-unit-plan`, not the evening in progress. If the plan is still kept out of force, the
-answer says what is missing: one more item, not a new plan.
+answer says what is missing. That given, a map that cites every accepted finding comes in by `set` `programme_plan` to
+its id; any other plan by one more version, derived from the one kept back: its lines by number, all accepted findings
+in `cites`, `in_force` true.
