@@ -43,6 +43,7 @@ from typing import Any, List, Mapping, Optional, Tuple
 
 from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingAnswer, SittingInterface, SittingLine,
                                          SittingRecord, SittingStanding, WriteAnswer)
+from ....domain.coaching_types.learning import call_desk_texts as call_texts
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
 from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_held
@@ -83,7 +84,7 @@ class CallDesk(LessonDesk):
         new = [item for item in items if item not in held]
         evidence = await self._sent(new) if new else None
         said = texts.evidence_written(evidence.text, False) if evidence is not None else ""
-        said += texts.call_held_already(len(held)) if held else ""
+        said += call_texts.call_held_already(len(held)) if held else ""
         written = evidence.written if evidence is not None else ()
         kept = bool(written)
         try:
@@ -99,7 +100,7 @@ class CallDesk(LessonDesk):
             if call.action == RECORD and not kept:      # refused, or on record already: no lesson has anything new
                 failed = evidence is not None and evidence.failed
                 return LessonAnswer(texts.answer(said, ""), failed=failed)
-            text = await self._of_call(call, standing, written) + (texts.CALL_KEEPS_NO_PLAN if call.plan else "")
+            text = await self._of_call(call, standing, written) + (call_texts.CALL_KEEPS_NO_PLAN if call.plan else "")
         except _Refused as refusal:
             return LessonAnswer(texts.answer(said, texts.not_done(str(refusal), kept)), failed=True)
         except Exception as e:
@@ -109,20 +110,20 @@ class CallDesk(LessonDesk):
 
     async def _of_call(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
         if call.action == OPEN:
-            raise _Refused(texts.CALL_OPENS_NONE)
+            raise _Refused(call_texts.CALL_OPENS_NONE)
         if call.day != standing.today:
-            raise _Refused(texts.call_other_day(standing.today.isoformat()))
+            raise _Refused(call_texts.call_other_day(standing.today.isoformat()))
         line = self._task_line
         if line is None:
             if call.action == RECORD:
-                return texts.CALL_RECORDED_ALONE
-            raise _Refused(texts.CALL_HAS_NO_TASK)
+                return call_texts.CALL_RECORDED_ALONE
+            raise _Refused(call_texts.CALL_HAS_NO_TASK)
         if call.line not in ("", line.line):
-            raise _Refused(texts.call_other_line(line.line, call.line))
+            raise _Refused(call_texts.call_other_line(line.line, call.line))
         await self._task_went(call.fields.get(RAN_FIELD) or "")
         held = self._lesson_of_line(standing)
         if held is not None and held is standing.open_now:
-            return texts.call_fed_open(line.line) + self._task_kept()
+            return call_texts.call_fed_open(line.line) + self._task_kept()
         if held is not None:
             given = self._end_fields(call, held.record)
             fields = {RAN_FIELD: YES} if given.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
@@ -131,19 +132,19 @@ class CallDesk(LessonDesk):
             message = await self._message(call, held, standing) if call.action != RECORD else ""
             if not fields and not written:
                 return (message.lstrip() or texts.NOTHING_TO_ADD) + self._task_kept()
-            return await self._again(held, fields, texts.CALL_WHY, standing, written) + message
+            return await self._again(held, fields, call_texts.CALL_WHY, standing, written) + message
         if call.action == RECORD:
-            return texts.call_recorded(line.line)
+            return call_texts.call_recorded(line.line)
         if RAN_FIELD not in call.fields:
             raise _Refused(texts.REASON_SAY_LINE_RAN)
         fields, left = self._end_fields(call, {}), ""
         if NEXT_LINE_FIELD in fields and not self._stands_on(standing, line):
-            left = texts.CALL_COURSE_WENT_ON
+            left = call_texts.CALL_COURSE_WENT_ON
             del fields[NEXT_LINE_FIELD]
         if not any(s.performed_on > standing.today or s is standing.open_now for s in standing.sittings):
             await self._ask_once(fields, None)
         done = self._took(await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
-                                                      call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True))
+                                                      call.why or call_texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True))
         self._came_back = None
         return self._closed(done, standing, written) + left + await self._message(call, done.record, standing)
 
@@ -158,10 +159,10 @@ class CallDesk(LessonDesk):
         return ""
 
     def _message_lost(self) -> str:
-        return texts.CALL_MESSAGE_NOT_KEPT
+        return call_texts.CALL_MESSAGE_NOT_KEPT
 
     def _still_open(self, line: str) -> str:
-        return texts.call_beside_open(line)
+        return call_texts.call_beside_open(line)
 
     def _lesson_of_line(self, standing: SittingStanding) -> Optional[SittingRecord]:
         """The latest lesson of the call's day that runs the task's line, of the plan version the call had it from."""
@@ -179,7 +180,7 @@ class CallDesk(LessonDesk):
             return
         fields = {"task": self._task.text} if self._task is not None else {}
         answer = await self._sent([{"op": "observe", "kind": CALL_RESULT, "fields": fields,
-                                    "quote": longest_line(self._lines), "why": texts.CALL_RESULT_WHY}])
+                                    "quote": longest_line(self._lines), "why": call_texts.CALL_RESULT_WHY}])
         self._result_written = not answer.failed
 
     async def _task_went(self, ran: str) -> None:
@@ -189,11 +190,11 @@ class CallDesk(LessonDesk):
         if not ran or outcome == self._task_said or any(h.kind == CALL_TASK for h in self._held):
             return
         answer = await self._sent([{"op": "observe", "kind": CALL_TASK, "fields": {"outcome": outcome},
-                                    "quote": longest_line(self._lines), "why": texts.CALL_TASK_WHY}])
+                                    "quote": longest_line(self._lines), "why": call_texts.CALL_TASK_WHY}])
         self._task_said = "" if answer.failed else outcome
 
     def _task_kept(self) -> str:
-        return texts.CALL_TASK_KEPT if self._task_said else ""
+        return call_texts.CALL_TASK_KEPT if self._task_said else ""
 
     async def _sent(self, records: List[Any]) -> WriteAnswer:
         return await self._write({"step": SITTING_STEP, "records": records})
