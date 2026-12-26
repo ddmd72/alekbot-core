@@ -1,4 +1,4 @@
-"""How the calls of a course's lessons stand while they are not in (`kept_calls.py`): the calls of the real owner inbox store
+"""How the calls of a course's lessons stand, sent, read or not (`kept_calls.py`): the calls of the real owner inbox store
 beside the real course's evidence. Every value is invented."""
 from datetime import timedelta
 from types import SimpleNamespace
@@ -78,15 +78,15 @@ async def test_a_call_not_sent_waits_until_the_day_it_is_dropped(kept):
 async def test_a_sent_call_is_on_its_way_until_its_review_said_how_it_went(kept):
     path = await kept.call(ONE, sent=True)
     assert await kept.stand() == (HeldCall(ONE, CallStands.SENT, DAY),)
-    await kept.went(path)
-    assert await kept.stand() == ()
+    await kept.went(path)                                                # it was read, and what it was for came up in part
+    assert await kept.stand() == (HeldCall(ONE, CallStands.NOT_UP, DAY),)
 
 
 @pytest.mark.parametrize("until, outcome, later, stands", [
     (DAY + timedelta(days=1), "", 1, HeldCall(ONE, CallStands.UNREAD, DAY, DAY + timedelta(days=1))),
     (DAY + timedelta(days=1), "", 2, HeldCall(ONE, CallStands.GIVEN_UP, DAY)),         # the tries are over, unsaid
     (DAY, "given_up", 0, HeldCall(ONE, CallStands.GIVEN_UP, DAY)),
-    (None, "read", 0, None)])
+    (None, "read", 0, HeldCall(ONE, CallStands.READ, DAY))])
 @pytest.mark.parametrize("in_inbox", [True, False])
 async def test_a_mark_outweighs_the_inbox_and_stands_when_the_inbox_has_the_call_no_more(kept, until, outcome, later, stands,
                                                                                         in_inbox):
@@ -94,14 +94,14 @@ async def test_a_mark_outweighs_the_inbox_and_stands_when_the_inbox_has_the_call
     await kept.mark(path, until=until, outcome=outcome)
     kept.course.night(later)
     found = await kept.stand(None if in_inbox else owner_inbox_store().repo)
-    assert found == ((stands,) if stands else ())
+    assert found == (stands,)
 
 
 async def test_the_newest_mark_of_a_call_counts(kept):
     path = await kept.call(ONE, sent=True)
     await kept.mark(path, until=WEEK)
     await kept.mark(path, outcome="read")
-    assert await kept.stand() == ()
+    assert await kept.stand() == (HeldCall(ONE, CallStands.READ, DAY),)
 
 
 async def test_a_call_made_up_is_told_beside_the_one_that_was_read_and_the_oldest_comes_first(kept):
@@ -109,7 +109,8 @@ async def test_a_call_made_up_is_told_beside_the_one_that_was_read_and_the_oldes
     path = await kept.call(ONE, sent=True)
     await kept.went(path)
     await kept.call(ONE, sent=True, start=EVENING + timedelta(hours=2), said="Toy words two", source="toy-3")
-    assert [(c.lesson, c.stands) for c in await kept.stand()] == [(ONE, CallStands.SENT), (TWO, CallStands.UNSENT)]
+    assert [(c.lesson, c.stands) for c in await kept.stand()] == [
+        (ONE, CallStands.NOT_UP), (ONE, CallStands.SENT), (TWO, CallStands.UNSENT)]
 
 
 @pytest.mark.parametrize("other", [{"said": ""}, {"slug": "other-project"}, {"sheet": False}],
