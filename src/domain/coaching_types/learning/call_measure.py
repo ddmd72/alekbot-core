@@ -10,7 +10,7 @@ written out here a second time.
 | Measure | What it samples | The text with its scale |
 |---|---|---|
 | `intake` | how they speak before the course is planned | `coach-intake` |
-| `check` | the check tasks a line names | `coach-block-check` |
+| `check` | the check tasks a lesson's sheet looks for (`lesson_sheet.Sheet.measure`) | `coach-block-check` |
 | `unit` | the final task of a unit whose lines have run | `coach-unit-end` |
 
 Public interface:
@@ -36,10 +36,9 @@ HEARD_ALONE: Final[str] = "To hear how the learner speaks on their own, without 
 MEASURE_FRAMING: Final[str] = (
     "measure says that this call is there to hear how the learner speaks and not to teach: from what they do alone in the "
     "task the project decides what they are taught next, so a word, a form or a correction of yours would make the answer "
-    "yours and the decision wrong. In such a call the task does not work with the lists below: their phrases, the nudges "
-    "to them and every correction wait for another call, whatever the lists hold. Repeat or rephrase your own question as "
-    "often as they need, leave their mistakes unmended, and let them search, go round a word or leave it. Tell them once, "
-    "as it begins, that this one is theirs to do alone, so that your holding back is not taken for coldness. ")
+    "yours and the decision wrong. Nudges, models and corrections wait for another call. Repeat or rephrase your "
+    "own question as often as they need, leave their mistakes unmended, and let them search, go round a word or leave it. "
+    "Tell them once, as it begins, that this one is theirs to do alone, so that your holding back is not taken for coldness. ")
 
 _SKILLS: Final[Dict[Measure, str]] = {Measure.INTAKE: "coach-intake", Measure.CHECK: "coach-block-check",
                                       Measure.UNIT: "coach-unit-end"}
@@ -47,7 +46,7 @@ _JUDGED: Final[Dict[Measure, str]] = {
     Measure.INTAKE: "how the learner speaks before the course is planned. Record what came of it as that text asks for a "
                     "speaking sample, and say in the note of the sample the half-level their speech held at and what in "
                     "it showed that, since the coach sets the level later from this record. ",
-    Measure.CHECK: "the call was there to do the check_tasks of its plan line. Each of them that was held gets its "
+    Measure.CHECK: "the call was there to do its check_tasks. Each of them that was held gets its "
                    "learning:check_task, with the score and max of that text's bands, beside the other evidence; one the "
                    "call never came to gets nothing. ",
     Measure.UNIT: "the final task of the unit whose lines have run. Record it as a learning:task_step, with the help that "

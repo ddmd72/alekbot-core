@@ -1,20 +1,18 @@
 """What a call takes from the course it belongs to (COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib and domain.
 
-A call of a Learning project that is no course has only the project's own files; a course knows more, and the call is
-given the part a voice partner can use. Drawn once, when the call begins:
+The voice partner has nothing of the course but the call's block (`tutor_call_block.py`), and this is what the block is made
+of. Drawn once, when the call begins:
 
 | Field | From | Empty when |
 |---|---|---|
 | `language`, `first_language` | the languages the course records, by their English name; the name given for one no pack covers | none is recorded |
 | `how_to_talk` | the learner's open wishes about how they are taught, the newest first, whole ones as far as `COURSE_WISHES_MAX` allows | they have none |
-| `task` | the table below | the course is paused or stopped: a call in a pause is practice |
-| `talk`, `pace` | how to talk in the call: the words and the pace the plan's line has beside the `call` the task is of; after the unit's last line, its last line with a `call`. `way` fills each missing one in (`call_talk.py`) | the line has none, or the call is of no line |
+| `sheet`, `task` | the table below; never both | nothing waits, or the course was not read |
+| `talk`, `pace` | the `manner` and `pace` of the sheet the call has its situation from. `way` fills each missing one in (`call_talk.py`) | the sheet has none, or the call has nothing of a sheet |
 | `own_pace` | what code goes by where the coach named no pace: the one the learner last asked for in a call, else the one their level in listening and speaking starts at | neither is known |
-| `next_up`, `next_about` | the phrases the coming line brings, else what it is about (`word_lists.next_up`); what it is about in any case. A call that plays the coming line's own `call` is that line, so the one after it comes next | no line is left |
-| `scene` | what names the phrases that belong to the task of a plan line (`call_scene.scene_of`) | the call is of no line |
-| `called_before`, `last_call` | whether a call of the course is on record: a call is told that none is; the day of the last one, by which the call's list knows what a call passed over (`call_word_lists.py`) | `last_call`: none is, or the scene has no phrase of its own to go first |
-| `agreed`, `real_talk` | the agreement on this call in the records' words, a length among them; the dated talk in the learner's life the unit prepares, once it is near (`call_scene.py`) | none is on record, or the course is paused or stopped; with no task, no `real_talk` |
-| `repeat` | whether a call before this one opened with the same scene, as far as the records hold (`call_scene.played`); no measure is told so | |
+| `next_up`, `next_about` | the phrases the coming line brings, else what it is about (`word_lists.next_up`); what it is about in any case | no line is left |
+| `repeat` | whether a call before this one had the same situation; no measure is told so | |
+| `named` | what the ids of a sheet stand for that are none of the learner's words: items, can-dos, check tasks | the caller gave none |
 | `stage` | how far the learner is, as the course records it (`learning:stage`); `mode` gives the block's word for it | none is recorded |
 | `read` | False when the course could not be read: the call then runs without the rest | |
 
@@ -24,66 +22,64 @@ the lessons' cards have. With none running, in the intake first of all, the proj
 call has the stage as soon as it is recorded; so it does when the project has no mode at all. A later intake breaks into a
 unit that has no result: what it finds holds at once, and still holds on the way from it to the next unit.
 
-Which task a call gets, the first row that holds. A voice partner with no task makes one up, so each stretch of a course
-in which a call can say something of the learner gives it one:
+**What a call plays**, the first row that holds. Which sheet waits, and whether it is still its lesson's, is
+`lesson_sheet.sheet_waiting`'s to say and nobody else's:
 
-| The course stands | The task | A measure (`call_measure.py`) |
+| The course | The call | Opens with |
 |---|---|---|
-| in the intake, the first or a later one | how they speak: the samples `coach-intake` asks a call for, with a situation of theirs when one is recorded | yes, `intake` |
-| at a lesson that is a call: today's, one agreed for a day, one due and not held (`call_scene.waiting`) | the line's `call` | when the line names check tasks: `check`, with their ids |
-| after the unit's last line, its result not written yet | the unit's final task as the course's map words it; without a map, the last `call` its plan had | yes, `unit`: its end is judged by what they do in it alone |
-| anywhere else, the days between two units too | the scene of the lesson held last, for the learner's own practice (`call_scene.last_lessons`) | |
-| with no lesson to practise: none was held yet, or a check alone | the coming line's scene; its `call` is a lesson, as in the second row | as the second row |
-| with no line at all: the intake is over and no unit is planned yet | a talk of their own: a situation of theirs, or, when none is there to be named, what they like; a practice, since nothing is sampled any more | |
-| its row has no words, a plan from before `practice`, or the course is not begun | none: practice of the lists | |
+| in the intake, the first or a later one, and not paused | how they speak: the samples `coach-intake` asks a call for, with a situation of theirs when one is recorded | `task`, a measure `intake` |
+| the lesson whose sheet waits owes its call; in a pause too | its sheet | `sheet` |
+| the unit's lines are all run, its result not written yet, and that lesson's call is in, or it owes none | the unit's final task as the course's map words it; without a map, the next rows | `task`, a measure `unit` |
+| a sheet, but its call is in, or was sent and is being read | the same situation once more | `task` of no line, `repeat` |
+| no lesson has a sheet yet, past the first steps and not paused | a talk of their own: a situation of theirs or, when none is there to be named, what they like | `task` of no line |
+| anything else, a course that was not read among it | nothing: the call runs without a task | |
 
-A task that is no line's names no line, so a call of it is on record as evidence and never as a lesson of a line. A practice
-is such a task (`CallTask.practice`), though its scene is a line's.
+A lesson passed over with its call still owed holds nothing back: its sheet no longer waits, since a later one took its place.
+What a call opens with as a `task` is of no line and of no lesson: evidence of how the learner speaks and no more.
 
 Public interface:
+    CourseLine = (SittingLine, its fields)
     SpentUnit = (what the map says of the unit, the lines of its plan)
-    CallCourse(language, first_language, how_to_talk, task, next_up, read, stage, in_unit, talk, pace,
-               own_pace, scene, next_about, called_before, agreed, real_talk, repeat, last_call)
+    CallCourse(language, first_language, how_to_talk, task, sheet, next_up, read, stage, in_unit, talk, pace, own_pace,
+               next_about, repeat, named)
         .mode(mirrored) -> the learner's stage for the call; `mirrored`: the project's mode
         .way(mirrored) -> CallTalk, never without words and a pace
-        .known -> what the block tells of the call beside its task, by the block's names; only what is known
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
-    call_course(facts, active, today, coming, had_today, phrase_records, spent, running, unit, kept) -> CallCourse
+    call_course(facts, active, coming, sittings, calls, *, spent, running, phrase_records, named) -> CallCourse
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from datetime import date
-from typing import Any, Dict, Final, Iterable, Mapping, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Tuple
 
 from ...code_signal import cut_at_word
-from ...coaching.api import EntryStatus, Facts, ValueRecord
+from ...coaching.api import EntryStatus, Facts, SittingLine, SittingRecord, ValueRecord
 from ...voice_language_pair import LANGUAGE_NAMES
 from ...voice_pace import VoicePace
 from .call_measure import Measure
-from .call_scene import (EVENTS, SITUATIONS, CourseLine, Scene, UnitPlan, Waiting, agreed_call, agreed_line, agreed_words,
-                         first_call, last_call, last_lessons, played, real_talk, scene_of, scene_text, waiting)
 from .call_talk import CallTalk, call_talk, level_pace, pace_of
-from .call_unread import unread_lines
 from .kept_call import TASK_MAX, CallTask
-from .tutor_call_block import AGREED, COURSE_WISHES_MAX, FIRST_CALL, PRACTICE, REAL_TALK, REPEAT
+from .lesson_rule import CALL_FIELD, OWED
+from .lesson_sheet import HeldCall, OpenedSheet, Waiting, call_of, sheet_waiting
 from .pack_records import said
+from .tutor_call_block import COURSE_WISHES_MAX
 from .vocabulary import CALL_PACE, FIRST_LANGUAGE, LANGUAGE, LEVEL, OTHER, STAGE
 from .word_lists import NextUp, next_up
 
+CourseLine = Tuple[SittingLine, Mapping[str, Any]]
 SpentUnit = Tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]]
 _WISHES: Final[str] = "how_coached"
-_BOUND_FOR, _START, _INTAKE, INTERESTS = "bound_for", "start", "intake", "interests"
-# `availability` and `agreed_dates` say which days are lesson days (`agreed_days`).
-CALL_ATTRIBUTES: Final[Tuple[str, ...]] = (LANGUAGE, FIRST_LANGUAGE, _WISHES, _BOUND_FOR, SITUATIONS, STAGE, LEVEL, EVENTS,
-                                           "availability", "agreed_dates", INTERESTS)
+_BOUND_FOR, _START, _INTAKE, SITUATIONS, INTERESTS = "bound_for", "start", "intake", "situations", "interests"
+CALL_ATTRIBUTES: Final[Tuple[str, ...]] = (LANGUAGE, FIRST_LANGUAGE, _WISHES, _BOUND_FOR, SITUATIONS, STAGE, LEVEL, INTERESTS)
 _BY_EAR_AND_MOUTH: Final[Tuple[str, ...]] = ("listening", "speaking")
 PHRASES_PART: Final[str] = "phrases"
+_NONE_NAMED: Final[Mapping[str, str]] = MappingProxyType({})
 INTAKE_TASK: Final[str] = (
     "a first sample, before the course is planned. A personal exchange, a role play of a situation of theirs, then a minute "
     "or two of talk of their own, with two questions a level above what they manage.")
-WAITING_TALK: Final[str] = "a talk of their own while their course is being planned; nothing is tested. A personal exchange, then "
+WAITING_TALK: Final[str] = "a talk of their own; nothing is tested. A personal exchange, then "
 _OF_A_SITUATION: Final[str] = "a role play of a situation of theirs. The situation: "
 _OF_WHAT_THEY_LIKE: Final[str] = "something they like: they tell, you ask. "
 _LIKED: Final[str] = "What they said they like: "
@@ -98,6 +94,7 @@ class CallCourse:
     first_language: str = ""
     how_to_talk: str = ""
     task: Optional[CallTask] = None
+    sheet: Optional[OpenedSheet] = None
     next_up: NextUp = NextUp()
     read: bool = True
     stage: str = ""
@@ -105,29 +102,16 @@ class CallCourse:
     talk: str = ""
     pace: Optional[VoicePace] = None
     own_pace: Optional[VoicePace] = None
-    scene: Scene = Scene()
     next_about: str = ""
-    called_before: bool = False
-    agreed: str = ""
-    real_talk: str = ""
     repeat: bool = False
-    last_call: Optional[date] = None
-
-    @property
-    def known(self) -> Mapping[str, str]:
-        """What the block tells of the call beside its task; a course that was not read tells nothing."""
-        practice = self.task is not None and self.task.practice
-        told: Dict[str, str] = {FIRST_CALL: "yes" if self.read and not self.called_before else "", AGREED: self.agreed,
-                                REAL_TALK: self.real_talk, PRACTICE: "yes" if practice else "",
-                                REPEAT: "yes" if self.repeat else ""}
-        return {name: value for name, value in told.items() if value}
+    named: Mapping[str, str] = _NONE_NAMED
 
     def mode(self, mirrored: str) -> str:
         """The learner's stage for this call (module docstring); `mirrored`: the project's mode."""
         return mirrored if self.in_unit and mirrored else self.stage or mirrored
 
     def way(self, mirrored: str) -> CallTalk:
-        """How to talk in this call: as the plan's line has it, each missing part filled in by code."""
+        """How to talk in this call: as the coach wrote it, each missing part filled in by code."""
         return call_talk(self.mode(mirrored), self.talk, self.pace, bool(self.how_to_talk), self.own_pace)
 
 
@@ -172,13 +156,6 @@ def _cut(text: str) -> str:
     return cut_at_word(text, TASK_MAX)
 
 
-def _scene_task(scene: Waiting) -> CallTask:
-    if scene.practice:
-        return CallTask(_cut(scene.text), None, practice=True)
-    checks = tuple(str(c) for c in scene.line[1].get("check_tasks") or ())
-    return CallTask(_cut(scene.text), scene.line[0], Measure.CHECK if checks else None, checks)
-
-
 def _situation(facts: Facts) -> str:
     """A situation still ahead of them, the soonest one with a day first. One they would rather not name has an outcome."""
     ahead = [s for s in facts.values.get(SITUATIONS, ()) if s.status != EntryStatus.ENDED.value
@@ -193,7 +170,8 @@ def _intake_task(facts: Facts) -> CallTask:
 
 
 def _waiting_talk(facts: Facts) -> Optional[CallTask]:
-    """The talk of a course that has no line to play: only one that is past its first steps, which end with `bound_for`."""
+    """The talk of a course no lesson of which has a sheet: only one that is past its first steps, which end with
+    `bound_for`."""
     bound = facts.value(_BOUND_FOR)
     if bound is None or bound.fields.get("value") == _START:
         return None
@@ -202,15 +180,12 @@ def _waiting_talk(facts: Facts) -> Optional[CallTask]:
              if v.status != EntryStatus.ENDED.value and (w := _said(v))]
     about = (_OF_A_SITUATION + situation if situation else
              _OF_WHAT_THEY_LIKE + (_LIKED + "; ".join(liked) if liked else ""))
-    return CallTask(_cut(WAITING_TALK + about.strip()), None, practice=True)
+    return CallTask(_cut(WAITING_TALK + about.strip()), None)
 
 
 def _unit_task(spent: SpentUnit) -> Optional[CallTask]:
-    mapped, lines = spent
-    final = _words(mapped.get("what"))
-    calls = [said for said in (_words(line.get("call")) for line in lines) if said]
-    text = UNIT_TASK + final if final else calls[-1] if calls else ""
-    return CallTask(_cut(text), None, Measure.UNIT) if text else None
+    final = _words(spent[0].get("what"))
+    return CallTask(_cut(UNIT_TASK + final), None, Measure.UNIT) if final else None
 
 
 def _in_intake(facts: Facts) -> bool:
@@ -218,57 +193,45 @@ def _in_intake(facts: Facts) -> bool:
     return bound is not None and bound.fields.get("value") == _INTAKE
 
 
-def _task(facts: Facts, today: Optional[CourseLine], coming: Optional[CourseLine], had_today: bool, agreed: Optional[CourseLine],
-          spent: Optional[SpentUnit], unit: UnitPlan) -> Tuple[Optional[CallTask], Optional[Waiting], Mapping[str, Any]]:
-    """The call's task, the scene it is when it is a line's, and the fields of the line whose way of talking goes with it;
-    empty for none."""
-    if _in_intake(facts):
-        return _intake_task(facts), None, {}
-    held = today if had_today else None
-    scene = waiting(facts, unit, held, had_today, coming, agreed)
-    if scene is None and spent is not None:
-        final = _unit_task(spent)
-        if final is not None:
-            called = [of for of in spent[1] if _words(of.get("call"))] or [of for of in spent[1] if scene_text(of)]
-            return final, None, called[-1] if called else {}
-    scene = scene or last_lessons(unit, held, coming)
-    if scene is None:
-        return _waiting_talk(facts) if coming is None and held is None else None, None, {}
-    return _scene_task(scene), scene, scene.line[1]
+def _owes_its_call(waits: Optional[Waiting], sittings: Sequence[SittingRecord]) -> bool:
+    """Whether the lesson of the sheet has a call to come still, one that was sent and is being read among them."""
+    return waits is not None and any(
+        s.envelope.id == waits.opened.lesson and s.record.get(CALL_FIELD) == OWED for s in sittings)
 
 
-def call_course(facts: Facts, active: bool, today: Optional[CourseLine], coming: Optional[CourseLine],
-                had_today: bool, phrase_records: Iterable[Mapping[str, Any]] = (),
-                spent: Optional[SpentUnit] = None, running: bool = False, unit: UnitPlan = UnitPlan(),
-                kept: Iterable[str] = ()) -> CallCourse:
-    """The course as a call takes it. `today`: the line of today's lesson (None for one that runs no plan's
-    line, `had_today` then says that there was a lesson); `coming`: the line that comes next; `phrase_records`: the
-    phrases of the course's own copy of its pack; `spent`: the unit in progress when none of its lines is left;
-    `running`: whether a unit is in progress; `unit`: its plan in force, with the lessons held; `kept`: the scenes that calls not
-    sent, and kept for now, opened with."""
-    stage, records, unsent = facts.value(STAGE), tuple(phrase_records), tuple(kept)
+def _task(facts: Facts, active: bool, waits: Optional[Waiting], sittings: Sequence[SittingRecord],
+          spent: Optional[SpentUnit]) -> Optional[CallTask]:
+    """What the call plays when it is of no lesson: the table's rows but the sheet's own."""
+    final = _unit_task(spent) if active and spent is not None and not _owes_its_call(waits, sittings) else None
+    if final is not None:
+        return final
+    if waits is not None:
+        return CallTask(waits.opened.sheet.situation, None)
+    return _waiting_talk(facts) if active else None
+
+
+def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittings: Sequence[SittingRecord],
+                calls: Sequence[HeldCall], *, spent: Optional[SpentUnit] = None, running: bool = False,
+                phrase_records: Iterable[Mapping[str, Any]] = (), named: Mapping[str, str] = _NONE_NAMED) -> CallCourse:
+    """The course as a call takes it. `active`: neither paused nor stopped; `coming`: the line whose lesson comes next;
+    `sittings`: the lessons of the look-back, in a pause too; `calls`: how the calls stand that no review has brought in;
+    `spent`: the unit in progress when none of its lines is left; `running`: whether a unit is in progress; `phrase_records`:
+    the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for."""
+    stage, sampled = facts.value(STAGE), active and _in_intake(facts)
     of_intake = _in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
-    unit = replace(unit, unread=unread_lines(facts))
-    agreed = agreed_call(facts, unit) if active else None
-    task, played_scene, briefed = _task(facts, today, coming, had_today, agreed_line(facts, unit, coming, agreed), spent,
-                                        unit) if active else (None, None, {})
-    line = played_scene.line if played_scene is not None else None
-    lesson = played_scene is not None and not played_scene.practice
-    scene = scene_of(line, unit, records) if line is not None else Scene()
-    after = unit.after(coming) if lesson and line is not None and coming is not None and line[0] == coming[0] else coming
-    fields = after[1] if after is not None else {}
+    waits = None if sampled else sheet_waiting(sittings, calls)
+    sheet = waits.opened if waits is not None and waits.of_lesson else None
+    task = _intake_task(facts) if sampled else _task(facts, active, waits, sittings, spent) if sheet is None else None
+    # The sheet the call has its situation from: its own, or the one it plays once more.
+    played = waits.opened if waits is not None and (task is None or task.measure is None) else None
+    fields = coming[1] if coming is not None else {}
     what = str(fields.get("what") or "")
     return CallCourse(
-        language=_language(facts, LANGUAGE), first_language=_language(facts, FIRST_LANGUAGE),
-        how_to_talk=_wishes(facts),
-        task=task,
-        next_up=next_up(tuple(fields.get("items") or ()), what, records, fields.get("to_say")),
-        stage=str(stage.fields.get("value") or "") if stage is not None else "",
-        in_unit=running and not of_intake, talk=_words(briefed.get("talk")), pace=pace_of(briefed.get("pace")),
-        own_pace=_own_pace(facts), scene=scene,
-        next_about=_words(what), called_before=not first_call(facts, unit) or bool(unsent), agreed=agreed_words(agreed),
-        real_talk=real_talk(facts, unit, agreed) if task is not None and task.measure is not Measure.INTAKE else "",
-        repeat=(task is not None and task.measure is None
-                and (played(facts, unsent, played_scene.text if played_scene is not None else task.text)
-                     or line is not None and unit.was_played(line[0]))),
-        last_call=last_call(facts, unit) if scene != Scene() else None)
+        language=_language(facts, LANGUAGE), first_language=_language(facts, FIRST_LANGUAGE), how_to_talk=_wishes(facts),
+        task=task, sheet=sheet,
+        next_up=next_up(tuple(fields.get("items") or ()), what, tuple(phrase_records), fields.get("to_say")),
+        stage=str(stage.fields.get("value") or "") if stage is not None else "", in_unit=running and not of_intake,
+        talk=_words(played.sheet.manner) if played is not None else "", pace=played.sheet.pace if played is not None else None,
+        own_pace=_own_pace(facts), next_about=_words(what),
+        repeat=played is not None and (sheet is None or sheet.sheet.measure is None and call_of(calls, sheet.lesson) is not None),
+        named=named)
