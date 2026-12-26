@@ -45,7 +45,7 @@ Values the coach or the client wrote are quoted (`value_words`: one line, capped
 text a reader could take for an instruction; the chat's next line, or the open sitting's, is quoted whole, never capped
 (the reminder's `what` keeps the cap). A wish on how to be coached is shown whole or left out with the cut line, an open
 request whole or by its id alone.
-`client/now.md` renders the same sections uncut (`uncut`).
+`client/now.md` renders the same sections uncut (`uncut`), a type's own as `SummarySection.whole` gives it.
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
 section at most `PROGRESS_MAX` (800). The anchor lines, the header, the line at hand, a
@@ -366,18 +366,20 @@ def _cut(block: _Block, limit: int) -> List[str]:
     return [*kept, note]
 
 
-def _type_blocks(inp: SummaryInput, kind: RunKind, sections: Optional[Iterable[SummarySection]] = None) -> List[_Block]:
+def _type_blocks(inp: SummaryInput, kind: RunKind, uncut: bool,
+                 sections: Optional[Iterable[SummarySection]] = None) -> List[_Block]:
     blocks = []
     for section in inp.descriptor.views.sections if sections is None else sections:
-        text = section.render(inp.facts, kind.value).strip()
+        render = section.whole if uncut and section.whole is not None else section.render
+        text = render(inp.facts, kind.value).strip()
         if text:
             blocks.append(_Block((text,), section.id, min(section.budget, SUMMARY_MAX), BYTES))
     return blocks
 
 
-def _always(inp: SummaryInput, kind: RunKind) -> List[_Block]:
+def _always(inp: SummaryInput, kind: RunKind, uncut: bool) -> List[_Block]:
     """The type's sections for a run that shows no other of them (`SummarySection.always`)."""
-    return _type_blocks(inp, kind, (s for s in inp.descriptor.views.sections if s.always))
+    return _type_blocks(inp, kind, uncut, (s for s in inp.descriptor.views.sections if s.always))
 
 
 def _blocks(shown: Iterable[strands.Strand]) -> List[_Block]:
@@ -391,12 +393,12 @@ def _strand_blocks(inp: SummaryInput, text: Tuple[str, ...], uncut: bool, kind: 
     facts, d, next_line = inp.facts, inp.descriptor, inp.next_line[0] if inp.next_line is not None else None
     if inp.open_sittings:
         return [*_blocks(strands.sitting(d, facts, inp.open_sittings[-1], next_line, uncut, inp.zone, chat)),
-                *_type_blocks(inp, kind, (s for s in d.views.sections if s.inside)),
+                *_type_blocks(inp, kind, uncut, (s for s in d.views.sections if s.inside)),
                 *_blocks(strands.how(facts, uncut))]
     return [*_blocks(strands.programme(d, facts, inp.next_line, inp.unit_in_progress, text, uncut, chat)),
             *_blocks(strands.points(d, facts, next_line, uncut)),
             *_blocks(strands.last_sittings(d, facts, uncut, ids=chat)),
-            *_type_blocks(inp, kind, (s for s in d.views.sections if s.outside)),
+            *_type_blocks(inp, kind, uncut, (s for s in d.views.sections if s.outside)),
             *_blocks(strands.life(facts, uncut)), *_blocks(strands.how(facts, uncut)),
             *(_blocks(strands.asked_for(facts, uncut)) if chat else ())]
 
@@ -439,11 +441,11 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         what = inp.next_line[1].get("what") if inp.next_line else None
         if what:
             head.append(f"{texts.NEXT_LINE} {_quoted(what, uncut)}")       # capped (§5.3.4); only chat's is whole
-        lines, cut = _fit([_Block(tuple(head)), *_always(inp, kind), *_blocks(strands.wishes(facts, uncut))], uncut)
+        lines, cut = _fit([_Block(tuple(head)), *_always(inp, kind, uncut), *_blocks(strands.wishes(facts, uncut))], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.CALL_REVIEW:
         lines, cut = _fit([_Block((texts.SUMMARY_HEADER, _today(inp))),
-                           *_blocks(strands.reviewed(inp.descriptor, facts, uncut, inp.zone)), *_type_blocks(inp, kind),
+                           *_blocks(strands.reviewed(inp.descriptor, facts, uncut, inp.zone)), *_type_blocks(inp, kind, uncut),
                            *_blocks(strands.wishes(facts, uncut))], uncut)
         return Summary("\n".join(lines), (), tuple(cut))
     if kind is RunKind.DAY_MESSAGE:
@@ -452,7 +454,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
         moved = [_Block(tuple(_open_triggers(inp, uncut)), "open re-plan triggers", TRIGGERS_MAX), _Block(tuple(gone))] if gone else []
         if facts.day_message is not None and facts.day_message.small:
             shown = [*_blocks(strands.life(facts, uncut, ahead_only=True)), *_blocks(strands.wishes(facts, uncut))]
-            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *moved, *_always(inp, kind), *shown, today], uncut)
+            lines, cut = _fit([_Block((texts.SUMMARY_HEADER,)), *moved, *_always(inp, kind, uncut), *shown, today], uncut)
             return Summary("\n".join(lines), (), tuple(cut))
         left = [texts.NO_NEXT_LINE] if inp.unit_in_progress and inp.next_line is None else []
         lines, cut = _fit([_Block((texts.SUMMARY_HEADER, *left)), *moved, *_strand_blocks(inp, (), uncut, kind), today], uncut)

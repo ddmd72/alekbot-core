@@ -12,7 +12,7 @@ the kernel sets among its strands:
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
-| `learning:call_sheet` | the chat | the sheet of the open lesson's call, whole; else that of the lesson held last, with what it left open |
+| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else that of the lesson held last, with what it left open; the whole sheet on `client/now.md` and in the fold |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |
@@ -27,8 +27,7 @@ What the chat and the day's message read for them beside the facts, on every run
 (`strands.READS`): the words file, the labels whose check falls due first, or those of the open line's items, and the evidence
 of two weeks; a call's review
 reads nothing more. The budgets are bytes, room for the fullest ordinary case; the kernel cuts what exceeds one and says
-so. The sheet of a call is the largest of them and stands last, so that it takes no other's room; its budget holds one at every
-limit of `lesson_sheet.py`, and what the summary has left is the kernel's to say. Text that a learner or the tutor wrote is quoted as data.
+so. Text that a learner or the tutor wrote is quoted as data.
 
 Public interface:
     SECTIONS
@@ -63,7 +62,7 @@ HOMEWORK_BUDGET: Final[int] = 1500      # a message still to be given stands who
 NOW_BUDGET: Final[int] = 800
 SIZE_BUDGET: Final[int] = 1200
 HOLD_BUDGET: Final[int] = 900
-SHEET_BUDGET: Final[int] = 18000            # a sheet of 8,000 characters in an alphabet of two bytes, and what stands about it
+SHEET_BUDGET: Final[int] = 2000             # what a call is for and six things, in an alphabet of two bytes
 ASK_BUDGET: Final[int] = 900
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
@@ -122,7 +121,7 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
 
 
 SHEET_SECTION: Final[SummarySection] = SummarySection(
-    "learning:call_sheet", SHEET_BUDGET, _In(strands.call_sheet, (_CHAT,)), inside=True)
+    "learning:call_sheet", SHEET_BUDGET, _In(strands.call_sheet, (_CHAT,)), inside=True, whole=_In(strands.whole_call_sheet, (_CHAT,)))
 
 
 def _beside_line(facts: Facts, line: SittingLine) -> str:

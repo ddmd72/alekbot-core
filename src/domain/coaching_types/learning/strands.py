@@ -13,7 +13,7 @@ instruction, and names the page that holds more.
 | `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
 | `homework` | of the lessons without a call of their own: what came of the homework set last, or that nothing is recorded of it yet; or that it was written at a close and is not given, or not surely (`homework_kept.py`); with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `on_hold` | the phrases on hold (`item_clock.py`): put right in a talk, and not said right in a call since. Whoever writes a call's sheet can let one be needed there |
-| `call_sheet` | the sheet of the open lesson's call, whole, or that it has none yet; with none open that of the lesson held last, and which of the things it was to show have nothing on record since that day |
+| `call_sheet` | of the sheet of the open lesson's call what it is for and what it looks for, or that there is none yet; with none open the same of the lesson held last, and which of those things have nothing on record since that day. Whole it stands where nothing is cut (`whole_call_sheet`): whoever is in the talk wrote it, and it is as long as the rest of the summary |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -50,7 +50,7 @@ Public interface:
     owing_lesson(facts) -> Optional[SittingRecord]          the lesson held last, while it owes its call
     waiting_homework(facts) -> Optional[SittingRecord]      the lesson whose homework has nothing recorded of it
     homework_words(lesson) -> str                           the homework it set, quoted, cut at a word
-    words, forms, kinds_of_work, homework, on_hold_words, call_sheet, lesson(facts) -> str       a section's text, "" for none
+    words, forms, kinds_of_work, homework, on_hold_words, call_sheet, whole_call_sheet, lesson(facts) -> str       a section's text, "" for none
     Tasks(things)(facts) -> str                                       the same
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, KeptState, PageExtra, PageRead, PageSource, PartStands,
@@ -70,7 +70,7 @@ from .item_clock import on_hold
 from .learning_signal_finders import known_words
 from .lesson_ops import homework_set
 from .lesson_rule import CALL_FIELD, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
-from .lesson_sheet import LOOK_FOR, CallStands, HeldCall, Sheet, call_of, left_open, sheet_of, sheet_text
+from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, call_of, left_open, sheet_of, sheet_text
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import LESSON, last_lessons
 from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
@@ -122,6 +122,7 @@ _PAGE: Final[str] = " → client/"
 _NOT_READ: Final[str] = "not computed"
 _NO_CALL: Final[str] = "no call reviewed yet"
 _SHEET_CAP: Final[int] = 4000               # past the longest part of a sheet (`lesson_sheet.py`): none is cut here
+_WHOLE_SHEET: Final[str] = "the whole sheet stands in client/now.md"
 # How a lesson's call stands (`lesson_sheet.CallStands`); an open lesson's is spoken of only once it was rung for.
 _NOT_RUNG: Final[str] = "nobody has rung for it yet, and the lesson counts once it is held, sent and read"
 _UNSENT: Final[str] = ("held on {on} and not sent: it lies with them until {until}; one press sends it, and once it is read the "
@@ -424,7 +425,20 @@ def _shown_since(facts: Facts, lesson: SittingRecord, kept: Iterable[DueWord]) -
         w.record_id for w in kept if any(entry.day >= lesson.performed_on for entry in w.clock.history)}
 
 
+def _sheet_short(sheet: Sheet, words_: Mapping[str, str]) -> List[str]:
+    return [f"{GIVES}: {signal_value(sheet.call_gives, _SHEET_CAP)}",
+            f"{LOOK_FOR}: {', '.join(f'{i} {words_[i]}' if i in words_ else i for i in sheet.ids)}", _WHOLE_SHEET]
+
+
 def call_sheet(facts: Facts) -> str:
+    return _call_sheet(facts, _sheet_short)
+
+
+def whole_call_sheet(facts: Facts) -> str:
+    return _call_sheet(facts, _sheet_lines)
+
+
+def _call_sheet(facts: Facts, shown_as: Callable[[Sheet, Mapping[str, str]], List[str]]) -> str:
     now = facts.standing.open_sitting if facts.standing is not None else None
     lesson = now if now is not None else _last_held(facts)
     if lesson is None or lesson.box != LESSON or not lesson.record.get(CALL_FIELD):
@@ -445,7 +459,7 @@ def call_sheet(facts: Facts) -> str:
             "each thing it was to show has something on record since its day")
     held = "what Lelik plays from, until you send another; the learner does not see it" if owes_its_call(lesson) else (
         "its call is in")
-    return _block(title, [held, left], *_sheet_lines(sheet, {w.record_id: signal_value(w.word, _WORD_CAP) for w in kept}))
+    return _block(title, [held, left], *shown_as(sheet, {w.record_id: signal_value(w.word, _WORD_CAP) for w in kept}))
 
 
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:
