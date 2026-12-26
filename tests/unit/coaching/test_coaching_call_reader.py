@@ -1,18 +1,16 @@
 """Where a programme stands when a voice call begins (`src/services/coaching/call_reader.py`, COACHING_PLATFORM_RFC
 §5.6.2), on the toy type over the store kit: the lines of the day's and the coming sitting, the pack part a type asks
 for, and how many documents each read takes. Every value is invented."""
-from dataclasses import replace
-from datetime import timedelta
 
 import pytest
 
 from src.domain.coaching.api import EntryStatus
-from src.domain.coaching.names import TRIAL_LINE, RecordKind
+from src.domain.coaching.names import RecordKind
 from src.domain.coaching.records import PackCopy, PackPart, SittingLine
 from src.domain.coaching.store_calls import CommitNames, CommitWrites
 from src.services.coaching.call_reader import CallReader
 from tests.fixtures.coaching_types import toy
-from tests.support.coaching_store_kit import SLUG, USER, env, sitting
+from tests.support.coaching_store_kit import SLUG, USER, env
 from tests.unit.coaching.write_world import DAY, REGISTRY, ZONE, World, item
 
 OUTLINE = [{"drill": "stand"}, {"drill": "heel walk"}]
@@ -54,7 +52,7 @@ async def test_a_project_that_is_no_programme_answers_none_after_one_read_and_an
 async def test_a_programme_without_a_unit_has_no_line_and_its_values_read(world):
     await world.write("toy:retest_check", item("set", attribute=LEVEL, fields={"grade": 3}, standing="tested"))
     now = await _now(world)
-    assert (now.active, now.today, now.coming, now.had_today) == (True, None, None, False)
+    assert (now.active, now.coming, now.sittings, now.spent, now.running) == (True, None, (), None, False)
     held = now.facts.value(LEVEL)
     assert held is not None and held.fields["grade"] == 3 and held.status != EntryStatus.ENDED.value
 
@@ -63,7 +61,7 @@ async def test_the_line_that_comes_next_is_stamped_and_has_its_fields(world):
     await _planned(world)
     now = await _now(world)
     assert now.coming.at == _at("u1:l1") and now.coming.fields["drill"] == "stand"
-    assert (now.today, now.had_today) == (None, False)
+    assert (now.sittings, now.spent, now.running) == ((), None, True)
 
 
 async def test_a_paused_programme_says_so(world):
