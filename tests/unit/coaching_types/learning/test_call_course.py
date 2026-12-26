@@ -12,7 +12,7 @@ from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, CallCourse, call_course
 from src.domain.coaching_types.learning.call_word_lists import course_tools, next_about
 from src.domain.coaching_types.learning.kept_call import TASK_MAX, CallTask
-from src.domain.coaching_types.learning.tutor_call_block import COURSE_WISHES_MAX, LessonLists, render_course_block
+from src.domain.coaching_types.learning.tutor_call_block import COURSE_WISHES_MAX, render_course_block
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.services.coaching.call_reader import CallReader
 from tests.support.coaching_store_kit import SLUG, USER, value
@@ -54,13 +54,13 @@ def _wishes(*said):
     ((), ""),
 ], ids=["order", "full", "whole-ones", "one-huge", "none"])
 def test_the_newest_wishes_reach_the_call_first_and_whole(said, given):
-    wishes = call_course(_wishes(*said), True, None, None, False).how_to_talk
+    wishes = call_course(_wishes(*said), True, None, (), ()).how_to_talk
     assert wishes == given
-    assert f'how_to_talk: "{given}"' in render_course_block({"how_to_talk": wishes}, "", LessonLists(), "")
+    assert f'how_to_talk: "{given}"' in render_course_block({"how_to_talk": wishes}, "", "")
 
 
 def test_a_long_task_is_cut_to_what_a_plan_line_may_hold():
-    [task] = [call_course(facts(), True, None, (_at("u1:l1"), {"call": "toy " * 200}), False).task]
+    [task] = [call_course(facts(), True, (_at("u1:l1"), {"call": "toy " * 200}), (), ()).task]
     assert len(task.text) <= TASK_MAX and task.text.endswith("toy")
 
 
@@ -71,10 +71,10 @@ def _whole_words(text, source):
 
 def test_no_task_is_cut_inside_a_word():
     long = " ".join(f"toyword{n}" for n in range(200))
-    line = call_course(facts(), True, None, (_at("u1:l1"), {"call": long}), False).task
-    unit = call_course(facts(), True, None, None, False, spent=({"what": long}, ())).task
+    line = call_course(facts(), True, (_at("u1:l1"), {"call": long}), (), ()).task
+    unit = call_course(facts(), True, None, (), (), spent=({"what": long}, ())).task
     intake = call_course(facts(value("v1", "bound_for", {"value": "intake"}),
-                               value("s1", "situations", {"text": long}, key="s1")), True, None, None, False).task
+                               value("s1", "situations", {"text": long}, key="s1")), True, None, (), ()).task
     assert _whole_words(line.text, long) and _whole_words(unit.text, UNIT_TASK + long)
     assert _whole_words(intake.text, f"{INTAKE_TASK} The situation: {long}")
     assert all(TASK_MAX - 15 < len(task.text) <= TASK_MAX for task in (line, unit, intake))
@@ -86,17 +86,17 @@ def test_the_languages_go_by_their_names_and_the_open_wishes_together():
                  value("w1", "how_coached", {"text": "Toy wish one"}, key="w1"),
                  value("w2", "how_coached", {"text": "Toy wish two"}, key="w2", status="ended"),
                  value("w3", "how_coached", {"text": "Toy  wish three"}, key="w3"))
-    course = call_course(held, True, None, None, False)
+    course = call_course(held, True, None, (), ())
     assert (course.language, course.first_language, course.how_to_talk) == ("Spanish", "Toylang",
                                                                             "Toy wish one; Toy wish three")
-    assert call_course(facts(), True, None, None, False) == CallCourse()
+    assert call_course(facts(), True, None, (), ()) == CallCourse()
 
 
 def test_what_comes_next_is_the_coming_lines_phrases_or_its_subject():
     records = [{"id": "F01", "text": 'a toy thing: "toy phrase"'}]
     named = (_at("u1:l2"), {"items": ("F01",), "what": "toy subject"})
-    assert call_course(facts(), True, RUNNING, named, True, records).next_up == NextUp(phrases=("toy phrase",))
-    assert call_course(facts(), True, RUNNING, COMING, True).next_up == NextUp(about="toy subject")
+    assert call_course(facts(), True, named, (), (), phrase_records=records).next_up == NextUp(phrases=("toy phrase",))
+    assert call_course(facts(), True, COMING, (), ()).next_up == NextUp(about="toy subject")
 
 
 # ----------------------------------------------------------------------------- over a stored course
@@ -129,7 +129,7 @@ async def test_a_stored_courses_next_phrases_are_those_its_pack_words_in_the_lan
     await world.wrote(turn.coaching("start", item("set", attribute="learning:language", fields={"value": "es"})))
     course = await learning_call_course(REGISTRY, world.store)(USER, SLUG, ZONE)
     assert course.next_up == up
-    asked = serve(course_tools(WORDS, words_file(), None, "", DAY, (), course)[-1], {}, set())
+    asked = serve(course_tools(WORDS, words_file(), None, "", DAY, course)[-1], {}, set())
     assert (list(asked[1]) == [p.lower() for p in up.phrases]) if up.phrases else (asked[0] == next_about(up.about))
 
 

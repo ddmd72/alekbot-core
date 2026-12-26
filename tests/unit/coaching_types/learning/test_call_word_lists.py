@@ -25,7 +25,7 @@ def _ago(days):
 
 
 def _tools(*lines, must_say=(), course=CallCourse()):
-    made = lists.course_tools(WORDS, words_file(*lines), None, "", DAY, must_say, course)
+    made = lists.course_tools(WORDS, words_file(*lines), None, "", DAY, course)
     assert [t.name for t in made] == [LEARNT_PHRASES, lists.UNDER_REVIEW_PHRASES, lists.NEXT_PHRASES]
     read = [tool_from_config(t.to_config()) for t in made]           # as the relay reads the call's config
     assert read == list(made)
@@ -54,7 +54,7 @@ def test_a_phrase_on_hold_at_a_high_step_is_learnt_all_the_same():
     (CallCourse(next_up=NextUp(about='toy "subject"')), lists.next_about('toy "subject"')),
     (CallCourse(), lists.NO_NEXT),
     (CallCourse(read=False), lists.NEXT_UNREAD),
-    (CallCourse(next_up=NextUp(phrases=("toy W1",))), lists.NEXT_IN_MUST_SAY)],
+    (CallCourse(next_up=NextUp(phrases=("toy W1",))), lists.NEXT_NOT_NEW)],
     ids=["a-subject", "nothing", "unread", "judged-already"])
 def test_what_comes_next_is_said_when_it_names_no_phrase_to_tell(course, answer):
     tools = _tools(word("W1"), must_say=(MustSayWord("W1", "toy W1"),), course=course)

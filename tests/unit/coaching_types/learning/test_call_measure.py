@@ -17,7 +17,7 @@ from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TAS
 from src.domain.coaching_types.learning.call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure, review_of_measure
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, TASK_MAX, CallTask, task_of, with_task
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
-                                                                 LessonLists, render_course_block)
+                                                                 render_course_block)
 from src.domain.coaching_types.learning.tutor_call_review_texts import (TASK_HEADING, TUTOR_CALL_RUN_ORIGIN,
                                                                         course_event_header, with_must_say)
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
@@ -42,16 +42,16 @@ SPENT = ({"what": "Toy final  task"}, ({"call": "Toy call one"}, {"what": "Toy l
 def test_a_line_with_check_tasks_makes_its_call_a_measure_of_them():
     line = (LINE, {"call": "Toy task one", "check_tasks": ("toy-check-1", "toy-check-2")})
     assert call_course(facts(), True, line, None, True).task == CHECKED
-    assert call_course(facts(), True, None, line, False).task == CHECKED
+    assert call_course(facts(), True, line, (), ()).task == CHECKED
 
 
 def test_every_call_of_the_intake_is_a_first_sample_whatever_the_day_held():
-    asked = call_course(facts(INTAKE), True, None, None, False).task
+    asked = call_course(facts(INTAKE), True, None, (), ()).task
     assert asked == CallTask(INTAKE_TASK, None, Measure.INTAKE)
     assert call_course(facts(INTAKE), True, None, (LINE, {"call": "Toy task"}), True).task == asked      # the trial's day
-    assert call_course(facts(INTAKE), False, None, None, False).task is None                            # paused: practice
+    assert call_course(facts(INTAKE), False, None, (), ()).task is None                            # paused: practice
     later = value("b1", "bound_for", {"value": "goals"})
-    after = call_course(facts(later), True, None, None, False).task                                     # over, no unit planned
+    after = call_course(facts(later), True, None, (), ()).task                                     # over, no unit planned
     assert after.practice and after.measure is None
 
 
@@ -60,7 +60,7 @@ def test_the_intakes_task_names_the_soonest_situation_still_ahead():
                  value("s2", "situations", {"text": "Toy  situation near", "date": "2027-04-01"}, key="s2"),
                  value("s3", "situations", {"text": "Toy situation past", "date": "2027-03-01", "outcome": "done"}, key="s3"),
                  value("s4", "situations", {"text": "Toy situation dropped", "date": "2027-03-02"}, key="s4", status="ended"))
-    task = call_course(held, True, None, None, False).task
+    task = call_course(held, True, None, (), ()).task
     assert task.text == f"{INTAKE_TASK} The situation: Toy situation near" and len(task.text) <= TASK_MAX
 
 
@@ -70,7 +70,7 @@ def test_the_intakes_task_names_the_soonest_situation_still_ahead():
     (({}, ({"what": "Toy line"},)), None),
 ])
 def test_after_the_last_line_a_call_has_the_units_own_task(spent, text):
-    task = call_course(facts(), True, None, None, False, spent=spent).task
+    task = call_course(facts(), True, None, (), (), spent=spent).task
     assert task == (CallTask(text, None, Measure.UNIT) if text else None)
 
 
@@ -97,8 +97,8 @@ def test_a_task_of_no_line_and_no_measure_and_a_broken_mark_are_no_task():
 
 
 def test_the_block_of_a_measure_says_so_and_any_other_stays_as_it_was():
-    measured = render_course_block({}, "", LessonLists(), "Toy task one", Measure.CHECK)
-    plain = render_course_block({}, "", LessonLists(), "Toy task one")
+    measured = render_course_block({}, "", "Toy task one", measure=Measure.CHECK)
+    plain = render_course_block({}, "", "Toy task one")
     assert f'    task: "{HEARD_ALONE}Toy task one"\n    measure: "check"\n' in measured
     assert measured.startswith(COURSE_MEASURE_FRAMING) and MEASURE_FRAMING in measured
     assert plain.startswith(COURSE_BLOCK_FRAMING) and "measure" not in plain and HEARD_ALONE not in plain
@@ -109,7 +109,7 @@ def test_the_block_of_a_measure_says_so_and_any_other_stays_as_it_was():
 
 def test_a_task_as_long_as_a_line_may_hold_is_whole_in_a_measures_block():
     long = "x" * TASK_MAX
-    assert f'"{HEARD_ALONE}{long}"' in render_course_block({}, "", LessonLists(), long, Measure.UNIT)
+    assert f'"{HEARD_ALONE}{long}"' in render_course_block({}, "", long, measure=Measure.UNIT)
 
 
 def test_the_review_of_a_measure_is_sent_to_the_text_with_the_scale_and_told_which_check_tasks():

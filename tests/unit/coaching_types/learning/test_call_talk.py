@@ -14,7 +14,7 @@ from src.domain.coaching_types.learning.call_talk import (CALL_MAX, LEVEL_PACE, 
                                                           UNKNOWN_STAGE_TALK, CallTalk, call_talk, level_pace)
 from src.domain.coaching_types.learning.kept_call import TASK_MAX
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
-                                                                 TUTOR_BLOCK_FRAMING, LessonLists, render_course_block)
+                                                                 render_course_block)
 from src.domain.voice_mode import VoiceMode
 from src.domain.voice_pace import VoicePace
 from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
@@ -91,7 +91,7 @@ def _own(*held, wish=None):
     known = facts(value("v1", "learning:stage", {"value": "learning-independent"}), *held)
     if wish is not None:
         known = replace(known, latest_evidence={"learning:call_pace": SimpleNamespace(fields=wish)})
-    return call_course(known, True, None, None, False).way("").pace
+    return call_course(known, True, None, (), ()).way("").pace
 
 
 @pytest.mark.parametrize("levels, pace", [
@@ -112,11 +112,11 @@ def test_the_pace_they_asked_for_themselves_goes_before_their_level_and_after_th
     assert _own(a1, wish={"text": "Toy"}) is VoicePace.VERY_SLOW                     # told, and not known to be their wish
     known = replace(facts(a1), latest_evidence={
         "learning:call_pace": SimpleNamespace(fields={"text": "Toy", "value": "slow"})})
-    assert call_course(known, True, None, (_at("u1:l1"), BRIEFED), False).way("") == OURS
+    assert call_course(known, True, (_at("u1:l1"), BRIEFED), (), ()).way("") == OURS
 
 
 def test_a_course_that_knows_nothing_of_the_learner_begins_very_slowly():
-    assert call_course(facts(), True, None, None, False).way("").pace is VoicePace.VERY_SLOW
+    assert call_course(facts(), True, None, (), ()).way("").pace is VoicePace.VERY_SLOW
 
 
 # ----------------------------------------------------------------------------- what is missing is filled in
@@ -161,7 +161,7 @@ def test_an_intakes_call_and_one_in_a_pause_take_no_lines_way():
     line = (_at("u1:l1"), BRIEFED)
     intake = facts(value("v1", "bound_for", {"value": "intake"}))
     assert call_course(intake, True, line, None, True).way("") == UNKNOWN_STAGE_TALK
-    assert call_course(facts(), False, None, line, False).way("learning-words") == STAGE_TALK["learning-words"]
+    assert call_course(facts(), False, line, (), ()).way("learning-words") == STAGE_TALK["learning-words"]
     assert CallCourse(read=False).way("learning-grammar") == STAGE_TALK["learning-grammar"]
 
 
@@ -170,7 +170,7 @@ def test_an_intakes_call_and_one_in_a_pause_take_no_lines_way():
 
 def test_the_block_says_how_to_talk_whole_beside_the_whole_scene():
     scene, way = "s" * CALL_MAX, CallTalk("w" * TALK_MAX, VoicePace.UNHURRIED)
-    block = render_course_block({}, "learning-words", LessonLists(), scene, talk=way)
+    block = render_course_block({}, "learning-words", scene, talk=way)
     assert f'    mode: "learning-words"\n    talk: "{way.words}"\n    pace: "unhurried"\n    task: "{scene}"\n' in block
 
 
@@ -178,7 +178,7 @@ def test_the_block_says_how_to_talk_whole_beside_the_whole_scene():
 def test_no_courses_block_is_without_a_way_of_talking(measure):
     for mode in ("", *STAGES):
         way = call_talk(mode)
-        block = render_course_block({}, mode, LessonLists(), "", measure)
+        block = render_course_block({}, mode, "", measure=measure)
         assert f'    talk: "{way.words}"\n    pace: "{way.pace.value}"\n' in block
 
 
