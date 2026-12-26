@@ -48,12 +48,11 @@ from ...coaching.api import SittingLine
 from .call_measure import Measure
 from .call_talk import CALL_MAX
 from .lesson_sheet import OpenedSheet, sheet_of, sheet_text
-from .tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING
+from .tutor_call_review_texts import MUST_SAY_HEADING, SHEET_HEADING, TASK_HEADING, above
 
 TASK_MAX: Final[int] = CALL_MAX         # a task is at most what a plan line's `call` part holds
 TASK_FIELD: Final[str] = "task"
 SHEET_OPENED: Final[str] = "sheet"
-SHEET_HEADING: Final[str] = "**The call's sheet**"
 _RULE = "\n---\n"
 _SAID = "> "
 _NO_LINE = "of no plan line"
@@ -148,8 +147,7 @@ def with_task(text: str, task: Optional[CallTask]) -> str:
 def task_of(text: str) -> Optional[CallTask]:
     """The task the kept file `text` names; None when it names none. Its part stands right before the words due, or is the
     last of the file."""
-    before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
-    _, heading, part = (before if last else text).rpartition(f"{_RULE}\n{TASK_HEADING}\n")
+    _, heading, part = above(text, MUST_SAY_HEADING).rpartition(f"{_RULE}\n{TASK_HEADING}\n")
     found = _TASK_LINE.fullmatch(part.strip("\n")) if heading else None
     if found is None:
         return None
@@ -188,10 +186,7 @@ def with_sheet(text: str, opened: Optional[OpenedSheet]) -> str:
 def opened_of(text: str) -> Optional[OpenedSheet]:
     """The sheet the kept file `text` names; None when it names none. Its part stands right before one code writes after
     it, or is the last of the file."""
-    before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
-    held = before if last else text
-    before, last, _ = held.rpartition(f"{_RULE}\n{TASK_HEADING}\n")
-    _, heading, part = (before if last else held).rpartition(f"{_RULE}\n{SHEET_HEADING}\n")
+    _, heading, part = above(text, MUST_SAY_HEADING, TASK_HEADING).rpartition(f"{_RULE}\n{SHEET_HEADING}\n")
     found = _SHEET_LINE.fullmatch(part.strip("\n")) if heading else None
     if found is None:
         return None

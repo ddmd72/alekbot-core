@@ -20,8 +20,9 @@ Public interface:
     CALL_REVIEW_SKILL
     call_file_path(slug, name) -> str              the kept file's workspace path
     is_call_file_path(slug, path) -> bool
-    MUST_SAY_HEADING, TASK_HEADING
+    MUST_SAY_HEADING, TASK_HEADING, SHEET_HEADING
     with_must_say(text, words) -> str              the file with the call's opening must_say_today appended
+    above(text, *headings) -> str                  the kept file above the parts code writes under these
     names_words_due(text) -> bool                  whether the kept file `text` names any word there
     alert_frame(path) -> str
     event_header(path) -> str
@@ -76,6 +77,15 @@ def with_must_say(text: str, words: Sequence[MustSayWord]) -> str:
     string, so a word cannot pose as a line of the file), or `(none)` when nothing was due."""
     lines = [f"- {w.record_id}: {json.dumps(' '.join(w.word.split()), ensure_ascii=False)}" for w in words]
     return "\n".join([text.rstrip("\n"), "", "---", "", MUST_SAY_HEADING, "", *(lines or [_NONE_DUE])]) + "\n"
+
+
+def above(text: str, *headings: str) -> str:
+    """The kept file above those of the parts under `headings` it has. Each is looked for as the last part of what is left, so
+    they are named from the last one up, as code writes them: the words due, the task, the sheet."""
+    for heading in headings:
+        before, found, _ = text.rpartition(f"\n---\n\n{heading}\n")
+        text = before if found else text
+    return text
 
 
 def names_words_due(text: str) -> bool:

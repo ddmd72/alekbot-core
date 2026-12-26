@@ -1,13 +1,13 @@
 """How fast Lelik spoke in a sent call, against the pace the course asked for (COACHING_PLATFORM_RFC §5.6.2). Pure.
 
-A call of a course begins at the pace its plan line names (`call_talk.py`), since the coach decides it by the learner's
+A call of a course begins at the pace the sheet of its lesson names (`call_talk.py`), since the coach decides it by the learner's
 level. In the call it may be changed to what is comfortable, for that call alone. That is worth knowing before the next
 pace is chosen, and nobody else would tell, so what the voice side counted travels the way the call does. It is a fact
 about the call and never a mark against the learner.
 
 1. `pace_told` puts what was reported into words, once, when the call is sent (`lesson_call.LessonCall.request`), and
    beside them the pace the learner last asked for, by its name (`PaceTold`).
-2. `with_pace` keeps them in the call's file, above the call's task; `pace_kept` reads them back when it is reviewed, and
+2. `with_pace` keeps them in the call's file, above the call's sheet or task; `pace_kept` reads them back when it is reviewed, and
    the review is told what the part is (`PACE_IN_REVIEW`).
 3. Once the review came to its end, code writes them as evidence, `learning:call_pace`, whatever else the call brought.
 4. The chat's summary tells the coach with the last call reviewed (`call_found.py`), and names the pace asked for as long
@@ -49,7 +49,7 @@ from typing import Final, List, Optional, Protocol, Sequence, Tuple
 
 from ...voice_pace import VoicePace
 from .call_talk import PACES, pace_of
-from .tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING
+from .tutor_call_review_texts import MUST_SAY_HEADING, SHEET_HEADING, TASK_HEADING, above
 
 
 class ReportedChange(Protocol):
@@ -170,13 +170,12 @@ def with_pace(text: str, told: Optional[PaceTold]) -> str:
 
 
 def pace_kept(text: str) -> Optional[PaceTold]:
-    """Read only where code writes it: right above the task's part, if there is one, and the last part."""
-    before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
-    above, task, _ = before.rpartition(f"{_RULE}\n{TASK_HEADING}\n")
-    _, heading, part = (above if task else before).rpartition(f"{_RULE}\n{PACE_HEADING}\n")
+    """Read only where code writes it: right above the part of the sheet or the task and the words due, those the file has,
+    or as the last of the file."""
+    _, heading, part = above(text, MUST_SAY_HEADING, TASK_HEADING, SHEET_HEADING).rpartition(f"{_RULE}\n{PACE_HEADING}\n")
     lines = part.strip("\n").split("\n")
     asked_for = pace_of(lines[-1].removeprefix(_ASKED_FOR)) if len(lines) == 2 else None
-    if not last or not heading or not lines[0].startswith("- ") or len(lines) != (1 if asked_for is None else 2):
+    if not heading or not lines[0].startswith("- ") or len(lines) != (1 if asked_for is None else 2):
         return None
     try:
         words = json.loads(lines[0][2:])
