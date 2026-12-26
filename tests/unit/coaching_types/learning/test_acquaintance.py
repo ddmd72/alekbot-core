@@ -132,9 +132,9 @@ async def test_a_situation_they_would_rather_not_name_is_told_and_no_calls_task(
     assert not any("(`situations`)" in ln for ln in await _progress(course))
     summary = await _shown(course)
     assert unsaid not in render_summary(summary, RunKind.CHAT).text
-    assert unsaid not in call_course(summary.facts, True, None, None, False).task.text
+    assert unsaid not in call_course(summary.facts, True, None, (), ()).task.text
     await course.write(_tell("situations"))
-    assert TOLD["situations"]["text"] in call_course((await _shown(course)).facts, True, None, None, False).task.text
+    assert TOLD["situations"]["text"] in call_course((await _shown(course)).facts, True, None, (), ()).task.text
 
 
 async def test_what_ended_is_asked_anew_and_what_stands_is_not(course):  # noqa: F811

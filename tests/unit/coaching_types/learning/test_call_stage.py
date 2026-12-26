@@ -106,7 +106,7 @@ async def test_what_a_later_intake_finds_holds_from_then_on_though_the_old_unit_
 def _course(stage=None, bound=None, running=False, by="sitting"):
     held = [value("v1", STAGE, {"value": stage}, by=by)] if stage else []
     held += [value("v2", "bound_for", {"value": bound})] if bound else []
-    return call_course(facts(*held), True, None, None, False, running=running)
+    return call_course(facts(*held), True, None, (), (), running=running)
 
 
 @pytest.mark.parametrize("course, mirrored, said", [
