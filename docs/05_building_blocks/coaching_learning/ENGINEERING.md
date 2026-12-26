@@ -64,7 +64,7 @@ except for their import paths, but for the first group (P16a):
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings,
   and on an ordinary day how they go), `views.py` (the summary's sections and the runs each stands in; the plan run has
   the chat's), `strands.py` (what they say: the words, the checks of forms (those due, and all of the nearest day to
-  come), the kinds of work, the voice partner's line with how the last lesson's call stands, and what of them touches
+  come), the kinds of work, the voice partner's line with how the last lesson's call stands, its sheet, and what of them touches
   its line or its plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not
   reached, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a
@@ -412,8 +412,8 @@ the project has a programme; before that a call, its file and its review are wha
   call that was never sent starts no review and is no failure.
 - **A word missed in a call on a day it was answered right** gets the miss (`item_clock.missed_in_call`): its clock as
   if the pass had not been, then missed, so it is asked again the next day. A phrase that comes back in a round is not
-  yet one they have when they need it. Where the clock of before the pass cannot be told from the line, the pass stands
-  (`item_clock.py` names the cases).
+  yet one they have when they need it. The miss always wins: where the clock of before the pass cannot be told from the
+  line, it counts from the lower of the possible steps (`item_clock.py` names the cases).
 - **A call resumed is one call.** Dialled again within the 25 minutes in which Lelik still remembers it, a call with the
   same lesson and sheet joins the item still unsent (`OwnerInboxService.extend`). Sent in between, or past the size a
   call may have, it is one of its own, judged by the same sheet.
@@ -421,6 +421,10 @@ the project has a programme; before that a call, its file and its review are wha
   unsent until a day, sent and being read, unread and tried again until a day, given up. The chat says it, so that a
   forgotten press does not look like a call not made; while one is being read no lesson is opened, which is a sentence
   of the texts and not a refusal of code.
+- **Under each message a sheet stands short** (`strands.call_sheet`): what the call is for, the ids it looks for, and, once
+  its lesson is over, which of them have nothing on record since. The whole one is as long as the rest of the summary and
+  whoever is in the talk wrote it, so it stands where nothing is cut: on `client/now.md` and in the fold's record
+  (`strands.whole_call_sheet`, given as `SummarySection.whole`).
 - **`learning:call_result` is written once a call**, by code, beside the first sample of speech; the client wait for a
   sample of speech ends by it, so a call without one leaves the wait standing.
 - **How the call went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review

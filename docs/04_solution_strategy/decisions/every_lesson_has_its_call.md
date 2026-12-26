@@ -74,6 +74,8 @@ The owner decided on 2026-12-26:
 - An older revision reads every record: it does not know the fields `call_sheet` and `call` and keeps them as stored.
 - Lessons held since stay `partial` until they are reported or closed again by its rule; none is lost.
 - A call sent to it is reviewed as before there were sheets: what it finds is evidence, and no lesson is settled by it.
+- The opening of a call of no lesson keeps its task under a key (`talk`) that an older revision drops, so such a call is
+  read there as one without a task.
 - The voice role's text lives in the prompt store and does not go back with the code. The old text has to be uploaded
   again in the same hour, or the voice partner is told of a sheet that no call brings.
 
