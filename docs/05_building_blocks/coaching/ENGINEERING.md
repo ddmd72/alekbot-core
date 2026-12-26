@@ -278,7 +278,9 @@ where nothing is due. `KernelRunHooks` reads it when the run ends
 
 **The turns of a plan** (`sitting_state.turns_line`). A box that declares `Planned(turns=True)` has each part of a new plan
 say how many of the client's messages it is meant to take (`PlanPart.turns`; a change may say it). `sittings.heard` keeps,
-with each message counted after the opening one, the part that was in work when it came (`SittingRecord.message_parts`). While the
+with each message counted after the opening one, the part it came to (`SittingRecord.message_parts`): the one in work, the latest
+of several; with none in work, as between two parts or before a state was said, the first in the plan's order that is not
+finished; none once all are. So what is left and what is still needed are counted over the same messages. While the
 sitting is open its state shows one line: planned and had by part, the sitting's sum as first planned, which message this
 is, how many are left and how many the unfinished parts still need. A plan with no numbers, one stored before them included,
 has no such line.

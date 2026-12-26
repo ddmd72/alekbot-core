@@ -54,8 +54,11 @@ state of a run that began before it is kept when it comes.
 recorded`: the record is missing, or the mark is wrong, and the coach knows which.
 
 **Turns** (`turns_line`). A plan whose parts say how many of the client's messages they are meant to take is shown with how
-many each had: every message is of the part that was in work when it came, the latest of several, which the state then
-said (`part_in_work`, kept by `sittings.heard`). The message at work counts for the lesson's number and for no part yet.
+many each had: every message is of one part, the one it came to (`part_in_work`, kept by `sittings.heard`): the part in
+work by the state said last, the latest of several; with none in work (between two parts, or before a state was said or
+could be read) the next one open, the first in the plan's order that is not finished. So a turn that is used up is always
+some part's, and what is left and what is needed fall together. A part the plan left out is not in it any more, and
+one that did not come right is finished: neither takes a turn. The message at work counts for the lesson's number and for no part yet.
 The message that opened the sitting is before the plan and none of its turns: the first is the one after it.
 What a sitting holds is what the plan as first written came to, so that a part left out makes room and one added takes it.
 
@@ -70,7 +73,7 @@ Public interface:
     next_state(plan, state, value, at, started) -> StateStep
     state_problem(old, new) -> Optional[str]                why a stored state may not become another
     state_rows(plan, state, lacks, cap) -> its lines, for the open sitting
-    part_in_work(plan, state) -> str                        the part a message coming now is of, "" for none
+    part_in_work(plan, state) -> str                        the part a message coming now is of; "": no plan, or all finished
     turns_line(plan, state, message_parts) -> str           what was planned and had, "" for a plan without turns
     state_line(plan, state, cap) -> str                     the counts and names, for a closed one; what the plan left out too
 """
@@ -318,8 +321,13 @@ def _by_stand(plan: SittingPlan, state: Optional[SittingState],
 
 
 def part_in_work(plan: Optional[SittingPlan], state: Optional[SittingState]) -> str:
-    at_work = {p.id for p in (state.parts if state is not None else ()) if p.stands is PartStands.IN_WORK}
-    return next((p.id for p in reversed(plan.parts_now) if p.id in at_work), "") if plan is not None else ""
+    if plan is None:
+        return ""
+    stands = {p.id: p.stands for p in (state.parts if state is not None else ())}
+    parts = [p.id for p in plan.parts_now]
+    at_work = [p for p in parts if stands.get(p) is PartStands.IN_WORK]
+    still_open = [p for p in parts if stands.get(p) is not PartStands.FINISHED]
+    return next(iter(at_work[-1:] or still_open), "")
 
 
 def turns_line(plan: SittingPlan, state: Optional[SittingState], message_parts: Sequence[str]) -> str:

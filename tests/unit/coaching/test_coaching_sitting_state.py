@@ -602,3 +602,29 @@ def test_a_plan_without_turns_or_a_sitting_no_message_came_to_yet_has_no_turns_l
 def test_a_message_is_of_the_latest_part_in_work():
     both = _step("p1 in work; p2 finished alone; p3 in work; p4 not reached").state
     assert (part_in_work(PLAN, both), part_in_work(PLAN, None), part_in_work(None, None)) == ("p3", "", "")
+
+
+@pytest.mark.parametrize("state, credited", [
+    (None, "p1"),                                                                                    # nothing said yet
+    (next_state(PLAN, None, "it goes well", LATER, LATER).state, "p1"),                              # said, and not readable
+    (_step("p1 finished alone; p2 not reached; p3 not reached; p4 not reached").state, "p2"),        # between two parts
+    (_step("p1 finished alone").state, "p2"),                                                        # and nothing said of the rest
+    (_step("p1 finished alone; p2 finished not_done; p3 not reached; p4 not reached").state, "p3"),  # tried and given up
+    (_step("p1 not reached; p2 finished alone; p3 finished alone; p4 not reached").state, "p1"),     # the plan's order
+    (_step("p1 finished alone; p2 finished alone; p3 finished alone; p4 finished alone").state, ""),
+])
+def test_with_no_part_in_work_a_message_is_of_the_next_open_part(state, credited):
+    assert part_in_work(PLAN, state) == credited
+
+
+def test_a_part_the_plan_left_out_takes_no_message():
+    assert part_in_work(MORE, _step("p1 finished alone", plan=MORE).state) == "p3"
+
+
+def test_turns_left_and_turns_needed_fall_together_when_no_part_is_in_work():
+    plan = replace(PLAN, parts=tuple(replace(p, turns=n) for p, n in zip(PLAN.parts[:2], (4, 5))))
+    had = []
+    for state, left in ((None, 9), (None, 8), (_step("p1 not reached; p2 not reached", plan=plan).state, 7)):
+        had.append(part_in_work(plan, state))
+        assert turns_line(plan, state, had).endswith(
+            f"turns left with this one: {left}; the parts not finished still need: {left}")
