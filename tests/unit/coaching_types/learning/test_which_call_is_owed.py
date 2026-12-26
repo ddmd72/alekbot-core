@@ -16,7 +16,7 @@ from src.domain.voice_resume import RESUME_TTL_S
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, ZONE
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld, verdict
-from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (ALL, RAW, SHEET, SMALL, desk_by_the_file, evening,
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (ALL, RAW, SHEET, SMALL, evening,
                                                                                review, said, sheet_of_last, went)
 from tests.unit.coaching_types.learning.test_call_plays_its_sheet import LINE, SPENT, _course, _key, _lesson
 from tests.unit.coaching_types.learning.test_kept_calls import LINE as KEPT_LINE
@@ -28,8 +28,7 @@ STAYS = "it stays only because the call of the lesson of Mon 2027-03-08 is owed"
 
 
 @pytest.fixture
-async def world(kit_db, monkeypatch):
-    desk_by_the_file(monkeypatch)
+async def world(kit_db):
     return await LessonWorld(kit_db).begin()
 
 

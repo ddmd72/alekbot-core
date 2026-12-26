@@ -4,15 +4,14 @@ kernel, fold and store kit. Every value is invented."""
 import pytest
 
 from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, verdict
-from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (desk_by_the_file, review, said, sheet_of_last,
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (review, said, sheet_of_last,
                                                                                went)
 from tests.unit.coaching_types.learning.test_fold_end import MESSAGE, Course, _end
 
 
 @pytest.fixture
-async def course(kit_db, monkeypatch):
+async def course(kit_db):
     """An evening with one item of the line's three answered, and the learner gone."""
-    desk_by_the_file(monkeypatch)
     return await Course(kit_db).evening()
 
 

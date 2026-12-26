@@ -5,14 +5,13 @@ import pytest
 
 from src.domain.coaching_types.learning import lesson_texts as texts
 from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, verdict
-from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (desk_by_the_file, review, said, sheet_of_last,
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (review, said, sheet_of_last,
                                                                                went)
 from tests.unit.coaching_types.learning.test_fold_end import MESSAGE, Course, _end
 
 
 @pytest.fixture
-async def course(kit_db, monkeypatch):
-    desk_by_the_file(monkeypatch)
+async def course(kit_db):
     return await Course(kit_db).evening()
 
 
