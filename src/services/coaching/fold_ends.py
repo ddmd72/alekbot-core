@@ -11,7 +11,7 @@ The close is the sitting service's own, with a closer of the type's: the rule ju
 items of this fold among it, and moves the pointer or leaves it. The text goes the way of every kept text, by day alone,
 since the client is away (`kept_texts.py`). The two are two writes: a text that could not be kept after the close leaves a
 closed sitting without it, which the type may ask about at its next fold. The same item again finds what stands and writes
-nothing.
+nothing. A field the type gives as None is cleared, so that the text can take its place.
 
 Public interface:
     FoldEnds(store, sittings, keep=None)
@@ -77,7 +77,7 @@ class FoldEnds:
             if isinstance(answer, str):
                 return FoldResult(refused=answer)
             done = True
-        if text is not None and held.kept_text is None and not held.record.get(text[0]):
+        if text is not None and held.kept_text is None and not {**held.record, **fields}.get(text[0]):
             name, words = text
             if self._keep is None:
                 return FoldResult(refused=NO_QUEUE)

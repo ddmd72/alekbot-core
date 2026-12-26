@@ -6,6 +6,10 @@ the lesson as a kept text (`kept_text.py`), not on its record: it is not set, no
 waits. When the post broke off nobody knows whether they have it, so it counts as homework they may answer and is never
 called set.
 
+**A lesson with a call of its own** (`lesson_rule.CALL_FIELD`) has that call for its homework, and the call alone answers it:
+what stands on its record is the task the learner was given for it. So such a lesson waits for no answer here, and a word
+that they did it answers nothing.
+
 An answer (`homework_done`) belongs to the lesson that set the homework. The learner says "done" and names no lesson, so
 code finds it: the latest one whose homework has no answer yet, one of today included, since homework that arrives after
 the goodbye is often done the same evening. The lesson still open comes last: its homework was set minutes ago, and what
@@ -14,6 +18,8 @@ they tell of at its beginning is the one before.
 Public interface:
     kept_homework(lesson) -> KeptText | None         its homework, written and not known to be given
     has_homework(lesson) -> bool                     the learner has some of it, or may have
+    owes_its_call(lesson) -> bool                    it has a call of its own, and that is not in
+    sets_homework(lesson) -> bool                    it has some that an answer is waited for
     answers(facts) -> frozenset of ids               the lessons whose homework has an answer, as the facts hold them
     answered_of(sittings, today, answered) -> id | None     the lesson an answer given now is about
     goes_by_itself(kept, facts) -> bool              whether code will still give it
@@ -25,6 +31,7 @@ from typing import Collection, FrozenSet, Optional, Sequence
 
 from ...coaching.api import Facts, KeptState, KeptText, SittingRecord
 from .lesson_ops import HOMEWORK_PARAM, homework_set
+from .lesson_rule import CALL_FIELD, OWED
 from .vocabulary import HOMEWORK_DONE
 
 
@@ -38,6 +45,14 @@ def has_homework(lesson: SittingRecord) -> bool:
     return bool(homework_set(lesson.record)) or kept is not None and kept.state is KeptState.POSTING
 
 
+def owes_its_call(lesson: SittingRecord) -> bool:
+    return lesson.record.get(CALL_FIELD) == OWED
+
+
+def sets_homework(lesson: SittingRecord) -> bool:
+    return has_homework(lesson) and not lesson.record.get(CALL_FIELD)
+
+
 def answers(facts: Facts) -> FrozenSet[str]:
     extra = facts.standing.extra if facts.standing is not None else None
     last = facts.latest_evidence.get(HOMEWORK_DONE)
@@ -47,7 +62,8 @@ def answers(facts: Facts) -> FrozenSet[str]:
 
 def answered_of(sittings: Sequence[SittingRecord], today: date, answered: Collection[str]) -> Optional[str]:
     """`sittings`: the lessons of the last weeks, the oldest first. With every homework answered, the last one that set
-    any; with none set at all, the last lesson of an earlier day."""
+    any; with none set at all, the last lesson of an earlier day. None of those with a call of their own."""
+    sittings = [s for s in sittings if not s.record.get(CALL_FIELD)]
     ended = [s for s in sittings if s.closed_at is not None]
     given = [*(s for s in sittings if s.closed_at is None and has_homework(s)), *(s for s in ended if has_homework(s))]
     waits = [s for s in given if s.envelope.id not in answered]

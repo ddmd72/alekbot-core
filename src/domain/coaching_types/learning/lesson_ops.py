@@ -20,11 +20,12 @@ This module holds the shape and the parse of one op, waiving the one-public-clas
 
 Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
-    LessonCall(action, line, day, fields, why, plan, asked, message, sheet)
+    LessonCall(action, line, day, fields, why, plan, asked, sheet)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
     says_none(text) -> bool                                whether a text says "none", and nothing narrower
     names_none(text) -> bool                               the same of a line's homework or a record's: it may go on
-    wants_none(message) -> bool                            the same of the message a close brings
+    wants_none(message) -> bool                            the same of the homework message a fold writes
+    MESSAGE_PARAM                                          that message's name in the fold's answer
     homework_set(record) -> str                            the homework a lesson's record holds
     lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
@@ -58,8 +59,8 @@ class LessonCall:
     """One lesson op: its action, the line it names ("" for none), the client day it is about, the record fields it
     reports (`ran`, `stopped`, `stopped_words`, `homework`, `next_line`, each only when given), its reason, and the
     lesson's plan or a change of it as it came (None: none was sent); `asked`: the one-time question it says was asked, as
-    it names it ("": none), which the desk turns into the field of the record; `message`: the homework message to the
-    learner, its line breaks kept; `sheet`: the sheet of the lesson's call as it came (None: none was sent)."""
+    it names it ("": none), which the desk turns into the field of the record; `sheet`: the
+    sheet of the lesson's call as it came (None: none was sent)."""
 
     action: str
     line: str
@@ -68,7 +69,6 @@ class LessonCall:
     why: str = ""
     plan: Optional[Mapping[str, Any]] = None
     asked: str = ""
-    message: str = ""
     sheet: Optional[Mapping[str, Any]] = None
 
 
@@ -108,7 +108,7 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
     asked = _text(args, ASKED_ONCE)
     return LessonCall(action, _text(args, LINE_PARAM).lower(), day, {k: v for k, v in given.items() if v},
                       _text(args, WHY_PARAM), _piece(args, PLAN_PARAM), "" if says_none(asked) else asked,
-                      _text(args, MESSAGE_PARAM), _piece(args, SHEET_PARAM))
+                      _piece(args, SHEET_PARAM))
 
 
 def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:
