@@ -8,6 +8,9 @@ a note. Code fills what the tutor need not say: the op, the reason when none is 
 what the evidence is about when nothing is named (the item, can-do or task it answers; the lesson whose homework it is),
 so the same turn run again finds each piece by what it is about, never one piece for another.
 
+**The sheet of the lesson's call** (`call_sheet`, `lesson_sheet.py`) is handed on as it came too, for the desk to read against
+the ids it knows. A piece with nothing in it is none.
+
 **The lesson's plan** (`lesson_plan`) is the kernel's piece of a tool, `sitting_plan.plan_schema`: it is handed on as it
 came, and what does not hold in it the kernel says. Here it is only told whether one was sent at all: a piece with nothing
 in it is none, since a model may fill in an optional parameter empty. What stands in the tool's own `plan`, of a topic
@@ -17,7 +20,7 @@ This module holds the shape and the parse of one op, waiving the one-public-clas
 
 Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
-    LessonCall(action, line, day, fields, why, plan, asked, message)
+    LessonCall(action, line, day, fields, why, plan, asked, message, sheet)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
     says_none(text) -> bool                                whether a text says "none", and nothing narrower
     names_none(text) -> bool                               the same of a line's homework or a record's: it may go on
@@ -34,7 +37,7 @@ from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Tuple, U
 
 from ...coaching.api import NEXT_LINE_FIELD, RAN_FIELD, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD
 from . import lesson_texts as texts
-from .lesson_rule import CUT_SHORT, YES
+from .lesson_rule import CUT_SHORT, SHEET_FIELD, YES
 from .vocabulary import HOMEWORK_DONE, PACKAGE
 
 LESSON_OP: Final[str] = "lesson"
@@ -43,6 +46,7 @@ ACTIONS: Final[Tuple[str, ...]] = (OPEN, RECORD, CLOSE, REPORT)
 ACTION_PARAM, LINE_PARAM, EVIDENCE_PARAM = "action", "line", "evidence"
 LINE_RAN_PARAM, HOMEWORK_PARAM, DAY_PARAM, WHY_PARAM = "line_ran", "homework", "day", "why"
 PLAN_PARAM: Final[str] = "lesson_plan"
+SHEET_PARAM: Final[str] = SHEET_FIELD
 ASKED_ONCE: Final[str] = "asked_once"          # the one-time question asked (`ask_once.py`); the record's field too
 MESSAGE_PARAM: Final[str] = "homework_message"
 _OBSERVE_KEYS: Final[Tuple[str, ...]] = ("kind", "fields", "quote", "note", "about", "why")
@@ -55,7 +59,7 @@ class LessonCall:
     reports (`ran`, `stopped`, `stopped_words`, `homework`, `next_line`, each only when given), its reason, and the
     lesson's plan or a change of it as it came (None: none was sent); `asked`: the one-time question it says was asked, as
     it names it ("": none), which the desk turns into the field of the record; `message`: the homework message to the
-    learner, its line breaks kept."""
+    learner, its line breaks kept; `sheet`: the sheet of the lesson's call as it came (None: none was sent)."""
 
     action: str
     line: str
@@ -65,19 +69,20 @@ class LessonCall:
     plan: Optional[Mapping[str, Any]] = None
     asked: str = ""
     message: str = ""
+    sheet: Optional[Mapping[str, Any]] = None
 
 
 def _text(args: Mapping[str, Any], name: str) -> str:
     return str(args.get(name) or "").strip()
 
 
-def _plan(args: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
-    """The plan sent. One that is no object is handed on under a name the kernel does not know, never dropped: it then
-    says what a plan is made of."""
-    sent = args.get(PLAN_PARAM)
+def _piece(args: Mapping[str, Any], name: str) -> Optional[Mapping[str, Any]]:
+    """The plan or the sheet sent. One that is no object is handed on under a name nobody knows, never dropped: whoever
+    reads it then says what it is made of."""
+    sent = args.get(name)
     if isinstance(sent, Mapping):
         return dict(sent) if any(v not in (None, "", [], {}) for v in sent.values()) else None
-    return {PLAN_PARAM: sent} if sent not in (None, "", []) else None
+    return {name: sent} if sent not in (None, "", []) else None
 
 
 def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]:
@@ -102,7 +107,8 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
              "homework": _text(args, HOMEWORK_PARAM), NEXT_LINE_FIELD: _text(args, NEXT_LINE_FIELD).lower()}
     asked = _text(args, ASKED_ONCE)
     return LessonCall(action, _text(args, LINE_PARAM).lower(), day, {k: v for k, v in given.items() if v},
-                      _text(args, WHY_PARAM), _plan(args), "" if says_none(asked) else asked, _text(args, MESSAGE_PARAM))
+                      _text(args, WHY_PARAM), _piece(args, PLAN_PARAM), "" if says_none(asked) else asked,
+                      _text(args, MESSAGE_PARAM), _piece(args, SHEET_PARAM))
 
 
 def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:

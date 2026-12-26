@@ -2,7 +2,8 @@
 §5.6.2). Pure: stdlib and domain.
 
 A sent call is kept as the file `call_text_markdown.render_call_text_file` writes, with the parts code adds under it: the
-call's task, when it had one, then the words due (`tutor_call_review_texts.with_must_say`). Two things are read back:
+call's sheet or its task, when it had one, then the words due (`tutor_call_review_texts.with_must_say`). Three things are
+read back:
 
 - **The learner's own lines**, the only words a review may quote as theirs. The renderer writes each of them as one line
   that opens with `> `, and never opens another line so: what the voice partner said, whatever it begins with, is not
@@ -13,17 +14,26 @@ call's task, when it had one, then the words due (`tutor_call_review_texts.with_
   part is read only where code writes it, right before the last one, in its own exact form: the renderer puts an empty
   line after everything said in the call, so no words of a call can form it.
 
+- **The call's sheet** (`OpenedSheet`), of a call that played a lesson's: with the lesson's key, by which its review finds the
+  lesson whatever the day, and the plan line. Its part stands before the task's place, in its own exact form too. It is
+  written for the review alone; the copy of the call that the learner's channel holds goes without it, since it tells the
+  surprise.
+
 A task may be a measure (`call_measure.py`); a check's also names the check tasks of its line, which the review scores. A
 task of no plan line is one, or a `practice`: a scene the learner plays at their own will beside the lessons, evidence and
 never a lesson. A revision from before practices reads a file with one as a call without a task, which is what it is to the
 course.
 
 Public interface:
-    TASK_MAX, TASK_FIELD                    TASK_FIELD: where a run's file carries the task (`RunFile.about`)
+    TASK_MAX, TASK_FIELD                    TASK_FIELD, SHEET_OPENED: where a run's file carries the task and the sheet
+                                            (`RunFile.about`)
     CallTask(text, line, measure=None, checks=(), practice=False)   `line` None: a task of no plan line
                                 .to_record() -> dict, CallTask.from_record(value) -> Optional[CallTask]
     with_task(text, task) -> str
     task_of(text) -> Optional[CallTask]
+    with_sheet(text, opened) -> str             before `with_task`
+    opened_of(text) -> Optional[OpenedSheet]
+    opened_record(opened) -> dict, opened_from(value) -> Optional[OpenedSheet]      as an opening and a run's file carry it
     line_words(line) -> str, line_from(words) -> Optional[SittingLine]       how a file, and code's mark of it, name a plan line
     learner_lines(text) -> str
     longest_line(lines) -> str                  the line of `learner_lines` that stands for the call as a whole
@@ -38,10 +48,13 @@ from typing import Any, Dict, Final, Optional, Tuple
 from ...coaching.api import SittingLine
 from .call_measure import Measure
 from .call_talk import CALL_MAX
+from .lesson_sheet import OpenedSheet, sheet_of, sheet_text
 from .tutor_call_review_texts import MUST_SAY_HEADING, TASK_HEADING
 
 TASK_MAX: Final[int] = CALL_MAX         # a task is at most what a plan line's `call` part holds
 TASK_FIELD: Final[str] = "task"
+SHEET_OPENED: Final[str] = "sheet"
+SHEET_HEADING: Final[str] = "**The call's sheet**"
 _RULE = "\n---\n"
 _SAID = "> "
 _NO_LINE = "of no plan line"
@@ -49,6 +62,8 @@ _PRACTICE_LINE = f"{_NO_LINE}, a practice"
 _PLAN_LINE = r"(?P<line>\S+) \((?P<plan>\S+), version (?P<version>\d+), attempt (?P<attempt>\d+)\)"
 _TASK_LINE = re.compile(rf"- (?:{_PLAN_LINE}|{_NO_LINE}(?P<practice>, a practice)?): (?P<text>\".*\")"
                         r"(?:\n- a measure, (?P<measure>\S+): (?P<checks>\[.*\]))?")
+_SHEET_LINE = re.compile(rf"- (?P<lesson>\S+), {_PLAN_LINE}: (?P<sheet>\{{.*\}})")
+_LESSON, _SHEET, _OF = "lesson", "sheet", "of"
 _TEXT, _LINE, _PLAN, _VERSION, _ATTEMPT = "text", "line", "plan", "version", "attempt"
 _MEASURE, _CHECKS, _PRACTICE = "measure", "checks", "practice"
 
@@ -150,6 +165,40 @@ def task_of(text: str) -> Optional[CallTask]:
         return _measured(task, found["measure"], json.loads(found["checks"]))
     except ValueError:
         return None
+
+
+def opened_record(opened: OpenedSheet) -> Dict[str, Any]:
+    return {_LESSON: opened.lesson, _OF: line_words(opened.line), _SHEET: sheet_text(opened.sheet)}
+
+
+def opened_from(value: Any) -> Optional[OpenedSheet]:
+    """The sheet `opened_record` wrote; None for any other shape (never repaired)."""
+    if not isinstance(value, dict) or not all(isinstance(value.get(k), str) for k in (_LESSON, _OF, _SHEET)):
+        return None
+    line, sheet = line_from(value[_OF]), sheet_of(value[_SHEET])
+    return OpenedSheet(value[_LESSON], line, sheet) if value[_LESSON] and line is not None and sheet is not None else None
+
+
+def with_sheet(text: str, opened: Optional[OpenedSheet]) -> str:
+    """The call file with its sheet's part under it; the file as it is without one."""
+    if opened is None:
+        return text
+    part = f"- {opened.lesson}, {line_words(opened.line)}: {sheet_text(opened.sheet)}"
+    return "\n".join([text.rstrip("\n"), "", "---", "", SHEET_HEADING, "", part]) + "\n"
+
+
+def opened_of(text: str) -> Optional[OpenedSheet]:
+    """The sheet the kept file `text` names; None when it names none. Its part stands right before one code writes after
+    it, or is the last of the file."""
+    before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
+    held = before if last else text
+    before, last, _ = held.rpartition(f"{_RULE}\n{TASK_HEADING}\n")
+    _, heading, part = (before if last else held).rpartition(f"{_RULE}\n{SHEET_HEADING}\n")
+    found = _SHEET_LINE.fullmatch(part.strip("\n")) if heading else None
+    if found is None:
+        return None
+    sheet = sheet_of(found["sheet"])
+    return OpenedSheet(found["lesson"], _of_match(found), sheet) if sheet is not None else None
 
 
 def learner_lines(text: str) -> str:
