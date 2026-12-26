@@ -304,9 +304,7 @@ async def test_a_course_keeps_each_replys_note_and_its_hints_in_the_talk_and_a_g
     course = everything(await talk(ROOM))
     assert course.count(KEPT_NOTE_HEADING) == 2 and KEPT_HEADING in course
     assert [course.count(f"toy purpose {n}") for n in (0, 1)] == [1, 1]
-    # A counted card is asked by its title on every message of the learner's, so the turns before the first note keep hints too.
-    noted = course.index("toy purpose 0")
-    assert noted < course.index(KEPT_HEADING, noted) < course.index("toy purpose 1")
+    assert course.index("toy purpose 0") < course.index(KEPT_HEADING) < course.index("toy purpose 1")
 
     await chats.send("$project shed goal-dispatcher", CHAT)
     goal = everything(await talk(CHAT))

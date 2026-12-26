@@ -379,8 +379,8 @@ def _share(mass: float) -> Judgement:
 
 
 async def _by_titles(shares, *, fallback=False, history=(), more=None):
-    """The run's selection over the shipped cutoffs, for these shares by card, and the ranker that was asked. Every other
-    card has none. `more`: whole judgements by card. `fallback`: the primary engine is down, and the second answers."""
+    """The run's selection in an open lesson, over the shipped cutoffs, for these shares by card, and the ranker that was
+    asked. Every other card has none. `more`: whole judgements by card. `fallback`: the primary engine is down, and the second answers."""
     judged = {**{name: _share(mass) for name, mass in shares.items()}, **(more or {})}
     presets = {("moments", _KEYS[name]): judgement for name, judgement in judged.items()}
     ranker = FakeRanker(presets)
@@ -391,7 +391,7 @@ async def _by_titles(shares, *, fallback=False, history=(), more=None):
         fallback_title_cutoff=_FALLBACK_TITLE_CUTOFF)
     selection = await service.rank_run_start(
         user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=history,
-        pieces=[owner_text_input("Shall we go on?")])
+        pieces=[owner_text_input("Shall we go on?")], sitting_open=True)
     return selection, ranker
 
 

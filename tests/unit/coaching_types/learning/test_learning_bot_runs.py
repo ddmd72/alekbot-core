@@ -15,7 +15,7 @@ from src.domain.coaching.day_plan import DayPlan, DayRow, SittingDay
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.summary_texts import SUMMARY_UNREAD
 from src.domain.coaching_hooks import COACHING_DAY_RUN_ORIGIN, ProjectView, RunStart
-from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS, SignalKind
+from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS, CodeSignal, SignalKind
 from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
 from src.domain.llm import ToolCall
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
@@ -70,7 +70,7 @@ class Run:
         self.trace = await self.pilot.begin(
             user_id=USER, slug=SLUG, project_type=kind, generation=0, title="Toy course", run_origin=origin,
             owner_turn=owner, mode="learning-words" if kind == "learning" else None, context=context,
-            signals=start.cards, learning_state=start.summary, events=start.events)
+            signals=start.cards, learning_state=start.summary, events=start.events, sitting_open=start.sitting_open)
         await self.pilot.rank_run_start(self.trace, message, context, account_id="acct-toy")
         self.text = (await self.pilot.place(view, [*self.trace.note_pointers, *self.trace.event_pointers],
                                             self.trace)).text
@@ -152,16 +152,22 @@ async def test_a_certain_hint_stands_alone_while_counted_cards_are_pending(cours
 
 
 async def test_the_unfinished_talk_is_asked_about_in_the_days_message_alone(course, monkeypatch):
-    """On the learner's message every titled card is asked by its title; those of the day's message alone have none."""
-    chat = await Run(monkeypatch, "message-lands")((await course.turn()).start, origin="chat", message="Toy words",
-                                                   owner=True)
-    titled = {m.name.moment for m in load_moment_playbook(load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)[0]).tables["moments"]
-              if m.title is not None}
-    assert [set(asked) for asked in chat.asked] == [titled] and len(titled) > 200
-    assert not titled & {"message-lands-in-unfinished-talk", *(kind.value for kind in (
+    """On the learner's message a titled card is asked by its title when its input is there: the message, a fact code counted
+    for this run, the state of an open lesson. Those of the day's message alone have no title."""
+    titled = [m for m in load_moment_playbook(load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)[0]).tables["moments"] if m.title]
+    said, state = ({m.name.moment for m in titled if value in m.name.input.values} for value in ("owner-message", "lesson-state"))
+    assert len(said) > 160 and len(state) == 8
+    of_the_day = {"message-lands-in-unfinished-talk", *(kind.value for kind in (
         SignalKind.NUDGE_UNANSWERED, SignalKind.DAILY_WORDS, SignalKind.NOTHING_DUE, SignalKind.LESSON_OFFER))}
-    assert all(item.question for _, _, request in chat.ranker.calls for table in request.tables for item in table.items)
-    assert chat.trace.placed == []
+    start = (await course.turn()).start
+    fact = CodeSignal(f"learning:{SignalKind.TIME_TO_JUDGE.value}", "A toy fact.")
+    for is_open, cards in ((False, ()), (True, ()), (False, (fact,)), (True, (fact,))):
+        chat = await Run(monkeypatch, "message-lands")(replace(start, cards=cards, sitting_open=is_open), origin="chat",
+                                                       message="Toy words", owner=True)
+        there = said | (state if is_open else set()) | ({SignalKind.TIME_TO_JUDGE.value} if cards else set())
+        assert [set(asked) for asked in chat.asked] == [there] and not there & of_the_day
+        assert all(item.question for _, _, request in chat.ranker.calls for table in request.tables for item in table.items)
+        assert chat.trace.placed == []
 
 
 async def test_a_calls_report_gets_its_hint_and_a_call_the_learner_said_nothing_in_gets_none(course, monkeypatch):
