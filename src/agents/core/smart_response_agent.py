@@ -185,7 +185,7 @@ class _EffectiveExecution:
     """
     ctx: AgentExecutionContext
     thinking_effort: Optional[str]
-    # The override's cache lifetime (a project execution: LONG); a provider rotation rebuilds the context with it.
+    # The override's cache lifetime (a project execution: `project_cache_lifetime`); a provider rotation rebuilds the context with it.
     cache_lifetime: CacheLifetime = CacheLifetime.STANDARD
     # A run rebuilt on another provider after a rotation: its turn stores no native items (NATIVE_TURN_HISTORY_RFC §4.2).
     rotated: bool = False

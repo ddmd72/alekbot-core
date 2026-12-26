@@ -1522,8 +1522,8 @@ class ConversationHandler(ConversationHandlerPort):
     async def _save_request_frame(self, mode: SessionMode, frame: RequestFrame) -> bool:
         """Keep the owner turn's request frame for the fold (PROJECT_CHANNELS_RFC §5.5) and the cache keep-alive. Only
         an owner turn's: member turns never reach Smart, and a background turn's is kept by
-        `ProjectSessionTarget.keep_warm`. True when this frame is the stored one. A failed write is logged: the fold then rebuilds its frame (the
-        cache is lost, nothing else); a frame of an earlier turn than the kept one is not stored. False either way, and
+        `ProjectSessionTarget.keep_warm`. True when this frame is the stored one. A failed write is logged: the fold then resends the
+        frame kept before, or answers `stale_frame` when that one is none or no longer fits; a frame of an earlier turn than the kept one is not stored. False either way, and
         no keep-alive is scheduled from it."""
         try:
             return bool(await self._projects.save_request_frame(   # type: ignore[union-attr]

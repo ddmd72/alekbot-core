@@ -1003,7 +1003,7 @@ Which runs those are is one flag (`decisions/project_cache_follows_the_talk.md`)
 run unless whoever starts it passes `notify(talk_follows=False)` (a call's review) or posts nothing (`post=False`, a plan
 run). `project_execution_override` turns it into the lifetime of the run's cache writes (`project_cache_lifetime`: `long`
 or `standard`); the fold and the plan checker ask for `standard` themselves. A `standard` request reads what a `long` one
-wrote; a `long` request does not take over what a `standard` one wrote.
+wrote; on Claude a `long` request does not take over what a `standard` one wrote (OpenAI ignores the class).
 
 1. The interval is the adapter's (`LLMPort.cache_keepalive_s(model, lifetime)`): Claude 3300 s for the `long`
    lifetime (one-hour entries), OpenAI 1500 s on the models with the 30-minute retention (`_deprecates_retention`),
@@ -1029,7 +1029,7 @@ wrote; a `long` request does not take over what a `standard` one wrote.
    effort, key) and the session's turns up to and including the frame's turn, rendered as Smart renders the
    history (`turns_to_history`, `_inject_timestamps`, `neutralize_history`, `sanitize_tool_history`), the answer of
    that turn left out and the turn anchor appended as a turn-local part when that turn sent one. Smart records that on
-   the frame it stores for the owner turn (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame
+   the frame it leaves for the turn, the owner's or a background one (`RequestFrame.turn_anchor`, per turn and outside the prefix key; a frame
    stored before the field reads as sent): a turn the playbook pilot runs sends no anchor, and OpenAI and Grok lift the
    anchor into the request's leading developer item, so a ping or a fold that added one would differ from the first
    input item on. The fold follows the same flag for the anchor it puts in its final message. That is the next turn's
@@ -2033,8 +2033,8 @@ sets any of them. Each flag is read on the path below.
 - **One prefix per generation, whatever runs the request** (RFC §5.3,
   `decisions/project_prefix_frozen_per_generation.md`). Every Smart run on a project session (an owner turn, a late
   answer, a project reminder, an external-task delivery, a draft event, a daily email review in a workroom, a
-  tutor call's review) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the owner
-  turn's frame, which is that prefix;
+  tutor call's review) sends the generation's stored prefix (§ 3); the fold and the keep-alive re-send the last
+  kept frame, the owner's turn's or a background one's (§ 10), which is that prefix;
   every stored turn is re-sent as its run sent it (`text_parts`, `sent_text`, `message_at`, in `history_order`, § 2).
   Equal across processes and instants: nothing in the prefix is drawn at random (the block's nonce is derived, § 3;
   a test bans `secrets`, `uuid4` and `random` in the prefix module) or read from the clock (the time is turn-local).
@@ -2093,7 +2093,7 @@ sets any of them. Each flag is read on the path below.
 - **The pinned execution covers Smart only, and not the Quick fallback.** Owner turns and every background run delivered
   into a workroom (a project's own reminder, an external-task delivery, a deep-research notice: `notify` sets
   `project_execution` whenever it routes a run into a project session, reading the project record fresh) reach Smart on
-  the project's setting with the long cache lifetime, so a project's budget follows its pinned model. The owner's main Smart model pin never applies there (`apply_model_pin=False`): the project's provider and tier decide the model. An unreadable project
+  the project's setting with the cache lifetime of the run (§ 10), so a project's budget follows its pinned model. The owner's main Smart model pin never applies there (`apply_model_pin=False`): the project's provider and tier decide the model. An unreadable project
   record on a delivery returns `project_read_failed` and the turn never starts. The ordinary Quick fallback of a failed
   project turn runs on Quick's own model and over the project history cut to Quick's window (owner decision: left as is);
   only an unreadable project record stops the fallback too (Flow 1, step 3).

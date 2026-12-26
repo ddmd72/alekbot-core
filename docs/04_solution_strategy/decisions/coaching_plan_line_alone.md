@@ -40,8 +40,9 @@ What follows from the third:
 - **The prose and the cites of the version revised stay**, for a whole outline too: a revision that lost them would say nothing
   of it. The learner's own word that they want no calls is held by being cited; dropped, the next change would be refused for
   it. An entry ended since is not taken over, or a wish taken back would go on lifting the rule. An entry cited by a label of the same call is therefore stored by its name too.
-- **A line taken over unchanged from the plan in force is not judged again.** It was judged when it was saved, or is older than
-  the rule; else a course begun before the rule could change nothing.
+- **A line taken over unchanged from the plan in force is not judged again for what it lacks.** It was judged when it was saved,
+  or is older than the rule; else a course begun before the rule could change nothing. One with a `practice` still counts in a
+  run of lines without a `call`.
 - **"Derived from the checked version" holds through versions in between.** A version kept out of force for a finding it does not
   cite is mended from itself, since the refusal above forbids going back to its base. A version with a check of its own still
   answers for itself.

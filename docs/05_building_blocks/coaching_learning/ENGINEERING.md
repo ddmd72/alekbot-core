@@ -239,7 +239,8 @@ the project has a programme; before that a call, its file and its review are wha
   cannot; else `practice`, a short call beside the lesson at the learner's will. No three lines running go without a `call`,
   unless the plan cites the learner's own word on calls, an entry of `how_coached`: code sees that one is cited, not what it
   says. Only a plan being saved is judged; the lines of one from before give a call what they gave, and when one of them is
-  changed alone the others, taken over unchanged from the plan in force, are not judged either (`standing`).
+  changed alone the others, taken over unchanged from the plan in force, are not judged for what they lack either (`standing`); one with a
+  `practice` still counts in a run without a `call`.
 - **A call always has the scene that waits** (`call_scene.waiting`, `last_lessons`): the `call` of today's lesson, an agreed
   call's, or the last `call` the course has reached and nobody held; else the scene of the lesson held last, as a
   **practice**. The coming line's `call` is due once an agreed lesson day has come since the last lesson. One left behind waits

@@ -445,7 +445,8 @@ the cached prefix up to its own words stay as above (`decisions/hints_stay_in_th
 
 **Tool list.** Owner turns are interactive, so their tool list is stable across a session. A background turn (a
 reminder run into the project) has no `interactive_delivery` and so a different list: it rebuilds the cache for itself
-once. The fold's frame is taken from the last owner turn only (§5.5). `propose_memory_facts` is not offered in project
+once. The fold's frame is taken from the last owner turn only (§5.5; as built, from the last turn the talk may go on from: the
+delta of 2026-12-25 in §5.4). `propose_memory_facts` is not offered in project
 mode (no life facts).
 
 ### 5.4 Prompt cache lifetime per provider
@@ -495,6 +496,12 @@ second delta of §5.5) times both the pings and the idle fold: pings go until th
 fold's delay by hand. Decision record: `docs/04_solution_strategy/decisions/project_cache_keepalive.md`; map:
 `docs/05_building_blocks/project_channels/ENGINEERING.md` § 10.
 
+**Delta as built (2026-12-25, the cache follows the talk).** `long` is asked for only by a run the talk may go on from: an
+owner turn, or a background run that may post. A run no talk follows (a plan run, a call's review, the fold, the plan
+checker) asks for `standard`. The request frame is kept, and pinged, after a background turn that posted too, so the fold
+(§5.5) resends the frame of the last such turn, not of the last owner turn only (§5.3, "Tool list"). Decision record:
+`decisions/project_cache_follows_the_talk.md`.
+
 ### 5.5 The fold
 
 **Triggers.**
@@ -537,7 +544,8 @@ stored before the first write, and the session cut is a compare-and-set on `gene
 finds the cut done and returns.
 
 **The call.** The fold is one LLM call by an internal `ProjectFoldAgent` (a `BaseAgent`, not routed, so billing,
-telemetry and `prompt_content` recording come from `BaseAgent._call_llm`). Its provider is resolved like Smart's —
+telemetry and `prompt_content` recording come from `BaseAgent._call_llm`). (As built, the lifetime is `standard` and the frame
+may be a background turn's: the delta of 2026-12-25 in §5.4.) Its provider is resolved like Smart's —
 the same strategy entry (cacheable, multi-turn breakpoints) and the `long` lifetime — so its wrapper is the one Smart
 used; it is billed under its own agent id. It sends the request frame of the session's last owner turn — provider,
 the resolved model, thinking effort, the system prompt text, the tool declarations and the response schema, stored on the project
