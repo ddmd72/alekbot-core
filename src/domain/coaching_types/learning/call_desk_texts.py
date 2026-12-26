@@ -16,6 +16,8 @@ CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is ove
 CALL_LEAVES_THE_EVENING: Final[str] = (" The homework and the next_line you named were not kept: they are the evening's own, "
                                        "and a call says nothing of them.")
 CALL_SHEET_NOT_KEPT: Final[str] = " The call_sheet was not kept: the lesson's call is in, so no other waits for it."
+CALL_SHEET_LATER: Final[str] = (" The call_sheet was not kept: the lesson has a sheet written since this call began, with the task the "
+                                "learner was given for it, and that one stands.")
 CALL_OPENS_NONE: Final[str] = ("a call that was sent is over, so no lesson is opened for it: send close, with line_ran, and "
                                "the call counts for the lesson it is of")
 CALL_SAY_IT_CAME_UP: Final[str] = ("say line_ran: yes when what the sheet's call_gives names came up in the call, however well "
@@ -54,9 +56,10 @@ def call_came_up(line: str, day: str) -> str:
     return f"What the call was for came up, so the call of {_lesson(line, day)} is in."
 
 
-def call_did_not(line: str, day: str, new_sheet: bool) -> str:
-    """`new_sheet`: the review gave a smaller one for what is missing."""
-    waits = ("The sheet you gave takes the place of the one before and waits for a short call." if new_sheet else
+def call_did_not(line: str, day: str, new_sheet: bool, later: bool = False) -> str:
+    """`new_sheet`: the review gave a smaller one for what is missing; `later`: the lesson has one written since the call began."""
+    waits = ("The sheet written since this call began waits for the next one." if later else
+             "The sheet you gave takes the place of the one before and waits for a short call." if new_sheet else
              "The same sheet waits for the next call; to have only what is missing asked, send close once more with a small "
              "call_sheet for it.")
     return (f"What the call was for did not come up, so {_lesson(line, day)} does not count yet. What the learner answered "

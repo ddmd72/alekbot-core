@@ -69,7 +69,7 @@ from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import Amendment, PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
-from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
+from ...domain.coaching.sitting_interface import Added, SittingAnswer, SittingStanding
 from ...domain.coaching.sitting_plan import changed_plan, first_plan
 from ...domain.coaching.sitting_state import StateOutcome, StateStep, next_state, stated_sitting
 from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, heard, late_report,
@@ -243,12 +243,11 @@ class SittingService:
             return await self._close(run, spec, stored, act)
         return await self._amend(run, spec, stored, act, why)
 
-    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Mapping[str, Any],
-                    why: str) -> Union[SittingAnswer, str]:
+    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Added, why: str) -> Union[SittingAnswer, str]:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
-        problem = "; ".join(field_problems(spec.record_fields, record_fields))
+        problem = "" if callable(record_fields) else "; ".join(field_problems(spec.record_fields, record_fields))
         if problem:
             return problem
         await self._end_days(run, self._today(run), (spec,))
@@ -257,7 +256,11 @@ class SittingService:
         stored = next((s for s in since if s.envelope.id == key and s.box == box), None)
         if stored is None:
             return NO_SUCH_SITTING.format(box=box, key=key)
-        act = Act(None, self._clock(), run.turn.id if run.turn is not None else "", dict(record_fields))
+        fields = record_fields(stored.record) if callable(record_fields) else record_fields
+        problem = "; ".join(field_problems(spec.record_fields, fields))
+        if problem:
+            return problem
+        act = Act(None, self._clock(), run.turn.id if run.turn is not None else "", dict(fields))
         return await self._amend(run, spec, stored, act, why)
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:

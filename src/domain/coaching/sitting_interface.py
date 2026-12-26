@@ -54,6 +54,10 @@ class SittingAnswer:
     pointer: Optional[PointerMark] = None
 
 
+# What is added to a record: its fields, or what gives them from those it holds.
+Added = Union[Mapping[str, Any], Callable[[Mapping[str, Any]], Mapping[str, Any]]]
+
+
 @dataclass(frozen=True)
 class SittingStanding:
     """Where a box stands on the run's client day `today`: the programme's `status` that day, the step it is
@@ -118,9 +122,8 @@ class SittingInterface(Protocol):
         there is none; or why it is refused. `of_line`: the report names its line, so only a record of `line` is
         its own, and a day that has none of it gets a new one."""
 
-    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Mapping[str, Any],
-                    why: str) -> Union[SittingAnswer, str]:
-        """The closed record `key` of the box with `record_fields` added, judged again with the evidence of this turn; or
+    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Added, why: str) -> Union[SittingAnswer, str]:
+        """The closed record `key` of the box with `record_fields` added (a function gives them from what the record holds), judged again with the evidence of this turn; or
         why it is refused: there is no such record, or it is open."""
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:

@@ -13,7 +13,7 @@ is the evening's own: a call says nothing of how the line ran, of homework or of
 | evidence, with any action | written | written | written |
 | `record` | nothing more | nothing more | nothing more |
 | `close` or `report`, `yes` | its call is in | its call is in, and it is judged again with the answers of this run | stays in, and what this run wrote is added |
-| the same, `cut_short` | goes on owing the call, by the new sheet when one came | the same, and it is judged again with the answers | stays in, and what this run wrote is added |
+| the same, `cut_short` | goes on owing the call, by the new sheet when one came, unless the lesson's own is no longer the one the call opened with: a sheet of the goodbye stands | the same, and it is judged again with the answers | stays in, and what this run wrote is added |
 | the same, `line_ran` left out | refused | refused | refused |
 | `open`; another line than the sheet's; another day than the call's | refused | refused | refused |
 
@@ -49,7 +49,7 @@ from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
 from ....domain.coaching_types.learning.lesson_ops import HOMEWORK_PARAM, OPEN, RECORD, LessonCall, parse_lesson
 from ....domain.coaching_types.learning.lesson_rule import CALL_FIELD, IN, OWED, SHEET_FIELD, YES
-from ....domain.coaching_types.learning.lesson_sheet import OpenedSheet, parse_sheet, sheet_text
+from ....domain.coaching_types.learning.lesson_sheet import OpenedSheet, parse_sheet, sheet_of, sheet_text
 from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK, SAMPLE, TASK_DONE, TASK_PARTLY
 from .lesson_desk import SITTING_STEP, Known, LessonAnswer, LessonDesk, _none_known, _Refused
 
@@ -72,6 +72,7 @@ class CallDesk(LessonDesk):
         self._for = opened.sheet.call_gives if opened is not None else task.text if task is not None else ""
         self._told_task = opened is not None or task is not None and task.line is not None
         self._held = held
+        self._small = ""                        # the sheet this run gave for what is missing
         self._wrote = False                     # whether this run wrote any evidence of the call
         self._result_written = False
         self._task_said = next((str(h.fields.get("outcome")) for h in held if h.kind == CALL_TASK), "")
@@ -138,23 +139,33 @@ class CallDesk(LessonDesk):
     async def _counts(self, opened: OpenedSheet, came_up: bool, call: LessonCall, standing: SittingStanding) -> str:
         """What the call is to its lesson (module docstring)."""
         lesson = next((s for s in standing.sittings if s.envelope.id == opened.lesson), None)
-        was_in = lesson is not None and lesson.record.get(CALL_FIELD) != OWED
-        fields = {CALL_FIELD: IN if came_up or was_in else OWED}
-        left = call_texts.CALL_SHEET_NOT_KEPT if call.sheet is not None and fields[CALL_FIELD] == IN else ""
-        if call.sheet is not None and not left:
+        was_in = later = False
+        small = ""
+
+        def counted(held: Mapping[str, Any]) -> Mapping[str, Any]:
+            nonlocal was_in, later
+            was_in = held.get(CALL_FIELD) != OWED
+            later = sheet_of(held.get(SHEET_FIELD)) != opened.sheet and held.get(SHEET_FIELD) != self._small
+            waits = not came_up and not was_in
+            return {CALL_FIELD: OWED if waits else IN, **({SHEET_FIELD: small} if small and waits and not later else {})}
+
+        if lesson is not None:
+            counted(lesson.record)
+        if call.sheet is not None and not (came_up or was_in or later):
             sheet = parse_sheet(call.sheet, {*await self._known(), *opened.sheet.ids})
             if isinstance(sheet, str):
                 raise _Refused(call_texts.sheet_not_taken(sheet))
-            fields[SHEET_FIELD] = sheet_text(sheet)
+            small = self._small = sheet_text(sheet)
         if lesson is not None and was_in and not self._brings(lesson):
-            return call_texts.call_in_already(opened.line.line, lesson.performed_on.isoformat()) + left
+            return call_texts.call_in_already(opened.line.line, lesson.performed_on.isoformat()) + (
+                call_texts.CALL_SHEET_NOT_KEPT if call.sheet is not None else "")
         done: Optional[SittingAnswer] = None
         if lesson is not None and lesson is standing.open_now:
-            fed = await self._sittings.feed(self._run, LESSON, lambda held: fields)
+            fed = await self._sittings.feed(self._run, LESSON, counted)
             done = None if isinstance(fed, str) else fed            # closed meanwhile: it is judged again below
         still_open = done is not None
         if done is None:
-            judged = await self._sittings.amend(self._run, LESSON, opened.lesson, fields, call.why or call_texts.CALL_WHY)
+            judged = await self._sittings.amend(self._run, LESSON, opened.lesson, counted, call.why or call_texts.CALL_WHY)
             if isinstance(judged, str):
                 if lesson is None:
                     return call_texts.call_lesson_gone(opened.line.line)
@@ -162,8 +173,10 @@ class CallDesk(LessonDesk):
             done = judged
         named = opened.line.line, done.record.performed_on.isoformat()
         said = (call_texts.call_in_already(*named) if was_in else call_texts.call_came_up(*named) if came_up
-                else call_texts.call_did_not(*named, SHEET_FIELD in fields))
-        return said + (call_texts.CALL_LESSON_OPEN if still_open else self._stands(done, fields[CALL_FIELD] == IN)) + left
+                else call_texts.call_did_not(*named, bool(small) and not later, later))
+        left = "" if call.sheet is None else (
+            call_texts.CALL_SHEET_NOT_KEPT if came_up or was_in else call_texts.CALL_SHEET_LATER if later else "")
+        return said + (call_texts.CALL_LESSON_OPEN if still_open else self._stands(done, came_up or was_in)) + left
 
     def _brings(self, lesson: SittingRecord) -> bool:
         """Whether answers of this call wait to be taken by `lesson`: those of this run, or those an earlier review wrote and
