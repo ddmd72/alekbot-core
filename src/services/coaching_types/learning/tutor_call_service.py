@@ -17,8 +17,8 @@ Two moments:
   during the call, or Send on its Cabinet card; all through the owner inbox's `send_one`): the call goes to the project
   it opened with (`opening.slug`), never to whatever the tutor is bound to now, and only while that project is open and
   has its channel (else `no_project`). The call's file (the whole call verbatim, rendered by the caller from the call's
-  reported turns; no model summary) gets the opening's sheet, when it had one (`kept_call.with_sheet`), or its task (`with_task`), and
-  after a task, or when the call is an old one whose opening has words, the list of these words as its last part
+  reported turns; no model summary) gets the opening's sheet, when it had one (`kept_call.with_sheet`), or its task (`with_task`), and,
+  when the call is an old one whose opening has words, the list of these words as its last part
   (`tutor_call_review_texts.with_must_say`). It is kept in the project's workspace under `calls/` FIRST, then posted in the
   project's Slack channel without the sheet, the task and what is told of the pace (the learner reads that copy and may play
   the situation again, whose surprise the sheet tells), and one `tutor_call_review` worker task is queued for the project's
@@ -125,11 +125,8 @@ class TutorCallContext:
 
     @property
     def opening(self) -> LessonOpening:
-        """What the call is remembered by. A task that does not read back from its record is left out: an opening with one is
-        refused whole when the call ends, and the call could never be sent. That is a talk or a situation played once more,
-        of no line and no measure, whose call is evidence and no more, with or without it."""
-        task = self.task if self.task is not None and CallTask.from_record(self.task.to_record()) is not None else None
-        return LessonOpening(self.slug, (), task, self.pace, sheet=self.sheet)
+        """What the call is remembered by."""
+        return LessonOpening(self.slug, (), self.task, self.pace, sheet=self.sheet)
 
 
 @dataclass(frozen=True)
@@ -269,8 +266,7 @@ class TutorCallService:
             return CallTextFileOutcome(saved=False, reason="no_project")
         posted = with_must_say(text, opening.words) if opening.words else text
         text = with_task(with_sheet(with_pace(with_paces(text, opening.call_paces), opening.told), opening.sheet), opening.task)
-        # Beside a task the part stands empty too: a task reads back only from right before it (`kept_call.task_of`).
-        text = with_must_say(text, opening.words) if opening.words or opening.task is not None else text
+        text = with_must_say(text, opening.words) if opening.words else text
         path = call_file_path(project.slug, name)
         kept, problem = await self._keep(user_id, path, text)
         if kept is BackgroundWrite.REUSED:
