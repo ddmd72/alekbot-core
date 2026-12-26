@@ -223,8 +223,9 @@ def test_a_call_in_the_evening_of_a_day_already_answered_ends_the_hold():
 
 
 @pytest.mark.parametrize("first, second, origin", [
-    ("fail", "pass", ORIGIN_CALL), ("pass", "fail", ORIGIN_CALL), ("pass", "pass", "lesson")])
+    ("fail", "pass", ORIGIN_CALL), ("fail", "fail", ORIGIN_CALL), ("pass", "pass", "lesson"), ("pass", "fail", "lesson")])
 def test_any_other_second_result_of_a_day_is_refused_as_before(first, second, origin):
+    """A miss in a call beside the day's pass is written: `test_call_word_results.py`."""
     asked, out = _answered_then_called(first, second, origin)
     assert not out.written and f"already has today's result, {first}" in out.message and out.text == asked
 
