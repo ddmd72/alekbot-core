@@ -15,6 +15,7 @@ from src.adapters.claude_deep_research_adapter import ClaudeDeepResearchAdapter
 from src.adapters.cloud_run_jobs_adapter import CloudRunJobsAdapter
 from src.adapters.firestore_account_repo import FirestoreAccountRepository
 from src.adapters.firestore_dedup_store import FirestoreDedupStore
+from src.adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from src.adapters.firestore_quota_service import FirestoreQuotaService
 from src.adapters.firestore_task_claim_store import FirestoreTaskClaimStore
 from src.adapters.firestore_user_repo import FirestoreUserRepository
@@ -97,6 +98,7 @@ from src.composition.chat_services import ChatServices
 from src.composition.platform_kit import PlatformKit, register_late_platform
 from src.composition.slack_adapter_factory import SlackAdapterFactory
 from src.composition.telegram_adapter_factory import TelegramAdapterFactory
+from src.composition.tutor_call_setup import build_kept_calls
 from src.composition.user_agent_factory import UserAgentFactory
 from src.composition.geo_mark_setup import build_geo_mark_service
 from src.composition.user_data_export_setup import build_user_data_export, build_user_data_import
@@ -304,7 +306,9 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=main_setting, basis=project_basis, catalogue=container.config_service.built_in.catalogue)
-    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
+    inbox_store = FirestoreOwnerInboxRepository(db_client, env_config)   # the owner inbox's one store; a course asks it how its lessons' calls stand
+    kept_calls = build_kept_calls(project_basis, inbox_store, identity.user_repo)
+    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, identity.user_repo, project_commands, ops.task_queue, kept_calls)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -342,7 +346,7 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
     calls = build_companion_inbox(db_client, env_config, container=container, boot=boot, identity=identity, ops=ops,
                                   documents=documents, delivery=delivery, languages=languages, notifications=notifications,
                                   device_auth=device_auth, agents=agents, projects=projects, basis=project_basis,
-                                  key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"))
+                                  key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), store=inbox_store, calls=kept_calls)
     companions, owner_inbox = calls.companions, calls.owner_inbox
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
     drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)

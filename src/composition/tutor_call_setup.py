@@ -14,6 +14,7 @@ What it keeps and asks of the call in the course's record goes through the engin
 from functools import partial
 from typing import Any, Awaitable, Callable, Optional
 
+from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..infrastructure.notification_sla import dispatch_deadline_s
 from ..ports.alert_sink import AlertSinkPort
 from ..ports.ephemeral_store import EphemeralStore
@@ -21,8 +22,8 @@ from ..ports.owner_inbox_repository import OwnerInboxRepository
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
 from ..services.owner_inbox_service import OwnerInboxService
-from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
 from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
+from ..services.coaching_types.learning.kept_calls import KeptCalls
 from ..services.coaching_types.learning.tutor_call_handoff_service import TutorCallHandoff
 from ..services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from ..services.coaching_types.learning.tutor_call_review_task import CALL_REVIEW_KIND, ReviewAgain
@@ -34,10 +35,20 @@ from .coaching_setup import learning_call_course, learning_call_mark, learning_c
 from .project_setup import ProjectBasis, Projects
 
 
+def build_kept_calls(basis: ProjectBasis, inbox: Optional[OwnerInboxRepository], users: UserRepository) -> CallsOf:
+    """How the calls of a course's lessons stand while no review has brought them in, for whoever begins a call and for the
+    chat; `inbox`: where the calls not sent are kept."""
+    async def zone_of(user_id: str) -> Optional[str]:
+        user = await users.get_user(user_id)
+        return user.config.timezone if user is not None else None
+
+    return KeptCalls(inbox, basis.coaching_store.evidence_since, zone_of=zone_of).of
+
+
 def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis, user_repo: UserRepository,
                       notifications: UserNotificationService, task_queue: TaskQueue,
-                      alerts: Optional[AlertSinkPort], inbox: Optional[OwnerInboxRepository] = None) -> Optional[TutorCallService]:
-    """`inbox`: where the calls not sent are kept; without it no call is told that its scene was played before."""
+                      alerts: Optional[AlertSinkPort], calls: Optional[CallsOf] = None) -> Optional[TutorCallService]:
+    """`calls`: how the calls of a course's lessons stand (`build_kept_calls`)."""
     if container.workspace_store is None or container.workspace_service is None or projects.tutor_binding is None:
         return None
     return TutorCallService(
@@ -45,8 +56,7 @@ def build_tutor_calls(*, container: Any, projects: Projects, basis: ProjectBasis
         template_of=basis.registry_guard.catalogues, workspace=container.workspace_store, users=user_repo,
         delivery=CallDelivery(notifications=notifications, files=container.workspace_service, queue=task_queue,
                               review_deadline_s=dispatch_deadline_s(CALL_REVIEW_KIND), alerts=alerts),
-        course=learning_call_course(basis.coaching_registry, basis.coaching_store,
-                                    KeptCallScenes(inbox) if inbox is not None else None),
+        course=learning_call_course(basis.coaching_registry, basis.coaching_store, calls),
         marked=learning_call_mark(basis.coaching_registry, basis.coaching_store))
 
 

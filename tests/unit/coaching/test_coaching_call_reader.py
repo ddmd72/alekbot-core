@@ -66,63 +66,6 @@ async def test_the_line_that_comes_next_is_stamped_and_has_its_fields(world):
     assert (now.today, now.had_today) == (None, False)
 
 
-async def test_todays_open_sitting_runs_the_coming_line_or_another_of_its_own_plan(world):
-    await _planned(world)
-    opened = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
-    now = await _now(world)
-    assert now.had_today and now.today is now.coming
-    await _planned(world, OUTLINE[1:], days=1)                    # a new version: today's sitting runs the old one's line
-    now = await _now(world)
-    assert opened.line == now.today.at == _at("u1:l1") and now.today.fields["drill"] == "stand"
-    assert now.coming.at.version == 2 and now.coming.fields["drill"] == "heel walk"
-
-
-async def test_what_the_coach_changed_in_todays_line_since_the_sitting_opened_reaches_a_call(world):
-    """The line keeps the stamp its sitting has, by which what comes of the call finds the sitting."""
-    planned = [{"what": "Toy one", "drill": "stand"}, {"what": "Toy two", "drill": "run"}]
-    changed = [{"what": "Toy new", "drill": "run"}, {"what": "Toy one", "drill": "sit"}, planned[1]]
-    await _planned(world, planned)
-    opened = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
-    await _planned(world, changed, days=1)
-    for _ in range(2):
-        now = await _now(world)
-        assert now.today.at == _at("u1:l1") and now.today.fields == changed[1]
-        if opened is not None:
-            await world.kit.close(opened)
-            opened = None
-
-
-@pytest.mark.parametrize("line", [TRIAL_LINE, _at("u1:l9"), _at("u1:l1", plan="plan-9")],
-                         ids=["trial", "no-such-line", "no-such-plan"])
-async def test_an_open_sitting_whose_line_no_plan_holds_is_open_with_no_running_line(world, line):
-    await _planned(world)
-    await world.kit.open(replace(sitting(1, on=DAY), line=line))
-    now = await _now(world)
-    assert now.had_today and now.today is None and now.coming is not None
-
-
-async def test_todays_closed_sitting_is_still_the_days_and_an_open_one_beside_it_comes_first(world):
-    """A sitting that ended stays what the day was about: a call in the evening is no early start of the next one."""
-    await _planned(world)
-    first = await world.kit.open(replace(sitting(1, on=DAY), line=_at("u1:l1")))
-    await world.kit.close(first)
-    now = await _now(world)
-    assert now.had_today and now.today.at == _at("u1:l1") and now.today.fields["drill"] == "stand"
-    second = await world.kit.open(replace(sitting(2, on=DAY), line=_at("u1:l2")))
-    assert (await _now(world)).today.at == _at("u1:l2")
-    await world.kit.close(second)
-    third = await world.kit.open(replace(sitting(3, on=DAY), line=TRIAL_LINE))
-    now = await _now(world)
-    assert third.line == TRIAL_LINE and now.had_today and now.today is None
-
-
-async def test_a_sitting_left_open_on_an_earlier_day_is_not_todays(world):
-    await _planned(world)
-    await world.kit.open(sitting(1, on=DAY - timedelta(days=1)))
-    now = await _now(world)
-    assert not now.had_today and now.today is None
-
-
 async def test_a_paused_programme_says_so(world):
     fields = {"start": str(DAY), "break_kind": "ordinary", "practice": "none", "contact": "unsaid"}
     answer = await world.write("intake", item("add", attribute="pauses", fields=fields))

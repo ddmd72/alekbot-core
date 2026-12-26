@@ -1,15 +1,16 @@
-"""The companions and the owner inbox over the one store of the inbox (COACHING_PLATFORM_RFC §5.6.2, VOICE_NOTES_RFC).
+"""The companions and the owner inbox (COACHING_PLATFORM_RFC §5.6.2, VOICE_NOTES_RFC).
 
-They need each other in both directions: a course's call reads in the inbox which scenes the calls not sent have played, and
-the inbox sends a kept call through the companions' call text files. So the store is built first, then the companions over
-it, then the inbox over both. Built after the agents (the voice note's wake-up builds the owner's agents before its turn)
+They need each other in both directions: a course's call asks the inbox how the calls of its lessons stand, and the inbox
+sends a kept call through the companions' call text files. So the caller builds the inbox's one store first, which the course
+chat's hooks ask too; then come the companions, then the inbox over both. Built after the agents (the voice note's wake-up builds the owner's agents before its turn)
 and before the memory services, which take the inbox's click handlers.
 """
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from ..adapters.firestore_owner_inbox_repository import FirestoreOwnerInboxRepository
 from ..config.environment import EnvironmentConfig
+from ..domain.coaching_types.learning.lesson_sheet import CallsOf
+from ..ports.owner_inbox_repository import OwnerInboxRepository
 from .agents_setup import Agents
 from .boot_setup import BootChecks
 from .companion_setup import Companions, build_companions
@@ -32,13 +33,14 @@ class CompanionInbox:
 def build_companion_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, boot: BootChecks,
                           identity: Identity, ops: Operations, documents: DocumentBackends, delivery: FileDelivery,
                           languages: Languages, notifications: Notifications, device_auth: DeviceAuth, agents: Agents,
-                          projects: Projects, basis: ProjectBasis, key_version: Optional[str]) -> CompanionInbox:
-    """`key_version`: the KMS key version of the voice notes; None: no voice notes."""
-    store = FirestoreOwnerInboxRepository(db_client, env_config)
+                          projects: Projects, basis: ProjectBasis, key_version: Optional[str], store: OwnerInboxRepository,
+                          calls: CallsOf) -> CompanionInbox:
+    """`store`: the inbox's one store; `calls`: how the calls of a course's lessons stand (`build_kept_calls`);
+    `key_version`: the KMS key version of the voice notes; None: no voice notes."""
     companions = build_companions(
         db_client, env_config, container=container, user_repo=identity.user_repo, quota_service=container.quota_service,
         notification_service=notifications.service, languages=languages, projects=projects, basis=basis,
-        task_queue=ops.task_queue, alerts=ops.alert_sink, inbox=store)
+        task_queue=ops.task_queue, alerts=ops.alert_sink, calls=calls)
     owner_inbox = build_owner_inbox(
         db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones,
         passkeys=device_auth.passkeys, inactive=identity.inactive_users, media=delivery.media_storage,

@@ -20,7 +20,7 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `folds` | the halves of the types that write their records at the fold (`coaching_setup.coaching_folds`) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 | `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
-| `kept_texts` | the texts closed sittings keep until code gives them (`KeptTexts`, §5.4.9), shared by whoever writes one (the lesson's desk) and its own runner; None without a task queue: none is asked for |
+| `kept_texts` | the texts closed sittings keep until code gives them (`KeptTexts`, §5.4.9), shared by whoever writes one (the fold's end) and its own runner; None without a task queue: none is asked for |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
 queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
@@ -38,6 +38,7 @@ from ..domain.coaching.extension.services import TypeServices
 from ..domain.coaching.registry import CoachingRegistry
 from ..domain.coaching.run import CoachingRun
 from ..domain.coaching.write_call import WriteAnswer
+from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..domain.coaching_hooks import ProjectRunHooks, ReminderFireHook, joined_run_hooks
 from ..domain.notification_kind import NotificationKind
 from ..infrastructure.notification_sla import dispatch_deadline_s
@@ -107,8 +108,9 @@ class CoachingWiring(NamedTuple):
 
 def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: Projects,
                           users: UserRepository, commands: Optional[ProjectCommandService],
-                          task_queue: Optional[Dispatch] = None) -> CoachingWiring:
-    """The run hooks and the engine over the shared `reads` (module docstring)."""
+                          task_queue: Optional[Dispatch] = None, calls: Optional[CallsOf] = None) -> CoachingWiring:
+    """The run hooks and the engine over the shared `reads` (module docstring). `calls`: how the calls of a course's lessons
+    stand (`tutor_call_setup.build_kept_calls`)."""
     registry, store = basis.coaching_registry, basis.coaching_store
     deadline = dispatch_deadline_s(NotificationKind.REMINDER)       # the day message and the plan run are such runs
     plan_runs = PlanRunQueue(task_queue, store, deadline) if task_queue is not None else None
@@ -118,8 +120,7 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
                              on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None,
                              plan_ahead=plan_runs.start if plan_runs is not None else None)
     learning = learning_run_hooks(reads.words, projects.tutor_binding,
-                                  learning_lessons(registry, kernel.sittings,
-                                                   kept_texts.keep if kept_texts is not None else None))
+                                  learning_lessons(registry, kernel.sittings), calls)
     hooks = joined_run_hooks(kernel.hooks, learning)
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,

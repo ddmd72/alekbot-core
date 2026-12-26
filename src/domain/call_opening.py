@@ -4,8 +4,8 @@ stdlib only.
 The opening is the type's: the type draws it when the call starts, the call-kind record keeps it (`to_record`), and it
 travels on the project request (`call_text_file.CallTextRequest.opening`) to the type's call file source
 (`call_file_source.CallFileSource`), which alone reads it back. The host never looks inside it, so it is a protocol,
-not a value: Learning's `tutor_lesson_opening.LessonOpening` (the project's slug and the call's must_say_today) is the
-one implementation, and its stored shape is unchanged.
+not a value: Learning's `tutor_lesson_opening.LessonOpening` (the project's slug and what the call
+plays) is the one implementation.
 
 Public interface:
     CallOpening        .to_record() -> dict
