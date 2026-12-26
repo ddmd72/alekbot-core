@@ -1,3 +1,4 @@
+Title: The answer is written in whole stretches in the learner's own language.
 When: the learner writes whole stretches in their own language instead of the one they learn.
 Rank: The learner writes whole stretches in their own language in the middle of the work, once or evening after evening. A single missing word, or being unable to begin at all, is not this.
 List: answer

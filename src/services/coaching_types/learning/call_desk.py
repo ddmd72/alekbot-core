@@ -86,7 +86,6 @@ class CallDesk(LessonDesk):
         said += texts.call_held_already(len(held)) if held else ""
         written = evidence.written if evidence is not None else ()
         kept = bool(written)
-        self._answered = self._answered or kept or bool(held)
         try:
             if items:
                 await self._result(held, new, evidence)
@@ -142,7 +141,7 @@ class CallDesk(LessonDesk):
             left = texts.CALL_COURSE_WENT_ON
             del fields[NEXT_LINE_FIELD]
         if not any(s.performed_on > standing.today or s is standing.open_now for s in standing.sittings):
-            await self._ask_once(call, fields, None, written)       # else the later lesson's end gives the homework
+            await self._ask_once(fields, None)
         done = self._took(await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
                                                       call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True))
         self._came_back = None

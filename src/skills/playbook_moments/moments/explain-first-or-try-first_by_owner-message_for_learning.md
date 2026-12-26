@@ -1,3 +1,4 @@
+Title: The learner wants new things explained before trying them, or wants no rules at all.
 When: the learner wants a thing explained before trying it, or wants no rules at all.
 Rank: Before trying something new the learner asks how it works, says that trying blind is unpleasant, or asks for more rules, or for none. A question about one phrase is not this.
 List: learner

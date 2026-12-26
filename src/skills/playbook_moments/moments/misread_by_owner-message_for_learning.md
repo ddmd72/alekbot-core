@@ -1,3 +1,4 @@
+Title: The answer shows that the task or a text was taken to mean something else.
 When: the learner's answer shows that they took your task, or something in the language, to mean another thing.
 Rank: The answer does not fit what was asked, or shows that a sentence, text or recording in the language was taken to mean something else. Saying that they do not understand is not this.
 List: answer

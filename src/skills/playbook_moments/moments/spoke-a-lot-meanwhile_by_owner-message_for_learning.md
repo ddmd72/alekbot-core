@@ -1,3 +1,4 @@
+Title: The learner lived with plenty of the language around them while lessons stood still.
 When: the learner has had a lot of the language around them while the lessons stood still.
 Rank: Lessons stood still, and the learner tells that they travelled, worked or lived among people who speak the language, or got by in it daily. A return without such contact is not this.
 List: learner

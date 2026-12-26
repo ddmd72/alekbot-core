@@ -1,3 +1,4 @@
+Title: The learner runs down their own sentence or speech, or holds back a try.
 When: the learner excuses a sentence, runs down how they speak or holds a try back.
 Rank: The learner apologises for a sentence, says they speak badly, or says they would rather not try. A right answer with one question mark or one polite sorry is not this.
 List: learner

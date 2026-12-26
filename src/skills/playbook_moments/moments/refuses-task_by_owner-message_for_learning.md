@@ -1,3 +1,4 @@
+Title: The learner turns down the task just set, or wants a different one.
 When: the learner turns the task down, calls it dull or asks for something else.
 Rank: The learner declines what was just set, calls it boring or useless, or names something else they would rather do. Wanting no task at all but only a chat, or wanting to end, is not this.
 List: learner

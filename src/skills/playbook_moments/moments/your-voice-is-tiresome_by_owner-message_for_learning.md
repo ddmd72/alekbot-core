@@ -1,3 +1,4 @@
+Title: The learner objects to the tutor's manner, such as too much text, questions or praise.
 When: the learner says you write too much, ask too much, praise too much or sound wrong.
 Rank: The learner objects to the bot's manner: messages too long, too many questions, too much praise, too stiff, too much or too little of the new language. Objecting to the task itself, or to being corrected, is not this.
 List: learner

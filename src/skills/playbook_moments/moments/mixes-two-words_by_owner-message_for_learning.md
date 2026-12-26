@@ -1,3 +1,4 @@
+Title: The answer swaps the same two words of the language once more.
 When: the learner has put one word in place of another, the same two, more than once.
 Rank: The learner has put one word of the language in the place of another, and the talk shows the same two exchanged before. One wrong word met for the first time is not this.
 List: answer

@@ -1,3 +1,4 @@
+Title: The learner wants to take an official language exam, or asks whether they would pass.
 When: the learner wants to take an official exam, or asks whether they are ready for one.
 Rank: The learner mentions an official language exam or certificate, wants to book one, or asks whether they would pass. The question whether their papers call for one at all is not this.
 List: learner

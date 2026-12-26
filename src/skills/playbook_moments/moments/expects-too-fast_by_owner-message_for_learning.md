@@ -1,3 +1,4 @@
+Title: The learner expects to speak well very soon, or asks how long it will take.
 When: the learner expects to speak well very soon, or asks how long it will take.
 Rank: The learner expects to speak well by a near time or with little effort, asks how long it will take, or wants the one best method that makes it quick.
 List: learner

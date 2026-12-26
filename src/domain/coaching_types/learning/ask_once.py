@@ -1,16 +1,17 @@
 """The one-time question of a plan's line (`ask_once`): a thing about the lessons that only the learner can say, asked once
 and kept until it was (COACHING_PLATFORM_RFC §5.3.4). Pure.
 
-A question kept for a lesson's end falls out with the end. So it stands in the state of the lesson whose line has it
-until the tutor marks it asked, and a lesson that ends without it hands it on to the planning of the next. The mark is on a lesson's record
+A question kept for a lesson's end falls out with the end. While the lesson is open the question stands in its line, which
+the state shows whole, with whether it is recorded as asked; a lesson that ends without it hands it on to the planning of the
+next, and it stays in sight while that one is open. The mark is on a lesson's record
 (`asked_once`) and holds the question's words: a line's id belongs to one version of the plan, its question goes on into
 the next, and a question worded anew is another one. Nothing but this question is carried so.
 
 | State | What is said |
 |---|---|
-| a lesson open, its line has a question nobody marked | that it is not asked yet; the line stands beside it with its words |
-| the same, marked in this lesson or an earlier one | that it was asked, and the day |
-| a lesson closed without its question | the question, quoted, with the line and the day, in the next lesson and before it, unless a line still to come holds it |
+| a lesson open, its line has a question | beside the line, `asked` or `not asked yet` |
+| a lesson open, an earlier one closed without its question | the question, quoted, with the line and the day it was left, as a plain line, unless tonight's line or one still to come holds it |
+| a lesson closed without its question | the question, quoted, with the line and the day, before the next lesson, unless a line still to come holds it |
 | no lesson open, the next line's question was asked already | that, so that it is not asked again |
 
 Public interface:
@@ -21,6 +22,7 @@ Public interface:
     named(value, facts, lines) -> Question | None   the one a mark names; `lines`: the plan's lines as they stand now
     marked(record, text) -> dict                the record's field with `text` among what was asked
     ask_once(facts) -> str                      the section's text, "" for none
+    beside_line(facts, line) -> str             what the open lesson's line says of its question; "" for any other line
 """
 from __future__ import annotations
 
@@ -35,9 +37,10 @@ from .practice import LESSON
 
 ASK_ONCE: Final[str] = "ask_once"
 _CAP: Final[int] = 320                          # of a quoted question; the plan's page holds it whole
-NOT_ASKED: Final[str] = "ASK ONCE · the question of the lesson's line, {name}, is not marked asked yet"
 ASKED: Final[str] = "ASK ONCE · the question of {name} was asked on {day}, and is not asked again"
 LEFT: Final[str] = "ASK ONCE · left unasked by the lesson of {day}, as {name}: {text}"
+LEFT_BEFORE: Final[str] = "question of {name}, left from the lesson of {day}, not asked yet: {text}"      # with a lesson open
+OWN_ASKED, OWN_NOT_ASKED = "its ask_once question: asked", "its ask_once question: not asked yet"
 
 
 @dataclass(frozen=True)
@@ -104,20 +107,27 @@ def marked(record: Mapping[str, Any], text: str) -> Dict[str, Any]:
     return {ASKED_ONCE: before if _same(text) in _same(before) else " | ".join(p for p in (before, text) if p)}
 
 
+def beside_line(facts: Facts, line: SittingLine) -> str:
+    standing = facts.standing
+    if standing is None or standing.open_sitting is None or standing.open_sitting.line != line:
+        return ""
+    text = question_of(standing.fields_read(line))
+    return "" if not text else OWN_ASKED if _asked_on(text, _lessons(standing)) else OWN_NOT_ASKED
+
+
 def ask_once(facts: Facts) -> str:
     standing = facts.standing
     if standing is None:
         return ""
     said: List[str] = []
-    held = standing.open_sitting
-    line = held.line if held is not None else standing.line
-    if isinstance(line, SittingLine):
+    in_lesson, line = standing.open_sitting is not None, standing.line
+    if isinstance(line, SittingLine) and not in_lesson:
         text = question_of(standing.fields_read(line))
         asked = _asked_on(text, _lessons(standing)) if text else None
         if asked is not None:
             said.append(ASKED.format(name=_name(line, standing), day=asked.isoformat()))
-    for question in waiting(facts):
-        said.append(NOT_ASKED.format(name=question.name) if question.own else LEFT.format(
+    for question in (q for q in waiting(facts) if not q.own):       # the open lesson's own stands in its line
+        said.append((LEFT_BEFORE if in_lesson else LEFT).format(
             day=question.on.isoformat() if question.on is not None else "", name=question.name,
             text=signal_value(cut_at_word(question.text, _CAP), _CAP)))
     return "\n".join(said)

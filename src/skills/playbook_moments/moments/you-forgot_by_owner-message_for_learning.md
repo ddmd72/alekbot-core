@@ -1,3 +1,4 @@
+Title: The learner points out that the tutor lost something told or agreed earlier.
 When: the learner points out that you lost something they had told you, or something you had agreed on.
 Rank: The learner says they already told the bot this, or that something agreed was forgotten, not done or came too late. A dispute over whether a form of the language is right is not this.
 List: learner

@@ -1,3 +1,4 @@
+Title: The learner means to go on with lessons, but names no day.
 When: the learner means to go on, but leaves open when.
 Rank: The learner promises to go on, but with no day: one of these days, next week perhaps, when things calm down. A named day is not this, nor an agreed break.
 List: learner

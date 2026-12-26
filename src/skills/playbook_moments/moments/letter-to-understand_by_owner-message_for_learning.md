@@ -1,3 +1,4 @@
+Title: The learner shows a letter, notice or message they received and need to understand.
 When: the learner sends a letter, a notice or a message they received and cannot make out.
 Rank: The learner sends a photo or the text of a letter, form, notice or message they received, or asks what it says. A song, book or article of their own choosing is not this.
 List: learner

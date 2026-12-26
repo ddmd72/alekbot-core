@@ -1,3 +1,4 @@
+Title: The learner complains that this lesson holds too many new things.
 When: the learner says that there are too many new things in this lesson.
 Rank: The learner says there are too many new words, forms or rules in this lesson. Taking up only a part of a crowded message without complaining is not this.
 List: learner

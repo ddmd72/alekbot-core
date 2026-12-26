@@ -1,3 +1,4 @@
+Title: The learner shows joy or pride in something that has just gone well.
 When: the learner is glad or proud of something and lets it show.
 Rank: The learner shows joy or pride: over an answer that came out, a talk they managed, or good news. News told without any feeling shown is not this.
 List: learner

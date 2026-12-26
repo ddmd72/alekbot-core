@@ -25,6 +25,15 @@ The Learning state (`learning_state`). The summary hook 1 made of a course at th
 without what it is told of an older project block) rides every call as the `LEARNING STATE` section after `CODE
 SIGNALS`, and ROLE names it in one sentence.
 
+**A learner's message is ranked by titles** (`title_ranking_texts`). When the project's own contour (the first) has cards
+with a `Title:`, one call on the owner's text judges them all, whatever input their names state: a question per card,
+its title inside the question of its class (a card that can be true in the day's message alone has no title), over the state sections as in every other call and the talk, there with the
+tutor's own notes on its replies. The best cards of the classes are then cut against each other (`title_cutoff`). An added
+card (`Moment.added`) is judged in such a call alone, and one on top of its class is named beside what is kept. No code signal is needed for a
+card to be judged, so in a run with such a message the pending signals bring no chain of their own, at its start or on
+a tool's result; they stay in the context, and a chosen card still carries its kind's facts. A run without the learner's
+message is ranked by the cards' conditions, the cut of its input and the pending signals' chains.
+
 An optional fallback engine takes over for one piece when the primary raises `RankingUnavailable` (or its answer fails
 `check_result`): the identical request goes to the fallback, whose answers are judged on its own cutoffs
 (`fallback_cutoff`, `fallback_in_run_cutoff`), because a different engine scores on a different scale. Only
@@ -33,7 +42,7 @@ An optional fallback engine takes over for one piece when the primary raises `Ra
 Public interface:
     ChainRankingService(ranker, playbook, cutoff, in_run_cutoff=None, *, fallback=None, fallback_cutoff=None,
                         fallback_in_run_cutoff=None, signal_cards=None, list_cutoff=None,
-                        fallback_list_cutoff=None)
+                        fallback_list_cutoff=None, title_cutoff=None, fallback_title_cutoff=None)
     rank_run_start(*, user_id, account_id, contours, purposes, history, pieces, signals=(),
                    learning_state=()) -> ChainSelection
     rank_in_run(*, user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude, signals=(),
@@ -43,6 +52,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from typing import AbstractSet, Mapping, Optional, Sequence
 
 from ..domain.chain_ranking_texts import (
@@ -54,13 +64,14 @@ from ..domain.chain_selection import (
 )
 from ..domain.exceptions import RankingUnavailable
 from ..domain.code_signal import CodeSignal, SignalCards
-from ..domain.moment_cut import Chain, Contour, chain_item_with, cut
+from ..domain.moment_cut import Chain, Contour, chain_item_with, cut, mode_allows
 from ..domain.moment_vocabulary import INPUTS
 from ..domain.run_inputs import InputShape, RunInput
 from ..domain.moment_playbook import MOMENT_TABLES, MomentPlaybook
 from ..domain.ranking import (
-    ContextSection, ConversationTurn, RankingInput, RankingRequest, RankingTable, check_result,
+    ContextSection, ConversationTurn, RankingInput, RankingItem, RankingRequest, RankingTable, check_result,
 )
+from ..domain.title_ranking_texts import GUIDE_TEXT, GUIDE_TITLE, ROLE_TEXT, TITLE_GRADES, title_question
 from ..ports.ranker_port import RankerPort
 from ..utils.logger import logger
 
@@ -70,6 +81,10 @@ _SIGNAL_INPUT = "code-signal"
 _Engine = tuple[str, RankerPort, Cutoff, Optional[ListCutoff]]
 
 
+def _title_item(chain: Chain) -> RankingItem:
+    return RankingItem(key=chain.key, name=chain.moment.title or "", fits_when="", question=title_question(chain.moment))
+
+
 class ChainRankingService:
 
     def __init__(self, ranker: RankerPort, playbook: MomentPlaybook, cutoff: Cutoff,
@@ -77,7 +92,8 @@ class ChainRankingService:
                  fallback_cutoff: Optional[Cutoff] = None,
                  fallback_in_run_cutoff: Optional[Cutoff] = None,
                  signal_cards: Optional[SignalCards] = None, list_cutoff: Optional[ListCutoff] = None,
-                 fallback_list_cutoff: Optional[ListCutoff] = None) -> None:
+                 fallback_list_cutoff: Optional[ListCutoff] = None, title_cutoff: Optional[ListCutoff] = None,
+                 fallback_title_cutoff: Optional[ListCutoff] = None) -> None:
         if fallback is not None and fallback_cutoff is None:
             raise ValueError("a fallback ranker needs its own fallback_cutoff")
         if any(moment.card_list is not None for moment in playbook.tables[_TABLE]):
@@ -85,6 +101,11 @@ class ChainRankingService:
                 raise ValueError("a playbook with listed cards needs a list_cutoff")
             if fallback is not None and fallback_list_cutoff is None:
                 raise ValueError("a fallback ranker needs its own fallback_list_cutoff for listed cards")
+        if any(moment.title is not None for moment in playbook.tables[_TABLE]):
+            if title_cutoff is None:
+                raise ValueError("a playbook with titled cards needs a title_cutoff")
+            if fallback is not None and fallback_title_cutoff is None:
+                raise ValueError("a fallback ranker needs its own fallback_title_cutoff for titled cards")
         self._ranker = ranker
         self._playbook = playbook
         self._cutoff = cutoff
@@ -95,12 +116,20 @@ class ChainRankingService:
         self._signal_cards = signal_cards if signal_cards is not None else SignalCards()
         self._list_cutoff = list_cutoff
         self._fallback_list_cutoff = fallback_list_cutoff
+        self._title_cutoff = title_cutoff
+        self._fallback_title_cutoff = fallback_title_cutoff
 
-    def _engines(self, primary_cutoff: Cutoff, fallback_cutoff: Optional[Cutoff]) -> list[_Engine]:
-        engines: list[_Engine] = [("primary", self._ranker, primary_cutoff, self._list_cutoff)]
+    def _engines(self, primary_cutoff: Cutoff, fallback_cutoff: Optional[Cutoff],
+                 by_titles: bool = False) -> list[_Engine]:
+        engines: list[_Engine] = [("primary", self._ranker, primary_cutoff, self._lists(by_titles, False))]
         if self._fallback is not None and fallback_cutoff is not None:
-            engines.append(("fallback", self._fallback, fallback_cutoff, self._fallback_list_cutoff))
+            engines.append(("fallback", self._fallback, fallback_cutoff, self._lists(by_titles, True)))
         return engines
+
+    def _lists(self, by_titles: bool, fallback: bool) -> Optional[ListCutoff]:
+        if by_titles:
+            return self._fallback_title_cutoff if fallback else self._title_cutoff
+        return self._fallback_list_cutoff if fallback else self._list_cutoff
 
     async def rank_run_start(
         self, *, user_id: str, account_id: str, contours: Sequence[Contour],
@@ -115,6 +144,7 @@ class ChainRankingService:
         error propagates."""
         owner = next((p for p in pieces if p.shape is InputShape.OWNER_TEXT), None)
         others = [p for p in pieces if p is not owner]
+        titled = self._titled(contours) if owner is not None else []
         calls = []
         for piece in pieces:
             if piece is owner:
@@ -124,22 +154,28 @@ class ChainRankingService:
                 alongside = [p for p in others if p is not piece]
             calls.append(self._rank_piece(
                 user_id, account_id, contours, purposes, history, piece, open_turn, alongside, frozenset(),
-                self._engines(self._cutoff, self._fallback_cutoff), states or {}, kept_lead, signals,
-                learning_state,
+                self._engines(self._cutoff, self._fallback_cutoff, bool(titled)),
+                states or {}, kept_lead, signals, learning_state, titled if piece is owner else [], bool(titled),
             ))
         results = await asyncio.gather(*calls)
         causes = [cause for _, cause, _, _ in results if cause is not None]
         engines = {engine for _, _, _, engine in results if engine is not None}
         fallback = engines == {"fallback"}
         cutoff = self._fallback_cutoff if fallback and self._fallback_cutoff else self._cutoff
-        selection = merge_ranked([group for group, _, _, _ in results], cutoff,
-                                 self._fallback_list_cutoff if fallback else self._list_cutoff)
+        selection = merge_ranked([group for group, _, _, _ in results], cutoff, self._lists(bool(titled), fallback))
+        shares: dict[str, float] = {}
+        for ranked in (r for group, _, _, _ in results for r in group):
+            shares[ranked.chain.moment.path] = max(ranked.mass, shares.get(ranked.chain.moment.path, 0.0))
+        cards = {chain.moment.path: chain.moment.tag for chain in selection.chains}
         logger.info(
             f"[ChainRanking] run user={user_id[:8]} pieces={len(pieces)} "
-            f"calls={sum(1 for _, _, called, _ in results if called)} kept={len(selection.chains)}"
+            f"calls={sum(1 for _, _, called, _ in results if called)} kept={len(selection.chains)} "
+            f"cards={', '.join(f'{tag}:{shares[path]:.2f}' for path, tag in cards.items()) or '-'} "
+            f"added={', '.join(f'{m.tag}:{shares[m.path]:.2f}' for m in selection.added) or '-'}"
         )
         return ChainSelection(
             chains=selection.chains, kinds=selection.kinds, unavailable="; ".join(causes) if causes else None,
+            added=selection.added,
         )
 
     async def rank_in_run(
@@ -154,7 +190,7 @@ class ChainRankingService:
         group, cause, _, engine = await self._rank_piece(
             user_id, account_id, contours, purposes, history, piece, open_turn, alongside, exclude,
             self._engines(self._in_run_cutoff, self._fallback_in_run_cutoff), states or {}, kept_lead, signals,
-            learning_state,
+            learning_state, [], bool(open_turn) and bool(self._titled(contours)),
         )
         fallback = self._fallback_in_run_cutoff
         cutoff = fallback if engine == "fallback" and fallback else self._in_run_cutoff
@@ -167,15 +203,18 @@ class ChainRankingService:
         history: Sequence[ConversationTurn], piece: RunInput, open_turn: str, alongside: Sequence[RunInput],
         exclude: AbstractSet[tuple[tuple[str, ...], str]], engines: Sequence[_Engine],
         states: Mapping[tuple[str, ...], ContourState], kept_lead: bool, signals: Sequence[CodeSignal] = (),
-        learning_state: Sequence[str] = (),
+        learning_state: Sequence[str] = (), titled: Sequence[Chain] = (), by_titles: bool = False,
     ) -> tuple[list[RankedChain], Optional[str], bool, Optional[str]]:
         """(the chains past the engine cutoff's mass bar, best first by mass; the failure cause or None; whether a
-        rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's."""
+        rank call was made; the engine whose answer was judged, None when none was). The rank cut is the caller's.
+        `titled`: the chains this piece is ranked for by their titles, in place of its cut; `by_titles`: the run has a
+        message ranked so, and its signals bring no chain."""
         label = f"{piece.shape.value}:{piece.value or '-'}"
         signals = self._signal_cards.in_order(signals)
-        own = [c for c in cut(self._playbook, _TABLE, contours, piece.value) if chain_identity(c) not in exclude]
-        signal_chains = [c for c in self._signal_chains(contours, signals)
-                         if chain_identity(c) not in exclude and c.key not in {o.key for o in own}]
+        own = list(titled) or [c for c in cut(self._playbook, _TABLE, contours, piece.value)
+                               if chain_identity(c) not in exclude and c.moment.added is None]
+        signal_chains = [c for c in ([] if by_titles else self._signal_chains(contours, signals))
+                         if chain_identity(c) not in exclude and c.moment.added is None and c.key not in {o.key for o in own}]
         chains = own + signal_chains
         if not chains:
             logger.info(f"[ChainRanking] no chains user={user_id[:8]} input={label}")
@@ -187,7 +226,8 @@ class ChainRankingService:
                          with_children=any(len(c.path) > 1 for c in contours), with_signals=bool(signals),
                          with_learning_state=bool(learning_state))
         context = [
-            ContextSection(ROLE_TITLE, role),
+            *((ContextSection(ROLE_TITLE, ROLE_TEXT), ContextSection(GUIDE_TITLE, GUIDE_TEXT.rstrip("\n"))) if titled
+              else (ContextSection(ROLE_TITLE, role),)),
             ContextSection(PROJECT_TREE_TITLE, project_tree(contours, purposes)),
         ]
         if state_text:
@@ -199,12 +239,14 @@ class ChainRankingService:
         kinds = {c.key: piece.kind for c in own} | {c.key: INPUTS[_SIGNAL_INPUT].phrase for c in signal_chains}
         request = RankingRequest(
             context=tuple(context),
-            history=tuple(history),
+            history=tuple(history) if titled else tuple(replace(turn, note="") for turn in history),
             open_turn=open_turn,
             input=RankingInput(kind=piece.kind, text=piece.text),
             tables=(RankingTable(
-                key=_TABLE, judgement=MOMENTS_JUDGEMENT, decision=MOMENT_TABLES[_TABLE], grades=MOMENT_GRADES,
-                items=tuple(chain_item_with(chain, kinds[chain.key]) for chain in chains),
+                key=_TABLE, judgement=MOMENTS_JUDGEMENT, decision=MOMENT_TABLES[_TABLE],
+                grades=TITLE_GRADES if titled else MOMENT_GRADES,
+                items=tuple(_title_item(chain) if titled else chain_item_with(chain, kinds[chain.key])
+                            for chain in chains),
             ),),
             alongside=tuple(RankingInput(p.kind, p.text) for p in alongside),
         )
@@ -236,7 +278,8 @@ class ChainRankingService:
         judged = result.judgements[_TABLE]
         passed = []
         for chain in chains:
-            bar = lists.in_list if lists is not None and chain.moment.card_list is not None else cutoff
+            named = chain.moment.card_list
+            bar = lists.in_list if lists is not None and named is not None else cutoff
             judgement = judged[chain.key]
             mass = judgement.at_least(bar.outcome)
             if mass >= bar.min_mass:
@@ -250,6 +293,12 @@ class ChainRankingService:
             f"engine={engine}"
         )
         return passed, None, True, engine
+
+    def _titled(self, contours: Sequence[Contour]) -> list[Chain]:
+        """The cards with a title that apply on the project's own contour (the first), whatever input they name."""
+        return [Chain(contour=contour, moment=moment, key=f"c0:{moment.tag}")
+                for contour in contours[:1] for moment in self._playbook.tables[_TABLE]
+                if moment.title is not None and mode_allows(moment.name.mode, contour)]
 
     def _signal_chains(self, contours: Sequence[Contour], signals: Sequence[CodeSignal]) -> list[Chain]:
         """The chains of the pending kinds' cards on the project's own contour (the first): the cut of the code-signal

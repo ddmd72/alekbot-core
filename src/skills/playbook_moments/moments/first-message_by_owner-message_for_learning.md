@@ -1,3 +1,4 @@
+Title: The learner is new and still saying who they are, before any lesson.
 When: a new learner writes to you for the first time, or is still telling who they are.
 Rank: A new learner writes for the first time or is still introducing themselves: a greeting, a wish, a piece of their life. No lesson has been held, and little is known of why they want the language.
 List: learner

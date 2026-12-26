@@ -1,3 +1,4 @@
+Title: The learner is new, tired of being questioned, and wants the first lesson now.
 When: a new learner is impatient with being asked, and wants to begin.
 Rank: A new learner has had enough of questions about themselves and their level, and asks for the first lesson or for something useful now.
 List: learner

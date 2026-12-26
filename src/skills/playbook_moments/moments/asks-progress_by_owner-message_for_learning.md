@@ -1,3 +1,4 @@
+Title: The learner asks whether they are getting better, or says nothing moves.
 When: the learner asks whether they are getting better, or says they are not.
 Rank: The learner asks whether they are getting better, or says that nothing moves and they are stuck. Asking for the name of a level is not this.
 List: learner

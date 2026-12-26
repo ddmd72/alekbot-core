@@ -1,3 +1,4 @@
+Title: The learner brings a word, phrase or sign met or missed in their day.
 When: the learner brings a word or phrase they saw, heard or lacked in their day.
 Rank: The learner brings a single word, phrase or sign they saw, heard or lacked during their day, or asks what it means. A whole letter or a long list of words is not this.
 List: learner

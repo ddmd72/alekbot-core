@@ -1,3 +1,4 @@
+Title: The answer misses, just after a pause, something known before the pause.
 When: the learner, just back from a pause, misses something they had well before it.
 Rank: In the first evenings after a pause, the learner misses or gropes for something they had right before it. A slip with no pause behind it is not this.
 List: answer

@@ -1,3 +1,4 @@
+Title: The learner is put off by too many waiting words, or wants them cleared at once.
 When: the learner has far more words waiting than fit into a day, or wants to catch up on all at once.
 Rank: The learner says that too many words are waiting, is put off by the number, or wants to clear them all at once or start over. Bringing long lists of new words is not this.
 List: learner

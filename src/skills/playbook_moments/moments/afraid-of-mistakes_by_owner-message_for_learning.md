@@ -1,3 +1,4 @@
+Title: The learner keeps saying they are afraid of mistakes or of being corrected.
 When: the learner is afraid of making mistakes, or of being corrected.
 Rank: The learner says over several messages that they are nervous, ashamed of mistakes or afraid to be corrected. One excused sentence, or one polite sorry, is not this.
 List: learner

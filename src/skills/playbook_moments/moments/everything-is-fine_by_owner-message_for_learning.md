@@ -1,3 +1,4 @@
+Title: The learner brushes off a question about how the lessons go with a smooth all-is-well.
 When: the learner answers a question about how the learning goes with a smooth word that all is fine.
 Rank: The bot asked how the learning or the lessons are going, and the learner answered with a short smooth word that all is well. A yes to whether an explanation is clear is not this.
 List: learner

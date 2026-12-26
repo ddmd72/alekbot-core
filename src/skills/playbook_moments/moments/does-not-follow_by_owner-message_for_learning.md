@@ -1,3 +1,4 @@
+Title: The learner does not understand an explanation, or meets a hard one with a bare yes.
 When: the learner does not understand, or answers a hard explanation with a bare yes.
 Rank: The learner says they do not understand, or meets a long or hard explanation with only a yes, clear or okay. A wrong answer given with confidence is not this.
 List: learner

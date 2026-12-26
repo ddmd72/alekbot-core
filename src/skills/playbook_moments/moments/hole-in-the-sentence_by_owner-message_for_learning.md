@@ -1,3 +1,4 @@
+Title: The answer has a gap or a foreign word where one word is missing.
 When: the learner, in the middle of a sentence, puts in a word of another language or asks for the one they lack.
 Rank: In the middle of saying something, the learner puts in a word of another language, leaves a gap or asks how a word is called. Not knowing how to begin at all is not this.
 List: answer

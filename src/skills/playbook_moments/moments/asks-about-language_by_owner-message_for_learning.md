@@ -1,3 +1,4 @@
+Title: The learner asks why something is said this way, or what the difference is.
 When: the learner asks why something is said so, or what the difference is.
 Rank: The learner asks about the language itself: why this form, what the difference is, whether one can also say it so. Asking for one missing word, or arguing against a correction, is not this.
 List: learner

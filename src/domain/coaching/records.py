@@ -151,6 +151,8 @@ class SittingRecord:
     again for it. `messages`: how many messages of the client's it holds, counted by code as each comes (`sittings.heard`),
     so that no closer and no fold can lose it; None for one nobody counted: reported afterwards, held in a call, or older
     than the count. `last_message` is the id of the turn counted last.
+    `message_parts` holds, of each message counted after the opening one, the part of the plan it came to: the latest in
+    work then, "" for none (`sitting_state.turns_line`).
     `kept_text` is a message of the coach's written at the close and not given yet (`kept_text.py`)."""
 
     envelope: Envelope
@@ -172,6 +174,7 @@ class SittingRecord:
     state: Optional[SittingState] = None
     messages: Optional[int] = None
     last_message: str = ""
+    message_parts: Tuple[str, ...] = ()
     kept_text: Optional[KeptText] = None
 
     @property

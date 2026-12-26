@@ -1,3 +1,4 @@
+Title: The learner makes fun of the tutor or the lesson, or is insulting.
 When: the learner mocks you or the lesson, or writes something rude.
 Rank: The learner makes fun of the bot, its language or the lesson, or insults it. A complaint that says what is wrong with the task is not this.
 List: learner

@@ -1,3 +1,4 @@
+Title: The answer to a correction is only thanks or an apology, without the corrected sentence.
 When: the learner answers a correction only with thanks or an apology.
 Rank: The tutor's last reply corrected something, and the learner answers only with thanks, an apology or an understood, without the corrected sentence. An apology for their mistakes in general is not this.
 List: answer

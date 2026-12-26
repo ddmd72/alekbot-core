@@ -50,6 +50,7 @@ INDEX_INPUT_PHRASES: Mapping[str, str] = MappingProxyType({
     "checkpoint-due": "when a reminder you set for yourself fell due and started the run",
     "day-message": "when you write first, with the day's message of a programme",
     "code-signal": "when code counted a fact in the project's records at the start of the run",
+    "lesson-state": "when the state of the open lesson shows it",
 })
 INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "goal": "for a goal: work toward one result that ends the work",

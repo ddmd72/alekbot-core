@@ -1,3 +1,4 @@
+Title: The learner asks for something unrelated to the language or the lesson.
 When: the learner asks for something that has nothing to do with learning.
 Rank: The learner asks for help or an opinion that has nothing to do with the language or the lesson: a recipe, a purchase, a fact. Something they have to say or write in the language is not this.
 List: learner

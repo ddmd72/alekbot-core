@@ -1,3 +1,4 @@
+Title: The learner avoided a real talk in the language, or let someone else do it.
 When: the learner tells that they avoided a talk in the new language, or let someone else do it for them.
 Rank: The learner says they put off a talk, wrote instead of calling, let someone else speak for them because of the language, or are afraid to talk with people. Simply having none of it near them is not this.
 List: learner

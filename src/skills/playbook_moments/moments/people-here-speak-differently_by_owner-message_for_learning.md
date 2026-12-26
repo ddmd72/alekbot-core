@@ -1,3 +1,4 @@
+Title: The learner is puzzled that locals pronounce familiar words unlike the way they were taught.
 When: the learner cannot make out how people around them talk, though they know the words.
 Rank: The learner is puzzled by how people around them really talk: words they know sound unlike what they learnt. Speech that is simply too fast is not this, nor is another language of the place.
 List: learner

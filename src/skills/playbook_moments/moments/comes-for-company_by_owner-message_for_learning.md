@@ -1,3 +1,4 @@
+Title: The learner has for many talks come for company, with hardly any language work.
 When: the learner comes more and more to be with someone, and less and less for the language.
 Rank: Over many talks lately the learner comes to be with someone, tells of the day and stays, with little or nothing of the new language in it. One evening of talk, or news told in passing, is not this.
 List: learner

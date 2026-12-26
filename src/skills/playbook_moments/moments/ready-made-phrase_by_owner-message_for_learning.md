@@ -1,3 +1,4 @@
+Title: The answer holds one phrase much richer than the simple sentences around it.
 When: the learner uses a phrase that is clearly richer than the sentences around it.
 Rank: One phrase in the message is right and clearly richer than the simple sentences around it, often one the learner has used before in the same words. A whole text above their level is not this.
 List: answer

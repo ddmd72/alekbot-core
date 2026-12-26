@@ -1,3 +1,4 @@
+Title: The learner asks for fewer corrections, or loses the thread at each one.
 When: the learner asks for fewer corrections, or each one stops them in mid-story.
 Rank: The learner asks to be corrected less, says corrections put them off, or loses the thread each time you correct something in what they tell. Going cold after one correction without saying why is not this.
 List: learner

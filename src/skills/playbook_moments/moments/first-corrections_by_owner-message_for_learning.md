@@ -1,3 +1,4 @@
+Title: The answer holds a new learner's first mistakes, before correcting has ever been discussed.
 When: a new learner makes their first mistakes with you.
 Rank: A new learner makes their first mistakes with you, in the first messages or the first lesson, and nothing has been said yet about how mistakes are treated here.
 List: answer

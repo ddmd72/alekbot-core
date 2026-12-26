@@ -41,7 +41,7 @@ _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 LESSON_BOX: Final[Box] = with_line_rule(Box(
     LESSON, texts=("coach-lesson", "coach-call-brief"), activity=True, presence=True, held=True, makes_sittings=True,
     evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
-    closers=(SHEET, TUTOR, FOLD), named=LESSON_THINGS, plan=Planned(LESSON_WORD, unplanned=("fallback", SENT_CALL_ORIGIN)),
+    closers=(SHEET, TUTOR, FOLD), named=LESSON_THINGS, plan=Planned(LESSON_WORD, unplanned=("fallback", SENT_CALL_ORIGIN), turns=True),
     record_fields=(FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
                    FieldSpec(ASKED_ONCE))), LESSON_RULE)
 

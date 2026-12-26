@@ -260,9 +260,11 @@ class PlaybookPlacement:
 @dataclass(frozen=True)
 class PlaybookHistoryTurn:
     """One earlier turn of the current generation as the selector reads it: the owner's words (empty for a background
-    turn, whose answer is the bot's message on an event) and the main model's answer. Tool activity is never part."""
+    turn, whose answer is the bot's message on an event) and the main model's answer. Tool activity is never part.
+    `note`: the bot's own note on the answer, where the talk keeps it beside the turn, for the ranking by titles alone."""
     owner_text: str
     answer: str
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -353,6 +355,10 @@ class PlaybookTrace:
     # The list of each card ranked at run start that names one (moment path -> `Moment.card_list`): their block has an
     # introduction of its own (`moment_pointer.TUTOR_HINTS_ORDER`).
     card_lists: Dict[str, str] = field(default_factory=dict)
+    # The sentences of the added cards the run-start ranking put on top (`Moment.added`): the run-start block takes them
+    # out as it gives them, and `kept_added` holds the given ones for a type that keeps its hints in the talk.
+    added_lines: List[str] = field(default_factory=list)
+    kept_added: List[str] = field(default_factory=list, repr=False)
     # The code signals pending when the run started (`code_signal`; `begin(signals=...)`): every ranker call of the
     # run reads them, and a placed signal card carries its kind's facts. `signals` lists their kinds for the trace.
     code_signals: Tuple["CodeSignal", ...] = field(default=(), repr=False)

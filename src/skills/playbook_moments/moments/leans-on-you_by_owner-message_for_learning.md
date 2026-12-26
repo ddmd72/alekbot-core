@@ -1,3 +1,4 @@
+Title: The learner sends or continues nothing in the language without the tutor's approval first.
 When: the learner sends nothing off in the language before you have looked it over.
 Rank: The learner sends nothing in the language to a real person before you have checked it, or asks you to approve each sentence before going on. One text shown before it is sent is not this.
 List: learner

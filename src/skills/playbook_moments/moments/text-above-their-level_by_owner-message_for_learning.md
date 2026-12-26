@@ -1,3 +1,4 @@
+Title: The answer is far smoother than the learner's usual writing, or was made with outside help.
 When: the learner sends a text far above their usual writing, or says that a machine helped.
 Rank: The message is far smoother or richer than this learner's writing elsewhere in the talk, repeats a note word for word, or the learner says a translator or an AI helped. One fine phrase is not this.
 List: answer

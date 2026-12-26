@@ -1,3 +1,4 @@
+Title: The learner gives up on one thing in the lesson as impossible.
 When: the learner says that something in the lesson is impossible, or that they give up on it.
 Rank: The learner says of one thing in the lesson that it is impossible, that they will not learn it, or that they give up. Dry irony at the task, or a wish to end the evening, is not this.
 List: learner

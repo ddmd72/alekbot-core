@@ -1,3 +1,4 @@
+Title: The learner is back hours or a day after dropping out in mid-lesson.
 When: the learner dropped out in the middle of a lesson and writes again later that evening or the next day.
 Rank: The learner writes again some hours later or the next day, and the last lesson stands above broken off, often with the bot's question unanswered. A return after a pause of several days is not this.
 List: learner

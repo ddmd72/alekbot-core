@@ -1,3 +1,4 @@
+Title: The answer repeats a mistake that was already corrected on an earlier day.
 When: the learner makes a mistake again that was already put right on an earlier evening.
 Rank: The learner makes a mistake that the talk or the notes show was corrected or mended on an earlier day. The same miss twice in one evening is not this.
 List: answer

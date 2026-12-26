@@ -1,3 +1,4 @@
+Title: The learner measures themselves against someone who speaks better or learnt faster.
 When: the learner measures themselves against another person.
 Rank: The learner measures themselves against somebody who speaks better or learnt faster: a colleague, a partner, their child.
 List: learner

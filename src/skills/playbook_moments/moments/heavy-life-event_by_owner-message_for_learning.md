@@ -1,3 +1,4 @@
+Title: The learner tells of illness, loss or trouble that will weigh on them for weeks.
 When: the learner tells of an illness, a loss or trouble that will weigh on them beyond tonight.
 Rank: The learner tells of illness, a death, a separation, a move or trouble that will weigh on them for weeks. Ordinary news, a bad day or a busy stretch is not this.
 List: learner

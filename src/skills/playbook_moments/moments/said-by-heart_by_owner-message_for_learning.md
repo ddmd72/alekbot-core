@@ -1,3 +1,4 @@
+Title: The answer repeats last time's lines word for word as the scene is replayed.
 When: the learner gives the same lines word for word each time a scene is played.
 Rank: A scene or a talk is being played again, and the learner's lines are the same word for word as last time. A copy of the tutor's own model is not this.
 List: answer

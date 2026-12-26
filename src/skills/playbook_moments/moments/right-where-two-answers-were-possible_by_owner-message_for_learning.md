@@ -1,3 +1,4 @@
+Title: The answer picks the right one of two close forms, perhaps by luck.
 When: the learner picks the right one of two forms, such as two past tenses.
 Rank: The learner had to pick between two forms close in meaning, such as two past tenses or two small words, and picked the right one. A form they built themselves is not this.
 List: answer

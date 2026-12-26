@@ -15,7 +15,7 @@ the request's parts, a judgement and the result), waiving the one-public-class r
 Public interface:
     PROBABILITY_TOLERANCE
     Decision                                          GRADE_EACH / ONE_OF / YES_NO
-    RankingItem(key, name, fits_when)
+    RankingItem(key, name, fits_when, question="")
     RankingTable(key, judgement, decision, grades, items)    .outcome_count
     ContextSection(title, text), ConversationTurn(user, reply), RankingInput(kind, text)
     RankingRequest(context, history, open_turn, input, tables, alongside=())
@@ -50,10 +50,12 @@ class Decision(str, Enum):
 class RankingItem:
     """One item of a table. `key` is opaque and unique within its table: the caller's handle, never shown to the
     engine's model. `name` is the item as the engine reads it; `fits_when` is one line saying what the item holds or
-    when it fits."""
+    when it fits. `question`, when given, is the whole question asked of the item in place of the table's judgement and
+    its name: it says all there is to say of it, so the item stands in no list."""
     key: str
     name: str
     fits_when: str
+    question: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,9 +98,11 @@ class ContextSection:
 
 @dataclass(frozen=True)
 class ConversationTurn:
-    """One finished turn: the user's words ("" for a turn the user did not start) and the assistant's answer."""
+    """One finished turn: the user's words ("" for a turn the user did not start) and the assistant's answer.
+    `note`: what the assistant noted for itself on that answer, "" for none or when the engine is not to read it."""
     user: str
     reply: str
+    note: str = ""
 
 
 @dataclass(frozen=True)

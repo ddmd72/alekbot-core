@@ -1,3 +1,4 @@
+Title: The answer uses earlier practised language rightly in free talk, unasked, for the first time.
 When: the learner uses in their own talk, unasked and for the first time, something you worked on earlier.
 Rank: In talk of their own, with no task calling for it, the learner rightly uses a word or form worked on earlier. The right answer to an exercise is not this.
 List: answer

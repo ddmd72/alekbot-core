@@ -1,3 +1,4 @@
+Title: The learner doubts how the course works, or asks for another way of learning.
 When: the learner asks for a different way of working, or doubts the present one.
 Rank: The learner objects to how the course goes, or asks for another way: only talk, more grammar, a book, an app, no homework. Turning down only tonight's task is not this.
 List: learner

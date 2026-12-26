@@ -49,8 +49,9 @@ and on the first evenings after an absence no card judges what came of it (`card
 and in a pause none is pending but the invitation: those messages are one small thing. What was not read gives no card.
 
 **Of those that stand at once** the kernel hands the host a few kinds, those whose facts began last
-(`coaching/cards.foremost`); so each card says since when. The best of them comes beside the cards on the
-learner's message (`List: counted`), and takes none of their three places. The planning cards, the lesson's and the course's cost no read, and no more do those of the
+(`coaching/cards.foremost`); so each card says since when. In a run without the learner's message the best of them comes
+beside the other hints. On the learner's message every card with a title is ranked, its fact standing or not; a kind of
+the day's message alone could not be true there, so its card has no title. The planning cards, the lesson's and the course's cost no read, and no more do those of the
 answers: a chat's start reads them already (`strands.READS`).
 
 `learning_signal.SIGNAL_CARDS` is the table of the kinds and their files; `course_cards.py` and `answer_cards.py` count

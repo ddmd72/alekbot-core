@@ -1,6 +1,8 @@
 # Decision: Learning's hints come by the playbook pilot, for one run, the best one of each list
 
-**Status:** Accepted (owner); built
+**Status:** Superseded in its rule by [learning_cards_one_cut_by_title.md](learning_cards_one_cut_by_title.md): on the learner's message the
+cards are ranked by title in four lists and cut once across them. What stands here: the one road, the hints introduced as hints,
+and the experimental hints' record. A run without the learner's message still takes the best card of each list at 0.70
 **Date:** 2026-12-23
 **Changed by:** [hints_stay_in_the_talk.md](hints_stay_in_the_talk.md) (2026-12-23): a hint stays beside its turn until the fold, and the cards of what code counts have a list of their own
 Human docs: docs/05_building_blocks/coaching/README.md

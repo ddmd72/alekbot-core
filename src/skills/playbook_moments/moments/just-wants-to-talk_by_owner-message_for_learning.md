@@ -1,3 +1,4 @@
+Title: The learner asks for a plain chat today instead of exercises.
 When: the learner says they would sooner just talk tonight.
 Rank: The learner asks for no exercises today, only a chat. Turning down one particular task, or already chatting away without having asked for it, is not this.
 List: learner

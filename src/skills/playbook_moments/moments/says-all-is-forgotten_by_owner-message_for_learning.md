@@ -1,3 +1,4 @@
+Title: The learner is back from a pause, apologising for it or sure that everything is forgotten.
 When: the learner, back after a pause, apologises for it or says they have forgotten everything.
 Rank: Back after a pause, the learner apologises for it, or says that everything is gone and they must start from zero. Complaints about a bad memory while practising steadily are not this.
 List: learner

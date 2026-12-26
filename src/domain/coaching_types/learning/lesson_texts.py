@@ -39,8 +39,8 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     "action": (
         "lesson only: open starts today's lesson; record writes answers into it, and when today's lesson is closed "
         "already, code judges it again with them; close ends it, with line_ran, what stopped it when it was cut short, "
-        "and homework_message, and comes back once to ask for what it left out; report is for a lesson that was never "
-        "recorded, or not wholly, on the day given as day."
+        "and homework_message; it comes back once when why it stopped or an answer to what was worked on is left out; report is "
+        "for a lesson that was never recorded, or not wholly, on the day given as day."
     ),
     "lesson_plan": (
         "lesson with open; with a record or a close it changes the plan. How much a lesson holds, new phrases too, is "
@@ -105,8 +105,8 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     "asked_once": (
         "lesson, with any action, and also with no lesson today: the one-time question of a plan's line, ask_once, which you "
         "asked in this turn, or which no longer needs asking since they said it already. A question kept for later is lost with "
-        "an evening that ends early, so the state of the lesson shows it, and after the lesson the state of the course, until "
-        "this mark takes it away; unmarked, it is asked twice. Give the name the state calls it by, the id of its line."
+        "an evening that ends early, so the state of the course shows it as not asked yet, in the next lesson too, until this "
+        "mark; unmarked, it is asked twice. Give the name the state calls it by, the id of its line."
     ),
     "next_line": (
         "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
@@ -279,12 +279,9 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
-def close_owes(homework: bool, reason: bool, unanswered: Sequence[str]) -> str:
+def close_owes(reason: bool, unanswered: Sequence[str]) -> str:
     """The close that comes back once: what its end is still owed, and why each is wanted."""
     parts = []
-    if homework:
-        parts.append("no homework is on this lesson's record: send homework_message, small if they are tired, since a lesson "
-                     "with nothing to do after it fades by the next one; or none, a colon and their own words when they want none")
     if reason:
         parts.append("why the line was not gone through to its end is not said: send line_ran, and with cut_short stopped or "
                      "stopped_words, since the next lesson is planned by the reason, and a line too long wants another "
