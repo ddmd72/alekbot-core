@@ -33,5 +33,6 @@ Give the word at once, whole, with something to hold it by, and let them find it
 second answer is practice and is not recorded: the miss has already brought the word nearer. What you have changed about a
 word that keeps failing is written on it as its `measure`; until then it counts as untouched.
 
-A word they need to say aloud is practised in a call with Lelik;
-the learner sends the call's conversation to this project, and `lang-call-review` judges it by the same rule.
+A round does not show whether a word comes while somebody waits for it. That is heard in a lesson's call with Lelik,
+whose sheet may look for it; the learner sends the call's conversation to this project, and `lang-call-review` judges
+the word by the same rule.

@@ -234,6 +234,9 @@ _CALLS = Feature(
         "note about the call lands in chat and joins memory.",
         "Tell Lelik to speak slower, clearer or faster, in any words and at any moment of any call, interpreter calls "
         "included: the speed of his voice changes, not only his words. The tutor remembers it for your next call.",
+        "In a language course each lesson has a part in the chat and a call with Lelik, which is its homework, about ten "
+        "minutes. You send the call to the course with one press when it is over, on the call page or for a week from the "
+        "Cabinet, or ask Lelik to send it; the lesson counts once I have read it.",
         "Ask Lelik not to interrupt or to hear you out, in any call: he waits longer after you fall silent, and each of "
         "his answers comes later by as much. It lasts for that call; ask for the usual pause to go back.",
     ),

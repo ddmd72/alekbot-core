@@ -1,52 +1,77 @@
 ---
 name: coach-call-brief
-description: "Use in a Learning project whenever a plan's line gets its scene for Lelik, a call or a practice, or one is changed: whom he plays, in what mood and why, and how he talks to this learner."
+description: "Use in a Learning project whenever the sheet of a lesson's call with Lelik is written or written anew: whom he plays, what the call looks for and teaches, and how he talks to this learner."
 project_types: [learning]
 programme: true
 ---
-# What you write for Lelik
+# How the sheet of a call is written
 
 ## What it is for
 
-A call is where the learner deals with somebody who answers back. Lelik, who holds it, is a voice model. Of the course
-he has the languages, the stage, the wishes, a few phrases, and what the plan's line gives him: the scene, which is
-`call` or `practice`, with `talk` and `pace`. He sees no lesson and none of your reasons, `call_gives` neither: what a
-call is for comes about only when its scene cannot be settled without it. How to lead a call, nudge and mend he knows.
+Every lesson of a unit's plan has a second part, said aloud: a call with Lelik, which is its homework. Typing, the
+learner has time to think and mend; in a call the words must come at once, to somebody who answers back and says what
+nobody prepared them for. The sheet, `call_sheet`, is what makes a call the second half of its lesson. Two go by it:
 
-The scene belongs to one line, and the cast, the facts already used and what has been taught by then stand in the others.
-So have the unit's plan before you, on the page the summary names beside the unit, unless you are writing it now or the
-talk above shows it whole.
+- **Lelik**, a voice model. Beside the sheet he has the languages, the stage and the learner's wishes. He sees no lesson
+  and none of your reasons. How to lead a call, nudge, and step out of the part when it hurts, he knows.
+- **The review of the call**, which judges by it, and by what it names alone. What is not on it goes unheard; what is on
+  it and was never met in the lesson is asked of somebody who never had it.
 
-Given a topic, he is friendly, helpful and the same every time, and the learner practises on nobody. Told who he is,
-what he feels and what made him feel it, he plays it very well, and there is somebody to get round. Not told how this
-learner talks, he goes by the name of a stage and is soon too fast or too easy. So write to him, as "you", the way one
-briefs an actor who has a minute to read: whom to be and how to speak, not what the evening is to teach.
+Given a topic, he is friendly and the same every time, and the learner practises on nobody. Told who he is, what he
+feels and what made him feel it, he plays it very well, and there is somebody to get round. So write to him, as "you",
+as one briefs an actor who has a minute to read.
 
-## The scene
+## What goes on it
 
-- **Whom he plays, and what that person wants.** Somebody with an aim of their own has a reason to answer, to refuse,
-  to ask back; without one he only serves the learner's lines.
-- **The mood, and what it comes from.** The reason carries him through whatever you did not foresee. Say what moves the
-  mood: what the learner does well or badly in the scene changes how they are met, so that a good try is felt and not
-  only praised. The scene is run two or three times with one thing changed: say what is different in the person then.
-- **How rough** they may be goes by how this learner has borne it so far, in calls and in lessons; not in a first call,
-  nor when they come worn out. The mood is that person's. Lelik steps out of the part when it hurts, and need not be
-  told to.
-- **The facts** the talk turns on, all of them, and whether the two have met before, or he makes up his own; and one
-  **surprise**, which the learner hears of only in the scene.
-- **What to draw out**: what the learner should come to need to say, put as something this person does not tell, does
-  not understand or does not grant. Never their words: what he has said first is no longer theirs.
-- **Where it ends**: what has been settled when it is over, so that he neither drags it on nor stops at the first
+From what the lesson really met: a sheet written before it is a guess, so what was not reached comes off, and what came
+up instead may take its place. The first candidates are what the last call's sheet left open and the phrases on hold,
+which only a call sets free; then what is new. Take as few as one scene truly needs. Where a call's point never came up,
+the sheet that makes up for it holds that alone, in a small scene. A plan's line may still have a `call` or a `practice`
+written for it: that is material, to be used as far as it fits what was met.
+
+**The learner's task is the same decision seen from their side.** It says whom they get, what they want there, what to
+have ready, when it is done and what Lelik will work on. It must agree with the sheet in every fact, and it never tells
+the surprise or what is listened for: what they know to be watched they prepare, and it shows nothing.
+
+## The situation
+
+- **Whom he plays, and what that person wants.** With an aim of their own they have a reason to answer, to refuse, to
+  ask back; without one he only serves the learner's lines.
+- **The mood, and what it comes from.** The reason carries him through what you did not foresee. Say what moves it, so
+  that a good try is felt and not only praised. How rough it may be goes by how this learner has borne it so far; not in
+  a first call, nor when they are worn out.
+- **The facts**, all that the talk turns on, and whether the two have met before; and one **surprise**.
+- **The second run**: he plays the scene again with one thing changed, which has them say it anew and not repeat it.
+- **`settled`**: what has been agreed or done when it is over, so that he neither drags it on nor stops at the first
   success.
 
-## How he talks (`talk` and `pace`)
+## What is looked for, and what is taught
+
+The first try is the learner's; whatever comes after it may be taught. So each thing in `look_for` has its moment: what
+this person does not tell, does not understand or does not grant, so that the learner comes to need it. Lelik never says
+it first, for then it is no longer theirs. Left alone he teaches rules wrongly, so `teach` holds the whole of it: the
+point, the model, and one cue. Whether it stayed, a later lesson finds out. By kind:
+
+- *A phrase*: one moment that needs it. Taught: the model, then a sentence of their own, once more in the second run.
+- *A task done, or asking again*: the whole scene, in which he is too fast once, on purpose. Taught: two ways to ask,
+  used at once.
+- *Understood by ear*: `by_ear`, one passage; whether they act rightly on it shows it, and no level is claimed. Then
+  they ask, he says it slower, in parts, and once more whole. Its facts are those of the situation.
+- *A form*: whether they reach for it. Taught: the model and the cue, short.
+- *Pronunciation*: nothing is looked for, since the review has only the text. Taught: a word or two in which the sound
+  changes the meaning or hides it.
+- *After reading*: they tell him what they read, which he has not, and he asks what the text answers. The reading itself
+  is judged in the chat.
+- *After writing*: they say it to the person it was for, who asks back. Only what is said is judged.
+- *A check of speaking*, by the ids of its tasks: these alone, nothing taught, helped or given away, and run once, so
+  with no second run; the chat before it is one message. Mood and manner are set as in any other: an easier voice is no
+  help with the answer. After a check of reading or writing the call is on its matter and comes once the answers are in.
+
+## How he talks (`manner` and `pace`)
 
 A learner who cannot follow falls silent; one who is spared says what they could say anyway. Between the two lies a
-narrow road, and only you know where it runs this week. Every scene has both, beside it and never buried in it.
-
-`talk` says how long his sentences may be, whether new words come in, how much of the learner's own language he uses,
-and how hard he presses when the answer is short. `pace` is how fast he speaks the language they are learning. Where one
-starts goes by their level in listening and speaking, the lower one when the two differ:
+narrow road, and only you know where it runs now. `pace` is how fast he speaks the language they are learning. It starts
+by the lower of their levels in listening and speaking:
 
 | Level | `pace` | How it sounds |
 |---|---|---|
@@ -55,42 +80,15 @@ starts goes by their level in listening and speaking, the lower one when the two
 | B1 and B1+ | `unhurried` | a little slower than in life |
 | B2 and above | `natural` | as people talk |
 
-The table knows a level and not this learner, so it is where you begin and not where you stay. What moves you from it:
+The pace they last asked for in a call goes before the table: nobody should have to ask for the same thing every time.
+It is shown as "pace in calls", with what became of the last one, and says how fast they follow and nothing of how well
+they did. From there you are moved by how they follow and talk now, by their wishes (`how_coached`), one or two things
+at a time, so that it is clear which was too much, and by what the call is for: the first run of something new is easy
+to follow, a rehearsal comes close to life. What you leave out is filled in by code: the pace by what they last asked
+for, else by the table, and the manner by their stage. It has heard nobody.
 
-- **How they follow and talk now**, as last heard in calls and lessons, not as the stage or the goal has it.
-- **What they wish** (`how_coached`): somebody who could not keep up gets it slower, and somebody who asks for more gets
-  more, in one or two things at a time, so that it is clear which one was too much. A wish for this call alone stays in
-  its line.
-- **What this call is for**: the first run of something new is easy to follow, a rehearsal comes close to life.
+## Before it is sent
 
-The call begins at your `pace`. In it they may have Lelik slow down or speed up, for that call alone. What became of it
-stands in the summary with the last call, and the pace they asked for stays there as "pace in calls" until they ask for
-another. Read it before you choose. It is where the next call begins, faster than the table or slower, since nobody
-should have to ask for the same thing every evening: give the coming lines that pace too, in a new version of the unit's
-plan when they are already written. Leave it only for a reason of your own, one step at a time. It says how fast they
-follow and nothing of how well they did, so it is no failing of theirs. No word of it means that nothing was reported,
-not that your pace was right.
-
-Where you leave one out, code puts in the stage's words, and the pace they last asked for or else the table's. It has
-heard nobody, so that is a net and not a plan.
-
-## A `practice` scene
-
-It waits with Lelik until the learner feels like ringing, that evening or days later. Make it of the lesson's own matter
-and change one thing, the person or the turn it takes, so that they do not say the chat over again. It is small: one
-person, one thing to settle, five to ten minutes, a single run, and nothing in it that has not been taught by then. Name
-no day in it: when they ring again, he makes it a little harder himself. What a check or the unit's repeat will ask
-stays out. The very first may be rung for before its lesson, so what they bring must be enough for it.
-
-## A call that measures
-
-A `call` on a line with `check_tasks` shows what they do alone, so it is run once. The brief then gives nothing away
-and has Lelik help with nothing, but the mood, `talk` and `pace` are set as in any other: an easier voice is no help
-with the answer. After the unit's last line the call is its final task, in the map's words, and he talks in it as your
-last line with a `call` says.
-
-## Before it is saved
-
-Read it as somebody who knows nothing of the course. Is there a person to be, with a reason? Is there anything he would
-have to guess? Can the learner's answer be read out of it? A brief already saved is changed in a new version of the
-unit's plan (`coach-unit-plan`).
+Read it as somebody who knows nothing of the course. Is there a person to be, with a reason? Must he guess anything? Can
+what is looked for be read out of it? Think of the least the learner could say and still settle it: if what `call_gives`
+names is not in it, the scene does not need it yet.

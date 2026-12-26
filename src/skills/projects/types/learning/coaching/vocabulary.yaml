@@ -182,9 +182,9 @@ evidence_kinds:
     fields:
       - {name: task}
     sources: [file_quote]
-  # Whether the task of a plan line was held in the call to its end (`done`) or broken off (`partly`), as its review says at
-  # the close. It is the call's own, since the day's lesson may be open in the chat or closed before, and a call changes
-  # little of either. Written by code.
+  # How a call that opened with a lesson's sheet went, as its review says at the close: what the call was for came up
+  # (`done`), or it did not or the call was broken off (`partly`). It is the call's own: the lesson's record says only whether
+  # its call is in. `about` names the lesson. Written by code.
   - id: "learning:call_task"
     fields:
       - {name: outcome, kind: enum, values: [done, partly]}
@@ -199,7 +199,7 @@ evidence_kinds:
     sources: [file_quote]
   # Code's mark of a sent call whose review failed; the newest one of a call says how it stands (`call_unread.py`): `until`, the
   # last day the bot tries it again by itself; `outcome`, once it was read after all or the last try failed too; `line`, the
-  # plan line the call was held for.
+  # plan line the call was held for; `about` names the lesson whose sheet it opened with.
   - id: "learning:call_unread"
     fields:
       - {name: line}
@@ -215,11 +215,12 @@ plan_fields:
     - {name: items, kind: ids}
     - {name: can_dos, kind: ids}
     - {name: check_tasks, kind: ids}
-    # The line's scene for the voice partner, `call` or `practice` (`plan_scenes.py` says which a line has), what a `call`
-    # gives that the chat cannot (the coach's own reason, which he never gets), and how he talks in it. The lengths are
-    # `call_talk.py`'s, the paces its `PACES`; a test holds them together.
-    - {name: call, maximum: 2000}
+    # What the call of the line's lesson is to show, where the plan knows it already: a proposal to whoever writes that
+    # call's sheet (`lesson_sheet.py`), on the lesson's own record. The other four are of plans in which a line's scene for
+    # the voice partner was written ahead (`kept`, below). The lengths are `call_talk.py`'s, the paces its `PACES`; a test
+    # holds them together.
     - {name: call_gives, maximum: 300}
+    - {name: call, maximum: 2000}
     - {name: practice, maximum: 2000}
     - {name: talk, maximum: 300}
     - {name: pace, kind: enum, values: [very_slow, slow, unhurried, natural]}
@@ -228,9 +229,8 @@ plan_fields:
     - {name: to_understand, maximum: 600, parted: ";"}
     # A question to the learner that one answer settles. Code keeps it in sight until it is marked asked (`ask_once.py`).
     - {name: ask_once, maximum: 600}
-  line_needs:
-    call: [talk, pace]
-    practice: [talk, pace]
+  # No line gets these any more. A line of an older plan keeps them, and their text is material for the sheet of its call.
+  kept: [call, practice, talk, pace]
   line_at_hand: [call, call_gives, practice, talk, pace, ask_once]
 
 # The whole levels, `pack.LEVELS`. A course aims as far as its pack goes: `value_rule.py` refuses what is past it.
@@ -238,7 +238,8 @@ frame_values: [A1, A2, B1, B2, C1, C2]
 setting_values: [book_led, mixed, task_led]
 
 origins:
-  # A lesson held as a call and sent afterwards: the learner was not in the chat, so it is no presence.
+  # A lesson held as a call and sent afterwards, from before every lesson had a chat part and a call: the learner was not in
+  # the chat, so it is no presence. Old records hold it; no lesson is written by it any more.
   - {id: "learning:sent_call", presence: false}
 
 type_facts:

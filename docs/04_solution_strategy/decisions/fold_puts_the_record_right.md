@@ -2,6 +2,8 @@
 
 **Status:** Built. Supersedes in part [fold_writes_type_records.md](fold_writes_type_records.md): its "observations and the
 type's own ledger, nothing else", its 30 seconds, and "the tutor's word stands"
+**Changed by:** [every_lesson_has_its_call.md](every_lesson_has_its_call.md) (2026-12-26): the fold also writes the sheet
+of a call still owed, and its task goes out only together with one
 **Date:** 2026-12-26
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/coaching/ENGINEERING.md ("What the fold writes"), docs/05_building_blocks/coaching_learning/ENGINEERING.md, docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4)

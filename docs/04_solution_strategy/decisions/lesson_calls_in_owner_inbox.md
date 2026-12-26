@@ -3,6 +3,8 @@
 **Date:** 2026-12-18
 **Status:** Accepted (owner: the design, the Cabinet sketch, the title and the silent expiry); implemented on
 `feat/learning-lesson-calls-inbox`.
+**Changed by:** [every_lesson_has_its_call.md](every_lesson_has_its_call.md) (2026-12-26): a call counts for the
+lesson whose sheet it opened with, and one dialled again within 25 minutes joins the item still unsent
 Human docs: docs/05_building_blocks/owner_inbox/README.md, docs/05_building_blocks/voice_companion/README.md
 User guide: none — the guide does not describe sending a tutor call to its project
 **Context:** a tutor call bound to a Learning project reached the project in one of two ways: the learner asked Lelik
