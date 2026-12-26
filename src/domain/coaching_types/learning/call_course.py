@@ -28,13 +28,14 @@ unit that has no result: what it finds holds at once, and still holds on the way
 | The course | The call | Opens with |
 |---|---|---|
 | in the intake, the first or a later one, and not paused | how they speak: the samples `coach-intake` asks a call for, with a situation of theirs when one is recorded | `task`, a measure `intake` |
-| the lesson whose sheet waits owes its call; in a pause too | its sheet | `sheet` |
-| the unit's lines are all run, its result not written yet, and that lesson's call is in, or it owes none | the unit's final task as the course's map words it; without a map, the next rows | `task`, a measure `unit` |
+| the lesson whose sheet waits owes its call, or a call broken off goes on; in a pause too | its sheet | `sheet` |
+| the unit's lines are all run, its result not written yet, and no call is to come but a debt of an earlier lesson | the unit's final task as the course's map words it; without a map, the next rows | `task`, a measure `unit` |
 | a sheet, but its call is in, or was sent and is being read | the same situation once more | `task` of no line, `repeat` |
 | no lesson has a sheet yet, past the first steps and not paused | a talk of their own: a situation of theirs or, when none is there to be named, what they like | `task` of no line |
 | anything else, a course that was not read among it | nothing: the call runs without a task | |
 
-A lesson passed over with its call still owed holds nothing back: its sheet no longer waits, since a later one took its place.
+A lesson passed over with its call still owed holds nothing back, the unit's end neither, but the call stays owed: it is played
+once the latest lesson's is in.
 What a call opens with as a `task` is of no line and of no lesson: evidence of how the learner speaks and no more.
 
 Public interface:
@@ -61,8 +62,8 @@ from ...voice_pace import VoicePace
 from .call_measure import Measure
 from .call_talk import CallTalk, call_talk, level_pace, pace_of
 from .kept_call import TASK_MAX, CallTask
-from .lesson_rule import CALL_FIELD, OWED
-from .lesson_sheet import HeldCall, OpenedSheet, Waiting, call_of, sheet_waiting
+from .lesson_rule import CALL_FIELD, OWED, SHEET_FIELD
+from .lesson_sheet import CallStands, HeldCall, OpenedSheet, Waiting, call_of, sheet_waiting
 from .pack_records import said
 from .tutor_call_block import COURSE_WISHES_MAX
 from .vocabulary import CALL_PACE, FIRST_LANGUAGE, LANGUAGE, LEVEL, OTHER, STAGE
@@ -188,23 +189,31 @@ def _unit_task(spent: SpentUnit) -> Optional[CallTask]:
     return CallTask(_cut(UNIT_TASK + final), None, Measure.UNIT) if final else None
 
 
+def _played(call: Optional[HeldCall]) -> bool:
+    """Whether that call had the situation the next one has: after one that was read, the lesson may have a new sheet."""
+    return call is not None and (call.stands not in (CallStands.NOT_UP, CallStands.READ))
+
+
 def _in_intake(facts: Facts) -> bool:
     bound = facts.value(_BOUND_FOR)
     return bound is not None and bound.fields.get("value") == _INTAKE
 
 
-def _owes_its_call(waits: Optional[Waiting], sittings: Sequence[SittingRecord]) -> bool:
-    """Whether the lesson of the sheet has a call to come still, one that was sent and is being read among them."""
-    return waits is not None and any(
-        s.envelope.id == waits.opened.lesson and s.record.get(CALL_FIELD) == OWED for s in sittings)
+def _last_owes(sittings: Sequence[SittingRecord]) -> bool:
+    """Whether the latest lesson with a sheet has a call to come still, one that was sent and is being read among them."""
+    last = max((s for s in sittings if s.record.get(SHEET_FIELD)), key=lambda s: (s.performed_on, s.seq), default=None)
+    return last is not None and last.record.get(CALL_FIELD) == OWED
 
 
-def _task(facts: Facts, active: bool, waits: Optional[Waiting], sittings: Sequence[SittingRecord],
-          spent: Optional[SpentUnit]) -> Optional[CallTask]:
-    """What the call plays when it is of no lesson: the table's rows but the sheet's own."""
-    final = _unit_task(spent) if active and spent is not None and not _owes_its_call(waits, sittings) else None
-    if final is not None:
-        return final
+def _final(waits: Optional[Waiting], sittings: Sequence[SittingRecord], spent: Optional[SpentUnit]) -> Optional[CallTask]:
+    """The task of the unit's end, unless a call of a lesson comes before it (module docstring)."""
+    if spent is None or _last_owes(sittings) or waits is not None and waits.of_lesson and not waits.late:
+        return None
+    return _unit_task(spent)
+
+
+def _task(facts: Facts, active: bool, waits: Optional[Waiting]) -> Optional[CallTask]:
+    """What the call plays when it is of no lesson and not the unit's end."""
     if waits is not None:
         return CallTask(waits.opened.sheet.situation, None)
     return _waiting_talk(facts) if active else None
@@ -220,8 +229,10 @@ def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittin
     stage, sampled = facts.value(STAGE), active and _in_intake(facts)
     of_intake = _in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
     waits = None if sampled else sheet_waiting(sittings, calls)
-    sheet = waits.opened if waits is not None and waits.of_lesson else None
-    task = _intake_task(facts) if sampled else _task(facts, active, waits, sittings, spent) if sheet is None else None
+    task = _intake_task(facts) if sampled else _final(waits, sittings, spent) if active else None
+    sheet = waits.opened if task is None and waits is not None and waits.of_lesson else None
+    if task is None and sheet is None:
+        task = _task(facts, active, waits)
     # The sheet the call has its situation from: its own, or the one it plays once more.
     played = waits.opened if waits is not None and (task is None or task.measure is None) else None
     fields = coming[1] if coming is not None else {}
@@ -233,5 +244,5 @@ def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittin
         stage=str(stage.fields.get("value") or "") if stage is not None else "", in_unit=running and not of_intake,
         talk=_words(played.sheet.manner) if played is not None else "", pace=played.sheet.pace if played is not None else None,
         own_pace=_own_pace(facts), next_about=_words(what),
-        repeat=played is not None and (sheet is None or sheet.sheet.measure is None and call_of(calls, sheet.lesson) is not None),
+        repeat=played is not None and (sheet is None or sheet.sheet.measure is None and _played(call_of(calls, sheet.lesson))),
         named=named)

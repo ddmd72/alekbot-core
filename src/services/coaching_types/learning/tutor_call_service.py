@@ -27,7 +27,9 @@ Two moments:
   kept (`REUSED`, the name is the call's own) means it was sent, and nothing is posted or reviewed again, but for a call
   of a course that is still unread because its review failed: that one gets a new try (`send_call_again`); a post that
   failed takes the kept file back, so the next press posts it. The send answers in seconds: the run takes minutes, and
-  Cloud Run throttles the CPU once a response is sent, so it never runs in the request. The run records the results
+  Cloud Run throttles the CPU once a response is sent, so it never runs in the request. A review that could not be queued is
+  told in the course as a call nobody read (`unread`, which composition gives for a course), so every reader of its marks
+  knows of it, and the next press gets it a try. The run records the results
   with `learner_record`; nothing here writes `words.md`.
 
 - `send_call_again(...)`, when the learner sends a call that already went (the owner inbox answers such a press without
@@ -40,10 +42,12 @@ The module also holds the two small value objects of the service's moments (`Tut
 one-public-class rule is waived on purpose, they are the service's own arguments and answers.
 
 Public interface:
-    TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None, marked=none_marked)
+    TutorCallService(projects, template_of, workspace, users, *, delivery, now=..., course=None, marked=none_marked,
+                     unread=None)
         course(user_id, slug, zone) -> Optional[CallCourse]      None: the project is no programme;
                                                                  no reader at all: as if none were
         marked(user_id, slug, path) -> Optional[CallMark]        how a sent call stands whose review failed; None: none did
+        unread(user_id, slug, zone, path, text)                  marks a sent call that gets no review
     call_context(project) -> Optional[TutorCallContext]
     send_call(user_id, account_id, text, name, title, opening=None) -> CallTextFileOutcome     never raises
     send_call_again(user_id, name, opening) -> bool      never raises; False: a new try was due and could not be started
@@ -92,6 +96,7 @@ if TYPE_CHECKING:
 
 CourseOf = Callable[[str, str, str], Awaitable[Optional[CallCourse]]]
 MarkOf = Callable[[str, str, str], Awaitable[Optional[CallMark]]]
+Unread = Callable[[str, str, str, str, str], Awaitable[None]]
 ONE_PRESS_S = 300           # presses that close together are one: the queue refuses a second task of one name
 
 
@@ -163,6 +168,7 @@ class TutorCallService:
         now: Callable[[], datetime] = _utcnow,
         course: Optional[CourseOf] = None,
         marked: MarkOf = none_marked,
+        unread: Optional[Unread] = None,
     ) -> None:
         self._projects = projects
         self._template_of = template_of
@@ -172,6 +178,7 @@ class TutorCallService:
         self._now = now
         self._course = course
         self._marked = marked
+        self._unread = unread
 
     async def _open_project(self, user_id: str, slug: Optional[str]) -> Optional[Project]:
         if not slug:
@@ -283,8 +290,8 @@ class TutorCallService:
         logger.info("[TutorCall] %s: call file posted in project %s bytes=%d", user_id[:8], project.slug, len(data))
         if problem:
             await self._failed(user_id, project.slug, problem[0], problem[1])
-        elif kept is BackgroundWrite.WRITTEN:
-            await self._queue_review(user_id, project.slug, path)
+        if problem or kept is BackgroundWrite.WRITTEN and not await self._queue_review(user_id, project.slug, path):
+            await self._never_read(user_id, project.slug, path, text)
         return CallTextFileOutcome(saved=True)
 
     async def send_call_again(self, user_id: str, name: str, opening: Optional[CallOpening] = None) -> bool:
@@ -347,9 +354,23 @@ class TutorCallService:
             await self._failed(user_id, slug, f"the call's file was kept at {path} but not posted, and could not be "
                                               f"taken back: the next send counts it as sent", exc)
 
-    async def _queue_review(self, user_id: str, slug: str, path: str) -> None:
+    async def _never_read(self, user_id: str, slug: str, path: str, text: str) -> None:
+        """The mark that a sent call gets no review, so nobody takes it for one that was never made. Asked twice; not written:
+        logged, as the send is done."""
+        if self._unread is None:
+            return
+        for last in (False, True):
+            try:
+                user = await self._users.get_user(user_id)
+                await self._unread(user_id, slug, user.config.timezone if user is not None else "UTC", path, text)
+                return
+            except Exception:
+                if last:
+                    logger.error("[TutorCall] %s/%s: a call that gets no review is not marked so", user_id[:8], slug, exc_info=True)
+
+    async def _queue_review(self, user_id: str, slug: str, path: str) -> bool:
         """One `tutor_call_review` worker task, named by the kept file: a second press of the same call is the same
-        task while it lives."""
+        task while it lives. False: it could not be queued."""
         try:
             await self._delivery.queue.enqueue_worker_task(
                 "tutor_call_review", {"user_id": user_id, "slug": slug, "path": path},
@@ -357,8 +378,9 @@ class TutorCallService:
         except Exception as exc:
             await self._failed(user_id, slug, f"the call's file was posted and kept as {path} but its review was not "
                                               f"queued: {exc}", exc)
-            return
+            return False
         logger.info("[TutorCall] %s: call review of %s queued", user_id[:8], slug)
+        return True
 
     async def _failed(self, user_id: str, slug: str, what: str, exc: Optional[BaseException] = None) -> None:
         logger.error("[TutorCall] %s/%s: %s", user_id[:8], slug, what, exc_info=exc)

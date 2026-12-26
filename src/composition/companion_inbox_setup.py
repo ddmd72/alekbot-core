@@ -9,10 +9,9 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from ..config.environment import EnvironmentConfig
-from ..domain.coaching_types.learning.lesson_sheet import CallsOf
-from ..ports.owner_inbox_repository import OwnerInboxRepository
 from .agents_setup import Agents
 from .boot_setup import BootChecks
+from .coaching_engine_setup import CoachingEngine
 from .companion_setup import Companions, build_companions
 from .document_service_setup import DocumentBackends
 from .file_delivery_setup import FileDelivery
@@ -22,6 +21,7 @@ from .notification_setup import Notifications
 from .operations_setup import Operations
 from .owner_inbox_setup import OwnerInbox, build_owner_inbox
 from .project_setup import ProjectBasis, Projects
+from .tutor_call_setup import KeptCallsOf
 
 
 @dataclass(frozen=True)
@@ -33,19 +33,20 @@ class CompanionInbox:
 def build_companion_inbox(db_client: Any, env_config: EnvironmentConfig, *, container: Any, boot: BootChecks,
                           identity: Identity, ops: Operations, documents: DocumentBackends, delivery: FileDelivery,
                           languages: Languages, notifications: Notifications, device_auth: DeviceAuth, agents: Agents,
-                          projects: Projects, basis: ProjectBasis, key_version: Optional[str], store: OwnerInboxRepository,
-                          calls: CallsOf) -> CompanionInbox:
-    """`store`: the inbox's one store; `calls`: how the calls of a course's lessons stand (`build_kept_calls`);
+                          projects: Projects, basis: ProjectBasis, key_version: Optional[str], kept: KeptCallsOf,
+                          coaching: Optional[CoachingEngine]) -> CompanionInbox:
+    """`kept`: the inbox's one store, and how the calls of a course's lessons stand (`build_kept_calls`);
+    `coaching`: the engine that keeps what becomes of a sent call;
     `key_version`: the KMS key version of the voice notes; None: no voice notes."""
     companions = build_companions(
         db_client, env_config, container=container, user_repo=identity.user_repo, quota_service=container.quota_service,
         notification_service=notifications.service, languages=languages, projects=projects, basis=basis,
-        task_queue=ops.task_queue, alerts=ops.alert_sink, calls=calls)
+        task_queue=ops.task_queue, alerts=ops.alert_sink, calls=kept.of, coaching=coaching)
     owner_inbox = build_owner_inbox(
         db_client, env_config, container=container, ops=ops, owner_zones=identity.owner_zones,
         passkeys=device_auth.passkeys, inactive=identity.inactive_users, media=delivery.media_storage,
         transcriber=documents.transcriber, users=identity.user_repo, workspace_service=container.workspace_service,
         key_version=key_version, notifications=notifications, ensure_agents=agents.factory.ensure_agents_for_user,
         skills=container.skill_service, digest_key=boot.digest_key, language_service=languages.resolver,
-        call_text_files=companions.call_text_files, store=store, courses=companions.courses)
+        call_text_files=companions.call_text_files, store=kept.store, courses=companions.courses)
     return CompanionInbox(companions, owner_inbox)

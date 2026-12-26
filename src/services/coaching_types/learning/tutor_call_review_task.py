@@ -78,11 +78,11 @@ Public interface:
 from __future__ import annotations
 
 import secrets
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Final, Mapping, Optional, Set, Tuple, Union
 
 from ....domain.agent import AgentStatus
-from ....domain.call_text_markdown import call_project_file_day, call_project_file_start
+from ....domain.call_text_markdown import call_project_file_day
 from ....domain.cloud_task_delivery import CloudTaskDelivery
 from ....domain.notification_kind import NotificationKind
 from ....domain.notify_result import NotifyResult, is_retryable_failure, is_turn_cap
@@ -95,7 +95,7 @@ from ....domain.coaching_types.learning.call_measure import review_of_measure
 from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, PACES_IN_REVIEW, pace_kept, paces_in
 from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S,
                                                           REVIEW_EXECUTION, next_try_in, tried_until)
-from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark
+from ....domain.coaching_types.learning.call_unread import READ, CallMark
 from ....domain.coaching_types.learning.kept_call import (SHEET_OPENED, TASK_FIELD, learner_lines, opened_of, opened_record,
                                                           task_of)
 from ....domain.coaching_types.learning.tutor_call_review_texts import (
@@ -111,6 +111,7 @@ from ....domain.coaching_types.learning.vocabulary import CALL_TASK
 from ....domain.local_time import local_date
 from ....ports.project_store_port import ProjectStorePort
 from ....domain.user import UserProfile
+from .tutor_call_record import course_day
 from ....ports.user_repository import UserRepository
 from ....ports.workspace_store_port import WorkspaceStorePort
 from ....utils.logger import logger
@@ -226,7 +227,7 @@ class TutorCallReviewTask:
         # no day leaves the run's own day.
         call_day = call_project_file_day(path.rsplit("/", 1)[-1])
         given: Dict[str, Any] = {"record_day": call_day.isoformat()} if call_day is not None else {}
-        day = self._course_day(path, cutoff) if cutoff is not None else None
+        day = course_day(path, cutoff) if cutoff is not None else None
         record = self._record if cutoff is not None else None
         if record is not None and worn and attempt < MAX_REVIEW_TRIES and await self._queued_again(
                 user_id, slug, path, attempt, None):
@@ -338,11 +339,8 @@ class TutorCallReviewTask:
                                                                        max(attempt, MAX_REVIEW_TRIES), zone)
                 until = tried_until(attempt, now, zone) if more else today
                 what = f"tried again until {until}" if more else "given up"
-                task, opened = task_of(text), opened_of(text)
-                line = opened.line if opened is not None else task.line if task is not None else None
                 if not more or mark is None or not mark.tried_on(until):
-                    await record.mark(profile.user_id, slug, zone, path, lines, day, line, until,
-                                      "" if more else GIVEN_UP, opened.lesson if opened is not None else "")
+                    await record.unread(profile.user_id, slug, zone, path, text, day, until, not more)
         logger.error("[TutorCallReview] %s: try %d of the call's review failed (%s); %s", who, attempt, why, what)
         return {"status": "unread"}, 200
 
@@ -383,12 +381,6 @@ class TutorCallReviewTask:
             await record.keep_pace(profile.user_id, slug, profile.config.timezone, path, learner_lines(text), day, told)
         except Exception:
             logger.error("[TutorCallReview] %s/%s: the call's pace was not kept", profile.user_id[:8], slug, exc_info=True)
-
-    @staticmethod
-    def _course_day(path: str, cutoff: int) -> Optional[date]:
-        """The course's day of the call's start; None for a file whose name holds none."""
-        started = call_project_file_start(path.rsplit("/", 1)[-1])
-        return (started - timedelta(hours=cutoff)).date() if started is not None else None
 
     @staticmethod
     def _of_course(path: str, text: str, day: Optional[date],

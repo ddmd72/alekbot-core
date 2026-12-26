@@ -76,9 +76,9 @@ from datetime import date
 from typing import Any, Awaitable, Callable, Collection, Dict, Mapping, Optional, Set, Tuple, Union
 
 from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE,
-                                     BoundProgramme, Flag, Outcome, SittingAnswer,
+                                     BoundProgramme, Outcome, SittingAnswer,
                                      SittingInterface, SittingLine, SittingRecord, SittingStanding, SittingView,
-                                     WriteAnswer, missing_things, modality_refusals, owes)
+                                     WriteAnswer, missing_things, modality_refusals, owes, owes_alone)
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.ask_once import marked, named, waiting
 from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
@@ -525,8 +525,7 @@ class LessonDesk:
             _named(record), record.outcome.value if record.outcome is not None else "unknown", amended=amended,
             ran=record.record.get(RAN_FIELD), missing=lacks, nothing_tonight=not LESSON_THINGS.ids(record.record),
             spoken=self._run.modality.value == SPOKEN, pointer=after, call=str(record.record.get(CALL_FIELD) or ""),
-            call_alone=owes(LESSON_BOX, record.record) and record.record.get(RAN_FIELD) == YES
-            and Flag.YES_KEPT_PARTIAL.value not in record.envelope.flags) + self._beside_line(record, view, written, standing)
+            call_alone=owes_alone(LESSON_BOX, record)) + self._beside_line(record, view, written, standing)
 
     def _still_open(self, line: str) -> str:
         return texts.still_open(line)

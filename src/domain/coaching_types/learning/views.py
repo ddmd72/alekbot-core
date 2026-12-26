@@ -125,7 +125,8 @@ SHEET_SECTION: Final[SummarySection] = SummarySection(
 
 
 def _beside_line(facts: Facts, line: SittingLine) -> str:
-    return "; ".join(said for said in (questions.beside_line(facts, line), call_unread.beside_line(facts, line)) if said)
+    return "; ".join(said for said in (
+        questions.beside_line(facts, line), call_unread.beside_line(facts, line), strands.beside_line(facts, line)) if said)
 
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:

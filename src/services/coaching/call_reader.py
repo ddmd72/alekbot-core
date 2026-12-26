@@ -35,10 +35,9 @@ from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.boxes import Box
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.facts import LOOKBACK_DAYS, Facts
-from ...domain.coaching.line_rule import owes
+from ...domain.coaching.line_rule import owes_alone
 from ...domain.coaching.line_versions import id_in, lines_of
-from ...domain.coaching.names import (FRAME, PAUSES, PROGRAMME_PLAN, RAN_FIELD, RAN_YES, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, Flag,
-                                      PlanKind, SittingStatus)
+from ...domain.coaching.names import (FRAME, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind)
 from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.references import outline_unit
 from ...domain.coaching.registry import CoachingRegistry
@@ -131,16 +130,10 @@ class CallReader:
         lines, line = dict(lines_of(found.plan)), now.at.line
         held = max((s for s in sittings if isinstance(s.line, SittingLine) and s.line.attempt == now.at.attempt
                     and id_in(s.line, found.plan, found.versions) == line), key=lambda s: (s.performed_on, s.seq), default=None)
-        if held is None or not self._owes_alone(held, box):
+        if held is None or not owes_alone(box, held):
             return now
         after = next(iter(tuple(lines)[tuple(lines).index(line) + 1:]), None)
         return self._stamped(facts, after, lines[after]) if after is not None else None
-
-    @staticmethod
-    def _owes_alone(held: SittingRecord, box: Box) -> bool:
-        """Whether nothing but what the sitting owes keeps its line from being done (`line_rule.py`)."""
-        return (held.status is SittingStatus.CLOSED and owes(box, held.record) and held.record.get(RAN_FIELD) == RAN_YES
-                and Flag.YES_KEPT_PARTIAL.value not in held.envelope.flags)
 
     async def _spent(self, user_id: str, slug: str, facts: Facts, own: Optional[PlanRecord]) -> Optional[SpentUnit]:
         unit = facts.value(UNIT)

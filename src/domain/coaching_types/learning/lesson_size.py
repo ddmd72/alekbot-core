@@ -14,7 +14,7 @@ call has been counted with a chat of that size already, so the line parts the tw
 |---|---|
 | the length agreed on, in the learner's minutes | `learning:lesson_length`; left out while none is on record |
 | the learner's messages | the kernel's count; left out for a lesson nobody counted: an old one, one reported afterwards, one that was a call itself |
-| that it has a call of its own | its record; how that call stands is said beside the voice tutor (`strands.voice_tutor`) |
+| that it has a call of its own, and whether that is in | its record; how the call stands is said beside the voice tutor (`strands.voice_tutor`) |
 | the parts finished, of those planned | its plan and the state the tutor gave; left out for a lesson with no plan |
 | the new phrases, how it ended, homework | its record; the tutor writes a close whoever stopped the lesson, so one that stopped before the line's end says why and not who, unless the record's own words do |
 
@@ -32,7 +32,7 @@ from typing import Final, List, Mapping, Optional, Tuple
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import RAN_FIELD, STOPPED_FIELD, STOPPED_WORDS_FIELD, Facts, PartStands, SittingLine, SittingRecord
 from .lesson_ops import homework_set
-from .lesson_rule import CALL_FIELD, CUT_SHORT, FOLD, SHEET, TUTOR
+from .lesson_rule import CALL_FIELD, CUT_SHORT, FOLD, IN, OWED, SHEET, TUTOR
 from .practice import last_lessons
 from .vocabulary import LESSON_LENGTH, SENT_CALL_ORIGIN
 
@@ -53,6 +53,7 @@ _SHORT: Final[str] = "stopped before the line's end"
 _STOPPED: Final[Mapping[str, str]] = {"too_much": "the line held more than one evening can", "stuck": "the learner got no further with it",
                                       "outside": "for something that has nothing to do with the line"}
 _WORDS_CAP: Final[int] = 60
+_CALL: Final[Mapping[str, str]] = {OWED: "has its call, which is still owed", IN: "has its call, which is in"}
 _ENDED: Final[Mapping[str, str]] = {TUTOR: "ended by the tutor", SHEET: "ended with the phrase sheet",
                                     FOLD: "not ended in the talk: they fell silent",
                                     "day_end": "left open, closed by code at the day's end",
@@ -93,7 +94,7 @@ def _told(lesson: SittingRecord) -> str:
     line = f", {lesson.line.line}" if isinstance(lesson.line, SittingLine) else ", the trial lesson"
     day = lesson.performed_on
     said = (_messages(lesson), _parts(lesson), f"new phrases: {len(lesson.record.get('words') or ())}", _ended(lesson),
-            "has its call" if lesson.record.get(CALL_FIELD) else "", "homework set" if homework_set(lesson.record) else "no homework on record")
+            _CALL.get(str(lesson.record.get(CALL_FIELD) or ""), ""), "homework set" if homework_set(lesson.record) else "no homework on record")
     return f"  {day.strftime('%a')} {day.isoformat()}{line}: {'; '.join(p for p in said if p)}"
 
 

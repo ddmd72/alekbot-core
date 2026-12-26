@@ -22,17 +22,20 @@ repaired: a text cut in the middle would send him into half a scene. A sheet tha
 
 **Which sheet waits** (`sheet_waiting`) is one decision for everyone who asks: the voice block, the chat, the review.
 
-| The latest lesson with a sheet | What a call now plays | Of the lesson |
+| The first that holds | What a call now plays | Of the lesson |
 |---|---|---|
-| owes its call: nobody rang, or the call was not sent, or was given up unread | its sheet | yes |
-| owes it, and its call was sent and is being read or tried again | its sheet once more, with one thing changed | no |
-| its call is in | the same | no |
+| a call broke off that has not brought its lesson's in, and a redial still resumes it (`HeldCall.again`) | the sheet that call opened with, sent or not, whatever was written since | yes: both halves are of one lesson |
+| the latest lesson with a sheet owes its call: nobody rang, or no call brought it in and none is on its way | its sheet | yes |
+| an earlier lesson does, the latest such | its sheet: a call not made is homework not done | yes (`late`) |
+| a lesson has a sheet, but its call is in, or was sent and is being read or tried again | the latest one's once more, with one thing changed | no |
 | none has a sheet | nothing | |
 
+An earlier lesson's call is asked for no more once a later one has a sheet for the same line: that call settles the line.
 A call "of no lesson" is practice: what is heard in it is evidence, and no lesson is judged by it.
 
-**What becomes of a lesson's call** (`HeldCall`) is told by whoever reads the learner's inbox and code's marks: a lesson with
-none was not rung for. The module holds one concept and its shapes, waiving the one-public-class rule (RFC §4.1).
+**What becomes of a lesson's call** (`HeldCall`) is told by whoever reads the learner's inbox and the evidence
+(`kept_calls.py`), which alone decides how it stands: a lesson with none was not rung for, as far as anything shows. Whoever
+speaks of a call only words it (`strands.py`). The module holds one concept and its shapes, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
     LookFor(id, moment), Teach(point, model, cue)
@@ -45,18 +48,18 @@ Public interface:
     left_open(sheet, answered) -> ids           what it looked for and nothing answered
     sheet_schema() -> dict                      the piece of a tool's declaration by which a coach sends one
     OpenedSheet(lesson, line, sheet)            the sheet a call opened with and the lesson it is of
-    CallStands, HeldCall(lesson, stands, on, until=None), CallsOf
+    CallStands, HeldCall(lesson, stands, on, until=None, again=None), CallsOf
     call_of(calls, lesson) -> Optional[HeldCall]     how a lesson's call stands; None: nobody rang for it
-    Waiting(opened, of_lesson)
+    Waiting(opened, of_lesson, late=False)
     sheet_waiting(sittings, calls) -> Optional[Waiting]
 """
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, Awaitable, Callable, Collection, Dict, Final, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Collection, Dict, Final, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from ...coaching.api import SittingLine, SittingRecord
 from ...voice_pace import VoicePace
@@ -322,7 +325,9 @@ class CallStands(str, Enum):
     UNSENT = "unsent"           # held, and lies in the learner's inbox until `until`
     SENT = "sent"               # sent, and being read
     UNREAD = "unread"           # its review failed; code tries again until `until`
-    GIVEN_UP = "given_up"       # its review failed, and nothing tries again by itself
+    GIVEN_UP = "given_up"       # sent and never read, and nothing tries again by itself
+    NOT_UP = "not_up"           # read, and what it was for did not come up in it
+    READ = "read"               # read, and it said no more: its lesson has it, or was not judged by it
 
 
 _ON_ITS_WAY: Final[Tuple[CallStands, ...]] = (CallStands.SENT, CallStands.UNREAD)
@@ -330,12 +335,14 @@ _ON_ITS_WAY: Final[Tuple[CallStands, ...]] = (CallStands.SENT, CallStands.UNREAD
 
 @dataclass(frozen=True)
 class HeldCall:
-    """A call that opened with the sheet of `lesson`, held on `on`, whose review has not brought it in."""
+    """A call that opened with the sheet of `lesson`, held on `on`. `again`: that sheet, while a call that begins now goes on
+    with this one (`lesson_call.resumes`); it is no part of how the call stands."""
 
     lesson: str
     stands: CallStands
     on: date
     until: Optional[date] = None
+    again: Optional[OpenedSheet] = field(default=None, compare=False)
 
 
 CallsOf = Callable[[str, str], Awaitable[Tuple[HeldCall, ...]]]         # (user_id, slug) -> the calls, the oldest first
@@ -349,18 +356,31 @@ def call_of(calls: Sequence[HeldCall], lesson: str) -> Optional[HeldCall]:
 
 @dataclass(frozen=True)
 class Waiting:
-    """What a call now plays; `of_lesson`: whether it is the call its lesson owes (module docstring)."""
+    """What a call now plays; `of_lesson`: whether it is of the lesson; `late`: a debt, of a lesson another came after (module
+    docstring)."""
 
     opened: OpenedSheet
     of_lesson: bool
+    late: bool = False
 
 
 def sheet_waiting(sittings: Sequence[SittingRecord], calls: Sequence[HeldCall]) -> Optional[Waiting]:
+    came_in = {s.envelope.id for s in sittings if s.record.get(CALL_FIELD) not in (None, OWED)}
+    resumed = next((c.again for c in reversed(calls) if c.again is not None and c.lesson not in came_in), None)
+    if resumed is not None:
+        return Waiting(resumed, True)
+    latest: Optional[OpenedSheet] = None
+    taken_up: Set[Tuple[str, int, str]] = set()         # the lines that lessons after the one looked at have a sheet for
     for lesson in sorted(sittings, key=lambda s: (s.performed_on, s.seq), reverse=True):
-        sheet = sheet_of(lesson.record.get(SHEET_FIELD))
-        if sheet is not None and isinstance(lesson.line, SittingLine):
-            key = lesson.envelope.id
-            held = call_of(calls, key)
-            return Waiting(OpenedSheet(key, lesson.line, sheet),
-                           lesson.record.get(CALL_FIELD) == OWED and (held is None or held.stands not in _ON_ITS_WAY))
-    return None
+        if not isinstance(lesson.line, SittingLine):
+            continue
+        sheet, line = sheet_of(lesson.record.get(SHEET_FIELD)), (lesson.line.unit, lesson.line.attempt, lesson.line.line)
+        if sheet is not None:
+            opened = OpenedSheet(lesson.envelope.id, lesson.line, sheet)
+            held = call_of(calls, opened.lesson)
+            if lesson.record.get(CALL_FIELD) == OWED and line not in taken_up and (
+                    held is None or held.stands not in _ON_ITS_WAY):
+                return Waiting(opened, True, late=latest is not None)
+            latest = latest or opened
+            taken_up.add(line)
+    return Waiting(latest, False) if latest is not None else None

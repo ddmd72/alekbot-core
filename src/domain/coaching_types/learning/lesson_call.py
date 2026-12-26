@@ -12,7 +12,7 @@ item: an unbound call has no project to go to.
 
 **A call broken off and gone on with is one call.** A re-dial within `RESUME_TTL_S` goes on with the same talk
 (`domain/voice_resume.py`), and its end is reported as a call of its own. When both opened with the same sheet of the same
-lesson, and the first is still here, the second's turns are put after the first's (`goes_on_with`, `joined_payload`), so the
+lesson (it does, sent or not: `lesson_sheet.sheet_waiting`), and the first is still here unsent, the second's turns are put after the first's (`goes_on_with`, `joined_payload`), so the
 review reads one call. The payload then names the sources of the calls it took in (`joined`), by which a second report of one
 of them is known, and the item the page of the second call asks for is found.
 
@@ -31,6 +31,7 @@ Public interface:
     call_span(turns, now) -> (started, duration_s)
     lesson_call_payload(turns, opening, started, duration_s, pace=None) -> dict
     payload_hash(payload) -> str
+    resumes(held, at) -> bool                       whether a call that begins at `at` goes on with the talk of the kept one
     goes_on_with(held, opening, started) -> bool    whether a call that began at `started` goes on with the kept one
     joined_payload(payload, source, turns, started, duration_s, pace=None) -> dict      the kept call with the turns of `source`
     sources_joined(payload) -> tuple of source ids
@@ -183,12 +184,16 @@ class LessonCall:
         return tuple(out)
 
 
+def resumes(held: LessonCall, at: datetime) -> bool:
+    """The time between them is counted from the last word reported of the kept call."""
+    return held.started < at <= held.started + timedelta(seconds=held.duration_s + RESUME_TTL_S)
+
+
 def goes_on_with(held: LessonCall, opening: LessonOpening, started: datetime) -> bool:
-    """See the module docstring. The time between them is counted from the last word reported of the kept call."""
+    """See the module docstring."""
     if opening.sheet is None or held.opening.slug != opening.slug or held.opening.sheet != opening.sheet:
         return False
-    ended = held.started + timedelta(seconds=held.duration_s)
-    return held.started < started <= ended + timedelta(seconds=RESUME_TTL_S)
+    return resumes(held, started)
 
 
 def joined_payload(payload: Mapping[str, Any], source: str, turns: Sequence[Any], started: datetime, duration_s: float,

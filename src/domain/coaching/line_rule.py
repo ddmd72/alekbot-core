@@ -55,6 +55,7 @@ Public interface:
     works_on(box, line_fields) -> the things a line works on
     owed_at_first(box, line) -> what a new sitting of `line` holds from its first write
     owes(box, record) -> whether a sitting's record still holds what keeps it from being done though all is answered
+    owes_alone(box, sitting) -> whether nothing but that keeps a closed sitting from being done
     settled(box, record) -> whether it had such a part to come, and that is in
     RECORD_FIELDS: the kernel's own fields of such a box's record
 """
@@ -66,8 +67,8 @@ from typing import Any, Collection, Dict, Final, Mapping, Optional, Tuple, Union
 from .extension.boxes import (NEXT_LINE_FIELD, Box, LineRule, NamedThings, SittingEvidence, SittingRule, SittingView, Verdict,
                               listed)
 from .extension.vocabulary import FieldKind, FieldSpec
-from .names import RAN, RAN_FIELD, RAN_YES, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, Flag, Outcome
-from .records import SittingLine
+from .names import RAN, RAN_FIELD, RAN_YES, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, Flag, Outcome, SittingStatus
+from .records import SittingLine, SittingRecord
 
 RECORD_FIELDS: Final[Tuple[FieldSpec, ...]] = (
     FieldSpec(RAN_FIELD, FieldKind.ENUM, RAN), FieldSpec(STOPPED_FIELD, FieldKind.ENUM, STOPPED),
@@ -110,6 +111,11 @@ def _owes(declared: Optional[LineRule], record: Mapping[str, Any]) -> bool:
 
 def owes(box: Box, record: Mapping[str, Any]) -> bool:
     return _owes(box.rule.by_line if box.rule is not None else None, record)
+
+
+def owes_alone(box: Box, sitting: SittingRecord) -> bool:
+    return (sitting.status is SittingStatus.CLOSED and owes(box, sitting.record) and sitting.record.get(RAN_FIELD) == RAN_YES
+            and Flag.YES_KEPT_PARTIAL.value not in sitting.envelope.flags)
 
 
 def settled(box: Box, record: Mapping[str, Any]) -> bool:

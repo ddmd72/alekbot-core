@@ -48,6 +48,7 @@ Public interface:
     voice_tutor(facts, calls=()) -> Tuple[str, ...]         what the summary's line on the voice tutor says beside the binding;
                                                             `calls`: those whose review has not brought them in
     owing_lesson(facts) -> Optional[SittingRecord]          the lesson held last, while it owes its call
+    beside_line(facts, line) -> str                         what a plan line that waits for a call alone says of it; "" for none
     waiting_homework(facts) -> Optional[SittingRecord]      the lesson whose homework has nothing recorded of it
     homework_words(lesson) -> str                           the homework it set, quoted, cut at a word
     words, forms, kinds_of_work, homework, on_hold_words, call_sheet, whole_call_sheet, lesson(facts) -> str       a section's text, "" for none
@@ -62,12 +63,14 @@ from typing import Any, Callable, Dict, Final, Iterable, List, Mapping, Optional
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, KeptState, PageExtra, PageRead, PageSource, PartStands,
-                              SittingLine, SittingRecord, ValueRecord)
+                              SittingLine, SittingRecord, ValueRecord, owes_alone)
+from .boxes import LESSON_BOX
 from .call_unread import unread_calls
 from .card_facts import away, held, times, undecided, whole
 from .homework_kept import answers, goes_by_itself, has_homework, kept_homework, owes_its_call, sets_homework
 from .item_clock import on_hold
 from .learning_signal_finders import known_words
+from .lesson_call import LESSON_CALL_KEEP
 from .lesson_ops import homework_set
 from .lesson_rule import CALL_FIELD, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
 from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, call_of, left_open, sheet_of, sheet_text
@@ -132,8 +135,17 @@ _UNREAD: Final[str] = ("held on {on} and sent, but reading it failed: code tries
                        "needed of them")
 _GIVEN_UP: Final[str] = ("held on {on} and sent, but it could not be read, and nothing tries again by itself: when they send it "
                          "once more, new tries begin")
+_NOT_UP: Final[str] = ("held on {on}, sent and read, but what it was for did not come up in it: the lesson counts once a call in which "
+                       "it does is held, sent and read")
+_READ: Final[str] = ("held on {on}, sent and read, but the lesson was not judged by it: it counts once another call of it is held, sent "
+                     "and read")
 _STANDS: Final[Mapping[CallStands, str]] = {CallStands.UNSENT: _UNSENT, CallStands.SENT: _SENT, CallStands.UNREAD: _UNREAD,
-                                            CallStands.GIVEN_UP: _GIVEN_UP}
+                                            CallStands.GIVEN_UP: _GIVEN_UP, CallStands.NOT_UP: _NOT_UP, CallStands.READ: _READ}
+_DROPPED: Final[str] = (". One they held and did not send within its week is dropped and leaves no trace, so take their word "
+                        "for it if they say so")
+_LINE_WAITS: Final[str] = ("all of it is answered, and it stays only because the call of the lesson of {day} is owed: Lelik plays that "
+                           "once the last lesson's own is in")
+_LINE_WAITS_NOW: Final[str] = "all of it is answered, and it stays only because the call of the lesson of {day} is owed"
 
 
 def _day(day: date) -> str:
@@ -283,9 +295,9 @@ def owing_lesson(facts: Facts) -> Optional[SittingRecord]:
     return lesson if lesson is not None and owes_its_call(lesson) else None
 
 
-def _call_stands(lesson: SittingRecord, call: Optional[HeldCall]) -> str:
+def _call_stands(lesson: SittingRecord, call: Optional[HeldCall], today: date) -> str:
     said = _STANDS[call.stands].format(on=_day(call.on), until=_day(call.until) if call.until is not None else "") if (
-        call is not None) else _NOT_RUNG
+        call is not None) else _NOT_RUNG + (_DROPPED if today - lesson.performed_on >= LESSON_CALL_KEEP else "")
     return f"the call of the lesson of {_day(lesson.performed_on)}: {said}"
 
 
@@ -294,7 +306,7 @@ def _calls_stand(facts: Facts, calls: Sequence[HeldCall]) -> Tuple[Tuple[str, ..
     now, last = facts.standing.open_sitting if facts.standing is not None else None, owing_lesson(facts)
     rung = [(s, call_of(calls, s.envelope.id)) for s in (last, now) if s is not None and owes_its_call(s)]
     shown = [(s, call) for s, call in rung if s is last or call is not None]
-    return tuple(_call_stands(s, call) for s, call in shown), {
+    return tuple(_call_stands(s, call, facts.day) for s, call in shown), {
         call.on for _, call in shown if call is not None and call.stands in (CallStands.UNREAD, CallStands.GIVEN_UP)}
 
 
@@ -312,6 +324,21 @@ def voice_tutor(facts: Facts, calls: Sequence[HeldCall] = ()) -> Tuple[str, ...]
     return tuple(p for p in (
         *stand, call, f"sent and not read yet: the call of {unread}" if unread else "",
         f"the nearest dated situation is on {_day(ahead)}, {away(facts, ahead)}" if ahead is not None else "") if p)
+
+
+def beside_line(facts: Facts, line: SittingLine) -> str:
+    standing = facts.standing
+    now = standing.id_now(line) if standing is not None else None
+    if standing is None or now is None:
+        return ""
+    ran = [s for s in {s.envelope.id: s for s in (*standing.begun, *facts.recent_sittings)}.values()
+           if s.box == LESSON and isinstance(s.line, SittingLine) and standing.id_now(s.line) == now]
+    last = max(ran, key=lambda s: (s.performed_on, s.seq), default=None)
+    if last is None or not owes_alone(LESSON_BOX, last):
+        return ""
+    held = _last_held(facts)
+    return (_LINE_WAITS_NOW if held is not None and held.envelope.id == last.envelope.id else _LINE_WAITS).format(
+        day=_day(last.performed_on))
 
 
 def kinds_of_work(facts: Facts) -> str:

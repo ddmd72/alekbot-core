@@ -9,12 +9,15 @@ nothing has no line to quote and nothing that could be lost: it is not marked, a
 
 Public interface:
     call_mark(evidence_since, user_id, slug, path) -> Optional[CallMark]  how the call stands; None: it never failed
+    course_day(path, cutoff) -> Optional[date]        the course's day of the call's start; None for a file whose name holds none
     TutorCallRecord(evidence_since, write, clock)
         .held(user_id, slug, path, day) -> Tuple[HeldPiece, ...]          the evidence quoted from the call's file
         .on_record(user_id, slug, path, day) -> (the same, the call's newest mark or None), over one read
         .mark(user_id, slug, zone, path, lines, day, line=None, until=None, outcome="", lesson="") -> bool
                                                                           `lesson`: the key of the lesson the call is of.
                                                                           False: nothing to mark. Raises when not written
+        .unread(user_id, slug, zone, path, text, day, until, given_up) -> bool     the mark of a call whose file is `text` and
+                                                                          that was not read: tried until then, or given up
         .keep_pace(user_id, slug, zone, path, lines, day, told) -> bool   the same, of the pace (`call_pace.py`)
 """
 from __future__ import annotations
@@ -22,12 +25,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Tuple
 
-from ....domain.call_text_markdown import call_project_file_day
+from ....domain.call_text_markdown import call_project_file_day, call_project_file_start
 from ....domain.coaching.api import CoachingRun, EvidenceRecord, SittingLine, WriteAnswer
 from ....domain.coaching_types.learning.call_evidence import HeldPiece
 from ....domain.coaching_types.learning.call_pace import PaceTold
-from ....domain.coaching_types.learning.call_unread import READ, CallMark, newest_mark
-from ....domain.coaching_types.learning.kept_call import line_words, longest_line
+from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark, newest_mark
+from ....domain.coaching_types.learning.kept_call import learner_lines, line_words, longest_line, opened_of, task_of
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ....domain.coaching_types.learning.vocabulary import CALL_PACE, CALL_UNREAD, PACKAGE
 
@@ -50,6 +53,11 @@ async def call_mark(evidence_since: EvidenceSince, user_id: str, slug: str, path
     day = call_project_file_day(path.rsplit("/", 1)[-1])
     since = day - timedelta(days=1) if day is not None else date.min
     return newest_mark((await evidence_since(user_id, slug, since)).records, path)
+
+
+def course_day(path: str, cutoff: int) -> Optional[date]:
+    started = call_project_file_start(path.rsplit("/", 1)[-1])
+    return (started - timedelta(hours=cutoff)).date() if started is not None else None
 
 
 def _utc_now() -> datetime:
@@ -82,6 +90,13 @@ class TutorCallRecord:
                   **({"until": until.isoformat()} if until is not None else {}), **({"outcome": outcome} if outcome else {})}
         return await self._written(user_id, slug, zone, path, lines, day, {
             "kind": CALL_UNREAD, "fields": fields, **({"about": [lesson]} if lesson else {}), "why": _WHY_READ if outcome == READ else _WHY})
+
+    async def unread(self, user_id: str, slug: str, zone: str, path: str, text: str, day: Optional[date], until: date,
+                     given_up: bool) -> bool:
+        task, opened = task_of(text), opened_of(text)
+        line = opened.line if opened is not None else task.line if task is not None else None
+        return await self.mark(user_id, slug, zone, path, learner_lines(text), day, line, until, GIVEN_UP if given_up else "",
+                               opened.lesson if opened is not None else "")
 
     async def keep_pace(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                         told: PaceTold) -> bool:
