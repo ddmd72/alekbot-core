@@ -8,7 +8,7 @@ that READS the cached prefix refreshes its lifetime (Claude's 1-hour entries, Op
 the input price per token. So after a turn the talk may go on from (the owner's, or a run that posted something they may
 answer) the keep-alive pings: one request that re-sends that turn's prefix, shortly before the cache would expire, again at the same interval for as many pings as the turn's cache
 schedule holds (`project_cache_schedule`: the rule the idle fold's delay comes from too), and never past the chain's
-deadline (the owner turn's time plus `CHAIN_SPAN`, a backstop). The interval is the provider's own
+deadline (that turn's time plus `CHAIN_SPAN`, a backstop). The interval is the provider's own
 (`LLMPort.cache_keepalive_s`, carried by the request frame); a provider with none gets no ping.
 
 One concept, several public names (the payload, its key, the answers), waived on purpose from the one-public-class

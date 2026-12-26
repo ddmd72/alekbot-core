@@ -171,9 +171,11 @@ Rules the write path keeps:
   base's prose and cites come with every version made from it, pointing or not, but for the cite of a list entry ended since
   (`PreRead.ended`). Units of a programme plan that moved to another number with no lineage named are said (`Outline.moved`).
   Refused, each time with what to send: no base (but for a first plan, whose `line` is a number of its own and is dropped), a base of another kind or `for`, a
-  line it has not, and a base a newer version was made from, or the second of two changes would lose the first. The last is
-  told inside `apply`, after the re-run keys, since a turn run again sends the same change over the same base; such a
-  write's loose key holds its base too, so a change of the plan an earlier attempt wrote is no repeat of that plan. A type's
+  line it has not, and a base a newer version was made from, or the second of two changes would lose the first. All of these,
+  and what the type's rule of a unit's lines refuses, rest on what is saved, so they are told inside `apply`, after the re-run
+  keys: a turn run again sends the same plan over what its first attempt saved. A pointing
+  write's loose key holds its base too, so a change of the plan an earlier attempt wrote is no repeat of that plan; with
+  no base named only the identical write is one, and a reworded one is refused. A type's
   rule of a unit's lines is given the numbers of those that stand unchanged in the plan in force. A line sent with a text
   over its field's length keeps it to the last whole word, or the last whole part of a field that declares what parts it
   (`FieldSpec.parted`, `write_rules.within_limits`), and the answer says how much of how much.

@@ -122,7 +122,7 @@ would replace it. See `course_call_review_on_openai.md`.
 - A process that builds the block later in a generation (a restart, a second instance) reads the files as they are
   then; its candidate has the stored prefix's key and is answered with it, so the newer files reach that process's
   requests only if the stored prefix is gone (a store error, a missing record) or the key changes.
-- Known limits: the keep-alive interval is the first writer's of a key; two processes whose per-process caches
+- Known limits: two processes whose per-process caches
   disagree (a template cached before a token upload, an agent built before an intent was switched) replace each
   other's prefix until those caches refresh. The main service runs one instance, so that is a deploy's overlap.
 - Neither frame outlives a closed project: the close deletes the prefix, and the closing fold's cut deletes the owner

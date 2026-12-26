@@ -4,8 +4,10 @@ from dataclasses import replace
 
 import pytest
 
-from src.domain.coaching.names import PlanKind
+from src.domain.coaching.envelope import TurnRef
+from src.domain.coaching.names import Modality, PlanKind
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
+from src.domain.coaching.run import CoachingRun
 from src.domain.coaching.validation import TypeAssets
 from src.domain.coaching.write_rules import within_limits
 from src.domain.coaching_types.learning.call_talk import CALL_MAX
@@ -15,8 +17,8 @@ from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
 from src.services.coaching.after_write import AfterWriteDispatch
 from src.services.coaching.write_service import CoachingWriteService
 from tests.support.coaching_store_kit import SLUG, USER
-from tests.unit.coaching.write_world import Clock, item
-from tests.unit.coaching_types.learning.test_learning_records import TEXTS
+from tests.unit.coaching.write_world import MORNING, ZONE, Clock, item
+from tests.unit.coaching_types.learning.test_learning_records import ANSWER, TEXTS
 from tests.unit.coaching_types.learning.test_learning_records import course as course  # noqa: F401 - the fixture
 from tests.unit.coaching_types.learning.test_plan_scenes import SHIPPED
 from tests.unit.coaching_types.learning.test_plan_scenes import judged as judged  # noqa: F401 - the fixture
@@ -30,6 +32,16 @@ WORDS = "toy " * 600                                                            
 
 def _plan(outline, **args):
     return item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True, **args)
+
+
+def _attempt(number):
+    """The run of one attempt at the turn `t-2`."""
+    return CoachingRun(user_id=USER, slug=SLUG, package="learning", zone=ZONE, now=MORNING, origin="chat",
+                       modality=Modality.TYPED, turn=TurnRef("t-2", 1, 0, number), turn_text=ANSWER, asked_text="Toy question one?")
+
+
+async def _versions(course):  # noqa: F811
+    return sorted(p.envelope.id for p in (await course.store.plans(USER, SLUG, PlanKind.UNIT_PLAN, "u1")).records)
 
 
 async def _saved(course, plan="plan-1"):  # noqa: F811
@@ -141,6 +153,14 @@ async def test_the_lines_of_a_plan_older_than_the_rule_do_not_block_the_change_o
     assert not saved.failed and "; in force" in saved.text, saved.text
     again = await before.write("unit_plan", _plan([{"line": 2}, {"line": 4}, {"line": 5}], derived_from="plan-2"), turn="t-3")
     assert not again.failed, again.text                         # so it is with the version made from it
+
+
+async def test_a_turn_run_again_is_answered_with_the_version_its_first_attempt_made_from_such_a_plan(before):
+    change = _plan([{"line": 1}, {"line": 2, "practice": "Toy scene", **WAY}, {"line": 3}], derived_from="plan-1")
+    first, second = [await before.writes.write(_attempt(n), {"step": "unit_plan", "records": [change]}) for n in (1, 2)]
+    assert "written as" in first.text and "plan-2" in first.written, first.text
+    assert not second.failed and "plan-2" in second.text and second.written == (), second.text
+    assert (await _versions(before)) == ["plan-1", "plan-2"]
 
 
 async def test_a_line_changed_without_getting_a_scene_is_judged(before):

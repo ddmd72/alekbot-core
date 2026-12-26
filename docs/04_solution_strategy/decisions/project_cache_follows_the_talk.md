@@ -25,8 +25,9 @@ One question decides both: may the talk go on from this run?
 
 - **Yes:** the owner's turn, and a background run that posted something. Long cache writes, the turn's request frame is
   kept, and the pings run for the same two hours after either.
-- **No:** a run of which nothing is posted, a call's review, the fold, the plan checker. Short cache writes, no frame, no
-  ping.
+- **No:** a run started to post nothing (`post=False`), a call's review, the fold, the plan checker. Short cache writes, no
+  frame, no ping. A reminder that ends silent was started as one that may post: it writes long, but keeps no frame and
+  gets no ping.
 
 Whoever starts a run knows the answer and says it (`notify(talk_follows=False)`); the default is yes, so a new background
 run behaves as an owner's turn does. The domain turns the answer into a lifetime class, the resolver puts that on the
@@ -36,8 +37,8 @@ The frame's keep-alive interval is the run's own, no longer the one of the run t
 run may build it, and on Claude its interval is none.
 
 A frame of a background turn takes the place of the last owner turn's. The fold resends it as well: within a generation
-both hold the same prefix. A background run that failed over to another provider keeps no frame: the fold could not resend
-it, and the owner's would be lost.
+both hold the same prefix. A background run rotated as a whole to another provider keeps no frame: the fold could not
+resend it, and the owner's would be lost.
 
 **Known limit.** The idle fold is timed from the owner's last turn alone. A message posted within that time is folded with
 the talk, its ping ends (`stale_generation`), and the answer starts on the new generation's cold prompt. It was so before;

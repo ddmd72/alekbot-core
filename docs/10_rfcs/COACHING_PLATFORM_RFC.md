@@ -524,7 +524,8 @@ One tool, five ops, always `records: [ … ]` and a required `step` (the step ev
   with the lineage to send. Code stores a whole new version, so every
   reader is as before. Refused, saying what to send: such an entry without `derived_from`, a line the base has not, a base of
   another kind or `for`, a base that a newer version was made from (the newest is named). Lines taken over unchanged from the
-  plan in force are not judged again by the type's rule. An outline of such entries alone brings a finished version into force.
+  plan in force are not judged again by the type's rule for what they lack; one with a `practice` still counts in a run of
+  lines without a `call`. An outline of such entries alone brings a finished version into force.
 - **A `plan` is never refused for a second version that day** (I2 as amended): code sets `supersedes` on the value it brings
   into force when the step's earlier one of that client day is for the same `for`. I2 holds for every other value.
 - **Words over their maximum are kept to it, and the answer says so** (P16h): how much of how much, for a note, the
@@ -594,9 +595,10 @@ the type's services by composition; its protocol `SittingInterface` is in `src/d
   it adds; closes that record when it is still open; or writes a new record, already closed, with the next sequence
   number when there is none;
 - **the pointer** is the next line of the unit plan in force, stamped `plan`, `version`, `attempt`. A sitting moves it
-  only when its own line carries the same stamp, and only in two cases: the line was gone through (`done`) and the
-  pointer stands on it, and then to the next line, or to none after the unit's last; or the report names the line to
-  take next (`next_line`, a line of that plan), unless a later day of the box has run. `advance(view, verdict)` names
+  only when its own line carries the same stamp, or is of an older version of the same unit and attempt (§5.3.6 item 6), and
+  only in two cases: the line was gone through (`done`) and the pointer stands on it, in a newer version on the line worded
+  the same, and then to the next line, or to none after the unit's last; or the report names the line to
+  take next (`next_line`, a line of that plan, which a newer version in force must have too), unless a later day of the box has run. `advance(view, verdict)` names
   the line, and the kernel holds it to this rule. A `partial` or `unknown` outcome, a pause and the trial leave it. An
   amendment moves it only by turning the outcome into `done`, and never back, so it cannot undo a later sitting's move.
   A line after it that is done already is passed, so a line told of out of its turn is not offered again; a line run once more

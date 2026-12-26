@@ -203,6 +203,32 @@ async def test_a_change_of_a_plan_the_turns_earlier_attempt_wrote_is_no_repeat_o
     assert len(world.raw("coaching_plans")) == 2
 
 
+@pytest.mark.parametrize("saved_before, outline, args", [
+    (False, [{"line": 1, **ONE}, {"line": 2, **TWO}], {"derived_from": None}),
+    (False, [ONE, TWO], {"derived_from": None}),
+    (True, [{"line": 1}, {"line": 2, "drill": "toy anew"}], {}),
+    (True, [TWO, ONE], {}),
+    (True, [{"line": 1}, {"line": 2}], {}),
+], ids=["first-plan-own-numbers", "first-plan-whole", "one-line-changed", "whole-outline", "pointing-alone"])
+async def test_a_plan_sent_again_by_a_turn_run_again_is_answered_with_its_first_attempts(world, saved_before, outline, args):
+    if saved_before:
+        await _first(world)
+    first = await _change(world, outline, attempt=1, **args)
+    assert not first.failed, first.text
+    pid, stored = first.written[0], len(world.raw("coaching_plans"))
+    again = await _change(world, outline, attempt=2, **args)
+    assert not again.failed and f"already written in this turn as {pid}" in again.text and again.written == (), again.text
+    assert len(world.raw("coaching_plans")) == stored == 1 + saved_before
+
+
+async def test_a_reworded_change_with_no_base_named_is_refused_to_a_turn_run_again_not_counted_as_done(world):
+    first = await _change(world, [ONE, TWO], attempt=1, derived_from=None)
+    assert not first.failed, first.text
+    again = await _change(world, [{"line": 1}, {"line": 2, "drill": "toy anew"}], attempt=2, derived_from=None)
+    assert again.failed and "send derived_from plan-1" in again.text, again.text
+    assert list(world.raw("coaching_plans")) == ["plan-1"]
+
+
 async def test_the_same_change_twice_in_a_turn_is_written_once_and_another_one_is_told_of_the_newer(world):
     await _first(world)
     change = [{"line": 1, "drill": "toy anew"}]
@@ -249,6 +275,18 @@ async def test_a_version_kept_out_for_a_finding_it_does_not_cite_is_put_right_fr
     assert _stored(world, "plan-3")["outline"] == [{**ONE, "drill": "toy mended"}, TWO]
     later = await _change(world, [{"line": 2}], turn="t-5", derived_from="plan-3")
     assert "saved at the milestone toy:first_block" in later.text       # plan-3 closed the check: the milestone asks anew
+
+
+async def test_the_newest_version_made_from_a_checked_map_is_set_in_force_once_nothing_was_accepted(world):
+    outline = [{"what": "Toy unit one"}, {"what": "Toy unit two"}]
+    await world.write("plan", item("plan", kind="programme_plan", for_=FRAME_A, outline=outline), run=world.run("t-1"))
+    await world.write("plan", item("plan", kind="programme_plan", for_=FRAME_A, outline=[{"line": 2}], derived_from="plan-1"),
+                      run=world.run("t-2"))
+    await findings_in(world, "find-1", milestone="first_plan")
+    saved = await world.write("plan_check", item("set", attribute="finding", key="find-1", value="rejected"),
+                              item("set", attribute="programme_plan", value="plan-2"), run=world.run("t-3"))
+    assert not saved.failed and "kept" not in saved.text, saved.text
+    assert (await world.current("programme_plan")).fields["plan"] == "plan-2"
 
 
 async def test_a_version_made_from_an_unanswered_check_through_another_stays_out_of_force(world, monkeypatch):

@@ -9,11 +9,11 @@ Public interface:
     fold_message(user_id, account_id, slug, seqs, blocks=None, live_state=None) -> AgentMessage
     create_project_fold_agent(...) -> ProjectFoldAgent
 
-Why it is built this way. The fold runs after about an hour of quiet, with the model of the last owner turn, so the
-provider's cache of that turn (Claude keeps it for an hour, §5.4) is read instead of written: the fold is cheap only
-if its request is byte-identical to the last owner turn's up to the final message. So nothing is rebuilt: the agent
-sends the stored request frame (`RequestFrame`, saved by the chat handler after each owner turn) — its system prompt
-with the project block and the generation's key, its tools, its response schema, model and thinking effort — and the
+Why it is built this way. The idle fold is timed from the owner's last turn alone, shortly before the provider's cache of
+it cools (`project_cache_schedule`), and runs on the kept frame's model, so the cache is read instead of written: the fold
+is cheap only if its request is byte-identical to that frame's turn's up to the final message. So nothing is rebuilt: the agent
+sends the stored request frame (`RequestFrame`, saved after each owner turn and each background turn that posted and may
+be answered) — its system prompt with the project block and the generation's key, its tools, its response schema, model and thinking effort — and the
 session's turns rendered exactly as Smart reads them (`generation_history`: the generation's note on where the
 conversation stopped, then the turns; the history reader's rendering, then the
 same timestamps, look-alike neutralising and tool-history hygiene Smart applies). Only one user message is added: the
@@ -23,10 +23,11 @@ names. The parsed output is scrubbed of that key and of the record's current one
 playbook pilot runs sends none): OpenAI and Grok lift it into a developer item placed before the history, so an
 anchor the turn did not send, or one missing that it did, makes the prefix differ there.
 
-The provider is resolved like Smart's project turn: the project's setting as a pinned override with the long cache
-lifetime, through the "smart" strategy entry, so the provider wrapper is the one the turn used. A frame whose provider
+The provider is resolved like Smart's project turn: the project's setting as a pinned override, but with the short
+cache lifetime (no talk follows a fold), through the "smart" strategy entry, so the provider wrapper is the one the
+turn used. A frame whose provider
 or model is not what that resolves to now (the setting or a pin changed) cannot hit the cache: the call is refused
-(`FOLD_STALE_FRAME`); the fold task answers `stale_frame` and does not rebuild the frame: the next owner turn saves a
+(`FOLD_STALE_FRAME`); the fold task answers `stale_frame` and does not rebuild the frame: the next such turn saves a
 fresh one, and a later trigger folds on it (§5.5). The response keeps
 Smart's envelope: the fold object is JSON text inside `full_response`. The parsed object is scrubbed of the key.
 

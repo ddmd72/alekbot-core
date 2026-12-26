@@ -9,8 +9,8 @@ the cache cooled. Here both come from the provider's cache lifetime, so they can
 
 Which runs it holds for. A write that is kept long costs more, so a project's prompt is kept only for a talk that may go
 on (`project_cache_lifetime`): the owner's turn, and a run that posts something they may answer (the day's message). A
-run no talk follows (a plan run, a call's review, the fold, the plan checker) writes to the short cache and still reads
-what a kept run wrote.
+run no talk follows (a plan run, a call's review, the fold) writes to the short cache and still reads what a kept run
+wrote. The plan checker writes to it too; its prompt is its own, so it reads nothing of theirs.
 
 Public interface:
     project_cache_lifetime(talk_follows) -> CacheLifetime
