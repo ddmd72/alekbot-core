@@ -1015,8 +1015,8 @@ def _replaced_today(ctx: WriteContext, reads: CommitReads, log: CheckLog, kind: 
 
 
 def _standing_lines(ctx: WriteContext, base: Optional[PlanRecord], read: Outline) -> FrozenSet[int]:
-    """The lines a type's rule does not judge: those that stand unchanged in the plan in force, which was judged as it was
-    saved, or saved before there was a rule."""
+    """The lines a type's rule does not judge for what they lack: those that stand unchanged in the plan in force, which was
+    judged as it was saved, or saved before there was a rule."""
     current = _log(ctx).in_force(base.plan_kind) if base is not None else None
     in_force = base is not None and current is not None and current.fields.get("plan") == base.envelope.id
     return read.unchanged if in_force else frozenset()
@@ -1058,8 +1058,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         cites, text = tuple(dict.fromkeys((*_cites_kept(ctx, base), *cites))), text or base.text
     rule = ctx.descriptor.unit_plan_rule if kind == PlanKind.UNIT_PLAN.value else None
     problems = rule(outline, _names_cited(cites), _standing_lines(ctx, base, read)) if rule is not None else ()
-    if problems:            # what was left out may be why
-        return texts.fields_refused([*([outgrown] if outgrown else []), *problems, *read.dropped, *read.cut])
+    unfit = texts.fields_refused([*([outgrown] if outgrown else []), *problems, *read.dropped, *read.cut]) if problems else outgrown
     by_label = named.startswith(LABEL_PREFIX)
     in_force = args.get("in_force") is True
     # What was sent and not used is named in the answer, beside the outline's own parts.
@@ -1087,8 +1086,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         problem_ = _rule_problem(ctx, reads, aim, {"value": for_})
         if problem_:
             return _refused(problem_)
-        if outgrown:            # told here, past the re-run keys: a turn run again sends the same change over the same base
-            return _refused(outgrown)
+        if unfit:               # told here, past the re-run keys: a turn run again sends the same change over the same base,
+            return _refused(unfit)      # which its first attempt took out of force, so that no line of it stands any more
         log = _log(ctx)
         supersedes = _replaced_today(ctx, reads, log, kind, for_) if in_force else None
         source = signal_value(derived_from) if derived_from and not by_label and derived_from not in log.plans else ""
