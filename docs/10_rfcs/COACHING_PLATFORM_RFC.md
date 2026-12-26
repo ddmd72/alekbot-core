@@ -1532,8 +1532,9 @@ subscribes to known attributes.
 - **Every lesson of a plan line has its call** (as built; `every_lesson_has_its_call.md`). The coach opens a lesson with
   a sheet for the call (`call_sheet`: what it is for, the situation, what to look for, what may be taught, a passage to
   understand by ear, how he talks) and writes it anew at the close from what was met. The call is the lesson's homework
-  and the lesson is `done` only with it; a debt blocks nothing. The latest sheet still owed waits, and only that one;
-  with none the last situation is played once more as practice. Unit plans write no scenes: a line says at most in
+  and the lesson is `done` only with it; a debt blocks nothing. Once the call is in no other homework is given, asked for
+  or posted. One sheet waits: the latest lesson's while it owes its call, else that of the latest earlier lesson that
+  does, else the last situation is played once more as practice; a call broken off goes on with its own. Unit plans write no scenes: a line says at most in
   `call_gives` what its call is to show. The trial, the intake's sample and the unit's final task owe nothing.
 - **The voice call config** stays built in the main service, as today (ruling 3): the call setup asks hook 6's feed
   for the call block (with the exact listening text of a listening check, pack point 7), the opening and the learnt

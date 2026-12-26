@@ -104,7 +104,9 @@ except for their import paths, but for the first group (P16a):
 - **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last
   lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
   answered by `lesson_end`: `why` is what stopped it, `homework_message` the learner's task for the call, and
-  `call_sheet` the sheet. The task goes out only together with a sheet that holds; one that does not is refused by
+  `call_sheet` the sheet. A silence judges nothing: that the learner stopped is kept as the reason, and what of the line
+  is answered is counted, so such a lesson too is done once its call is in (`LineRule.unsaid_by`: this fold, the day's
+  end, the phrase sheet). A lesson whose call is in already is asked for no homework. The task goes out only together with a sheet that holds; one that does not is refused by
   itself and the next fold is asked again. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of
   such a lesson that they fell silent. The way from the fold to the message the learner gets is `test_fold_end.py`.
 - **A typical mistake counts under its item** on the cards that follow one thing (`cards.ByItem`, `card_facts.by_item`).
@@ -175,7 +177,9 @@ desk per run; its docstring is the table of every action in every state of the e
   (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`, "The text a closed sitting keeps").
 - **The homework is the call, and only the call answers it.** `homework` holds the task as it was given, `call` whether
   it is done. A lesson with the field `call` is left out of what a typed answer to homework may be about
-  (`homework_kept.answered_of`): "I did it" settles nothing. A lesson from before, and the trial, go on as they were.
+  (`homework_kept.answered_of`): "I did it" settles nothing. Once the call is in the homework is done
+  (`homework_kept.homework_is_in`): a task still kept for the morning is not posted, and none is asked for or taken,
+  whoever ends the lesson. A lesson from before, and the trial, go on as they were.
 - **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
   three, the learner's messages, the parts finished of those planned, the new phrases and who ended it, beside
   `learning:lesson_length` (`lesson_size.py`; the count is the kernel's `SittingRecord.messages`, the opening message
@@ -199,7 +203,8 @@ desk per run; its docstring is the table of every action in every state of the e
   earlier version of the unit's plan (the kernel's rule, `line_rule.py`), and **this lesson's own call is in**. Answers
   add up over the lessons of a line; a call does not, since a line could else close on an evening that was never said
   aloud. Until then the lesson is `partial` with no flag: held, and only its call missing. Sending the lesson's phrase
-  sheet closes the lesson and says nothing of the line, since code may send it into a silence. A line that names
+  sheet closes the lesson and says nothing of the line, since code may send it into a silence: the answers and the call
+  decide, as after any end nobody spoke. The coach's own `cut_short` is a judgement, and holds the line. A line that names
   nothing, and the trial, are covered by any answer or phrase of the lesson.
 - **`call` is written by code alone.** The kernel writes `owed` with the first write of every new lesson of a plan line,
   whoever opens or reports it (`LineRule.owes`), so a lesson opened for one saved phrase is no way round the need; the
@@ -295,16 +300,19 @@ the project has a programme; before that a call, its file and its review are wha
   | The course | The call |
   |---|---|
   | in the intake | a first sample of their speech, in code's words |
-  | a lesson owes its call | that lesson's sheet, in a pause too |
-  | the unit's lines are run and no lesson owes a call | the unit's final task, as the course's map words it; of no lesson |
+  | a lesson owes its call, or a call broke off within the last 25 minutes | that lesson's sheet, in a pause too |
+  | the unit's lines are run and its last lesson owes no call | the unit's final task, as the course's map words it; of no lesson |
   | the call of the last sheet is in, or on its way | the same situation once more with one thing changed; practice, of no lesson |
   | no lesson has a sheet yet | a talk of their own |
 
 - **Which sheet waits is decided in one place** (`lesson_sheet.sheet_waiting`), for the voice block, the chat and the
-  review: the latest lesson that has one. So exactly one waits, and the next lesson's takes the place of an older one
-  still owed; what the older one left open stands before whoever writes the new one. A call sent and being read, or
-  tried again after a failed review, is on its way, so ringing again plays the situation as practice; one given up
-  unread is owed again.
+  review, and exactly one does. First the sheet a call opened with that broke off, sent or not, while a redial resumes
+  it and it has not brought its lesson's call in; then the latest lesson's, while it owes its call; then the latest
+  earlier lesson's that owes one, as homework not done; else the last situation once more, of no lesson. A later lesson
+  with a sheet for the same line takes the older one's place for good, so no line is judged by two debts. A call sent
+  and being read, or tried again after a failed review, is on its way, so that lesson's sheet does not wait; one given
+  up unread is owed again. A line that is all answered and stays for its call alone says so wherever the summary names
+  it (`strands.beside_line`).
 - **What a sheet holds** is the table of `lesson_sheet.py`'s docstring: what the call is for (`call_gives`), the
   situation, when it is settled, what to look for by id with the moment that needs it, what may be taught, one passage
   to understand by ear, and how he talks. A sheet over a limit is refused with everything that is wrong in it, and
@@ -408,6 +416,8 @@ the project has a programme; before that a call, its file and its review are wha
   again (`SittingInterface.amend`) with the evidence of this run. In that run `line_ran` answers one question, whether
   what the call was for came up: `yes` brings the call `in`, and with everything answered the lesson is done; else the
   lesson goes on owing it, and the review may write a smaller sheet for what is missing, or the same one waits again.
+  That smaller sheet replaces only the one the call opened with: a sheet written since, at the goodbye, stands, for the
+  learner has its task. What the lesson holds is read in the write itself, so a call that is in is never owed again.
   How well it went is no part of that: weak answers count. A call of no lesson, and an old file, leave evidence only. A
   call that was never sent starts no review and is no failure.
 - **A word missed in a call on a day it was answered right** gets the miss (`item_clock.missed_in_call`): its clock as
@@ -416,10 +426,14 @@ the project has a programme; before that a call, its file and its review are wha
   line, it counts from the lower of the possible steps (`item_clock.py` names the cases).
 - **A call resumed is one call.** Dialled again within the 25 minutes in which Lelik still remembers it, a call with the
   same lesson and sheet joins the item still unsent (`OwnerInboxService.extend`). Sent in between, or past the size a
-  call may have, it is one of its own, judged by the same sheet.
-- **How a lesson's call stands** (`HeldCall`, filled by `kept_calls.py` from the inbox and code's marks): not rung,
-  unsent until a day, sent and being read, unread and tried again until a day, given up. The chat says it, so that a
-  forgotten press does not look like a call not made; while one is being read no lesson is opened, which is a sentence
+  call may have, it is one of its own, opened with the same sheet and judged by it for the same lesson; the first of
+  the two to bring the call in moves the course, and the other adds what was heard.
+- **How a lesson's call stands** is decided by `kept_calls.py` alone (`HeldCall`), from the inbox, code's marks and what
+  the reviews said: unsent until a day; sent and being read; unread and tried again until a day; given up, which a
+  review that could not even be queued is from the start (`TutorCallService`, `unread`); read, and what it was for did
+  not come up; read, and not judged. A lesson with none of these was not rung for as far as anything shows, and after a
+  week the note allows for a call that was held and dropped unsent. The chat says it (`strands.py` only words it), so
+  that no call made looks like one not made; while one is being read no lesson is opened, which is a sentence
   of the texts and not a refusal of code.
 - **Under each message a sheet stands short** (`strands.call_sheet`): what the call is for, the ids it looks for, and, once
   its lesson is over, which of them have nothing on record since. The whole one is as long as the rest of the summary and

@@ -237,11 +237,18 @@ sitting, one that is not there, and an amendment with no field.
 [`every_lesson_has_its_call.md`](../../04_solution_strategy/decisions/every_lesson_has_its_call.md)). The need looks at
 the sitting's own record and never at the line over several sittings. The kernel writes the debt itself, however the
 sitting was opened (by the coach, by code's fallback, reported whole), so no way of opening goes round it, and a trial
-gets none. Whoever settles it is the type's own code. A record without the field owes nothing, which is how sittings of
+gets none. Whoever settles it is the type's own code (`amend`, by the sitting's key; its fields may be a function of what
+the record holds, as `feed`'s are). Once it is settled the text the sitting kept for later (`kept_text.py`), which asked
+for it, is not posted (`line_rule.settled`). A record without the field owes nothing, which is how sittings of
 before the rule stay as they were judged. The fields of `Box.by_code` say nothing of the client: they are no sign that a
 sitting was held, the kernel's summary leaves them out, and the pages show only the one still owed. A sitting opened
-with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads about 40 documents over a full
-window, at the call and never at a run's start.
+with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads about 40 documents over a full window, at the call
+and never at a run's start.
+
+**An end nobody spoke judges nothing** (`LineRule.unsaid_by`). A type names the closers that only saw a silence, the
+day's end among them. Such a close may say why the talk stopped and never holds the line back: with everything answered
+the sitting is done, or owes what it owes, and `ran` is `yes`; with something missing it is `partial` with no flag.
+Once anybody has said how the line ran, their word counts.
 
 **A sitting's plan** (`sitting_plan.py`; RFC §5.3.2). A box that declares `Planned(word, unplanned)` is opened with a
 plan: `why` and one to eight parts, each a name, a sentence and the ids it works on; code gives the numbers. The type's

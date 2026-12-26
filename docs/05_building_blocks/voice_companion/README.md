@@ -154,7 +154,9 @@ project's review judges who said a phrase first, which only the call's own text 
 the errand to the chat.
 
 What the call plays depends on where the course stands: the scene of the lesson that still waits for its call; before
-the first lesson a talk to hear how the learner speaks; at the end of a unit its final task. When nothing waits, the
+the first lesson a talk to hear how the learner speaks; at the end of a unit its final task. The last lesson's call
+comes first, then one an earlier lesson still waits for. A call that broke off goes on with its own scene when the
+learner rings again within 25 minutes, even if the first half was already sent. When nothing waits, the
 learner gets the last scene once more with one thing changed, as practice. Lelik can also tell apart what the learner
 has learnt, what is still being learnt and what comes next. The project's review judges the call by the sheet it began
 with, and stores only what the learner said themselves as theirs. A weak answer still counts; what the call was for has

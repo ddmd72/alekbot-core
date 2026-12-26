@@ -29,7 +29,10 @@ beside the call.
   and only its call is missing. "In" means that what the call was for came up. Whether it went well is a second fact:
   weak answers count, and what was weak comes back.
 - **A debt blocks nothing.** Ring now, a short evening on the same line, or go on: that is the coach's judgement. The
-  next lesson's sheet takes the place of an older one still owed.
+  next lesson's sheet comes first; once its call is in, or on its way, the older one still owed is played, as homework
+  not done. Only a later lesson on the same line takes an older one's place for good.
+- **A silence judges nothing.** A lesson the learner fell silent in, or the day ended, is counted by its answers and its
+  call like any other. The coach's own word that the line was not finished is a judgement and holds.
 - **Only a call pays it.** "I did it" in the chat settles nothing, and neither does sending the phrase sheet.
 
 The owner decided on 2026-12-26:
@@ -67,6 +70,8 @@ The owner decided on 2026-12-26:
   that it was about the wrong evening.
 - **Block the next lesson until the call is in.** One missed call would stop a course for a reason that has nothing to
   do with learning. The debt is seen and stays told, and that is enough.
+- **Let the next lesson's sheet cancel the older debt.** So it was built first. The older line stayed open for a call that
+  could no longer be made, and only a whole new lesson on it was a way out.
 - **Count any call that was sent.** A line cut after a minute would close a lesson, and the learner would learn that.
 
 ## What a rollback does
@@ -84,8 +89,8 @@ The owner decided on 2026-12-26:
 - An evening is no longer than before: the call is taken out of it, so the chat part holds about two thirds of its
   messages and fewer new phrases.
 - A course moves on only as fast as its calls are held and sent. The chat therefore says how a call stands, a forgotten
-  press included.
+  press included, and never says that nobody rang when somebody did.
 - A call broken off and dialled again within 25 minutes joins the one still waiting to be sent, so one evening makes one
-  call to judge.
+  call to judge. If the first half was sent already, the second opens with the same sheet and counts for the same lesson.
 - Whether something **sounded** right stays the voice partner's remark. The review reads text and records no result on
   it.
