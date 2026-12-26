@@ -173,7 +173,7 @@ async def test_a_lesson_open_holds_the_days_message(course):
     assert (await course.day(TUESDAY)).answer == {"skipped": "held"}
 
 
-async def test_what_is_recorded_of_an_earlier_homework_is_not_said_of_the_last(course):
+async def test_what_is_recorded_of_an_earlier_homework_is_not_said_of_the_last_which_waits_on(course):
     first = course.lessons()[0]["id"]
 
     async def done(outcome):
@@ -185,8 +185,9 @@ async def test_what_is_recorded_of_an_earlier_homework_is_not_said_of_the_last(c
     await course.wrote(turn.lesson("open"))
     await course.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy second homework"))
     assert "HOMEWORK · set on Tue 2027-03-09: nothing recorded of it yet" in (await course.day(WEDNESDAY)).note
-    await done("partly")                         # the newest is of the first again: of the second nothing is known now
-    assert "HOMEWORK" not in (await course.day(WEDNESDAY + timedelta(days=1))).note
+    await done("partly")          # the newest is of the first again; each answer of the last weeks is read, so the second waits
+    note = (await course.day(WEDNESDAY + timedelta(days=1))).note
+    assert "HOMEWORK · set on Tue 2027-03-09: nothing recorded of it yet" in note and "partly" not in note
 
 
 async def test_homework_answered_in_the_lesson_that_sets_the_next_does_not_hide_the_next(course):

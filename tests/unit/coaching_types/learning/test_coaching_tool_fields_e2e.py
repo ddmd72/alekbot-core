@@ -84,7 +84,7 @@ REFUSED: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
 )
 LINE = {"what": "toy line", "lineage": "u0", "kind": "toy kind", "size": 2, "success": "toy sign", "items": ["G01"],
         "can_dos": ["CD001"], "check_tasks": ["CT001"], "call": "toy call",
-        "call_gives": "toy reason", "talk": "toy way", "pace": "slow", "to_understand": "toy question"}
+        "call_gives": "toy reason", "talk": "toy way", "pace": "slow", "to_understand": "toy question", "ask_once": "toy one-time question?"}
 UNIT_PLAN = {"op": "plan", "kind": "unit_plan", "for": "u1", "text": "toy prose", "outline": [LINE], "in_force": True}
 FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "toy version one", "outline": [
     LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}

@@ -104,7 +104,7 @@ def test_the_trigger_set_is_the_fourteen_scheduler_types_and_the_enqueue_only_on
         "external_task_wake", "memory_inbox_triage", "memory_inbox_final", "project_fold",
         "project_draft_event", "project_keepalive", "tutor_call_review",
         "owner_inbox_prepare", "owner_inbox_process", "coaching_day", "coaching_plan_check",
-        "coaching_plan_run",
+        "coaching_plan_run", "coaching_kept_text",
     }
     # COACHING_PLATFORM_RFC §5.4.1 (P13): a programme's day is enqueued by the day tick alone, under its claim
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "coaching_day"} == {
@@ -115,6 +115,9 @@ def test_the_trigger_set_is_the_fourteen_scheduler_types_and_the_enqueue_only_on
     # COACHING_PLATFORM_RFC §5.4.8: whoever asks for a plan run, its queue alone enqueues it, under the run's mark
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "coaching_plan_run"} == {
         "src/services/coaching/plan_run_queue.py"}
+    # COACHING_PLATFORM_RFC §5.4.9: a look at a kept text is enqueued by the texts' one writer alone, the tick's included
+    assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type == "coaching_kept_text"} == {
+        "src/services/coaching/kept_texts.py"}
     # VOICE_NOTES_RFC §9.5: the inbox's two Cloud Task steps are enqueued by its service alone (receive, the tick)
     assert {s.where.rsplit(":", 1)[0] for s in wt.enqueue_sites() if s.task_type.startswith("owner_inbox_")} == {
         "src/services/owner_inbox_service.py"}

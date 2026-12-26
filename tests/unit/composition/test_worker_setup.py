@@ -50,7 +50,9 @@ _TASK_TYPES = {"execute_reminder", "video_generation_polling", "deep_research_fa
                # COACHING_PLATFORM_RFC §5.3.6 (P15): and the plan check a saved plan version queues
                "coaching_plan_check",
                # COACHING_PLATFORM_RFC §5.4.8: and the run that makes the next plan after the reply
-               "coaching_plan_run"}
+               "coaching_plan_run",
+               # COACHING_PLATFORM_RFC §5.4.9: and the look that gives a client the text a closed sitting keeps
+               "coaching_kept_text"}
 
 
 class _Factory:
@@ -376,28 +378,31 @@ async def test_without_a_project_store_or_workspace_the_tutor_call_review_answer
     assert await task({"user_id": "usr-1"}, {}) == ({"error": "projects not configured"}, 501)
 
 
-async def test_the_coaching_engines_three_tasks_answer_501_without_the_engine_and_the_reminders_gate_with_it():
-    """P13 (COACHING_PLATFORM_RFC §5.4.1, §5.4.7, §5.4.8): no engine, no queue or no project store: the three task types
-    refuse; with all three the tick, the day task and the plan run are built from the engine's parts, the last two over
-    one plan run queue, and the gate decides reminder fires."""
+async def test_the_coaching_engines_four_tasks_answer_501_without_the_engine_and_the_reminders_gate_with_it():
+    """P13 (COACHING_PLATFORM_RFC §5.4.1, §5.4.7, §5.4.8, §5.4.9): no engine, no queue or no project store: the four task
+    types refuse; with all three the tick, the day task and the plan run are built from the engine's parts, the last two
+    over one plan run queue, the tick and the kept text's look over one writer of kept texts, and the gate decides
+    reminder fires."""
     from types import SimpleNamespace
     from src.services.coaching.day_task import DayTask
     from src.services.coaching.day_tick_task import DayTickTask
+    from src.services.coaching.kept_text_task import KeptTextTask
     from src.services.coaching.plan_run_task import PlanRunTask
 
     async def gate(note, now):
         return None
 
     without = build_worker_tasks(**_deps(object()))
-    for task_type in ("coaching_day_tick", "coaching_day", "coaching_plan_run"):
+    for task_type in ("coaching_day_tick", "coaching_day", "coaching_plan_run", "coaching_kept_text"):
         assert await without[task_type]({"task_type": task_type}, {}) == ({"error": "not configured"}, 501)
     engine = SimpleNamespace(registry=object(), store=object(), reader=object(), settle=object(), mirror=None,
-                             gate=gate, deadline_seconds=600, plan_runs=SimpleNamespace(before_day=object()))
+                             gate=gate, deadline_seconds=600, plan_runs=SimpleNamespace(before_day=object()),
+                             kept_texts=object())
     no_store = build_worker_tasks(**_deps(object(), coaching=engine))
-    assert type(no_store["coaching_plan_run"]) is DisabledTask
+    assert type(no_store["coaching_plan_run"]) is type(no_store["coaching_kept_text"]) is DisabledTask
     assert type(no_store["coaching_day"]) is DisabledTask and no_store["execute_reminder"]._reminder_fire is gate
     deps = _deps(object(), coaching=engine, project_store=object(),
-                 notification_service=SimpleNamespace(notify=object()))
+                 notification_service=SimpleNamespace(notify=object(), post_to_workroom=object()))
     built = build_worker_tasks(**deps)
     tick, day = built["coaching_day_tick"], built["coaching_day"]
     assert type(tick) is DayTickTask and type(day) is DayTask
@@ -408,6 +413,10 @@ async def test_the_coaching_engines_three_tasks_answer_501_without_the_engine_an
     assert type(plan) is PlanRunTask and plan._queue is engine.plan_runs and plan._store is engine.store
     assert plan._projects is deps["project_store"] and plan._notify is deps["notification_service"].notify
     assert day._plan_first is engine.plan_runs.before_day
+    kept = built["coaching_kept_text"]
+    assert type(kept) is KeptTextTask and kept._kept_texts is tick._kept_texts is engine.kept_texts
+    assert kept._projects is deps["project_store"] and kept._store is engine.store
+    assert kept._post is deps["notification_service"].post_to_workroom
 
 
 def test_the_fold_runner_knows_the_types_whose_hints_stay_from_the_service_that_stores_them():

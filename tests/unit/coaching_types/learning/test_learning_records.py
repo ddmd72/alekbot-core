@@ -93,7 +93,7 @@ def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes()
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]
     assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "call_gives", "practice", "talk",
-            "pace", "to_understand", "line"} == set(line)
+            "pace", "to_understand", "ask_once", "line"} == set(line)
     assert line["line"] == {"type": "integer",
                             "description": "the number of a line of the version in derived_from; a new line has none"}
     assert line["size"] == {"type": "number"} and "enum" not in str(line)
