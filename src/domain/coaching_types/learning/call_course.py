@@ -56,7 +56,7 @@ from types import MappingProxyType
 from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Tuple
 
 from ...code_signal import cut_at_word
-from ...coaching.api import EntryStatus, Facts, SittingLine, SittingRecord, ValueRecord
+from ...coaching.api import EntryStatus, Facts, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from ...voice_language_pair import LANGUAGE_NAMES
 from ...voice_pace import VoicePace
 from .call_measure import Measure
@@ -189,9 +189,10 @@ def _unit_task(spent: SpentUnit) -> Optional[CallTask]:
     return CallTask(_cut(UNIT_TASK + final), None, Measure.UNIT) if final else None
 
 
-def _played(call: Optional[HeldCall]) -> bool:
-    """Whether that call had the situation the next one has: after one that was read, the lesson may have a new sheet."""
-    return call is not None and (call.stands not in (CallStands.NOT_UP, CallStands.READ))
+def _played(call: Optional[HeldCall], next_: OpenedSheet) -> bool:
+    """Whether that call had the situation the next one has: the lesson may have a new sheet since, after one
+    that was read above all."""
+    return call is not None and call.stands not in (CallStands.NOT_UP, CallStands.READ) and call.played in (None, next_.sheet)
 
 
 def _in_intake(facts: Facts) -> bool:
@@ -221,14 +222,16 @@ def _task(facts: Facts, active: bool, waits: Optional[Waiting]) -> Optional[Call
 
 def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittings: Sequence[SittingRecord],
                 calls: Sequence[HeldCall], *, spent: Optional[SpentUnit] = None, running: bool = False,
-                phrase_records: Iterable[Mapping[str, Any]] = (), named: Mapping[str, str] = _NONE_NAMED) -> CallCourse:
+                phrase_records: Iterable[Mapping[str, Any]] = (), named: Mapping[str, str] = _NONE_NAMED,
+                versions: Sequence[PlanRecord] = ()) -> CallCourse:
     """The course as a call takes it. `active`: neither paused nor stopped; `coming`: the line whose lesson comes next;
     `sittings`: the lessons of the look-back, in a pause too; `calls`: how the calls stand that no review has brought in;
     `spent`: the unit in progress when none of its lines is left; `running`: whether a unit is in progress; `phrase_records`:
-    the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for."""
+    the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for; `versions`: the saved plans of the
+    lessons' units."""
     stage, sampled = facts.value(STAGE), active and _in_intake(facts)
     of_intake = _in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
-    waits = None if sampled else sheet_waiting(sittings, calls)
+    waits = None if sampled else sheet_waiting(sittings, calls, versions)
     task = _intake_task(facts) if sampled else _final(waits, sittings, spent) if active else None
     sheet = waits.opened if task is None and waits is not None and waits.of_lesson else None
     if task is None and sheet is None:
@@ -244,5 +247,5 @@ def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittin
         stage=str(stage.fields.get("value") or "") if stage is not None else "", in_unit=running and not of_intake,
         talk=_words(played.sheet.manner) if played is not None else "", pace=played.sheet.pace if played is not None else None,
         own_pace=_own_pace(facts), next_about=_words(what),
-        repeat=played is not None and (sheet is None or sheet.sheet.measure is None and _played(call_of(calls, sheet.lesson))),
+        repeat=played is not None and (sheet is None or sheet.sheet.measure is None and _played(call_of(calls, sheet.lesson), sheet)),
         named=named)

@@ -13,7 +13,7 @@ instruction, and names the page that holds more.
 | `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
 | `homework` | of the lessons without a call of their own: what came of the homework set last, or that nothing is recorded of it yet; or that it was written at a close and is not given, or not surely (`homework_kept.py`); with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `on_hold` | the phrases on hold (`item_clock.py`): put right in a talk, and not said right in a call since. Whoever writes a call's sheet can let one be needed there |
-| `call_sheet` | of the sheet of the open lesson's call what it is for and what it looks for, or that there is none yet; with none open the same of the lesson held last, and which of those things have nothing on record since that day. Whole it stands where nothing is cut (`whole_call_sheet`): whoever is in the talk wrote it, and it is as long as the rest of the summary |
+| `call_sheet` | of the sheet of the open lesson's call what it is for and what it looks for, or that there is none yet; with none open the same of the sheet that waits (`lesson_sheet.sheet_waiting`), and which of those things have nothing on record since that day. Whole it stands where nothing is cut (`whole_call_sheet`): whoever is in the talk wrote it, and it is as long as the rest of the summary |
 | `lesson` | with a lesson open, only what touches it: a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -73,7 +73,7 @@ from .learning_signal_finders import known_words
 from .lesson_call import LESSON_CALL_KEEP
 from .lesson_ops import homework_set
 from .lesson_rule import CALL_FIELD, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
-from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, call_of, left_open, sheet_of, sheet_text
+from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, Waiting, call_of, left_open, sheet_of, sheet_text, sheet_waiting
 from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
 from .practice import LESSON, last_lessons
 from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
@@ -143,6 +143,12 @@ _STANDS: Final[Mapping[CallStands, str]] = {CallStands.UNSENT: _UNSENT, CallStan
                                             CallStands.GIVEN_UP: _GIVEN_UP, CallStands.NOT_UP: _NOT_UP, CallStands.READ: _READ}
 _DROPPED: Final[str] = (". One they held and did not send within its week is dropped and leaves no trace, so take their word "
                         "for it if they say so")
+_NO_TRACE: Final[str] = ("owed still, and nothing of the last two weeks shows a call of it: the lesson counts once they ring, send the "
+                         "call, and it is read")
+_PLAYS: Final[str] = "what Lelik plays from, until you send another; the learner does not see it"
+_PLAYS_DEBT: Final[str] = ("a call still owed: what Lelik plays from now that no later lesson's waits, but for the final task of a unit "
+                           "whose lines are run; the learner does not see it")
+_PLAYS_NOW: Final[str] = "rung now, Lelik plays the sheet of the lesson of {day}{how}: {gives}"
 _LINE_WAITS: Final[str] = ("all of it is answered, and it stays only because the call of the lesson of {day} is owed: Lelik plays that "
                            "once the last lesson's own is in")
 _LINE_WAITS_NOW: Final[str] = "all of it is answered, and it stays only because the call of the lesson of {day} is owed"
@@ -295,17 +301,58 @@ def owing_lesson(facts: Facts) -> Optional[SittingRecord]:
     return lesson if lesson is not None and owes_its_call(lesson) else None
 
 
+def _waits(facts: Facts, calls: Sequence[HeldCall] = ()) -> Optional[Waiting]:
+    """The sheet a call now plays, over the lessons a chat reads, which go as far back as the call's own read."""
+    points = facts.standing.points if facts.standing is not None else None
+    lessons = [s for s in (points.sittings if points is not None else facts.recent_sittings) if s.box == LESSON]
+    return sheet_waiting(lessons, calls, points.plans if points is not None else ())
+
+
+def _of_key(facts: Facts, key: str) -> Optional[SittingRecord]:
+    points = facts.standing.points if facts.standing is not None else None
+    return next((s for s in (*(points.sittings if points is not None else ()), *facts.recent_sittings) if s.envelope.id == key), None)
+
+
+def _sheet_lesson(facts: Facts) -> Optional[SittingRecord]:
+    """The lesson whose sheet the summary shows: the open one's; then the one held last while it owes its call and has no sheet,
+    since the coach owes it one; else the one whose sheet waits."""
+    now, last = facts.standing.open_sitting if facts.standing is not None else None, _last_held(facts)
+    if now is not None:
+        return now
+    if last is not None and owes_its_call(last) and sheet_of(last.record.get(SHEET_FIELD)) is None:
+        return last
+    waits = _waits(facts)
+    return _of_key(facts, waits.opened.lesson) if waits is not None else last
+
+
+def _rung_now(facts: Facts, calls: Sequence[HeldCall]) -> str:
+    """What a call now plays, when that is another sheet than the one the summary shows: the sections know nothing of the calls."""
+    waits, shown = _waits(facts, calls), _sheet_lesson(facts)
+    if waits is None or shown is not None and shown.envelope.id == waits.opened.lesson or (
+            (waits.late or not waits.of_lesson) and (facts.standing is None or facts.standing.line is None)):
+        return ""                               # with no line left the final task of the unit comes before these
+    lesson = _of_key(facts, waits.opened.lesson)
+    day = _day(lesson.performed_on) if lesson is not None else waits.opened.lesson
+    return _PLAYS_NOW.format(day=day, gives=signal_value(waits.opened.sheet.call_gives, _SHEET_CAP),
+                             how="" if waits.of_lesson else ", once more, as practice")
+
+
 def _call_stands(lesson: SittingRecord, call: Optional[HeldCall], today: date) -> str:
+    since = today - lesson.performed_on
     said = _STANDS[call.stands].format(on=_day(call.on), until=_day(call.until) if call.until is not None else "") if (
-        call is not None) else _NOT_RUNG + (_DROPPED if today - lesson.performed_on >= LESSON_CALL_KEEP else "")
+        call is not None) else _NO_TRACE if since > timedelta(days=RECENT_DAYS) else (
+        _NOT_RUNG + (_DROPPED if since >= LESSON_CALL_KEEP else ""))
     return f"the call of the lesson of {_day(lesson.performed_on)}: {said}"
 
 
 def _calls_stand(facts: Facts, calls: Sequence[HeldCall]) -> Tuple[Tuple[str, ...], Set[date]]:
-    """How the calls stand that the lesson held last and the open one owe, and the days of those named as not read."""
+    """How the calls stand that the lesson held last, the open one and the one whose debt is played owe, and the days of those
+    named as not read."""
     now, last = facts.standing.open_sitting if facts.standing is not None else None, owing_lesson(facts)
-    rung = [(s, call_of(calls, s.envelope.id)) for s in (last, now) if s is not None and owes_its_call(s)]
-    shown = [(s, call) for s, call in rung if s is last or call is not None]
+    waits = _waits(facts, calls)
+    debt = _of_key(facts, waits.opened.lesson) if waits is not None and waits.late else None
+    rung = [(s, call_of(calls, s.envelope.id)) for s in (last, now, debt) if s is not None and owes_its_call(s)]
+    shown = [(s, call) for s, call in rung if s is not now or call is not None]
     return tuple(_call_stands(s, call, facts.day) for s, call in shown), {
         call.on for _, call in shown if call is not None and call.stands in (CallStands.UNREAD, CallStands.GIVEN_UP)}
 
@@ -322,7 +369,7 @@ def voice_tutor(facts: Facts, calls: Sequence[HeldCall] = ()) -> Tuple[str, ...]
     unread = ", ".join(_day(c.on) for c in unread_calls(facts) if c.on not in named)
     ahead = next((on for on, _ in undecided(facts, "situations") if on >= facts.day), None)
     return tuple(p for p in (
-        *stand, call, f"sent and not read yet: the call of {unread}" if unread else "",
+        *stand, _rung_now(facts, calls), call, f"sent and not read yet: the call of {unread}" if unread else "",
         f"the nearest dated situation is on {_day(ahead)}, {away(facts, ahead)}" if ahead is not None else "") if p)
 
 
@@ -443,9 +490,9 @@ def _sheet_lines(sheet: Sheet, words_: Mapping[str, str]) -> List[str]:
 
 def _shown_since(facts: Facts, lesson: SittingRecord, kept: Iterable[DueWord]) -> Optional[Set[str]]:
     """What has an answer on record from the day of `lesson` on, since those sent with its opening are written before it is
-    there; None when the answers were not read."""
+    there; None when the answers were not read, or not as far back."""
     extra = _extra(facts, *WORKED)
-    if extra is None:
+    if extra is None or facts.day - lesson.performed_on > timedelta(days=EVIDENCE_DAYS):
         return None
     return {i for kind in WORKED for e in extra.evidence.get(kind, ()) if e.envelope.on >= lesson.performed_on
             for i in LESSON_THINGS.told(e.fields)} | {
@@ -467,7 +514,7 @@ def whole_call_sheet(facts: Facts) -> str:
 
 def _call_sheet(facts: Facts, shown_as: Callable[[Sheet, Mapping[str, str]], List[str]]) -> str:
     now = facts.standing.open_sitting if facts.standing is not None else None
-    lesson = now if now is not None else _last_held(facts)
+    lesson = _sheet_lesson(facts)
     if lesson is None or lesson.box != LESSON or not lesson.record.get(CALL_FIELD):
         return ""
     sheet, whose = sheet_of(lesson.record.get(SHEET_FIELD)), "the open lesson" if now is not None else (
@@ -484,8 +531,9 @@ def _call_sheet(facts: Facts, shown_as: Callable[[Sheet, Mapping[str, str]], Lis
         left = f"on record since its day: {_NOT_READ}" if shown is None else (
             f"with nothing on record since its day: {', '.join(open_)}" if open_ else
             "each thing it was to show has something on record since its day")
-    held = "what Lelik plays from, until you send another; the learner does not see it" if owes_its_call(lesson) else (
-        "its call is in")
+    last = _last_held(facts)
+    held = "its call is in" if not owes_its_call(lesson) else _PLAYS if now is not None or last is None or (
+        last.envelope.id == lesson.envelope.id) else _PLAYS_DEBT
     return _block(title, [held, left], *shown_as(sheet, {w.record_id: signal_value(w.word, _WORD_CAP) for w in kept}))
 
 

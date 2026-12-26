@@ -15,7 +15,7 @@ more (`domain/coaching_types/learning/lesson_call.py`), and the course's evidenc
 | was read, and it came up, or its review never said | the same, or the mark that it was read | `read`: its lesson has it, or was not judged by it |
 
 A mark that a call was not read outweighs what a review left of it before it failed, and the evidence outweighs the inbox. A call
-that a redial would still go on with (`lesson_call.resumes`) says so, however it stands (`HeldCall.again`). Only a call that opened with a lesson's sheet is told of, and in the inbox only one in which the
+that a redial would still go on with (`lesson_call.resumes`) says so (`HeldCall.again`), unless it was read: then nothing of it is to come. Only a call that opened with a lesson's sheet is told of, and in the inbox only one in which the
 learner said something. A sent call is known to the evidence by its file, whose name is worked out here as it was when the file
 was kept: from the call's start in the learner's zone and from its words.
 
@@ -51,6 +51,9 @@ _UTC = "UTC"
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+_READ = (CallStands.NOT_UP, CallStands.READ)
 
 
 def _marked(mark: CallMark, today: date) -> HeldCall:
@@ -97,7 +100,8 @@ class KeptCalls:
             kept = self._in_inbox(item, slug, zone, now)
             if kept is not None:
                 file, held = kept
-                found[file] = replace(found[file], again=held.again) if file in found else held
+                found[file] = held if file not in found else found[file] if found[file].stands in _READ else (
+                    replace(found[file], again=held.again, played=held.played))
         return tuple(call for file, call in sorted(found.items(), key=lambda f: _began(f[0], f[1].on)) if call.lesson)
 
     @staticmethod
@@ -114,9 +118,9 @@ class KeptCalls:
         started = local_moment(call.started, zone)
         file, again = call_file_path(slug, call_project_filename(started, entries)), sheet if resumes(call, now) else None
         if item.state is OwnerInboxState.DONE:
-            return file, HeldCall(sheet.lesson, CallStands.SENT, started.date(), again=again)
+            return file, HeldCall(sheet.lesson, CallStands.SENT, started.date(), None, again, sheet.sheet)
         return file, HeldCall(sheet.lesson, CallStands.UNSENT, started.date(),
-                              local_date(item.occurred_at + LESSON_CALL_KEEP, zone), again)
+                              local_date(item.occurred_at + LESSON_CALL_KEEP, zone), again, sheet.sheet)
 
     async def _evidence(self, user_id: str, slug: str, today: date) -> Tuple[EvidenceRecord, ...]:
         try:

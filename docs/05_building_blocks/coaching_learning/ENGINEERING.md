@@ -105,7 +105,8 @@ except for their import paths, but for the first group (P16a):
   lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
   answered by `lesson_end`: `why` is what stopped it, `homework_message` the learner's task for the call, and
   `call_sheet` the sheet. A silence judges nothing: that the learner stopped is kept as the reason, and what of the line
-  is answered is counted, so such a lesson too is done once its call is in (`LineRule.unsaid_by`: this fold, the day's
+  is answered is counted, so such a lesson too is done once its call is in; of a line that names no ids the review's word
+  that the call showed what it was for decides (`LineRule.unsaid_by`: this fold, the day's
   end, the phrase sheet). A lesson whose call is in already is asked for no homework. The task goes out only together with a sheet that holds; one that does not is refused by
   itself and the next fold is asked again. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of
   such a lesson that they fell silent. The way from the fold to the message the learner gets is `test_fold_end.py`.
@@ -307,9 +308,10 @@ the project has a programme; before that a call, its file and its review are wha
 
 - **Which sheet waits is decided in one place** (`lesson_sheet.sheet_waiting`), for the voice block, the chat and the
   review, and exactly one does. First the sheet a call opened with that broke off, sent or not, while a redial resumes
-  it and it has not brought its lesson's call in; then the latest lesson's, while it owes its call; then the latest
+  it, nobody has read it and its lesson still has that very sheet; then the latest lesson's, while it owes its call; then the latest
   earlier lesson's that owes one, as homework not done; else the last situation once more, of no lesson. A later lesson
-  with a sheet for the same line takes the older one's place for good, so no line is judged by two debts. A call sent
+  that did the same line, or has a sheet for it, takes the older one's place for good, so no line is judged by two debts; the
+  line is told by its words over the plan's versions (`line_versions.same_line`), as everywhere. A call sent
   and being read, or tried again after a failed review, is on its way, so that lesson's sheet does not wait; one given
   up unread is owed again. A line that is all answered and stays for its call alone says so wherever the summary names
   it (`strands.beside_line`).
@@ -435,7 +437,9 @@ the project has a programme; before that a call, its file and its review are wha
   week the note allows for a call that was held and dropped unsent. The chat says it (`strands.py` only words it), so
   that no call made looks like one not made; while one is being read no lesson is opened, which is a sentence
   of the texts and not a refusal of code.
-- **Under each message a sheet stands short** (`strands.call_sheet`): what the call is for, the ids it looks for, and, once
+- **Under each message a sheet stands short** (`strands.call_sheet`): the open lesson's, else the one `sheet_waiting` gives, a debt
+  of an earlier lesson named as that. The sections do not know the calls, so where a call on its way or broken off makes Lelik play
+  another one, the line on the voice tutor says which (`strands.voice_tutor`). The sheet says what the call is for, the ids it looks for, and, once
   its lesson is over, which of them have nothing on record since. The whole one is as long as the rest of the summary and
   whoever is in the talk wrote it, so it stands where nothing is cut: on `client/now.md` and in the fold's record
   (`strands.whole_call_sheet`, given as `SummarySection.whole`).

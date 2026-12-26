@@ -586,7 +586,7 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
             calls(user_id, slug) if calls is not None else _nothing())
         return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
                            spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
-                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)})
+                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions)
 
     return course
 

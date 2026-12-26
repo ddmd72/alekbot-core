@@ -12,7 +12,7 @@ the kernel sets among its strands:
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
-| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else that of the lesson held last, with what it left open; the whole sheet on `client/now.md` and in the fold |
+| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |

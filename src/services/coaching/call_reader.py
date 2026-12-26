@@ -3,7 +3,7 @@ person waits for the call to connect and the summary's read (`ProgrammeReader`) 
 
 What it reads: the root, whose absence says that the project is no programme; the projection documents of the attributes
 the type names, with those of the pauses, the frame and the unit; the box's sittings of the look-back; the versions of the
-unit in progress; and, for a unit in progress with no line left, the programme's plan, for what it says of the unit. A pack
+unit in progress, and those of another whose sittings ran under more than one while one of them owes something; and, for a unit in progress with no line left, the programme's plan, for what it says of the unit. A pack
 part is one more step (`part`), taken only when the type asks for it: the copies' records and one document.
 
 The day is the client's, by the type's cutoff. A failed read raises: the caller decides what a call without it is.
@@ -14,13 +14,14 @@ Public interface:
     PlannedLine(at, fields)                              a plan line, stamped, with its fields
     SpentUnit(entry, outline)                            a unit whose lines have all run: its entry in the programme plan
                                                          (empty without one), and the lines of its own plan
-    ProgrammeNow(facts, active, coming, sittings, spent, running)
+    ProgrammeNow(facts, active, coming, sittings, spent, running, versions)
         coming    the line the next sitting takes up: the one the pointer names, or, while the sitting held on it last lacks
                   nothing but what it owes (`LineRule.owes`), the one that comes after it, since the pointer waits for what is
                   owed and the client does not; None when none is left or no unit is in progress
         sittings  those of the box within `LOOKBACK_DAYS`, in a pause too, as the store gives them
         spent     the unit in progress when the pointer names none of its lines; None in a pause, in which nobody asks
         running   whether a unit is in progress
+        versions  the saved plans by which a line that a sitting of `sittings` still owes something for is told from the others
     CallReader(store, registry, clock)
         .read(user_id, slug, package, zone, box, attributes) -> Optional[ProgrammeNow]      None: no programme
         .part(user_id, slug, facts, name) -> the records of the part of the pack copy in force
@@ -28,14 +29,14 @@ Public interface:
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Set, Tuple
 
 from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.boxes import Box
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.facts import LOOKBACK_DAYS, Facts
-from ...domain.coaching.line_rule import owes_alone
+from ...domain.coaching.line_rule import owes, owes_alone
 from ...domain.coaching.line_versions import id_in, lines_of
 from ...domain.coaching.names import (FRAME, PAUSES, PROGRAMME_PLAN, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, PlanKind)
 from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, ValueRecord
@@ -75,6 +76,7 @@ class ProgrammeNow:
     sittings: Tuple[SittingRecord, ...] = ()
     spent: Optional[SpentUnit] = None
     running: bool = False
+    versions: Tuple[PlanRecord, ...] = ()
 
 
 class CallReader:
@@ -105,7 +107,18 @@ class CallReader:
         spent = (await self._spent(user_id, slug, facts, found.plan)
                  if active and found.in_progress and found.line is None else None)
         return ProgrammeNow(facts, active, self._coming(facts, found, sittings, entry.descriptor.box(box)), sittings, spent,
-                            found.in_progress)
+                            found.in_progress, await self._versions(user_id, slug, entry.descriptor.box(box), sittings, found.versions))
+
+    async def _versions(self, user_id: str, slug: str, box: Box, sittings: Tuple[SittingRecord, ...],
+                        read: Tuple[PlanRecord, ...]) -> Tuple[PlanRecord, ...]:
+        ran: Dict[str, Set[str]] = {}
+        for s in sittings:
+            if isinstance(s.line, SittingLine):
+                ran.setdefault(s.line.unit, set()).add(s.line.plan)
+        owing = {s.line.unit for s in sittings if isinstance(s.line, SittingLine) and owes(box, s.record)}
+        more = await asyncio.gather(*(self._store.plans(user_id, slug, PlanKind.UNIT_PLAN, unit) for unit in sorted(
+            owing - {p.for_ for p in read}) if len(ran[unit]) > 1))
+        return (*read, *(p for page in more for p in page.records))
 
     async def part(self, user_id: str, slug: str, facts: Facts, name: str) -> Tuple[Mapping[str, Any], ...]:
         frame = facts.value(FRAME)

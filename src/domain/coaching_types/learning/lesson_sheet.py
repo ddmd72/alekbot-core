@@ -24,13 +24,15 @@ repaired: a text cut in the middle would send him into half a scene. A sheet tha
 
 | The first that holds | What a call now plays | Of the lesson |
 |---|---|---|
-| a call broke off that has not brought its lesson's in, and a redial still resumes it (`HeldCall.again`) | the sheet that call opened with, sent or not, whatever was written since | yes: both halves are of one lesson |
+| a call broke off that has not brought its lesson's in, and a redial still resumes it (`HeldCall.again`), and its lesson's sheet is still the one it opened with | that sheet, sent or not | yes: both halves are of one lesson |
 | the latest lesson with a sheet owes its call: nobody rang, or no call brought it in and none is on its way | its sheet | yes |
 | an earlier lesson does, the latest such | its sheet: a call not made is homework not done | yes (`late`) |
 | a lesson has a sheet, but its call is in, or was sent and is being read or tried again | the latest one's once more, with one thing changed | no |
 | none has a sheet | nothing | |
 
-An earlier lesson's call is asked for no more once a later one has a sheet for the same line: that call settles the line.
+An earlier lesson's call is asked for no more once a later one did the same line, or has a sheet for it: that call settles the
+line. A line is the same as `line_versions.same_line` says, since its number may change with the unit's plan; `versions` are the
+saved plans of the lessons' units.
 A call "of no lesson" is practice: what is heard in it is evidence, and no lesson is judged by it.
 
 **What becomes of a lesson's call** (`HeldCall`) is told by whoever reads the learner's inbox and the evidence
@@ -59,9 +61,9 @@ import json
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import Any, Awaitable, Callable, Collection, Dict, Final, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Awaitable, Callable, Collection, Dict, Final, List, Mapping, Optional, Sequence, Tuple, Union
 
-from ...coaching.api import SittingLine, SittingRecord
+from ...coaching.api import Outcome, PlanRecord, SittingLine, SittingRecord, same_line
 from ...voice_pace import VoicePace
 from .call_measure import Measure
 from .call_talk import CALL_MAX, GIVES_MAX, PACES, TALK_MAX, pace_of
@@ -336,13 +338,15 @@ _ON_ITS_WAY: Final[Tuple[CallStands, ...]] = (CallStands.SENT, CallStands.UNREAD
 @dataclass(frozen=True)
 class HeldCall:
     """A call that opened with the sheet of `lesson`, held on `on`. `again`: that sheet, while a call that begins now goes on
-    with this one (`lesson_call.resumes`); it is no part of how the call stands."""
+    with this one (`lesson_call.resumes`); `played`: the sheet it opened with, as
+    far as that is still read. Neither is a part of how the call stands."""
 
     lesson: str
     stands: CallStands
     on: date
     until: Optional[date] = None
     again: Optional[OpenedSheet] = field(default=None, compare=False)
+    played: Optional[Sheet] = field(default=None, compare=False)
 
 
 CallsOf = Callable[[str, str], Awaitable[Tuple[HeldCall, ...]]]         # (user_id, slug) -> the calls, the oldest first
@@ -364,23 +368,25 @@ class Waiting:
     late: bool = False
 
 
-def sheet_waiting(sittings: Sequence[SittingRecord], calls: Sequence[HeldCall]) -> Optional[Waiting]:
-    came_in = {s.envelope.id for s in sittings if s.record.get(CALL_FIELD) not in (None, OWED)}
-    resumed = next((c.again for c in reversed(calls) if c.again is not None and c.lesson not in came_in), None)
+def sheet_waiting(sittings: Sequence[SittingRecord], calls: Sequence[HeldCall],
+                  versions: Sequence[PlanRecord] = ()) -> Optional[Waiting]:
+    owed = {s.envelope.id: sheet_of(s.record.get(SHEET_FIELD)) for s in sittings if s.record.get(CALL_FIELD) == OWED}
+    resumed = next((c.again for c in reversed(calls) if c.again is not None and owed.get(c.lesson) == c.again.sheet), None)
     if resumed is not None:
         return Waiting(resumed, True)
     latest: Optional[OpenedSheet] = None
-    taken_up: Set[Tuple[str, int, str]] = set()         # the lines that lessons after the one looked at have a sheet for
+    settled: List[SittingLine] = []             # the lines that lessons after the one looked at did, or have a sheet for
     for lesson in sorted(sittings, key=lambda s: (s.performed_on, s.seq), reverse=True):
         if not isinstance(lesson.line, SittingLine):
             continue
-        sheet, line = sheet_of(lesson.record.get(SHEET_FIELD)), (lesson.line.unit, lesson.line.attempt, lesson.line.line)
+        sheet, line = sheet_of(lesson.record.get(SHEET_FIELD)), lesson.line
         if sheet is not None:
             opened = OpenedSheet(lesson.envelope.id, lesson.line, sheet)
             held = call_of(calls, opened.lesson)
-            if lesson.record.get(CALL_FIELD) == OWED and line not in taken_up and (
-                    held is None or held.stands not in _ON_ITS_WAY):
+            if lesson.record.get(CALL_FIELD) == OWED and (held is None or held.stands not in _ON_ITS_WAY) and not any(
+                    same_line(line, later, versions) for later in settled):
                 return Waiting(opened, True, late=latest is not None)
             latest = latest or opened
-            taken_up.add(line)
+        if sheet is not None or lesson.outcome is Outcome.DONE:
+            settled.append(line)
     return Waiting(latest, False) if latest is not None else None
