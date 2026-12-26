@@ -36,7 +36,7 @@ class World(LessonWorld):
         self.dispatch = RecordingDispatch()
         self.texts = KeptTexts(self.dispatch, self.store, clock=self.clock)
         self.hooks = joined_run_hooks(self.kernel.hooks, learning_run_hooks(
-            self.words, None, learning_lessons(REGISTRY, self.kernel.sittings, self.texts.keep)))
+            self.words, None, learning_lessons(REGISTRY, self.kernel.sittings)))
 
     async def held(self, *answers):
         """A lesson open, with answers to its items."""

@@ -1,6 +1,5 @@
 """A line of a unit's plan changed alone, and a text over its length (`domain/coaching/outline.py`,
 COACHING_PLATFORM_RFC §5.3.1, §5.6.2), over the shipped descriptor. Every value is a marker."""
-from dataclasses import replace
 
 import pytest
 
@@ -96,7 +95,7 @@ async def test_one_scene_is_changed_and_the_rest_stands(judged):  # noqa: F811
 @pytest.fixture
 async def before(judged):  # noqa: F811
     """A plan in force from before the rule: five lines and no scene."""
-    older = CoachingRegistry.build([TypeRegistration(replace(SHIPPED, unit_plan_rule=None), TypeAssets(TEXTS, TEXTS))])
+    older = CoachingRegistry.build([TypeRegistration(SHIPPED, TypeAssets(TEXTS, TEXTS))])
     new, judged.writes = judged.writes, CoachingWriteService(judged.store, older, AfterWriteDispatch({}).dispatch, clock=Clock())
     assert not (await judged.write("unit_plan", _plan([{"what": f"Toy line {n}"} for n in range(1, 6)]))).failed
     judged.writes = new

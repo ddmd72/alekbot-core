@@ -24,8 +24,7 @@ from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, 
 from tests.support.shipped_coaching_types import shipped_descriptors
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
 
-# The shipped type, which has no rule of a unit's lines of its own (`test_plan_lines_without_scenes.py`).
-LEARNING = replace(next(d for d in shipped_descriptors() if d.package == "learning"), unit_plan_rule=None)
+LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
 TEXTS = frozenset(use.skill for use in LEARNING.steps.uses) | {t for box in LEARNING.boxes for t in box.texts}
 REGISTRY = CoachingRegistry.build([TypeRegistration(LEARNING, TypeAssets(TEXTS, TEXTS))])
 ANSWER = "Respuesta número uno."
