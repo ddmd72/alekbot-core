@@ -44,7 +44,8 @@ last judged (`known_marks.py`). None: nothing is read or said.
 done is the same question for every type whose lines name things, so a type declares and the kernel decides: the
 openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
 nothing (`NamelessLine`); and the closers that say nothing of the line at all (`unsaid_by`): the day's end, or a closer of the
-type's that only saw the client fall silent. What one of these leaves is no judgement, so the answers alone decide. A type
+type's that only saw the client fall silent. What one of these leaves is no judgement, so the answers alone decide; of a
+line that names nothing no answers can tell, so there it waits for somebody's word (`line_rule.py`). A type
 with a rule of its own gives `rule` whole instead, and its `by_line` is None.
 
 **What else a line is to have before it is done** (`LineRule.owes`): a record field and the value of it that says it is

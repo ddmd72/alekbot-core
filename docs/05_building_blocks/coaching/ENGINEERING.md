@@ -248,7 +248,9 @@ and never at a run's start.
 **An end nobody spoke judges nothing** (`LineRule.unsaid_by`). A type names the closers that only saw a silence, the
 day's end among them. Such a close may say why the talk stopped and never holds the line back: with everything answered
 the sitting is done, or owes what it owes, and `ran` is `yes`; with something missing it is `partial` with no flag.
-Once anybody has said how the line ran, their word counts.
+Once anybody has said how the line ran, their word counts. A line that names nothing is never covered by such an end, since
+one answer or one saved word does not say how much of it was run: it waits for somebody's word, the coach's or that of whoever
+brings what the sitting owes.
 
 **A sitting's plan** (`sitting_plan.py`; RFC §5.3.2). A box that declares `Planned(word, unplanned)` is opened with a
 plan: `why` and one to eight parts, each a name, a sentence and the ids it works on; code gives the numbers. The type's

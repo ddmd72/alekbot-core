@@ -32,7 +32,8 @@ A field the box declares as `by_code` is nothing recorded: it says nothing of th
 
 **A line that names nothing**, the trial included, works on what the type says every such line works on
 (`NamelessLine.things`), and is then judged as if it named that; with nothing said, it is covered by work on it in this
-sitting (`NamelessLine.worked`).
+sitting (`NamelessLine.worked`). One answer tells nothing of how much of such a line was run, so somebody has to say it: after a closer that
+says nothing of the line it is covered only once what the sitting owed is in, which is the word of whoever brought that.
 
 **What the record keeps**, beside the type's own fields: the things of the line answered in this sitting, in the
 fields a line names them in; `ran`, the coach's word; and why a sitting that ended short stopped, when the coach says it:
@@ -109,6 +110,10 @@ def _owes(declared: Optional[LineRule], record: Mapping[str, Any]) -> bool:
     return declared is not None and declared.owes is not None and record.get(declared.owes[0]) == declared.owes[1]
 
 
+def _settled(declared: Optional[LineRule], record: Mapping[str, Any]) -> bool:
+    return declared is not None and declared.owes is not None and bool(record.get(declared.owes[0])) and not _owes(declared, record)
+
+
 def owes(box: Box, record: Mapping[str, Any]) -> bool:
     return _owes(box.rule.by_line if box.rule is not None else None, record)
 
@@ -119,8 +124,7 @@ def owes_alone(box: Box, sitting: SittingRecord) -> bool:
 
 
 def settled(box: Box, record: Mapping[str, Any]) -> bool:
-    declared = box.rule.by_line if box.rule is not None else None
-    return declared is not None and declared.owes is not None and bool(record.get(declared.owes[0])) and not _owes(declared, record)
+    return _settled(box.rule.by_line if box.rule is not None else None, record)
 
 
 def owed_at_first(box: Box, line: Union[SittingLine, str]) -> Mapping[str, Any]:
@@ -158,7 +162,7 @@ class _Line:
             record[RAN_FIELD] = RAN_YES
         if said or unsaid or view.record.get(RAN_FIELD) == RAN_YES:
             covered = (any(answered.values()) and not _unanswered(self.named, view, things) if things
-                       else self.declared.nameless.worked(view))
+                       else self.declared.nameless.worked(view) and (not unsaid or _settled(self.declared, view.record)))
             if covered:
                 outcome = Outcome.PARTIAL if _owes(self.declared, view.record) else Outcome.DONE
                 if unsaid:
