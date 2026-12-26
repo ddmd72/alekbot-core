@@ -114,7 +114,7 @@ class CallDesk(LessonDesk):
     @staticmethod
     def _not_the_calls(call: LessonCall) -> str:
         """What was sent beside it that a call does not say of its lesson."""
-        evenings = call.message or HOMEWORK_PARAM in call.fields or NEXT_LINE_FIELD in call.fields
+        evenings = HOMEWORK_PARAM in call.fields or NEXT_LINE_FIELD in call.fields
         return (call_texts.CALL_KEEPS_NO_PLAN if call.plan else "") + (call_texts.CALL_LEAVES_THE_EVENING if evenings else "")
 
     async def _of_call(self, call: LessonCall, standing: SittingStanding) -> str:

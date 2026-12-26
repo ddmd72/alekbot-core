@@ -38,8 +38,8 @@ from ...domain.coaching.facts import LOOKBACK_DAYS, Facts
 from ...domain.coaching.line_rule import owes
 from ...domain.coaching.line_versions import id_in, lines_of
 from ...domain.coaching.names import (FRAME, PAUSES, PROGRAMME_PLAN, RAN_FIELD, RAN_YES, UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, Flag,
-                                      PlanKind)
-from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, SittingStatus, ValueRecord
+                                      PlanKind, SittingStatus)
+from ...domain.coaching.records import PlanRecord, SittingLine, SittingRecord, ValueRecord
 from ...domain.coaching.references import outline_unit
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.status import ProgrammeStatus, programme_status
