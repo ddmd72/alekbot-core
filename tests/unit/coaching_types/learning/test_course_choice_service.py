@@ -8,6 +8,7 @@ import pytest
 
 from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.composition.coaching_setup import learning_course_summary
+from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching_types.learning.course_name import CourseSummary
 from src.domain.coaching_types.learning.tutor_binding import TutorBinding
 from src.domain.language import LanguageCode
@@ -124,6 +125,17 @@ async def test_a_kept_calls_course_has_its_name_after_it_closed_and_none_when_th
     service, _ = await _service({"alt": CourseSummary("fr")}, closed=["alt"])
     assert await service.name_of("u1", "alt", EN) == "French"
     assert await service.name_of("u1", "nowhere", EN) is None
+
+
+@pytest.mark.parametrize("summary", [CourseSummary(), CourseSummary("other")], ids=["not-yet", "other-unnamed"])
+async def test_a_course_with_no_recorded_language_is_called_by_its_projects_title(summary):
+    service, _ = await _service({"toy-course": summary})
+    assert await service.name_of("u1", "toy-course", UK) == "toy-course"
+
+
+async def test_before_learning_is_a_coaching_type_no_course_has_a_summary_and_the_store_is_not_read():
+    read = learning_course_summary(CoachingRegistry.build([]), object())        # a store with nothing to read
+    assert await read("u1", "palabras") is None
 
 
 async def test_a_stored_course_says_its_language_and_the_level_it_works_towards(kit_db):

@@ -7,18 +7,28 @@ from typing import Any, List, Mapping, Sequence, Union
 
 import pytest
 
+from src.adapters.firestore_project_store import FirestoreProjectStore
 from src.composition import built_in_config, owner_inbox_setup
 from src.composition.built_in_config import build_built_in_config
 from src.composition.owner_inbox_setup import build_owner_inbox
 from src.composition.owner_inbox_types import OWNER_INBOX_TYPES, InboxTypeDeps, InboxTypeRegistration
+from src.domain.coaching_types.learning.course_name import CourseSummary
+from src.domain.language import LanguageCode
 from src.domain.owner_inbox import HandOutcome, InboxRunContext, OwnerInboxItem, PrepareDiscard
 from src.domain.owner_inbox_policy import (
     InboxInvariants, InboxSchedule, InboxSettings, InboxTypePolicy, Provenance,
 )
 from src.domain.coaching_types.learning.lesson_call import LESSON_CALL_TYPE_ID
 from src.domain.money_transaction import MONEY_TRANSACTION_TYPE_ID
+from src.domain.project import ProjectExecutionSetting
+from src.domain.user import PerformanceTier
 from src.domain.voice_note import VOICE_NOTE_TYPE_ID
 from src.ports.owner_inbox_item_type_port import InboxItemTypePort
+from src.services.coaching_types.learning.course_choice_service import CourseChoiceService
+from src.services.project_session_service import ProjectSessionService
+from tests.support.firestore_eval import EvalDb
+from tests.support.fixed_language import FixedLanguage
+from tests.support.lesson_call_world import Files, LessonCallWorld
 from tests.support.owner_inbox_store import owner_inbox_env, owner_inbox_store
 from tests.support.task_file_fakes import InMemoryMediaStorage
 
@@ -197,3 +207,47 @@ def test_the_money_box_is_built_only_with_the_media_store_and_the_secretary_and_
     for missing in SECRETARY_DEPS:
         partial, _, _ = _build(media=InMemoryMediaStorage(), secretary=[d for d in SECRETARY_DEPS if d != missing])
         assert partial is not None and MONEY_TRANSACTION_TYPE_ID not in partial.types, missing
+
+
+class _CallFiles(Files):
+    """`Files` with the press on an already sent call, which the type's build takes."""
+
+    async def send_again(self, user_id, request):
+        return True
+
+
+async def _courses() -> CourseChoiceService:
+    """u1's Learning project `vokabeln`, the one `LessonCallWorld`'s call opened with."""
+    projects = FirestoreProjectStore(EvalDb(), "eval_projects")
+    await ProjectSessionService(projects, draw_key=lambda: "amber-falcon-river").create_project(
+        "u1", "vokabeln", "learning",
+        ProjectExecutionSetting(provider="claude", tier=PerformanceTier.PERFORMANCE, thinking_effort="medium"))
+
+    async def summary_of(user_id, slug):
+        return CourseSummary("de")
+
+    return CourseChoiceService(projects, None, None, summary_of)     # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("with_courses, with_languages, course", [
+    (True, True, "Німецька"),
+    (False, True, None),
+    (True, False, None),
+], ids=["named", "no-courses", "no-language-service"])
+async def test_a_kept_lesson_calls_card_names_its_course_in_the_callers_ui_language_when_both_are_wired(
+        with_courses, with_languages, course, caplog):
+    registration = next(r for r in OWNER_INBOX_TYPES if r.type_id == LESSON_CALL_TYPE_ID)
+    built = registration.build(InboxTypeDeps(
+        db_client=object(), env_config=owner_inbox_env(), call_text_files=_CallFiles(),     # type: ignore[arg-type]
+        courses=await _courses() if with_courses else None,
+        language_service=FixedLanguage(ui=LanguageCode.UK) if with_languages else None))
+    world = LessonCallWorld()
+    await world.ended("ticket-1")
+    item = await world.item("ticket-1")
+    caplog.clear()
+
+    card = await built.render(item)
+
+    assert card.course == course and card.lines
+    # an unwired name is not asked for: asked, it would fail on every render and only the log would tell
+    assert "could not be read" not in caplog.text
