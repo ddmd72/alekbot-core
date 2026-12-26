@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 
+from src.domain.coaching.names import Outcome
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning.call_course import UNIT_TASK
 from src.domain.coaching_types.learning.lesson_sheet import (CallStands, HeldCall, OpenedSheet, Waiting, parse_sheet, sheet_of,
@@ -64,7 +65,9 @@ def test_a_debt_is_played_while_the_latest_ones_call_is_read_and_one_being_read_
 
 def test_a_line_taken_up_again_owes_only_the_later_lessons_call():
     assert _waits(_lesson(), _lesson(days=1, call="in")) == (_key(1), False, False)
-    assert _waits(_lesson(), _lesson(days=1, sheet=None)) == (_key(), True, False)       # that one has nothing to play
+    bare = _lesson(days=1, sheet=None)
+    assert _waits(_lesson(), bare) == (_key(), True, False)                                 # that one has nothing to play
+    assert _waits(_lesson(), replace(bare, outcome=Outcome.DONE)) == (_key(), False, False)   # and did the line all the same
 
 
 def test_the_end_of_the_unit_comes_before_a_debt_and_after_the_last_lessons_own():

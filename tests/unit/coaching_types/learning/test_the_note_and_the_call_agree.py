@@ -114,6 +114,13 @@ async def test_a_debt_is_known_by_its_line_under_another_number_and_is_none_once
     assert await _plays(world) is None
 
 
+async def test_the_line_of_a_debt_is_still_known_when_the_course_is_in_another_unit(world):
+    await _renumbered(world)
+    await _in(world, ("G04", "G05"), "Toy two again")
+    await world.plan(NAMED, "u2")
+    assert world.next_line() == "u2:l1" and await _plays(world) is None
+
+
 async def test_another_line_that_got_the_number_of_a_debt_does_not_settle_it(world):
     first = (await evening(world, *ALL, call_sheet=_raw("Toy one"), next_line="u1:l2")).lesson
     world.night()
@@ -148,6 +155,26 @@ async def test_the_note_shows_the_sheet_of_the_debt_that_is_played(world):
     world.night(20)
     old, *_ = voice_tutor((await world.turn()).start.programme.facts)
     assert "nobody has rung" not in old and "nothing of the last two weeks shows a call of it" in old
+
+
+async def test_a_debt_older_than_the_answers_read_is_not_said_to_have_none(world):
+    await _debt(world)
+    since, unread = "each thing it was to show has something on record since its day", "on record since its day: not computed"
+    note = (await world.turn("Toy hello")).note
+    assert since in note and unread not in note
+    world.night(20)
+    old = (await world.turn("Toy hello")).note
+    assert unread in old and since not in old and "with nothing on record since its day" not in old
+
+
+async def test_the_last_lesson_without_a_sheet_is_named_before_an_older_debt(world):
+    await _debt(world)
+    world.night()
+    turn = await world.turn()
+    await world.wrote(turn.tool(op="lesson", action="report", line="u1:l3", line_ran="cut_short", stopped="outside",
+                                homework="Toy task", call_sheet=None, day=world.today().isoformat()))
+    note = (await world.turn("Toy hello")).note
+    assert "none on record, so Lelik knows nothing of this lesson" in note and "a call still owed" not in note
 
 
 async def test_where_a_call_on_its_way_changes_what_is_played_the_line_on_the_tutor_says_so(world):
