@@ -103,11 +103,13 @@ watched as before. It goes by the package and not by the hook's answer, so a re-
 
 What the fold writes to the type's records. A type may let the fold write to its records (`writes_at_fold`, its packages;
 hook 9, `writes`). Its hook 8 is then told the folded turns (`FoldMoment.turns`), and the items of the answer's
-`type_writes` are handed to `writes` after the files and the list landed and before the cut, so a delivery that ends
+`type_writes`, those that rest on a turn and those that name what is on record, are handed to `writes` after the files and the list landed and before the cut, so a delivery that ends
 between the two hands over the same items again, which the hook answers as already on record. A record is never worth a
 fold: an item of another shape, a refused one, a hook that raises or takes longer than `TYPE_WRITES_TIMEOUT_S` is
 logged, the cut follows, and nothing is asked or tried again. `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and
-changes neither the request nor what is stored. In every other project the items are dropped before the answer is stored.
+changes nothing of what is stored; the request then says that the fold is asked for no end of a sitting. A type may have the
+fold end what the owner's silence left open, so both hooks are told whether the fold came of that silence
+(`FoldMoment.quiet`); hook 9 is told it anew, from the project's record, right before the items. In every other project the items are dropped before the answer is stored.
 
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
@@ -265,8 +267,11 @@ SKIPPED, NO_PROJECT, STALE, SUPERSEDED, EMPTY = "skipped", "no_project", "stale"
 ARCHIVED = "archived"     # a closed project: only its `close` fold folds
 STALE_FRAME, FAILED, FOLDED, DONE, ABANDONED, RETRY = "stale_frame", "failed", "folded", "done", "abandoned", "retry"
 # Kept free of the dispatch deadline for what follows the call (the writes, the archive, the cut).
-DEADLINE_RESERVE_S = 120
-TYPE_WRITES_TIMEOUT_S = 30.0        # the longest the type's records may hold back the cut; within the reserve above
+DEADLINE_RESERVE_S = 210
+# The longest the type's records may hold back the cut; within the reserve above. An item is one record read, one commit and
+# one read of the evidence after it; planned at half a second an item, the eighty items a fold may bring (`TYPE_WRITES_MAX`, `RECORD_WRITES_MAX`) take
+# forty seconds: a third of this.
+TYPE_WRITES_TIMEOUT_S = 120.0
 _AGENT_FAILED_PREFIX = "Agent failed. Last error: "
 _MAX_NOTICE_LINES = 20
 _SLACK = "slack"      # a project's channel is a Slack channel (`$project` binds Slack channels only)
@@ -622,7 +627,8 @@ class ProjectFoldTask:
         closing = project.archived.outcome if project.archived is not None else None
         writing = project.template in self._writes_at_fold
         records = await self._type_records(run, project, FoldMoment(
-            now, state.folded_at, run.zone, fold_turns(session.turns) if writing else ()))
+            now, state.folded_at, run.zone, fold_turns(session.turns) if writing else (),
+            quiet=writing and run.trigger is FoldTrigger.IDLE and self._writes_on()))
         if records.text.strip():
             blocks["type_records"] = records.text
         former = section_body(live_state, template, HANDOFF_HEADING) or ""
@@ -786,6 +792,15 @@ class ProjectFoldTask:
             logger.error("[ProjectFold] %s: the type's records not read, folding without them: %s: %s", run.slug,
                          type(e).__name__, e, exc_info=True)
             return FoldRecords()
+
+    async def _still_quiet(self, run: _Run) -> bool:
+        """Whether the silence that raised this fold still lasts: the owner has written nothing since, read anew, for the
+        model took minutes."""
+        if run.trigger is not FoldTrigger.IDLE:
+            return False
+        project = await self._store.get_project(run.user_id, run.slug)
+        return (project is not None and project.session.last_owner_seq == run.seq
+                and not project.session.owner_turn_in_progress(self._clock(), OWNER_TURN_STALE))
 
     def _blocks(self, fold: _Fold, texts: Mapping[str, str], turns: Sequence[ProjectTurn],
                 rules_text: str, ask_entries: Sequence[AskEntry] = (), *, before: Sequence[str] = ()) -> Dict[str, str]:
@@ -1167,8 +1182,9 @@ class _Applier:
             return
         if not fold.type_writes:
             return
-        moment = FoldMoment(pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns))
         try:
+            moment = FoldMoment(pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns),
+                                quiet=await t._still_quiet(self.run_))
             done = await asyncio.wait_for(t._writes(self.user_id, self.project, moment, fold.type_writes),
                                           TYPE_WRITES_TIMEOUT_S)
         except Exception as e:

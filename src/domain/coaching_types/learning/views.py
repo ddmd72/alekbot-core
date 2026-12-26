@@ -13,6 +13,8 @@ the kernel sets among its strands:
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:lesson` | the chat, a lesson open | the homework the line names while none is set, the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
+| `learning:size` | the chat | how much the last lessons held, beside the length agreed; with a lesson open, which message of the learner's this is (`lesson_size.py`) |
+| `learning:ask_once` | the chat | the one-time questions of the plan's lines that still wait to be asked (`ask_once.py`) |
 | `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
 | `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
 
@@ -39,10 +41,12 @@ from typing import Callable, Final, Iterable, Tuple
 
 from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, StateView, SummarySection, Views
 from . import strands
+from .ask_once import ask_once
 from .call_found import CALL_FOUND
 from .call_scene import scene_text
 from .call_unread import UNREAD_CALL, beside_line
 from .lesson_rule import CourseThings
+from .lesson_size import lesson_size
 from .pack import HALVES
 from .pages import pages
 from .typical_mistakes import Cover, mistakes_page
@@ -53,8 +57,10 @@ FORMS_BUDGET: Final[int] = 600
 KINDS_BUDGET: Final[int] = 400
 LESSON_BUDGET: Final[int] = 1200
 TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
-HOMEWORK_BUDGET: Final[int] = 500
+HOMEWORK_BUDGET: Final[int] = 1500      # a message still to be given stands whole
 NOW_BUDGET: Final[int] = 800
+SIZE_BUDGET: Final[int] = 900
+ASK_BUDGET: Final[int] = 900
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
 
@@ -123,6 +129,8 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:kinds", KINDS_BUDGET, _In(strands.kinds_of_work)),
     SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_CHAT, _PLANNING, _DAY)), inside=True),
     SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
+    SummarySection("learning:size", SIZE_BUDGET, _In(lesson_size), inside=True),
+    SummarySection("learning:ask_once", ASK_BUDGET, _In(ask_once), inside=True),
 )
 
 

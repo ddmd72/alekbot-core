@@ -44,7 +44,9 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
    once the last line is done.
 3. A line is `done` only on what sittings of that line, in that attempt at the unit, hold.
 4. An amendment and a late report never undo the move of a later sitting.
-5. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
+5. A message of the client's that comes while a sitting is open is counted on it once (`heard`), the one that opened it as
+   its first; the count stands from the close on. A sitting opened with no turn, or before there was a count, has none.
+6. No close loses what was recorded: a verdict is merged onto the record, and an amendment onto what it amends.
 
 **Which evidence is a sitting's** (`SittingRead`, `_evidence`): of its box's kinds, of its client day, written up to its
 own close, but for what an earlier sitting took. So an answer the coach wrote before opening the sitting, or before
@@ -84,6 +86,7 @@ Public interface:
     counted(sittings, box, line, day, line_only_below, versions=()) -> the closed sittings that count toward a line on a day
     plan_versions(rule, versions) -> the versions in which the earlier sittings of a rule's line are looked for
     closed(record, box, act, read) -> Judged
+    heard(record, turn) -> SittingRecord              an open sitting with the client's message of `turn` counted on it
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
     toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
     loose(box, day, read) -> the day's evidence no sitting holds yet, while none is open
@@ -106,6 +109,7 @@ from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
+from .kept_text import KeptText
 from .line_versions import fields_of, id_in, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
@@ -221,7 +225,8 @@ def _line_fields(line: Union[SittingLine, str], read: SittingRead) -> Optional[M
 
 
 def _seen(e: EvidenceRecord) -> SittingEvidence:
-    return SittingEvidence(e.envelope.id, e.evidence_kind, e.fields, e.about, e.envelope.at)
+    return SittingEvidence(e.envelope.id, e.evidence_kind, e.line_fields, e.about, e.envelope.at,
+                           e.fields if e.named_at_first else None)
 
 
 def _evidence(record: SittingRecord, box: Box, act: Act, read: SittingRead) -> Tuple[SittingEvidence, ...]:
@@ -327,6 +332,13 @@ def closed(record: SittingRecord, box: Box, act: Act, read: SittingRead = Sittin
                           outcome=verdict.outcome, record=merge_fields(held, verdict.record)), view, verdict)
 
 
+def heard(record: SittingRecord, turn: str) -> SittingRecord:
+    """The same record for a sitting that is closed or keeps no count, and for the turn counted last: it was run again."""
+    if record.status is not SittingStatus.OPEN or record.messages is None or not turn or turn == record.last_message:
+        return record
+    return replace(record, messages=record.messages + 1, last_message=turn)
+
+
 def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> SittingView:
     """What an open sitting holds at `at`: the view its rule would judge, with nobody closing it."""
     return _view(record, box, Act(None, at), read, record.record)
@@ -414,11 +426,17 @@ def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
     return tuple(problems)
 
 
+def _still_kept(record: SittingRecord, held: Mapping[str, Any]) -> Optional[KeptText]:
+    """The text the sitting keeps, unless its field has been filled: then it is given, or nothing of it is wanted."""
+    return record.kept_text if record.kept_text is not None and not held.get(record.kept_text.field) else None
+
+
 def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
             read: SittingRead = SittingRead()) -> Union[Judged, Tuple[str, ...]]:
     """`record` with `amendment` added, or why it is refused. The coach's is judged again over what the sitting holds
     now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome. Under the kernel's
-    rule of a line the fields that name things are left out of code's: nothing judges it, and only evidence answers."""
+    rule of a line the fields that name things are left out of code's: nothing judges it, and only evidence answers.
+    Either ends a kept text whose field it fills (`kept_text.py`)."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
     if amendment.actor is not Actor.COACH_TURN and _by_line(box):
@@ -429,7 +447,7 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
         return problems
     held = merge_fields(record.record, amendment.record)
     view = _view(record, box, act, read, held)
-    added = replace(record, amendments=record.amendments + (amendment,))
+    added = replace(record, amendments=record.amendments + (amendment,), kept_text=_still_kept(record, held))
     if amendment.actor is not Actor.COACH_TURN or box.rule is None:
         return Judged(replace(added, record=held), view, Verdict(record.outcome or Outcome.UNKNOWN))
     verdict = box.rule.judge(view)

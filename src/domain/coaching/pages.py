@@ -122,6 +122,8 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False,
                       state_line(record.plan, record.state)]
         parts += [f"record: {_fields(record.record)}"] if record.record else []
         parts += [f"amended {a.on.isoformat()}: {_fields(a.record)}" for a in record.amendments]
+        kept = record.to_be_given
+        parts += [f"{kept.field} written to be given ({kept.state.value}): {kept.text}"] if kept is not None else []
     elif isinstance(record, PlanRecord):
         parts = [record.plan_kind, f"for {record.for_}", f"version {record.version}"]
         parts += [f"derived from {record.derived_from}"] if record.derived_from else []

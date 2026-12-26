@@ -47,6 +47,7 @@ from ..domain.coaching.descriptor import TypeDescriptor
 from ..domain.coaching.bound_programme import BoundProgramme
 from ..domain.coaching.extension.fold import TypeFold
 from ..domain.coaching.extension.services import ProgrammeRef, TypeServices
+from ..domain.coaching.extension.views import PAGE_READ_LIMIT
 from ..domain.coaching.extension.vocabulary import EvidenceKind
 from ..domain.coaching.facts import Facts
 from ..domain.coaching.names import FRAME, RECORD_COLLECTIONS, RecordKind
@@ -91,14 +92,15 @@ from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE, tutor_binding_line)
 from ..domain.coaching_types.learning.course_name import CourseSummary
+from ..domain.coaching_types.learning.fold_gaps import Shelf
 from ..domain.coaching_types.learning.lesson_rule import CourseThings
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
-from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE
-from ..domain.coaching_types.learning.vocabulary import LANGUAGE
+from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE, for_the_fold
+from ..domain.coaching_types.learning.vocabulary import GAP_ANSWER, ITEM_LABEL, LANGUAGE
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
@@ -122,9 +124,11 @@ from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
 from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
+from ..services.coaching.fold_ends import FoldEnds
 from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.fold_writes import FoldWriter, KernelWrite
 from ..services.coaching.kernel_hooks import KernelRunHooks
+from ..services.coaching.on_message import OnMessage
 from ..services.coaching.page_reads import Once, read_page_extra
 from ..services.coaching.programme_lifecycle import ProgrammeLifecycle
 from ..services.coaching.programme_reader import ProgrammeReader
@@ -136,9 +140,9 @@ from ..services.workspace_service import WorkspaceService
 from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.course_choice_service import SummaryOf
 from ..services.coaching_types.learning.fact_provider import LearningFacts
-from ..services.coaching_types.learning.fold_writes import LearningFold, Mistakes
+from ..services.coaching_types.learning.fold_writes import LearningFold, Mistakes, ReadShelf
 from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
-from ..services.coaching_types.learning.lesson_desk import LessonDesk
+from ..services.coaching_types.learning.lesson_desk import Keep, LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_record import call_mark
 from ..services.coaching_types.learning.tutor_call_service import CourseOf, MarkOf, none_marked, TutorCallService
@@ -200,24 +204,35 @@ def _course_things(descriptor: TypeDescriptor) -> CourseThings:
 
 
 def _mistakes_text(records: CoachingStorePort, descriptor: TypeDescriptor) -> Mistakes:
-    """The text of the course's typical mistakes page, as the tutor would open it, for a reader that has the facts."""
-    page = next(p for p in descriptor.views.pages if p.name == TYPICAL_MISTAKES_PAGE)
+    """The text of the course's typical mistakes page, for the fold, which has the facts and can open none."""
+    page = for_the_fold(next(p for p in descriptor.views.pages if p.name == TYPICAL_MISTAKES_PAGE))
 
     async def text(programme: ProgrammeRef, facts: Facts) -> str:
         return page.render(facts, await read_page_extra(records, None, programme, page.reads, facts, facts.day, Once()))
     return text
 
 
+def _shelf(records: CoachingStorePort) -> ReadShelf:
+    """The labels in force and the reasons for which gaps were left, which the fold's gaps are counted against."""
+
+    async def read(programme: ProgrammeRef) -> Shelf:
+        labels, answers = await asyncio.gather(*(records.values_by_key(
+            programme.user_id, programme.slug, attribute, PAGE_READ_LIMIT) for attribute in (ITEM_LABEL, GAP_ANSWER)))
+        return Shelf(labels.records, answers.records)
+    return read
+
+
 def learning_fold(deps: ServicesDeps, descriptor: TypeDescriptor) -> Optional[TypeFold]:
     """Learning's half of the fold (RFC §5.7, hooks 8 and 9), the `fold` factory its `TypeEntry` names: over
-    `learner_record`'s service, the words ledger, what the packs teach and the typical mistakes' page; None without a
-    workspace."""
+    `learner_record`'s service, the words ledger, what the packs teach, the typical mistakes' page and the labels; None
+    without a workspace."""
     words = deps.words or build_words_ledger(deps.workspace_store, deps.registry_guard)
     if words is None:
         return None
     services = deps.services.get(ProjectType.LEARNING.value) or learning_services(deps)
     return LearningFold(words.learner_record, services.ledger, _course_things(descriptor),
-                        _mistakes_text(deps.records, descriptor) if deps.records is not None else None)
+                        _mistakes_text(deps.records, descriptor) if deps.records is not None else None,
+                        _shelf(deps.records) if deps.records is not None else None)
 
 
 # What a new Learning project starts on (owner decision): Claude at
@@ -395,7 +410,8 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
     read = (reader or ProgrammeReader(store, registry, services)).read
     contact = ContactService(store, **timed)
     hooks = KernelRunHooks(registry, store, writes.write, sittings.settle, build_coaching_declaration,
-                           make_coaching_handler, read, writes.recorded, contact=contact.record,
+                           make_coaching_handler, read, writes.recorded,
+                           on_message=OnMessage(contact.record, sittings.heard),
                            mirror=mirror.mirror if mirror else None,
                            at_end=AtRunEnd(sittings.keep_state, plan_ahead), **timed).hooks()
     return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror, write=writes.write)
@@ -459,9 +475,10 @@ def coaching_folds(registry: CoachingRegistry, deps: ServicesDeps,
 
 
 def coaching_fold_writes(registry: CoachingRegistry, store: CoachingStorePort, reader: ProgrammeReader,
-                         write: KernelWrite, folds: Mapping[str, TypeFold]) -> FoldWritesHook:
-    """Hook 9 (RFC §5.7) over the kernel's one write and the types' halves; the no-op without a half."""
-    return FoldWriter(store, registry, reader.read, write, folds).write if folds else no_fold_writes
+                         write: KernelWrite, folds: Mapping[str, TypeFold], ends: Optional[FoldEnds] = None) -> FoldWritesHook:
+    """Hook 9 (RFC §5.7) over the kernel's one write and the types' halves; the no-op without a half. `ends`: what closes a
+    sitting nobody ended (None: a fold ends none)."""
+    return FoldWriter(store, registry, reader.read, write, folds, ends).write if folds else no_fold_writes
 
 
 def with_client_root(workspace: Optional[WorkspaceService], registry: CoachingRegistry, store: CoachingStorePort,
@@ -622,21 +639,24 @@ def build_words_ledger(store: Optional[WorkspaceStorePort],
 
 class LessonParts(NamedTuple):
     """What `learner_record` keeps a course's lesson with: the kernel's sittings, the evidence a lesson takes, and the ids
-    of what the packs teach, which a lesson's plan may work on beside the unit's own."""
+    of what the packs teach, which a lesson's plan may work on beside the unit's own. `keep` takes the homework message of a
+    closed lesson, for code to give (`KeptTexts.keep`); None: nothing gives one, and the desk asks for none."""
 
     sittings: SittingInterface
     evidence_kinds: Tuple[EvidenceKind, ...]
     course_ids: Tuple[str, ...] = ()
+    keep: Optional[Keep] = None
 
 
-def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> Optional[LessonParts]:
+def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface,
+                     keep: Optional[Keep] = None) -> Optional[LessonParts]:
     """The lesson's parts, once Learning is a registered coaching type; None before (the tool then has no lesson)."""
     if not registry.is_coaching(ProjectType.LEARNING.value):
         return None
     d = registry.entry(ProjectType.LEARNING.value).descriptor
     box = d.box(LESSON)
     return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in box.evidence_kinds),
-                       _course_things(d).ids)
+                       _course_things(d).ids, keep)
 
 
 def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,
@@ -648,12 +668,12 @@ def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: Bou
         async def known() -> Tuple[str, ...]:
             return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
 
-        return LessonDesk(lessons.sittings, programme, run.owner_present, known)
+        return LessonDesk(lessons.sittings, programme, run.owner_present, known, lessons.keep)
     file = run_file_of(run.context.get(RUN_FILE_KEY))
     if file is None:
-        return CallDesk(lessons.sittings, programme, "", None)
+        return CallDesk(lessons.sittings, programme, "", None, keep=lessons.keep)
     return CallDesk(lessons.sittings, programme, file.text, CallTask.from_record(file.about.get(TASK_FIELD)),
-                    held_pieces(file.about.get(RECORDED_FIELD)))
+                    held_pieces(file.about.get(RECORDED_FIELD)), lessons.keep)
 
 
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],

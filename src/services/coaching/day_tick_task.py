@@ -13,6 +13,8 @@ unbound (ruling 15: no workroom, no day run):
    (`client_day.message_until`): the day then passes with no message;
 3. leaves a day unspent while something holds its message (`day_hold.py`: a sitting of today still open, the client in
    the talk): nothing is claimed, and the next tick of the same client day looks again;
+   Before that, a text a closed sitting keeps and whose look was lost gets another (`KeptTexts.look_again`), so only in
+   the hours of the day; a failure there is logged and the day goes on;
 4. claims the day forward-only (`claim_day`, one transaction): a day already claimed, or one before the last claimed
    day, is refused and nothing more happens, so the claim, not the tick's timing, makes the day run once; a tick that
    fails or a claim released by a failed enqueue is taken by the next tick of the same client day;
@@ -25,10 +27,10 @@ unbound (ruling 15: no workroom, no day run):
 A failure of one programme is logged and the others go on. Answers the counts, 200.
 
 Public interface:
-    DayTickTask(users, projects, store, registry, dispatch, deadline_seconds, clock)
+    DayTickTask(users, projects, store, registry, dispatch, deadline_seconds, clock, kept_texts)
     __call__(payload, headers) -> (counts, 200)
 """
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
 from ...domain.coaching.client_day import client_day, message_until, window_start
@@ -53,6 +55,10 @@ class Dispatch(Protocol):
                                   dedup_key: Optional[str] = None) -> Optional[str]: ...
 
 
+class LooksAgain(Protocol):
+    async def look_again(self, user_id: str, slug: str, day: date) -> None: ...
+
+
 def day_dedup_key(user_id: str, slug: str, day: str, attempt: int = 1) -> str:
     return f"{DAY_TASK}:{user_id}:{slug}:{day}" + (f":{attempt}" if attempt > 1 else "")
 
@@ -64,7 +70,7 @@ def _utc_now() -> datetime:
 class DayTickTask:
     def __init__(self, users: UserRepository, projects: ProjectStorePort, store: CoachingStorePort,
                  registry: CoachingRegistry, dispatch: Dispatch, deadline_seconds: int,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, kept_texts: Optional[LooksAgain] = None) -> None:
         self._users = users
         self._projects = projects
         self._store = store
@@ -72,6 +78,7 @@ class DayTickTask:
         self._dispatch = dispatch
         self._deadline_seconds = deadline_seconds
         self._clock = clock
+        self._kept_texts = kept_texts
 
     async def __call__(self, payload: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         if not self._registry.descriptors():
@@ -114,6 +121,11 @@ class DayTickTask:
             return "not_yet"
         if now >= message_until(day, window, zone, switches.day_latest_hour, cutoff):
             return "too_late"
+        if self._kept_texts is not None:
+            try:
+                await self._kept_texts.look_again(user.user_id, project.slug, day)
+            except Exception as e:
+                logger.error("[CoachingTick] %s: kept texts not looked after: %s: %s", who, type(e).__name__, e, exc_info=True)
         held = holds(day, now, project.session.last_owner_turn_started_at,
                      (await self._store.open_sittings(user.user_id, project.slug)).records, switches.day_quiet_minutes)
         if held is not None:

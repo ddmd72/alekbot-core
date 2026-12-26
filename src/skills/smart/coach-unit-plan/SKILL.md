@@ -20,12 +20,11 @@ The unit's entry in the map (`client/programme.md`, the plan's page in `client/p
 unit, `client/words.md` for how much is waiting to be repeated, `client/open-points.md` for what earlier plans did not
 reach, and the summary's open `requests`, wishes and `engagement`. Plan one unit whole; leave the next as the map has it.
 
-**What is known about the learner beyond this course.** Your instructions do not hold it: the assistant's memory does. So
-search it (`search_memory`), unless the talk above already shows the answer, for what bears on this
-unit: how they live with its theme, whom they deal with there, what they have been through with it, what they like,
-what their weeks look like. It helps you choose; it can be
-old, and they did not say it here. So it may colour a theme, a scene or a person, but
-nothing of it goes into the record as their word, and a line that would hang on it is preceded by one that asks.
+**What is known about the learner beyond this course.** Your instructions do not hold it: the assistant's memory does.
+So search it (`search_memory`), unless the talk above already shows the answer, for what bears on this unit: how they
+live with its theme, whom they deal with there, what they have been through with it, what they like, what their weeks
+look like. It can be old, and they did not say it here: it may colour a theme, a scene or a person, but never goes
+into the record as their word, and a line that hangs on it is preceded by one that asks.
 
 ## From the end backwards
 
@@ -34,8 +33,8 @@ put it in the prose: who is there, what each wants, the steps in their usual ord
 at each, what may go otherwise and how one gets out of it. Draw from it two lists of words and phrases with their
 meaning: theirs to say, and the other side's to understand. For a theme wanted wider or deeper than the pack this is
 the source: the pack mostly has only the learner's half. The unit takes what its final task cannot do without, a few
-to a line: no evening becomes a list. Real facts (doses, prices, what an office wants) are looked up, or the learner
-hears that they are invented.
+to a line. Real facts (doses, prices, what an office wants) are looked up, or the learner hears that they are
+invented.
 
 1. **The final task.** Something done with another person or a real text, with an outcome that is reached or not: the
    learner's own situation where there is one. Its shape must make the unit's forms necessary: the person across the
@@ -54,20 +53,20 @@ hears that they are invented.
 
 ## What has to be said aloud
 
-You write and cannot ring anybody, so a call looks to you like an extra, or a last test. It is neither. Typing, the
-learner has time to think, look back and mend before sending: a right answer shows that they know it, not that it comes
-while somebody waits. In a live talk the words must come at once, to a person who says what nobody prepared them for;
-the learner has to ask again, gain time, slow somebody down, find another way when they are not understood. Typing
-trains little of that. And only a call shows you what comes unhelped, what falls apart under pressure, what is used in
-talk and not just known on paper, which word is not understood from their mouth.
+You write and cannot ring anybody, so a call looks to you like an extra or a last test. It is neither. Typing, the
+learner has time to think and mend: a right answer shows that they know it, not that it comes while somebody waits. In
+a live talk the words must come at once, to a person who says what nobody prepared them for; the learner has to ask
+again, gain time, slow somebody down, find another way when they are not understood. Typing trains little of that, and
+only a call shows you what comes unhelped, what falls apart under pressure, which word is not understood from their
+mouth.
 
 The chat is better where time and sight help: meeting something new, seeing how a form is built, careful mending,
 reading, writing, bringing words back. A call spent on that, or on going through a list, is wasted.
 
 So take the final task step by step and ask how each happens in life:
-- What will be said to somebody who waits is said aloud in the unit first, and soon: once the chat has given the phrases
-  for a small exchange, the next line can be the call that needs them, long before the whole task.
-- What exists only in talk gets its words in the chat and is then tried in a call, not in another typed line.
+- What will be said to somebody who waits is said aloud in the unit first, and soon: once the chat has given the
+  phrases for a small exchange, the next line can be the call that needs them.
+- What exists only in talk gets its words in the chat and is then tried in a call.
 - What a call shows has to reach the lines after it: near the end it finds the trouble when no line is left to mend it.
   Before a talk with a date there is more than one, days apart.
 - What they have only typed so far, and what the last calls left unmended, is what the next one is for, also when the
@@ -88,9 +87,10 @@ Both have `talk` and `pace` beside them; load `coach-call-brief` before you writ
 ## The lines
 
 - A line has one main thing, met in use before it is explained, and is never all new. It is done only when all it
-  names has been tried, so it names what an evening can hold.
-- **One cast**: where life would have it so, the same people go on through the lines; somebody new comes for a reason,
-  as in the repeat.
+  names has been tried, so it names no more than one lesson can hold with its extras: whatever is brought back,
+  mended, asked or set for home costs messages of theirs. The summary shows what the last lessons held; in a larger
+  line what stands last falls out.
+- **One cast**: where life would have it so, the same people go on through the lines; somebody new comes for a reason.
 - **Each line has a shape**: *shown first*, for what is new and simple or for a beginner, then guided turns and a
   scene; *tried first*, the new thing used before it is shown, where they may know it; *their own matter*, said,
   mended, said again whole; *a text*, read and then used; *a rehearsal* before the final task, from keywords and no
@@ -101,8 +101,8 @@ Both have `talk` and `pace` beside them; load `coach-call-brief` before you writ
 - Hold new material back while old waits: many words due or stuck, or items that keep failing, mean fewer new ones and
   more places for the old, inside tasks. Of what earlier plans left open, what the task needs comes up before it, at
   the latest in the rehearsal; the rest is no debt and may be let go (`let_go`).
-- **Balance, read over the lines**: understanding something read, speaking or writing to get something done, work on
-  form, and growing quick with what is known.
+- **Balance over the lines**: reading, speaking or writing to get something done, work on form, growing quick with
+  what is known.
 - **Checks** that fall within the unit, one that is due and the evidence it needs, have lines of their own: the tasks
   by id in `check_tasks`, on prompts the lessons never used; speaking needs a call. A skill check due before the unit
   begins takes its first lines; the plan of the map's last unit ends, after the repeat, with the level check's tasks.
@@ -112,22 +112,24 @@ Both have `talk` and `pace` beside them; load `coach-call-brief` before you writ
 - Material is a real text or recording you have confirmed exists and opens; else one of yours, said to be yours.
   **Reading** runs in the chat. **A can-do of listening is left for later**, since a call shows its words on the
   screen: no line takes one, and it stays open. What they brought (`material`, `interests`) goes first.
-- Homework: small, out of the line's own work, ready for the next lesson's opening.
+- Homework: small, out of the line's own work, with its place in the middle of the lesson, ready for the next one's
+  opening.
 
-**Fit it to this person and this week.** Count the agreed lesson days up to a dated situation and put the lines it needs
-into fewer than that: a day will be missed. What does not fit comes after the date; if even the essential does not,
-teach the few phrases that carry the day. When days fall away, a call is not the first to go: what it was to show, no
-typed line shows. After a long break (`learning:return_pace` on) the first lines bring back rather than add.
+**Fit it to this person and this week.** Count the agreed lesson days up to a dated situation and put the lines it
+needs into fewer than that: a day will be missed. What does not fit comes after the date; if even the essential does
+not, teach the few phrases that carry the day. When days fall away, a call is not the first to go. After a long break
+(`learning:return_pace` on) the first lines bring back rather than add.
 
 ## Writing it
 
 A `plan` of kind `unit_plan`. The prose holds the final task, why this theme, the success, who the partner plays, and
-which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a message
-about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, the scene (`call` with `call_gives`, or
-`practice`) with `talk` and `pace`, in `to_understand` the other side's phrases, word for word, parted by semicolons,
-and in fields of your own the shape, which items are known, the learner's phrases with no id, who needs what from
-whom and why, never the answers the scene waits for or the facts of their life, and the homework: all in one write. The
-plan's `cites` name the goal or situation the unit is for. Do not date a line: a missed day only moves it.
+which checks of forms fall in a later unit. Each line has `what`, in one plain sentence the learner may see in a
+message about the next lesson, `items`, `can_dos` and `check_tasks` as bare ids, the scene (`call` with `call_gives`,
+or `practice`) with `talk` and `pace`, in `to_understand` the other side's phrases, word for word, parted by
+semicolons, in `ask_once` a question one answer settles, shown until asked, and in fields of your own the shape, which
+items are known, the learner's phrases with no id, who needs what from whom and why, never the answers the scene waits
+for or the facts of their life, and the homework: all in one write. The plan's `cites` name the goal or situation the
+unit is for. Do not date a line: a missed day only moves it.
 
 If the learner's stage has changed, `learning:stage` is written before the plan: written in the middle of a unit it
 waits for the next.
@@ -153,13 +155,13 @@ not taught twice.
   chance to speak: a call. If the evening was short, or the talk worth more, keep it.
 - What touches a goal of theirs is theirs to decide first.
 - A form that failed its check gets another round on a later line, not the next one, and its date in the same turn.
-- When the situation has already happened, ask how it went, write its `outcome`, and keep only the lines still worth
+- When the situation has happened, ask how it went, write its `outcome`, and keep only the lines still worth
   holding.
 
 ## The homework (`learning:homework_load`)
 
 Homework that is not done teaches guilt and drops the lessons that lean on it. Look at it after the first two or three
-lessons, and whenever it was left undone at the last ones. Read what was set and what came back
+lessons, and whenever it was left undone lately. Read what was set and what came back
 (`learning:homework_done`), and think which it is: too much, too dull, unclear, or a bad week. Then `set`
 `learning:homework` part `load`, with the size and kind that will be done, also when you keep it as it is: `why` says
 what you saw. Rules they want are part `rules`. Less homework takes away reading first, so give that a place in the

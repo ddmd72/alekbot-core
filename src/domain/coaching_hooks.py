@@ -391,12 +391,14 @@ class FoldTurn:
 class FoldMoment:
     """The fold hooks 8 and 9 are asked at: `now`, when it was made, `since`, when the fold before it was made (None:
     there was none, so the folded session is the project's first), the owner's time zone, and the folded `turns` in order,
-    the ones the fold before kept among them (none for a type that writes nothing at the fold)."""
+    the ones the fold before kept among them (none for a type that writes nothing at the fold). `quiet`: the fold was raised by
+    the owner's silence, they have not written since, and what it asks for will be written; False says nothing of them."""
 
     now: datetime
     since: Optional[datetime] = None
     zone: str = "UTC"
     turns: Tuple[FoldTurn, ...] = ()
+    quiet: bool = False
 
 
 @dataclass(frozen=True)

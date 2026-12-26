@@ -265,7 +265,7 @@ def _by_answer(d: TypeDescriptor, facts: Facts, standing: Standing, ids: Sequenc
     for e in _evidence(standing, rules):
         if e.envelope.on < since:
             continue
-        answered = named.answered(e.evidence_kind, e.fields)
+        answered = named.answered(e.evidence_kind, e.line_fields)
         told.update(answered)
         if not inside or e.envelope.on < facts.day or e.envelope.id in own:
             latest.update((id_, e) for id_ in answered)

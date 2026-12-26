@@ -11,7 +11,7 @@ instruction, and names the page that holds more.
 | `words` | how many are due, how many some days ago, how many are new, what was answered today; the ones that keep failing; the longest due by name (`word_lists.words_going`) |
 | `forms` | the checks set for a form that have come due, and all of the nearest day to come |
 | `kinds_of_work` | the last day each skill was worked at, and those of `ASKED_SKILLS` left out for long |
-| `homework` | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
+| `homework` | what came of the homework set last, or that nothing is recorded of it yet; or that it was written at a close and is not given, or not surely (`homework_kept.py`); with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `lesson` | with a lesson open, only what touches it: that its line names homework and none is set yet (`homework_tonight.py`); a check due on a form of its line, or on one its plan works on beside it; how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -54,10 +54,11 @@ from datetime import date, timedelta
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...code_signal import cut_at_word, signal_value
-from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, PageExtra, PageRead, PageSource, PartStands,
+from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, KeptState, PageExtra, PageRead, PageSource, PartStands,
                               SittingLine, SittingRecord, ValueRecord)
 from .call_unread import unread_calls
 from .card_facts import away, held, times, undecided, whole
+from .homework_kept import answers, goes_by_itself, has_homework, kept_homework
 from .homework_tonight import homework_tonight
 from .lesson_ops import homework_set
 from .lesson_rule import LESSON_THINGS, CourseThings, is_word, item_labels
@@ -87,11 +88,24 @@ def _labels_of_plan(touched: Tuple[str, ...]) -> Tuple[str, ...]:
 READS: Final[Tuple[PageRead, ...]] = (
     PageRead(PageSource.LEDGER, WORDS_LEDGER), PageRead(PageSource.DUE_VALUES, ITEM_LABEL, line_keys=_labels_of,
                                                              plan_keys=_labels_of_plan),
-    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in (*WORKED, CALL_UNREAD)))
+    *(PageRead(PageSource.EVIDENCE, kind, days=EVIDENCE_DAYS) for kind in (*WORKED, CALL_UNREAD, HOMEWORK_DONE)))
 
 TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
 _HOMEWORK_CAP: Final[int] = 200             # of the homework's, in an open lesson
+_KEPT_CAP: Final[int] = 900                 # of a homework message not given yet: whole, since it is still to be given
+_BY_ITSELF: Final[str] = (
+    "written, not given yet: code posts it as a message of its own once they have been quiet for a few minutes, so say "
+    "nothing of it; give it yourself only if they ask for it now, and record it in that same reply, or they get it twice")
+_BY_DAY: Final[str] = (
+    "written, not given yet: code posts it as a message of its own in the hours of the daily message, so say nothing of it; "
+    "give it yourself only if they ask for it now, and record it in that same reply, or they get it twice")
+_NOT_GIVEN: Final[str] = (
+    "written, never given: it does not go out by itself any more, and they do not know of it. In a talk with them, give it "
+    "if it still fits, in your own words, and then report that lesson, by its day and its line, with homework")
+_NOT_SURE: Final[str] = (
+    "written, and nobody knows whether they have it: the post broke off. Do not speak as if it was set. In a talk with "
+    "them, ask whether it arrived, or give it anew, and then report that lesson, by its day and its line, with homework")
 # What came of it, where the stored word alone would not say it: "not, recorded on" reads as not recorded.
 _CAME: Final[Mapping[str, str]] = {"not": "not done", "": "how it went was not said"}
 _DUE_NAMED, _FAILING_NAMED, _CHECKS_NAMED = 10, 5, 8
@@ -272,29 +286,48 @@ def kinds_of_work(facts: Facts) -> str:
 
 def _homework(facts: Facts) -> Tuple[Optional[SittingRecord], Optional[EvidenceRecord], bool]:
     """The lesson whose homework is the last one set, what is recorded of it, and whether nothing is (`homework`)."""
-    asked = next((s for s in last_lessons(facts) if homework_set(s.record)), None)
-    done = facts.latest_evidence.get(HOMEWORK_DONE)
-    if asked is None or done is None:
-        return asked, None, asked is not None
-    if asked.envelope.id in done.about:
-        return asked, done, False
-    return asked, None, done.envelope.at <= (asked.closed_at or asked.envelope.at)
+    asked = next((s for s in last_lessons(facts) if has_homework(s)), None)
+    if asked is None:
+        return None, None, False
+    extra, last = _extra(facts, HOMEWORK_DONE), facts.latest_evidence.get(HOMEWORK_DONE)
+    found = [*(extra.evidence.get(HOMEWORK_DONE, ()) if extra is not None else ()), *((last,) if last is not None else ())]
+    done = max((e for e in found if asked.envelope.id in e.about), key=lambda e: e.envelope.at, default=None)
+    if done is not None or last is None:
+        return asked, done, done is None
+    return asked, None, extra is not None and HOMEWORK_DONE in extra.evidence or last.envelope.at <= (
+        asked.closed_at or asked.envelope.at)
 
 
 def waiting_homework(facts: Facts) -> Optional[SittingRecord]:
     asked, _, waits = _homework(facts)
-    return asked if waits else None
+    return asked if waits and asked is not None and homework_set(asked.record) else None
 
 
 def homework_words(lesson: SittingRecord) -> str:
     return signal_value(cut_at_word(homework_set(lesson.record), _HOMEWORK_CAP), _HOMEWORK_CAP)
 
 
+def _kept(facts: Facts) -> str:
+    """The homework of the lesson that has any last, while it was written and not surely given (`homework_kept.py`)."""
+    lesson = next((s for s in last_lessons(facts) if has_homework(s) or kept_homework(s) is not None), None)
+    kept = kept_homework(lesson) if lesson is not None else None
+    if lesson is None or kept is None or lesson.envelope.id in answers(facts):
+        return ""
+    said = _NOT_SURE if kept.state is KeptState.POSTING else _NOT_GIVEN if not goes_by_itself(kept, facts) else (
+        _BY_DAY if kept.by_day else _BY_ITSELF)
+    return _block("HOMEWORK", [f"of the lesson of {_day(lesson.performed_on)}, {said}"],
+                  signal_value(cut_at_word(kept.text, _KEPT_CAP), _KEPT_CAP))
+
+
 def homework(facts: Facts) -> str:
-    """The evidence of a homework names the lesson that set it. The facts hold the newest alone: when that one is of
-    another lesson and written after this one closed, what is recorded of this one is not known, and nothing is said; the
-    answer to the last homework in the lesson that sets the next is the common case, and hides nothing. In an open lesson
-    it stands until something is recorded of it."""
+    """The evidence of a homework names the lesson that set it. When the evidence of the last weeks was not read, the facts
+    hold the newest alone: when that one is of another lesson and written after this one closed, what is recorded of this
+    one is not known, and nothing is said; the answer to the last homework in the lesson that sets the next is the common
+    case, and hides nothing. In an open lesson it stands until something is recorded of it. Homework that was written and is
+    not surely given is said to be that, and never to wait for an answer."""
+    kept = _kept(facts)
+    if kept:
+        return kept
     asked, done, waits = _homework(facts)
     if asked is None:
         return ""

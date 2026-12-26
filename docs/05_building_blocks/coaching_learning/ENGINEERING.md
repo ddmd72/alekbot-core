@@ -53,7 +53,9 @@ except for their import paths, but for the first group (P16a):
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due,
   due some days ago, new, failing, answered on the last day any was), `homework_tonight.py` (that the open lesson's
-  line names homework and none is set), `practice.py` (what the
+  line names homework and none is set, and whether none is agreed for good), `homework_kept.py` (whose homework an answer is about; homework
+  written at a close and not given), `lesson_size.py` (how much the last lessons held, beside the length agreed),
+  `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
   they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
   say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
@@ -72,15 +74,28 @@ except for their import paths, but for the first group (P16a):
   have been read; a phrase the tutor took out of the rounds takes no result, which would put it back; at most
   three phrases of the other side are added a day. `said_words.py` finds words in what was said: exactly where a pass rests
   on the find, widely where the find forbids one, and in both without the marks of italics and bold. `fold_places.py` lists for the fold's request the places where the record
-  may lack something, by the numbers of the turns: due phrases in the learner's own words, messages with no evidence, mistakes
-  kept without an id, the phrases added and how many are to recognise, the phrases of `to_understand` not kept, and the
-  homework a lesson's line names and its record lacks, however the lesson ended. `to_understand` is a declared field of a plan's
+  may lack something, by the numbers of the turns: due phrases in the learner's own words, messages with no evidence, the phrases added and how many are to recognise, the phrases of `to_understand` not kept, the
+  homework a lesson's line names and its record lacks, however the lesson ended, and homework written at a close and not given yet: whether
+  code still gives it or it is an errand. `to_understand` is a declared field of a plan's
   line (`vocabulary.yaml`); a line may lack it. The service half is `services/coaching_types/learning/fold_writes.py`
   (`LearningFold`): a phrase goes by `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins
   no lesson, sheet or call; evidence by the run of its message. words.md is read anew for each item, so a fold applied again
   writes nothing twice. The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold`
   of its `TypeEntry`. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
   `test_fold_text_type_writes.py` holds the table in `FOLD.md` to the kinds and keys the code takes.
+- **What the fold must put right** (`decisions/fold_puts_the_record_right.md`). `fold_gaps.py` counts what is wrong or unfinished
+  (mistakes without an id of any day, a known label with a miss that was recorded or got its id since, items of a finished part with no answer of that day) and
+  writes the block behind the places: the forms of the objects, the gaps, the answers of the talk's days, the labels, the
+  items up to `typical_mistakes.index_level`, where the list of typical mistakes ends for the fold too (`for_the_fold`). `fold_amends.py` judges `correct`, `split`, `withdraw`, `label`, `leave` and `fact`. A
+  reason for leaving a gap is a value of `learning:gap_answer` under the gap's key; a label's key holds its newest miss, so another miss
+  asks anew. Both read `Shelf`, which `coaching_setup._shelf` reads for each item. A new kind is a function in `_JUDGES` and a line of
+  the block's text; one that sets a value also needs its attribute in `FOLD_SETS`.
+- **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last lesson, held and still open or owing homework,
+  is the first gap, answered by `lesson_end`: `why` is what stopped it, `homework_message` the homework or their word that they want none, which must
+  stand in a message of the talk. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of such a lesson that they fell
+  silent. Where the gap is asked, `fold_places` names no homework to leave as an errand, so it is offered once. The way from the fold
+  to the message the learner gets is `test_fold_end.py`.
+- **A typical mistake counts under its item** on the cards that follow one thing (`cards.ByItem`, `card_facts.by_item`).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
   phrase corrected in a lesson comes back at least every 25 days until it is said right in a call), `word_leech.py`
@@ -137,20 +152,42 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
-- **Homework is on the lesson's record before its close.** While a lesson is open, its line names homework and none is
+- **The end is one call, and it owes homework.** The close of today's lesson (the tutor's, the call review's, or a report that
+  writes one whole) brings the last answers, why the line stopped, and `homework_message`: the homework as a message to the
+  learner, or their word that they want none. The first in a run that leaves some of it out comes back with what is missing
+  and why; the next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew and no
+  lesson can hang on it; the sheet of the same reply closes with the words of a close that came back. No homework is owed when it is
+  on the record, agreed to be none (`agreed_none`), or the lesson holds no work of the learner's.
+- **A homework message is written, not given.** The closed lesson keeps it (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`,
+  "The text a closed sitting keeps") and code posts it after five quiet minutes. Only then is it in the record's `homework`, so
+  `lesson_ops.homework_set` stays true to its name. Until then the state of the course says which of three it is: it goes out by
+  itself, it is the tutor's to give, or nobody knows whether they have it (`strands.py`). A text still waiting two days on (three for one kept `by_day`) is no
+  longer said to go out by itself.
+- **An answer to homework is about the last lesson whose homework has none** (`homework_kept.answered_of`), today's
+  included, and in an open lesson that set its own already, the one before first.
+- **Homework set inside the lesson is on its record at once.** While a lesson is open, its line names homework and none is
   recorded, the lesson's state says so in one line, with what is agreed for homework (`homework_tonight.py`, whose table
   says when it is silent). `record` with `homework` puts it on the open lesson in the turn the learner is told it, or on
   the day's last one once that is closed; the close writes the same field, so a second mention replaces it (a
   close that says none leaves it), and the homework waits from the lesson's day, whoever closed the lesson. A learner who
   wants none tonight is recorded with `homework` none: the line is gone, and nothing waits (`lesson_ops.homework_set`). Told of on a later day, it goes there by `report`.
+- **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
+  three, the learner's messages, the parts finished of those planned, the new phrases, who ended it and whether homework
+  was set, beside `learning:lesson_length`; with one open, how many messages it has had (`lesson_size.py`; the count is the
+  kernel's `SittingRecord.messages`). Facts alone: no pace is computed from them and nothing is refused by them. The texts say
+  what follows: every scene, mending and extra costs messages, and what stands last falls out.
+- **A line's one-time question waits until it is marked asked.** `ask_once` is a field of the line (`vocabulary.yaml`).
+  The lesson's state shows that it is not asked yet; a lesson that ends without it hands it, quoted, to the planning of the
+  next, unless a line still to come holds the same words. The mark is `asked_once` of the op `lesson`, with any action,
+  and goes on the open lesson's record, else on the last one's, as the question's words: they outlive the line's id
+  when the unit is planned again (`ask_once.py`). A name that tells no question marks none, and the rest of the call is done.
 - **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
   tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
 - **A line is taught when** the tutor says it was run to its end and everything it names, items, can-dos and check tasks,
   has an answer, right or wrong, in this lesson or an earlier partial one of the same line, also one held under an
   earlier version of the unit's plan (the kernel's rule, `line_rule.py`). Sending the lesson's phrase sheet is that word
   too, and nothing more: with a thing unanswered the line stays the next one, and the answer names it. A line that names
-  nothing, and the trial, are covered by any answer or phrase of the lesson; homework is of the last lesson of an earlier
-  day that set any (with none set, of the lesson before).
+  nothing, and the trial, are covered by any answer or phrase of the lesson.
 - **A lesson is opened with the tutor's plan** (`lesson_plan`, the kernel's piece; `coaching/ENGINEERING.md`, "A sitting's
   plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
   same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
@@ -463,8 +500,8 @@ Then come the questions to sort the talk by, of the lesson's place and of what t
 finding (it quotes the learner; "in common" needs two different messages) is kept apart from a guess (it says what would
 settle it; what the learner went round is always one). Handoff then holds where the talk stopped, three findings and
 guesses at most, the errands and what else it takes to go on, and nothing else; in a lesson cut in the middle the open
-scene comes before the analysis. **An errand** is what the learner has still to be told or asked, homework named by the
-line and never set above all. Nothing carries it but Handoff: the daily message's run has `state.md` in its prompt as every
+scene comes before the analysis. **An errand** is what the learner has still to be told or asked; homework is one only
+where no gap asks the fold to write it. Nothing carries it but Handoff: the daily message's run has `state.md` in its prompt as every
 run of the project does (`ProjectPromptService.load`), and its event does not mention errands, so the errand's own sentence
 says when it is due. Its last part says what the fold may write to the
 records, by the key `type_writes` of its one answer: the text explains when an answer proves something and when to leave it
@@ -508,8 +545,8 @@ pictures how the talk goes in life, both sides of it, and draws from it what the
 so a theme wider than the pack is worked out there; the map only gives it lessons enough. People go on through a unit's
 lines where life would have it so, and the lesson goes on with whoever was there. A longer text of the learner's comes
 back whole, the changed words in bold, when it will be sent, and else once it is finished; below A2 one full of mistakes,
-and at any level one to be done again, gets a few points first (the lesson's text; the cards `many-mistakes` and `text-to-send` offer the same as options). Homework is set inside the
-lesson, while it runs, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
+and at any level one to be done again, gets a few points first (the lesson's text; the cards `many-mistakes` and `text-to-send` offer the same as options). Homework is set while the lesson
+runs or goes with its close as a message of its own, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
 in fields of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an
 open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the
 intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are

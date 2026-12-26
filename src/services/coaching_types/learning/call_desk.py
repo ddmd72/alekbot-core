@@ -19,6 +19,9 @@ the review says how the line ran. Any other call is practice: what the learner d
   before keeps its homework and its next line as they were given.
 - It never sets the course back: the review may run after lessons that came after the call, so the next line it names
   counts only while the course still stands on the task's line; else it is left out, and the answer says so.
+- A lesson held as a call ends as any other: the review that writes it is asked once for what its end leaves out, and its
+  `homework_message` is kept with the lesson for code to give. A lesson of the line closed before takes one when it has
+  none; with a later lesson held or one open in the chat, homework goes with that one's end.
 - It closes no lesson but the one it writes itself, and leaves a lesson open on another line as it is.
 - A lesson held in a pause is kept as one, as a report of the tutor's is.
 - A call that was never sent has no run, so nothing here can count it as missed.
@@ -44,10 +47,10 @@ from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.boxes import LESSON
 from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_held
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
-from ....domain.coaching_types.learning.lesson_ops import OPEN, RECORD, LessonCall, parse_lesson
+from ....domain.coaching_types.learning.lesson_ops import HOMEWORK_PARAM, OPEN, RECORD, LessonCall, parse_lesson
 from ....domain.coaching_types.learning.lesson_rule import TUTOR, YES
 from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK, SAMPLE, SENT_CALL_ORIGIN, TASK_DONE, TASK_PARTLY
-from .lesson_desk import SITTING_STEP, LessonAnswer, LessonDesk, Written, _Refused
+from .lesson_desk import SITTING_STEP, Keep, LessonAnswer, LessonDesk, Written, _Refused
 
 _SPEAKING = "speaking"
 
@@ -60,8 +63,8 @@ class CallDesk(LessonDesk):
     """See the module docstring; one per run."""
 
     def __init__(self, sittings: SittingInterface, programme: BoundProgramme, call_lines: str,
-                 task: Optional[CallTask], held: Tuple[HeldPiece, ...] = ()) -> None:
-        super().__init__(sittings, programme, learner_present=False)
+                 task: Optional[CallTask], held: Tuple[HeldPiece, ...] = (), keep: Optional[Keep] = None) -> None:
+        super().__init__(sittings, programme, learner_present=False, keep=keep)
         self._lines = call_lines
         self._task = task
         self._task_line = task.line if task is not None else None
@@ -83,6 +86,7 @@ class CallDesk(LessonDesk):
         said += texts.call_held_already(len(held)) if held else ""
         written = evidence.written if evidence is not None else ()
         kept = bool(written)
+        self._answered = self._answered or kept or bool(held)
         try:
             if items:
                 await self._result(held, new, evidence)
@@ -121,21 +125,28 @@ class CallDesk(LessonDesk):
         if held is not None and held is standing.open_now:
             return texts.call_fed_open(line.line) + self._task_kept()
         if held is not None:
-            fields = {RAN_FIELD: YES} if call.fields.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
+            given = self._end_fields(call, held.record)
+            fields = {RAN_FIELD: YES} if given.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
+            if given.get(HOMEWORK_PARAM) and not held.record.get(HOMEWORK_PARAM):
+                fields[HOMEWORK_PARAM] = given[HOMEWORK_PARAM]
+            message = await self._message(call, held, standing) if call.action != RECORD else ""
             if not fields and not written:
-                return texts.NOTHING_TO_ADD + self._task_kept()
-            return await self._again(held, fields, texts.CALL_WHY, standing, written)
+                return (message.lstrip() or texts.NOTHING_TO_ADD) + self._task_kept()
+            return await self._again(held, fields, texts.CALL_WHY, standing, written) + message
         if call.action == RECORD:
             return texts.call_recorded(line.line)
         if RAN_FIELD not in call.fields:
             raise _Refused(texts.REASON_SAY_LINE_RAN)
-        fields, left = dict(call.fields), ""
+        fields, left = self._end_fields(call, {}), ""
         if NEXT_LINE_FIELD in fields and not self._stands_on(standing, line):
             left = texts.CALL_COURSE_WENT_ON
             del fields[NEXT_LINE_FIELD]
-        done = await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
-                                           call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True)
-        return self._closed(self._took(done), standing, written) + left
+        if not any(s.performed_on > standing.today or s is standing.open_now for s in standing.sittings):
+            await self._ask_once(call, fields, None, written)       # else the later lesson's end gives the homework
+        done = self._took(await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
+                                                      call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True))
+        self._came_back = None
+        return self._closed(done, standing, written) + left + await self._message(call, done.record, standing)
 
     @staticmethod
     def _stands_on(standing: SittingStanding, line: SittingLine) -> bool:
@@ -146,6 +157,9 @@ class CallDesk(LessonDesk):
     def _scene(self, done: SittingAnswer, standing: SittingStanding, amended: bool) -> str:
         """Whom they get when they ring next is the word of a lesson's end, not of a call's review."""
         return ""
+
+    def _message_lost(self) -> str:
+        return texts.CALL_MESSAGE_NOT_KEPT
 
     def _still_open(self, line: str) -> str:
         return texts.call_beside_open(line)

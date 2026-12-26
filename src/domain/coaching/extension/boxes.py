@@ -90,13 +90,15 @@ class Opener:
 
 @dataclass(frozen=True)
 class SittingEvidence:
-    """One piece of evidence that belongs to a sitting, as its rule sees it."""
+    """One piece of evidence that belongs to a sitting, as its rule sees it: `fields` name what the record named when it was
+    written (`EvidenceRecord.line_fields`); `corrected`, when a correction names something else, the fields as they stand now."""
 
     id: str
     kind: str
     fields: Mapping[str, Any]
     about: Tuple[str, ...]
     at: datetime
+    corrected: Optional[Mapping[str, Any]] = None
 
 
 @dataclass(frozen=True)

@@ -250,6 +250,9 @@ as a dict); response metadata `tool_activity`, the last call's prompt size, `req
    run's stamp, which the history re-sends. The last-active fallback
    of `UserNotificationService.resolve_channel` skips any workroom, and a failed read of the primary or of the last
    active channel's binding posts nothing (fail closed: `is_workroom` raises on a read error).
+   `UserNotificationService.post_to_workroom` posts a text a coach had written earlier (`coaching_kept_text`) with no run: the
+   turn's user part is a system frame saying what the text is and when it was written, its answer the text as sent, so a
+   reply to it has its subject. It answers what became of the post (`ProjectPost`), and never falls back to another channel.
 7. A project's own reminder (`AgentNote.project_slug`, set by `NotesAgent` on create from the `about_this_project`
    flag in the owner's project turn, never by its model, never by an update) fires through
    `UserNotificationService.notify(project_slug=...)`: `ProjectSessionTarget.workroom` finds the bound channel at fire
@@ -461,15 +464,17 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    pending fold gains no field. A hook that raises is logged as an ERROR and the fold runs without it
    (such a type is in `FoldSideServices.handoff_anew`: the owner is not told that its Handoff shrank)
    (`tests/unit/services/test_project_fold_task_records.py`).
-   **A type may let the fold write to its records** (hook 9, § 17; `decisions/fold_writes_type_records.md`;
+   **A type may let the fold write to its records** (hook 9, § 17; `decisions/fold_writes_type_records.md`, `fold_puts_the_record_right.md`;
    `FoldSideServices.writes`, `.writes_at_fold`). Its hook 8 is told the folded turns (`FoldMoment.turns`,
    `project_fold_inputs.fold_turns`: a message with a line quoted from another is not told as typed), and the answer may carry the optional key `type_writes`, a list of flat objects
    `{turn, kind, quote, why, …}` (`project_fold.parse_type_writes`: the first 20, a quote of at most 300 characters, every
-   other key the type's to read; an item of another shape is dropped and logged, never an error of the fold). The items go
+   other key the type's to read), or `{record, kind, why, …}` for one that names what is on record (the first 60; an item of another shape is dropped and logged, never an error of the fold). The items go
    to the hook after `log.md` and the awaiting-answers list and before the archive and the cut
    (`_Applier._write_records`), so a delivery that ends in between hands the same items over again, at the moment the fold
-   was stored. A hook that raises or takes longer than 30 s is logged; the cut follows and nothing is tried again.
-   `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and leaves the request and the stored answer as they are. In every
+   was stored. A hook that raises or takes longer than 120 s (`TYPE_WRITES_TIMEOUT_S`) is logged; the cut follows and nothing is tried again.
+   `FoldMoment.quiet` tells both hooks whether the owner has fallen silent, for a type that writes what only then may be written: at hook 8 the
+   trigger is IDLE and the writing is on; at hook 9 it is read anew (`_still_quiet`: IDLE, no owner message since, no turn running).
+   `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and leaves the stored answer as it is; the request then says `quiet` false. In every
    other project the key leaves the answer before it is stored (`without_type_writes`), and the turns carry nothing new
    (`tests/unit/services/test_project_fold_task_writes.py`).
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer

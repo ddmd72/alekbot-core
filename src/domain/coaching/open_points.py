@@ -383,7 +383,7 @@ def _answers(d: TypeDescriptor, box: Box, day: date, standing: Standing, read: P
     inside: Dict[str, List[EvidenceRecord]] = {}
     outside: Dict[str, List[EvidenceRecord]] = {}
     for e in sorted(records.values(), key=lambda e: (e.envelope.at, len(e.envelope.id), e.envelope.id)):
-        for thing in named.answered(e.evidence_kind, e.fields):
+        for thing in named.answered(e.evidence_kind, e.line_fields):
             (inside if e.envelope.id in counted else outside).setdefault(thing, []).append(e)
     return _Answers(inside, outside, named.toward(view))
 

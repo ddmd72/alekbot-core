@@ -68,8 +68,8 @@ from ..domain.coaching.names import (CODE_KINDS, COUNTERS_COLLECTION, CURRENT_CO
                                      PARTS_COLLECTION, RECORD_COLLECTIONS, ROOT_DOCUMENT, Actor, ClaimState, PlanKind, RecordKind,
                                      SittingStatus)
 from ..domain.coaching.plan_run import PlanRunMark
-from ..domain.coaching.projection import (DocName, ProjectionDoc, doc_name, exit_of, fold_value, with_evidence,
-                                          with_exit)
+from ..domain.coaching.projection import (DocName, ProjectionDoc, doc_name, exit_of, fold_value, in_force, with_evidence,
+                                          with_exit, written_order)
 from ..domain.coaching.records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord,
                                        PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot, ReturnMark, SittingRecord,
                                        ValueRecord)
@@ -603,8 +603,10 @@ class FirestoreCoachingStore(CoachingStorePort):
                     filter=FieldFilter("on", "==", names.evidence_on.isoformat()))
                 found, _ = self._decoded(await self._query(query, transaction))
                 told = tuple(r for r in found if isinstance(r, EvidenceRecord))
+            counting = in_force(told)
             reads = CommitReads(docs, {c: int((counters.get(c) or {}).get("next", 1)) for c in names.counters},
-                                open_now, _pointer(small.get(POINTER)), _mirror(small.get(MIRROR)), that_day, told)
+                                open_now, _pointer(small.get(POINTER)), _mirror(small.get(MIRROR)), that_day, counting,
+                                tuple(e for e in told if e not in counting))
             writes = apply(reads)
             values = self._checked(writes.records, writes.sittings, open_now, names.sittings_on, that_day)
             copy_id = self._copy_of(writes)
@@ -614,6 +616,7 @@ class FirestoreCoachingStore(CoachingStorePort):
             docs.update(more)
             evidence = [r for r in writes.records if isinstance(r, EvidenceRecord)]
             latest = await self._get(current.document(LATEST_EVIDENCE), transaction) if evidence else None
+            newest = await self._newest_left(base, latest, evidence, transaction)
             plans = [r for r in writes.records if isinstance(r, PlanRecord)]
             closes = [s for s in writes.sittings if exit_of(s) is not None]
             notes = [r for r in writes.records if isinstance(r, NoteRecord)]
@@ -643,7 +646,7 @@ class FirestoreCoachingStore(CoachingStorePort):
                 if number != int((counters.get(counter) or {}).get("next", 1)):
                     transaction.set(self._counter_ref(base, counter), {"next": number})
             if evidence:
-                self._write_latest(transaction, current, latest, evidence)
+                self._write_latest(transaction, current, latest, evidence, newest)
             for kind, records in anchored:
                 if records:
                     self._write_exit(transaction, current, exits.get(EXIT_DOCUMENTS[kind]), kind, records)
@@ -723,8 +726,29 @@ class FirestoreCoachingStore(CoachingStorePort):
         found: PackPart = _dataclass(PackPart, raw)
         return found
 
+    async def _newest_left(self, base: Any, raw: Optional[Mapping[str, Any]], evidence: List[EvidenceRecord],
+                           transaction: Any) -> Dict[str, Optional[EvidenceRecord]]:
+        """For each kind whose newest record this commit supersedes: the newest one in force without it, None when there
+        is none. Read before anything is written, and only for a kind whose newest record is touched."""
+        stored = dict((raw or {}).get("by_kind") or {})
+        left: Dict[str, Optional[EvidenceRecord]] = {}
+        for kind in sorted({r.evidence_kind for r in evidence}):
+            newest = (stored.get(kind) or {}).get("id")
+            instead = [r for r in evidence if newest and r.supersedes == newest]
+            if not instead:
+                continue
+            if any(not r.withdrawn for r in instead):       # it stands at the same instant, so it is the newest
+                left[kind] = None
+                continue
+            found, _ = self._decoded(await self._query(self._log(base, RecordKind.EVIDENCE).where(
+                filter=FieldFilter("evidence_kind", "==", kind)), transaction))
+            held = [r for r in found if isinstance(r, EvidenceRecord)]
+            left[kind] = max((r for r in in_force([*held, *evidence]) if r.envelope.id not in {
+                e.envelope.id for e in evidence}), key=written_order, default=None)
+        return left
+
     def _write_latest(self, transaction: Any, current: Any, raw: Optional[Mapping[str, Any]],
-                      evidence: List[EvidenceRecord]) -> None:
+                      evidence: List[EvidenceRecord], newest: Mapping[str, Optional[EvidenceRecord]]) -> None:
         stored = dict((raw or {}).get("by_kind") or {})
         latest: Dict[str, EvidenceRecord] = {}
         for kind, entry in stored.items():
@@ -734,9 +758,14 @@ class FirestoreCoachingStore(CoachingStorePort):
                     latest[kind] = record
             except Unreadable:
                 continue        # kept as stored below
-        for record in evidence:
+        for kind, before in newest.items():
+            latest.pop(kind, None)
+            stored.pop(kind, None)
+            if before is not None:
+                latest[kind] = before
+        for record in sorted(in_force(evidence), key=written_order):
             latest = with_evidence(latest, record)
-        written = {r.envelope.id for r in evidence}
+        written = {r.envelope.id for r in evidence} | {r.envelope.id for r in newest.values() if r is not None}
         by_kind = {**stored, **{k: _record_doc(r, self._schema) for k, r in latest.items()
                                 if r.envelope.id in written}}      # an entry not replaced stays as stored
         transaction.set(current.document(LATEST_EVIDENCE), {**(raw or {}), "by_kind": by_kind})
@@ -851,12 +880,21 @@ class FirestoreCoachingStore(CoachingStorePort):
         return records, skipped
 
     async def evidence_since(self, user_id: str, slug: str, day: date, kinds: Optional[Tuple[str, ...]] = None,
-                             page_by: Optional[str] = None) -> Page[EvidenceRecord]:
+                             page_by: Optional[str] = None, every: bool = False) -> Page[EvidenceRecord]:
         records, skipped = await self._since(self._base(user_id, slug), RecordKind.EVIDENCE, day)
-        found = [r for r in records if isinstance(r, EvidenceRecord) and (kinds is None or r.evidence_kind in kinds)]
+        held = tuple(r for r in records if isinstance(r, EvidenceRecord))
+        found = [r for r in (held if every else in_force(held))
+                 if kinds is None or r.evidence_kind in kinds]
         if page_by is not None:
             found.sort(key=lambda r: (r.fields.get(page_by) is not None, str(r.fields.get(page_by) or "")))
         return Page(tuple(found), skipped)
+
+    async def evidence_record(self, user_id: str, slug: str, record_id: str) -> Optional[EvidenceRecord]:
+        if not record_id or "/" in record_id:
+            return None
+        raw = await self._get(self._log(self._base(user_id, slug), RecordKind.EVIDENCE).document(record_id))
+        found, _ = self._decoded([raw] if raw is not None else [])
+        return next((r for r in found if isinstance(r, EvidenceRecord)), None)
 
     async def notes_since(self, user_id: str, slug: str, day: date) -> Page[NoteRecord]:
         records, skipped = await self._since(self._base(user_id, slug), RecordKind.NOTE, day)

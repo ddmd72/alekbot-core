@@ -247,6 +247,25 @@ def no_op_file(record_id: str) -> str:
     return f"already written from this file as {record_id}; nothing more was written"
 
 
+AMEND_WHAT: Final[str] = ("a correction names the record it corrects and gives what stands instead: into, a list of the "
+                          "fields that change, one entry for each record it becomes, or withdraw")
+
+AMEND_SAME: Final[str] = "two entries of into are the same record; each record it becomes says something of its own"
+
+
+def evidence_unknown(record_id: str) -> str:
+    return f"{record_id or 'the record named'} is no piece of evidence on record"
+
+
+def evidence_replaced(record_id: str, by: Sequence[str]) -> str:
+    """A correction of a record that no longer counts: the first one stands, and is itself the one to correct."""
+    return f"{record_id} is already corrected; what stands instead is {_listed(by)}"
+
+
+def corrected_as(record_id: str, ids: Sequence[str], withdrawn: bool) -> str:
+    return f"{record_id} {'withdrawn by' if withdrawn else 'corrected as'} {_listed(ids)}"
+
+
 def item_refused(reason: str) -> str:
     return f"not written: {reason}"
 

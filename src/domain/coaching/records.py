@@ -24,6 +24,7 @@ from datetime import date, datetime
 from typing import Any, Mapping, Optional, Tuple, Union
 
 from .envelope import Envelope
+from .kept_text import KeptText
 from .names import FALLBACK, Actor, KernelCloser, Outcome, SittingStatus
 from .sitting_plan import SittingPlan
 from .sitting_state import SittingState
@@ -58,6 +59,12 @@ class EvidenceSource:
 
 @dataclass(frozen=True)
 class EvidenceRecord:
+    """What the client showed or said (`kind: evidence`). A record that `supersedes` another takes its place and keeps
+    the day, instant, step, turn, words and source of the first one (§5.2.7); several may supersede one, a record that
+    held several things apart; `withdrawn`: it says that the superseded one does not count. `named_at_first`: the names
+    the first record of a chain gave (None for one it gave not), when these fields give others; `corrected_at`: when a
+    correction last changed the fields (None: they are the first ones)."""
+
     envelope: Envelope
     evidence_kind: str
     fields: Mapping[str, Any]
@@ -66,6 +73,21 @@ class EvidenceRecord:
     answer_text: str = ""
     about: Tuple[str, ...] = ()
     note: str = ""
+    supersedes: Optional[str] = None
+    withdrawn: bool = False
+    named_at_first: Mapping[str, Any] = field(default_factory=dict)
+    corrected_at: Optional[datetime] = None
+
+    @property
+    def counts_from(self) -> datetime:
+        """Since when anybody could count it for what its fields say: its instant is the client's, a correction comes later."""
+        return self.corrected_at or self.envelope.at
+
+    @property
+    def line_fields(self) -> Mapping[str, Any]:
+        """The fields as a plan line counts them: what the record named when it was written (`named_at_first`), so a
+        name given or changed afterwards neither finishes a line of a lesson that is over nor opens it again."""
+        return {**self.fields, **self.named_at_first}
 
 
 @dataclass(frozen=True)
@@ -126,7 +148,10 @@ class SittingRecord:
     still the sitting's when a later amendment judges it again. `plan` is what the coach meant to do in it, None for a
     sitting nobody planned: of a box that keeps no plan, opened by code, reported afterwards, or older than plans.
     `state` is how the plan's parts stand, as the coach last said it: it may come after the close, which is not judged
-    again for it."""
+    again for it. `messages`: how many messages of the client's it holds, counted by code as each comes (`sittings.heard`),
+    so that no closer and no fold can lose it; None for one nobody counted: reported afterwards, held in a call, or older
+    than the count. `last_message` is the id of the turn counted last.
+    `kept_text` is a message of the coach's written at the close and not given yet (`kept_text.py`)."""
 
     envelope: Envelope
     box: str
@@ -145,6 +170,14 @@ class SittingRecord:
     closed_turn: str = ""
     plan: Optional[SittingPlan] = None
     state: Optional[SittingState] = None
+    messages: Optional[int] = None
+    last_message: str = ""
+    kept_text: Optional[KeptText] = None
+
+    @property
+    def to_be_given(self) -> Optional[KeptText]:
+        """The text it keeps, unless its field is filled: a revision from before kept texts may have written it and left the text."""
+        return self.kept_text if self.kept_text is not None and not self.record.get(self.kept_text.field) else None
 
     @property
     def closed_by_code(self) -> bool:

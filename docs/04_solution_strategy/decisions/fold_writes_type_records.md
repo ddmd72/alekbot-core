@@ -1,6 +1,8 @@
 # Decision: the fold may write to the records of the project's type, through its one answer
 
-**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18)
+**Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18). Superseded in part by
+[fold_puts_the_record_right.md](fold_puts_the_record_right.md): the fold also corrects what is on record and sets values its
+type names, and has 120 seconds for it
 **Date:** 2026-12-24
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4, § 17), docs/05_building_blocks/coaching/ENGINEERING.md ("What the fold writes"), docs/05_building_blocks/coaching_learning/ENGINEERING.md

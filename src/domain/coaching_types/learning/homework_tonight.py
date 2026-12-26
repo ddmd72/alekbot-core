@@ -1,9 +1,10 @@
 """Homework that the open lesson's line names and that is not set yet, as one line of the lesson's state
 (COACHING_PLATFORM_RFC §5.3.4). Pure.
 
-Homework is set while the evening runs. Kept for the end it drops out, since a learner may say goodbye first. So while
-the lesson is open its state says that the line names homework and that none is on the lesson's record. The line of the plan
-stands whole beside it, so what the homework is is not repeated.
+Homework set in the middle of the evening is still talked over with the learner; what is not set by the end the close owes
+as a message of its own, after every lesson (`homework_kept.py`). So while the lesson is open its state says that the line
+names homework and that none is on the lesson's record. The line of the plan stands whole beside it, so what the homework is
+is not repeated.
 
 | The open lesson | The line |
 |---|---|
@@ -22,11 +23,12 @@ reads what code did not. In a line and on a lesson's record every text that begi
 
 Public interface:
     homework_tonight(facts) -> str              the line, "" for none
+    agreed_none(facts) -> bool                  the learner's homework is agreed to be none
 """
 from __future__ import annotations
 
 import re
-from typing import Any, Final
+from typing import Any, Final, Tuple
 
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import Facts, SittingLine
@@ -49,6 +51,17 @@ def _agreed(facts: Facts, part: str) -> str:
     return str(held.fields.get("text") or "").strip() if held is not None else ""
 
 
+def _agreements(facts: Facts) -> Tuple[str, str]:
+    return _agreed(facts, "load"), _agreed(facts, "rules")
+
+
+def agreed_none(facts: Facts) -> bool:
+    """Whether the learner's homework is agreed to be none (module docstring): then no lesson owes any."""
+    load, rules = _agreements(facts)
+    return any(says_none(text) and not _EXCEPTED.search(text)
+               for text in (load, rules if "homework" in rules.casefold() else "") if text)
+
+
 def homework_tonight(facts: Facts) -> str:
     standing = facts.standing
     held = standing.open_sitting if standing is not None else None
@@ -60,9 +73,7 @@ def homework_tonight(facts: Facts) -> str:
     if any(homework_set(s.record) and (s.line == held.line or now is not None and isinstance(s.line, SittingLine)
                                        and standing.id_now(s.line) == now) for s in standing.held):
         return ""
-    load, rules = _agreed(facts, "load"), _agreed(facts, "rules")
-    agreed = [text for text in (load, rules) if text]
-    if any(says_none(text) and not _EXCEPTED.search(text) for text in agreed if text is load or "homework" in text.casefold()):
+    if agreed_none(facts):
         return ""
-    quoted = ", ".join(signal_value(cut_at_word(text, _AGREED_CAP), _AGREED_CAP) for text in agreed)
+    quoted = ", ".join(signal_value(cut_at_word(text, _AGREED_CAP), _AGREED_CAP) for text in _agreements(facts) if text)
     return NOT_SET + (AGREED.format(agreed=quoted) if quoted else "")

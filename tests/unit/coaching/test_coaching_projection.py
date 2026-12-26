@@ -9,7 +9,7 @@ import pytest
 from src.domain.coaching.anchors import Anchor, Anchors
 from src.domain.coaching.names import EntryStatus, PAUSES, SittingStatus
 from src.domain.coaching.projection import (CLOSED_KEPT, DocName, ProjectionDoc, doc_name, exit_of, fold_value,
-                                            rebuild_projection, with_evidence, with_exit)
+                                            in_force, rebuild_projection, with_evidence, with_exit)
 from src.domain.coaching.store_schema import StoreSchema
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import at, closed, drill, plan, sitting
@@ -107,3 +107,27 @@ def test_a_record_written_late_but_dated_earlier_stays_in_the_log_only():
     doc = _fold(CHECK, newer, late)
     assert doc.value().envelope.id == "val-2" and doc.anchors.by_step["toy:retest_check"].id == "val-3"
     assert doc == rebuild_projection([newer, late], SCHEMA.attribute).docs[DocName("toy:check_result")]
+
+
+def _corrected(id: str, old, **over):
+    return replace(old, envelope=replace(old.envelope, id=id), supersedes=old.envelope.id, **over)
+
+
+def test_evidence_is_in_force_while_nothing_supersedes_it_and_it_is_not_withdrawn():
+    first, other = drill("ev-1", minute=1), drill("ev-2", minute=2)
+    left, right = _corrected("ev-3", first, fields={"side": "left"}), _corrected("ev-4", first, fields={"side": "right"})
+    gone = _corrected("ev-5", other, withdrawn=True)
+    back = _corrected("ev-6", gone, withdrawn=False)
+    assert in_force([first, other]) == (first, other)
+    assert in_force([first, left, right, other]) == (left, right, other)            # a split, or two at the same moment
+    assert in_force([first, other, gone]) == (first,)
+    assert in_force([other, gone, back]) == (back,)                                 # a chain: its last link alone
+
+
+def test_the_newest_evidence_rebuilds_from_what_is_in_force_in_written_order():
+    ten, nine = drill("ev-10", minute=5), drill("ev-9", minute=5)
+    late = _corrected("ev-12", drill("ev-2", minute=1), note="toy note")
+    gone = _corrected("ev-11", drill("ev-3", minute=9), withdrawn=True)
+    rebuilt = rebuild_projection([], SCHEMA.attribute, evidence=[ten, nine, late, drill("ev-3", minute=9), gone,
+                                                               drill("ev-2", minute=1)])
+    assert rebuilt.latest_evidence == {"toy:drill": ten}

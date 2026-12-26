@@ -99,6 +99,7 @@ attribute last_replan
 attribute last_return
 attribute learning:can_do
 attribute learning:first_language
+attribute learning:gap_answer
 attribute learning:homework
 attribute learning:item_label
 attribute learning:language
@@ -230,6 +231,7 @@ milestone setting_change
 box learning:lesson
 box learning:practice
 box learning:sent_call
+closer fold
 closer sheet
 closer tutor
 type_fact content_due
@@ -350,6 +352,8 @@ value:learning:error.skill writing
 value:learning:first_language.value other
 value:learning:first_language.value ru
 value:learning:first_language.value uk
+value:learning:gap_answer.value no_id_fits
+value:learning:gap_answer.value not_sure
 value:learning:homework_done.outcome done
 value:learning:homework_done.outcome not
 value:learning:homework_done.outcome partly
@@ -486,6 +490,9 @@ value:setting.value:learning mixed
 value:setting.value:learning task_led
 value:sitting.closed_by day_end
 value:sitting.closed_by pause
+value:sitting.kept_text.state left
+value:sitting.kept_text.state posting
+value:sitting.kept_text.state waiting
 value:sitting.line trial
 value:sitting.outcome done
 value:sitting.outcome partial
@@ -572,10 +579,14 @@ field:events text
 field:evidence about
 field:evidence answer_text
 field:evidence asked_text
+field:evidence corrected_at
 field:evidence evidence_kind
 field:evidence fields
+field:evidence named_at_first
 field:evidence note
 field:evidence source
+field:evidence supersedes
+field:evidence withdrawn
 field:evidence.source file
 field:evidence.source kind
 field:evidence.source modality
@@ -622,6 +633,7 @@ field:learning:error mistake
 field:learning:error skill
 field:learning:first_language name
 field:learning:first_language value
+field:learning:gap_answer value
 field:learning:homework.load text
 field:learning:homework.rules text
 field:learning:homework_done outcome
@@ -631,6 +643,7 @@ field:learning:item_label next_check
 field:learning:item_label value
 field:learning:language name
 field:learning:language value
+field:learning:lesson asked_once
 field:learning:lesson can_dos
 field:learning:lesson check_tasks
 field:learning:lesson homework
@@ -662,6 +675,7 @@ field:learning:verdict pack_version
 field:learning:verdict skill
 field:learning:verdict verdict
 field:let_go thing
+field:line ask_once
 field:line call
 field:line call_gives
 field:line can_dos
@@ -738,7 +752,10 @@ field:sitting box
 field:sitting closed_at
 field:sitting closed_by
 field:sitting closed_turn
+field:sitting kept_text
+field:sitting last_message
 field:sitting line
+field:sitting messages
 field:sitting opened_at
 field:sitting origin
 field:sitting outcome
@@ -755,6 +772,11 @@ field:sitting.amendment on
 field:sitting.amendment record
 field:sitting.amendment turn
 field:sitting.amendment why
+field:sitting.kept_text at
+field:sitting.kept_text by_day
+field:sitting.kept_text field
+field:sitting.kept_text state
+field:sitting.kept_text text
 field:sitting.line attempt
 field:sitting.line line
 field:sitting.line plan

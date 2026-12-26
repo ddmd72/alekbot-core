@@ -5,7 +5,7 @@ each, what it may record and what counts as the learner's activity and presence.
   held: while a lesson is open, its text is named on every turn. It is opened with the tutor's plan for it (`Planned`),
   but for the lesson code opens (a phrase was added or a sheet sent and nobody had opened one) and the one a sent call
   leaves; the tutor may give the first of these a plan later. What Learning's own record keeps is the words added, the
-  phrases as the learner saw them and the homework set; what of the line was answered, the tutor's word on it, why it
+  phrases as the learner saw them, the homework set and the one-time questions asked; what of the line was answered, the tutor's word on it, why it
   stopped short and the line named next are the kernel's fields (`line_rule.RECORD_FIELDS`).
 - **A call sent here** leaves evidence, and **the daily practice** leaves word results in the words ledger; neither
   is a lesson, so neither makes a record. The learner did something in both, but was in the chat in neither: activity
@@ -24,7 +24,8 @@ from __future__ import annotations
 from typing import Final, Tuple
 
 from ...coaching.api import Box, FieldKind, FieldSpec, Planned, with_line_rule
-from .lesson_rule import LESSON_RULE, LESSON_THINGS, SHEET, TUTOR
+from .lesson_ops import ASKED_ONCE
+from .lesson_rule import FOLD, LESSON_RULE, LESSON_THINGS, SHEET, TUTOR
 from .practice import LESSON, compose
 from .vocabulary import (CALL_RESULT, CALL_TASK, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, SAMPLE,
                          SENT_CALL_ORIGIN, TASK_STEP, VERDICT)
@@ -40,8 +41,9 @@ _LEARNT = (SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR)
 LESSON_BOX: Final[Box] = with_line_rule(Box(
     LESSON, texts=("coach-lesson", "coach-call-brief"), activity=True, presence=True, held=True, makes_sittings=True,
     evidence_kinds=_LEARNT + (HOMEWORK_DONE,), origins=("chat", "intake", "fallback", SENT_CALL_ORIGIN),
-    closers=(SHEET, TUTOR), named=LESSON_THINGS, plan=Planned(LESSON_WORD, unplanned=("fallback", SENT_CALL_ORIGIN)),
-    record_fields=(FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"))), LESSON_RULE)
+    closers=(SHEET, TUTOR, FOLD), named=LESSON_THINGS, plan=Planned(LESSON_WORD, unplanned=("fallback", SENT_CALL_ORIGIN)),
+    record_fields=(FieldSpec("words", FieldKind.IDS), FieldSpec("phrases"), FieldSpec("homework"),
+                   FieldSpec(ASKED_ONCE))), LESSON_RULE)
 
 BOXES: Tuple[Box, ...] = (
     LESSON_BOX,

@@ -30,6 +30,8 @@ table of `domain/coaching/sittings.py`; this service reads what the decision nee
 - **feed** merges record fields onto the open record in one transaction on its key; it judges nothing. **change_plan**
   puts a change under its plan the same way.
 
+- **heard** counts the client's message of the run on the sittings open on its day, before the run reads its record: one
+  query while none is open, and a transaction for each that is. The message that opens a sitting is counted by the opening.
 - **keep_state** puts what the coach said of the plan's parts at a run's end on the sitting it is of, closed or not
   (`sitting_state.py`; the review of a call changes none that is closed): the day's sittings are read once, then the record is changed in one transaction on its key. It
   judges nothing and moves nothing; when nothing is due and nothing said, that one read is all.
@@ -38,12 +40,13 @@ A refusal is an answer, a sentence the type's tool passes on; a failed read or w
 
 Public interface:
     SittingService(store, registry, replay, clock)
-    open(run, box, origin, line, performed_on, plan=None, known=()), close(run, box, closer, record_fields),
+    open(run, box, origin, line, performed_on, plan=None, known=()), close(run, box, closer, record_fields, still=None),
     report(run, box, closer, performed_on, record_fields, why, origin, line, of_line=False)
         -> SittingAnswer | str
     settle(run) -> the sittings closed
     standing(run, box) -> SittingStanding, look(run, record) -> SittingView, feed(run, box, add) -> SittingAnswer | str
     change_plan(run, box, change, known=()) -> SittingAnswer | str
+    heard(run) -> None
     keep_state(run, value, own_message) -> StateStep
 """
 from dataclasses import replace
@@ -67,7 +70,7 @@ from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
 from ...domain.coaching.sitting_plan import changed_plan, first_plan
 from ...domain.coaching.sitting_state import StateOutcome, StateStep, next_state, stated_sitting
-from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, late_report,
+from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, heard, late_report,
                                          line_problem, look, next_line_problem, open_decision)
 from ...domain.coaching.status import ProgrammeStatus, programme_status
 from ...domain.coaching.store_calls import (CommitNames, CommitReads, CommitWrites, PointerMark, SittingChange)
@@ -185,7 +188,8 @@ class SittingService:
             if isinstance(meant, str):
                 return CommitWrites(answer=meant)
             record = replace(self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at),
-                             plan=meant)
+                             plan=meant, messages=1 if run.turn is not None else None,
+                             last_message=run.turn.id if run.turn is not None else "")
             return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
 
         names = CommitNames(docs=(DocName(PAUSES), *(_ENTRIES if planned else ())), open_sittings=True, pointer=True,
@@ -198,7 +202,8 @@ class SittingService:
         return answer
 
     async def close(self, run: CoachingRun, box: str, closer: str,
-                    record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
+                    record_fields: Mapping[str, Any],
+                    still: Optional[Callable[[SittingRecord], bool]] = None) -> Union[SittingAnswer, str]:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
@@ -209,7 +214,7 @@ class SittingService:
         record = next((s for s in open_now if s.box == box), None)
         if record is None:
             return NONE_OPEN.format(box=box)
-        return await self._close(run, spec, record, self._act(run, closer, record_fields))
+        return await self._close(run, spec, record, self._act(run, closer, record_fields), still)
 
     async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
                      record_fields: Mapping[str, Any], why: str, origin: str, line: Line,
@@ -292,6 +297,13 @@ class SittingService:
         entries: CommitReads = (await self._store.commit(
             run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda found: CommitWrites(answer=found))).answer
         return await self._plan_put(run, spec, record, change, entries, known)
+
+    async def heard(self, run: CoachingRun) -> None:
+        """The client's own message, which `run` answers, counted on what is open on its day. The caller logs what it raises."""
+        turn, today = run.turn.id if run.turn is not None else "", self._today(run)
+        for record in (await self._store.open_sittings(run.user_id, run.slug)).records if turn else ():
+            if record.performed_on == today and heard(record, turn) is not record:
+                await self._while_open(run, record, lambda held: heard(held, turn))
 
     async def keep_state(self, run: CoachingRun, value: Optional[str], own_message: bool) -> StateStep:
         """What the reply of `run` said of the plan's parts (None: its answer had no key), on the sitting it is of;
@@ -420,12 +432,17 @@ class SittingService:
         return tuple(done)
 
     async def _close(self, run: CoachingRun, spec: Box, record: SittingRecord,
-                     act: Act) -> Union[SittingAnswer, str]:
+                     act: Act, still: Optional[Callable[[SittingRecord], bool]] = None) -> Union[SittingAnswer, str]:
         read = await self._read(run, record)
         problem = next_line_problem(act.report, record.line, read)
         if problem:
             return problem
-        return await self._change(run, spec, record, read, lambda s: closed(s, spec, act, read))
+
+        def judge(stored: SittingRecord) -> Union[Judged, Tuple[str, ...]]:
+            if still is not None and not still(stored):
+                return (MOVED.format(key=stored.envelope.id),)
+            return closed(stored, spec, act, read)
+        return await self._change(run, spec, record, read, judge)
 
     async def _amend(self, run: CoachingRun, spec: Box, record: SittingRecord, act: Act,
                      why: str) -> Union[SittingAnswer, str]:

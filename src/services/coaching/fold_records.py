@@ -11,7 +11,8 @@ that could not be counted is named, so that the list never passes for whole. A p
 type, or with no programme, gets nothing, and the first costs no read.
 
 A type that writes its records at the fold (`extension/fold.py`) is also asked for the places to look in the talk, when a
-message of the client's lies in it; a failure there leaves them out and nothing else.
+message of the client's lies in it; a failure there leaves them out and nothing else. How many gaps of the record it is shown
+is logged here, since a fold that answers none of them hands nothing to hook 9.
 
 Public interface:
     FoldRecordsReader(store, registry, read, folds={})
@@ -31,7 +32,7 @@ from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .card_count import CARD_SECONDS, count_cards
-from .fold_writes import read_talk
+from .fold_writes import by_kind, gaps_of, read_talk
 from .programme_reader import ReadProgramme
 
 
@@ -72,6 +73,10 @@ class FoldRecordsReader:
         try:
             talk = await read_talk(self._store, programme, facts, moment,
                                    self._registry.entry(package).switches.day_cutoff_hour)
+            gaps = await gaps_of(half, talk)
+            if gaps:
+                logger.info("[CoachingFold] %s:%s gaps shown to the fold: %s", programme.user_id[:8], programme.slug,
+                            by_kind(gaps))
             return await half.places(talk)
         except Exception as e:
             logger.error("[CoachingFold] %s:%s the places to look not found out: %s: %s", programme.user_id[:8],

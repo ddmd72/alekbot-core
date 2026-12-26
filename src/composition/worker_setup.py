@@ -18,7 +18,8 @@ no coaching type is registered), the reminders gate, and with `task_dispatch` an
 (enqueuing each day under the REMINDER kind's dispatch deadline: the day message is a reminder-kind run) and the day
 task. `coaching` or `plan_checker` (`coaching_checker_setup`) or `project_store` None: the plan check answers 501. The plan
 run (COACHING_PLATFORM_RFC §5.4.8) is built with the day task, both over the engine's `plan_runs`, which it has whenever there
-is a task queue.
+is a task queue; so is the giving of a text a closed sitting keeps (§5.4.9), which posts through `notification_service`, over
+its `kept_texts`.
 """
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple
 
@@ -63,6 +64,7 @@ from ..services.task_dispatch_service import TaskDispatchService
 from ..services.coaching.day_task import DayTask
 from ..services.coaching.day_tick_task import DayTickTask
 from ..services.coaching.plan_check_task import PlanChecker, PlanCheckTask
+from ..services.coaching.kept_text_task import KeptTextTask
 from ..services.coaching.plan_run_task import PlanRunTask
 from ..services.coaching_types.learning.tutor_call_review_task import TutorCallReviewTask
 from ..services.user_notification_service import UserNotificationService
@@ -105,16 +107,17 @@ def build_worker_tasks(*, notes_port: Optional[AgentNotePort], user_repo: UserRe
         tasks["execute_reminder"] = ExecuteReminderTask(
             notes_port=notes_port, user_repo=user_repo, ensure_agents=ensure_agents, notification_service=notification_service, effective_config=effective_config,
             reminder_fire=coaching.gate if coaching is not None else run_every_reminder)
-    if coaching is None or task_dispatch is None or project_store is None or coaching.plan_runs is None:
+    if coaching is None or task_dispatch is None or project_store is None or coaching.plan_runs is None or coaching.kept_texts is None:
         tasks["coaching_day_tick"] = DisabledTask("coaching_day_tick: not configured", 501, {"error": "not configured"})
         tasks["coaching_day"] = DisabledTask("coaching_day: not configured", 501, {"error": "not configured"})
         tasks["coaching_plan_run"] = DisabledTask("coaching_plan_run: not configured", 501, {"error": "not configured"})
+        tasks["coaching_kept_text"] = DisabledTask("coaching_kept_text: not configured", 501, {"error": "not configured"})
     else:
         programme = (user_repo, project_store, coaching.store, coaching.registry)
-        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds)
-        tasks["coaching_day"] = DayTask(*programme, coaching.reader, coaching.settle, coaching.mirror,
-                                        notification_service.notify, ensure_agents, plan_first=coaching.plan_runs.before_day)
+        tasks["coaching_day_tick"] = DayTickTask(*programme, task_dispatch, coaching.deadline_seconds, kept_texts=coaching.kept_texts)
+        tasks["coaching_day"] = DayTask(*programme, coaching.reader, coaching.settle, coaching.mirror, notification_service.notify, ensure_agents, plan_first=coaching.plan_runs.before_day)
         tasks["coaching_plan_run"] = PlanRunTask(*programme, coaching.plan_runs, notification_service.notify, ensure_agents)
+        tasks["coaching_kept_text"] = KeptTextTask(*programme, coaching.kept_texts, notification_service.post_to_workroom)
     if coaching is None or plan_checker is None or project_store is None:
         tasks["coaching_plan_check"] = DisabledTask("coaching_plan_check: not configured", 501, {"error": "not configured"})
     else:

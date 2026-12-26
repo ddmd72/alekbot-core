@@ -31,6 +31,7 @@ Public interface:
         .done_lines -> each line of `done` as the sitting that finished it ran it, with its words
         .touched -> the ids the open sitting's plan works on; None: none is open, or it has no plan
         .ahead -> the lines in force from the one at hand on, each (id, fields); none with no line at hand
+        .fields_read(line) -> the same, of any plan read, an earlier unit's too
         .fields_of(line) -> its fields, None: not found         .id_now(line) -> its id in the plan in force, or None
         .held_now(line) -> whether its words stand in the plan in force
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
@@ -107,6 +108,10 @@ class Standing:
     def fields_of(self, line: SittingLine) -> Optional[Fields]:
         """The fields of `line` in its own version of the plan."""
         return line_versions.fields_of(line, self.versions)
+
+    def fields_read(self, line: SittingLine) -> Optional[Fields]:
+        """The same for a line of any unit whose plans were read for the open points."""
+        return line_versions.fields_of(line, (*self.versions, *(self.points.plans if self.points is not None else ())))
 
     def id_now(self, line: SittingLine) -> Optional[str]:
         """The id `line` has in the plan in force; None when that plan holds it no longer, or its version was not read."""

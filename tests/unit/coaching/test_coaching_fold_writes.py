@@ -13,7 +13,7 @@ import pytest
 
 from src.composition.coaching_setup import (
     ServicesDeps, TypeEntry, coaching_fold_records, coaching_fold_writes, coaching_folds)
-from src.domain.coaching.api import FoldResult, result_of
+from src.domain.coaching.api import FoldResult, Gap, result_of
 from src.domain.coaching.names import KernelCloser, Outcome, SittingStatus
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.store_calls import SittingChange
@@ -338,3 +338,96 @@ def test_a_type_writes_at_the_fold_when_its_descriptor_and_its_entry_both_say_so
         assert coaching_folds(registry, deps, types) == {} and "writes nothing at the fold" in caplog.text
     assert coaching_folds(CoachingRegistry.build([]), deps) == {}
     assert coaching_fold_writes(PLANNED, None, SimpleNamespace(read=None), None, {}) is no_fold_writes
+
+
+# ----------------------------------------------------------------------------- what is on record put right
+
+
+class Gapped(ToyFold):
+    """The toy's half that counts gaps: a drill with no side is one, and so is a side nothing was done on (`about`); `amend`
+    corrects the record it names, `leave` marks its gap as left."""
+
+    def __init__(self, broken=False) -> None:
+        super().__init__()
+        self.left, self.broken = set(), broken
+
+    async def gaps(self, talk):
+        if self.broken:
+            raise RuntimeError("toy gaps are down")
+        loose = [Gap(e.envelope.id, "drill") for e in talk.evidence if not e.fields.get("side")]
+        done = {e.fields.get("side") for e in talk.evidence}
+        sides = [Gap(f"side:{side}", "side", about=side) for side in ("left", "right") if side not in done]
+        return tuple(g for g in (*loose, *sides) if g.id not in self.left)
+
+    async def write(self, given):
+        if given.write.kind == "leave":
+            self.left.add(given.write.record)
+            return FoldResult(written=("toy",), left=True)
+        if given.write.kind == "amend":
+            self.items.append(given)
+            return result_of(await given.programme.write({"step": "intake", "records": [
+                {"op": "amend", "record": given.write.record, "why": given.write.why, **given.write.fields}]}))
+        return await super().write(given)
+
+
+def _named(record, kind="amend", place=1, **fields):
+    return FoldWrite(place, 0, kind, "", "toy reason", fields, record)
+
+
+async def _loose(world, count):
+    """`count` drills on record without a side, of the turns 4 and on."""
+    turns = tuple(_turn(4 + n, 5 + n) for n in range(count))
+    await world.fold(*(_write(turn=t.number, place=t.number, reps=n + 1) for n, t in enumerate(turns)), turns=turns)
+    return [e["id"] for e in world.evidence()], turns
+
+
+async def test_what_rests_on_the_talk_is_written_first_and_an_amendment_may_be_of_any_day(world, caplog):
+    caplog.set_level(logging.INFO)
+    world.half = Gapped()
+    [old], _ = await _loose(world, 1)
+    done = await world.fold(_named(old, into=[{"fields": {"side": "left"}}]), _write(turn=9, place=2, side="right", reps=9),
+                            turns=(_turn(9, 5 + 24 * 60),), days=1)
+    assert done == FoldWritten(written=2)
+    assert [given.write.record for given in world.half.items[-2:]] == ["", old]
+    [mended] = [e for e in world.evidence() if e.get("supersedes") == old]
+    assert (mended["fields"]["side"], mended["actor"], mended["on"]) == ("left", FOLD_ACTOR, DAY.isoformat())
+    assert "gaps asked=3 (drill 1, side 2) written=3 (drill 1, side 2) left=0 refused=0 skipped=0" in caplog.text
+    assert (await world.fold(_named(old, into=[{"fields": {"side": "left"}}]), days=1)).already == 1
+
+
+async def test_what_became_of_each_gap_is_logged_and_the_open_ones_are_named(world, caplog):
+    caplog.set_level(logging.INFO)
+    world.half = Gapped()
+    (one, two, three), turns = await _loose(world, 3)
+    await world.fold(_named(one, "leave"), _named(two, into=[{"fields": {"side": 7}}], place=2), turns=turns)
+    said = [r.getMessage() for r in caplog.records if "gaps asked=" in r.getMessage()][-1]
+    assert "asked=5 (drill 3, side 2) written=0 left=1 (drill 1) refused=1 (drill 1) skipped=3 (drill 1, side 2)" in said
+    assert said.endswith(f"asked again at the next fold: {two}, {three}, side:left, side:right")
+    assert f"item 2 (amend, {two}) not written: " in caplog.text
+
+
+async def test_gaps_that_cannot_be_counted_stop_no_item(world, caplog):
+    world.half = Gapped(broken=True)
+    assert await world.fold(_write()) == FoldWritten(written=1) and "toy gaps are down" in caplog.text
+
+
+async def test_the_gaps_shown_to_the_fold_are_counted_in_the_log(world, caplog):
+    caplog.set_level(logging.INFO)
+    world.half = Gapped()
+    await _loose(world, 1)
+    await _text(world, (_turn(),), {toy.PACKAGE: world.half})
+    assert "gaps shown to the fold: 3 (drill 1, side 2)" in caplog.text
+
+
+async def test_a_value_is_written_only_where_the_type_lets_its_fold_set_it(world, caplog):
+    """Every other value stays refused (`test_the_write_it_is_given_takes_observations_alone`)."""
+    caplog.set_level(logging.INFO)
+    lets = CoachingRegistry.build([TypeRegistration(replace(toy.planned_descriptor(), fold_sets=("toy:level",)),
+                                                    assets=TypeAssets(toy.SKILLS, toy.TEXTS))])
+    hook = coaching_fold_writes(lets, world.store, world.reader, world.writes.write, {toy.PACKAGE: world.half})
+    moment = FoldMoment(MORNING + timedelta(hours=6), None, ZONE, (_turn(),))
+    for attribute, refused in (("toy:level", False), ("goals", True)):
+        caplog.clear()
+        args = {"step": "intake", "records": [item("set", attribute=attribute, fields={"value": "x"})]}
+        await hook(USER, PROJECT, moment, (_write("raw", args=args),))
+        assert (OBSERVES_ONLY in _reasons(caplog)) is refused

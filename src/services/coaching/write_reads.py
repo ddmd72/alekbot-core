@@ -39,8 +39,9 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   log, the values the declaration asks for and the evidence that can go wrong since its last judgement
   (`known_marks.py`). This read too may fail: the value is written and
   its answer says so;
+- **the record a correction is of** (an `amend`): that one piece of evidence, by its id;
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
-  which is the day of what the file holds, so the same file read again finds what it already gave.
+  which is the day of what the file holds, so the same file read again finds what it already gave, corrected or withdrawn since or not.
 
 A failed read raises: the write service answers the item as a store failure.
 
@@ -139,10 +140,14 @@ class WriteReads:
             found["results"] = oldest_first(results)
             found["attempts"] = lineage_attempts(units, await self._programmes(run)) if units else ()
             found["windows"] = await self._windows(run, descriptor, units, results)
+        if item.op is Op.AMEND:
+            found["amended"] = await self._store.evidence_record(run.user_id, run.slug,
+                                                                 str(args.get("record") or "").strip())
         if item.op is Op.OBSERVE:
             observes = str(args.get("kind") or "").strip()
             if (run.file_text or run.as_of is not None) and observes:
-                found["filed"] = (await self._store.evidence_since(run.user_id, run.slug, day, (observes,))).records
+                found["filed"] = (await self._store.evidence_since(run.user_id, run.slug, day, (observes,),
+                                                                    every=True)).records
             observed = descriptor.vocabulary.evidence_kind(observes)
             if observed is not None and names_version(observed):
                 page = await self._store.records_on(run.user_id, run.slug, RecordKind.PACK_COPY, date.min)

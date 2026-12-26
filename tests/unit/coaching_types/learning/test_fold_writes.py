@@ -287,3 +287,14 @@ def test_a_mistake_kept_with_its_marks_and_one_quoted_without_are_of_the_same_wo
 def test_a_phrase_out_of_a_longer_sentence_is_kept_without_what_the_cut_left(quote, kept):
     judgement = _judged(talk(("hi", f"{quote} and more of it")), 1, "heard", quote, meaning="toy meaning")
     assert isinstance(judgement, WordRecord) and judgement.args["word"] == kept
+
+
+def test_a_mistake_kept_without_an_id_is_given_one_when_it_is_the_very_words():
+    """Other words of the same message may hold another slip, so there the loose one is left to be named (`fold_amends.py`)."""
+    loose = {1: (evidence("ev-4", "error", "toy uno here"),)}
+    of = talk(("toy uno here", "Hm."), held=loose)
+    given = _judged(of, 1, "error", "toy uno here", item="T1")
+    assert given.record == {"op": "amend", "record": "ev-4", "why": "toy reason", "into": [{"fields": {"item": "T1"}}]}
+    assert _judged(of, 1, "error", "toy uno", item="T1") is Refusal.STANDS
+    twice = talk(("toy uno here", "Hm."), held={1: (*loose[1], evidence("ev-5", "error", "toy uno here"))})
+    assert _judged(twice, 1, "error", "toy uno here", item="T1") is Refusal.STANDS

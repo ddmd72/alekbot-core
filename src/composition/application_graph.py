@@ -611,7 +611,7 @@ def _project_fold_task(container: ServiceContainer, projects: Projects, agents: 
                               workspace_store=container.workspace_store, factory=agents.factory,
                               texts=container.project_texts, awaiting_answers=container.project_awaiting_answers,
                               records=coaching_fold_records(basis.coaching_registry, basis.coaching_store, reader, **writing),
-                              writes=coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds) if engine is not None else no_fold_writes,
+                              writes=coaching_fold_writes(basis.coaching_registry, basis.coaching_store, reader, engine.write, engine.folds, engine.fold_ends) if engine is not None else no_fold_writes,
                               writes_at_fold=frozenset(writing.get("folds", ())),
                               handoff_anew=frozenset(d.package for d in basis.coaching_registry.descriptors()))
 

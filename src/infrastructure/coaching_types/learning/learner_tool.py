@@ -64,10 +64,12 @@ from ....domain.coaching_types.learning.lesson_ops import (
     ACTIONS,
     DAY_PARAM,
     EVIDENCE_PARAM,
+    ASKED_ONCE,
     HOMEWORK_PARAM,
     LESSON_OP,
     LINE_PARAM,
     LINE_RAN_PARAM,
+    MESSAGE_PARAM,
     PLAN_PARAM,
     WHY_PARAM,
 )
@@ -145,7 +147,7 @@ def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[s
         LINE_RAN_PARAM: _string(LESSON_PARAMS[LINE_RAN_PARAM], (YES, CUT_SHORT)),
         STOPPED_FIELD: _string(LESSON_PARAMS[STOPPED_FIELD], STOPPED),
         **{name: _string(LESSON_PARAMS[name])
-           for name in (LINE_PARAM, STOPPED_WORDS_FIELD, HOMEWORK_PARAM, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
+           for name in (LINE_PARAM, STOPPED_WORDS_FIELD, HOMEWORK_PARAM, MESSAGE_PARAM, ASKED_ONCE, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
     }
 
 

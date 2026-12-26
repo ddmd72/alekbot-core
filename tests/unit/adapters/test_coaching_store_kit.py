@@ -735,3 +735,73 @@ async def test_a_sitting_closed_in_a_commit_keeps_the_keys_a_later_version_wrote
         sittings=(closed(reads.open_sittings[0]),)))
     stored = kit.raw("coaching_sittings")[opened.envelope.id]
     assert (stored["status"], stored["toy_later"]) == ("closed", "kept")
+
+
+# ----------------------------------------------------------------------------- evidence corrected by a later record
+
+
+def _instead(id: str, old, **over):
+    return replace(old, envelope=replace(old.envelope, id=id), supersedes=old.envelope.id, **over)
+
+
+async def _latest(kit) -> dict:
+    """The newest evidence per kind as read, which must be the rebuild's."""
+    records = [r async for r in kit.store.programme_records(USER, SLUG)]
+    rebuilt = rebuild_projection([], SCHEMA.attribute, evidence=[r for r in records if r.envelope.kind == "evidence"])
+    held = (await kit.store.read_projection(USER, SLUG, ())).latest_evidence
+    assert held == rebuilt.latest_evidence
+    return {kind: r.envelope.id for kind, r in held.items()}
+
+
+async def test_a_superseded_record_is_kept_in_the_log_and_read_by_nobody_else(kit):
+    old, other = drill("ev-1", minute=1), drill("ev-2", minute=2)
+    await kit.append(old, other)
+    left = _instead("ev-3", old, fields={"reps": 5, "side": "left"}, named_at_first={"side": None})
+    right = _instead("ev-4", old, fields={"reps": 7, "side": "right"})
+    before = dict(kit.raw("coaching_evidence")["ev-1"])
+    await kit.append(left, right)
+    assert (await kit.store.evidence_since(USER, SLUG, DAY)).records == (left, right, other)
+    assert kit.raw("coaching_evidence")["ev-1"] == before                       # nothing is erased or changed
+    assert await kit.store.evidence_record(USER, SLUG, "ev-1") == old
+    assert await _latest(kit) == {"toy:drill": "ev-2"}
+    seen = []
+    await kit.store.commit(USER, SLUG, CommitNames(evidence_on=DAY), lambda reads: seen.append(
+        (reads.day_evidence, reads.day_replaced)) or CommitWrites())
+    assert [(sorted(r.envelope.id for r in counting), [r.envelope.id for r in rest]) for counting, rest in seen] == [
+        (["ev-2", "ev-3", "ev-4"], ["ev-1"])]
+
+
+async def test_the_newest_evidence_follows_a_correction_a_withdrawal_and_its_undoing(kit):
+    yesterday, old = drill("ev-1", DAY - timedelta(days=1)), drill("ev-2", minute=3)
+    await kit.append(yesterday, old)
+    better = _instead("ev-3", old, fields={"reps": 9, "side": "right"})
+    await kit.append(better)
+    assert await _latest(kit) == {"toy:drill": "ev-3"}
+    gone = _instead("ev-4", better, withdrawn=True)
+    await kit.append(gone)
+    assert await _latest(kit) == {"toy:drill": "ev-1"}                          # the newest one left, of another day
+    assert (await kit.store.evidence_since(USER, SLUG, DAY)).records == ()
+    await kit.append(_instead("ev-5", gone, withdrawn=False))
+    assert await _latest(kit) == {"toy:drill": "ev-5"}
+    await kit.append(_instead("ev-6", yesterday, withdrawn=True))
+    assert await _latest(kit) == {"toy:drill": "ev-5"}                          # an older one withdrawn moves nothing
+
+
+async def test_a_kind_whose_only_record_is_withdrawn_has_no_newest_one(kit):
+    await kit.append(drill("ev-1"))
+    await kit.append(_instead("ev-2", drill("ev-1"), withdrawn=True))
+    assert await _latest(kit) == {}
+
+
+async def test_a_record_written_before_corrections_existed_reads_as_it_did(kit):
+    await kit.append(drill("ev-1"))
+    stored = kit.raw("coaching_evidence")["ev-1"]
+    for name in ("supersedes", "withdrawn", "named_at_first"):
+        del stored[name]
+    assert (await kit.store.evidence_since(USER, SLUG, DAY)).records == (drill("ev-1"),)
+    assert drill("ev-1").line_fields == drill("ev-1").fields
+
+
+@pytest.mark.parametrize("record_id", ["", "ev-9", "ev/1"])
+async def test_evidence_that_is_not_on_record_is_none(kit, record_id):
+    assert await kit.store.evidence_record(USER, SLUG, record_id) is None

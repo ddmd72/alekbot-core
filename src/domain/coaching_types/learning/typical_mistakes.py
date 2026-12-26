@@ -31,6 +31,9 @@ Public interface:
     Cover = (pack code, first language, layer)
     TYPICAL_MISTAKES                     the value set `mistake` of an error draws from
     TYPICAL_MISTAKES_PAGE
+    index_level(facts) -> str            the level up to which the fold is shown the course's items (`fold_gaps.py`) and this list
+    for_the_fold(page) -> Page           the page as the fold is given it: up to that level, and without the way to a record's
+                                         page, which it cannot open
     mistakes_page(covers, halves) -> Page    `covers`: for each pack of the record layout, each first language it covers and
                                          the layer that does; `halves`: the half-levels the packs have
 """
@@ -38,7 +41,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...coaching.api import Facts, Page, PageExtra, PageRead, PageSource
@@ -55,6 +58,10 @@ What people of the learner's first language usually get wrong up to the learner'
 a slip is known for a habit and is met as loudly as it deserves. It says what to expect, never what this learner did: that
 is in the records. What shows only in speech (sounds, accent, reading aloud) is left out. Each line: the mistake's id, the
 course item it belongs to if it has one, the wrong form (*) and the right one. The heading of each group says how loudly."""
+_ABOUT_AT_FOLD: Final[str] = """\
+What people of the learner's first language usually get wrong up to {level}, the level the items below go to. It says what to
+expect, never what this learner did. What shows only in speech is left out. Each line: the mistake's id, the course item it
+belongs to if it has one, the wrong form (*) and the right one. The heading of each group says how loudly it is met now."""
 WHOLE: Final[str] = "A mistake's whole record: grep its id in one page at a time, the first holds the most: {pages}."
 NO_LIST: Final[str] = (_TITLE + ": there is no list. Either the learner's first language is not on record yet, or the course "
                        "has no copy of a pack that covers it. Until there is one, mend by what you know, and record an error "
@@ -78,6 +85,13 @@ _BEFORE, _BEYOND = "pre_A1", "beyond"
 def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
     value = facts.value(attribute, key)
     return str(value.fields.get("value") or "") if value is not None else ""
+
+
+def index_level(facts: Facts) -> str:
+    """The whole level up to which the learner has met items: the one they produce at or, when it is higher, the one the
+    course aims at, since its lessons teach that one's items."""
+    aimed = level_of(_said(facts, "frame"))
+    return max((_level(facts), *([aimed] if aimed in LEVELS else [])), key=LEVELS.index)
 
 
 def _level(facts: Facts) -> str:
@@ -143,13 +157,15 @@ class _Mistakes:
     """The page's renderer. Compared by what the packs cover, so that two descriptors built from one package are equal."""
 
     covers: Tuple[Cover, ...]
+    at_fold: bool = False
 
     def __call__(self, facts: Facts, extra: PageExtra) -> str:
         pair, level = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _level(facts)
         layer = next((layer for code, language, layer in self.covers if (code, language) == pair), None)
         names = [_page(layer, half) for half in HALVES] if layer is not None else []
         pages = {str(r["id"]): name for name in names for r in extra.parts.get(name, ())}
-        shown = _shown((r for name in names for r in extra.parts.get(name, ())), pair[1], level)
+        up_to = index_level(facts) if self.at_fold else level
+        shown = _shown((r for name in names for r in extra.parts.get(name, ())), pair[1], up_to)
         if not shown:
             return NO_LIST + "\n"
         groups: Dict[str, List[str]] = {}
@@ -157,9 +173,15 @@ class _Mistakes:
             head = " ".join(str(record[k]) for k in ("id", "item") if record.get(k))
             groups.setdefault(_how(record, level), []).append(f"- {head} · {record['text']}")
         lines = [line for how in _GROUPS if how in groups for line in (f"{how}:", *groups[how])]
+        if self.at_fold:
+            return "\n".join((_TITLE, "", _ABOUT_AT_FOLD.format(level=up_to), "", *lines)) + "\n"
         most_first = (name for name, _ in Counter(pages[str(r["id"])] for r in shown).most_common())
         whole = WHOLE.format(pages=", ".join(f"client/{ITEMS_FOLDER}{name}.md" for name in most_first))
         return "\n".join((_TITLE, "", _ABOUT, "", *lines, whole)) + "\n"
+
+
+def for_the_fold(page: Page) -> Page:
+    return replace(page, render=replace(page.render, at_fold=True)) if isinstance(page.render, _Mistakes) else page
 
 
 def mistakes_page(covers: Iterable[Cover], halves: Iterable[str] = HALVES) -> Page:

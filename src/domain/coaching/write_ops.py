@@ -1,4 +1,4 @@
-"""The five ops of the `coaching` tool, each one item in one transaction (COACHING_PLATFORM_RFC §5.3.1, §5.3.2,
+"""The five ops of the `coaching` tool, and the fold's own (`amend`), each one item in one transaction (COACHING_PLATFORM_RFC §5.3.1, §5.3.2,
 §5.3.6, §5.3.7). Pure: stdlib and domain. The write service runs what `prepare` returns through the store's commit.
 
 `prepare(item, ctx)` checks what needs no read (the op's arguments, the attribute or kind, the typed fields, the
@@ -44,6 +44,14 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
   the run speaks for an earlier message (`CoachingRun.as_of`), looked for once more in the commit itself, since two
   processes may apply one stored fold at the same time. A kind with a
   `pack_version` gets it from the pack copy in force (`pack_copies.py`); the coach's own is refused.
+- **amend** corrects a piece of evidence and is a role agent's alone (the fold's, §5.7): refused from the coach, whose tool
+  does not offer it. `into` gives the records that take its place, each the fields that change over the old ones (a null
+  clears one) and maybe a note; several split one record. `withdraw` writes one that says it does not count. All of them
+  are written in one commit, `supersedes` the old one, and keep its day, instant, step, turn, words and source, so the
+  record stays where it was in its sitting; the actor and the reason are the correction's. What the first record of a chain
+  named is kept (`EvidenceRecord.named_at_first`): a plan line is counted by that. Only a record nothing supersedes is
+  corrected: the same correction again is already on record, and another one is refused with what stands instead, so of
+  two at the same time the first one stands. To undo a correction is to correct what it wrote.
 - **note** writes a free note on a one-word topic; code reads no note.
 - **plan** writes a plan version, counted per plan kind and `for`, whole: an entry of its outline that points at a line of the
   version in `derived_from` is that line, with what is changed of it (`outline.py`), and with such entries the base's prose and
@@ -111,8 +119,8 @@ from .extension.boxes import Box
 from .extension.pack import PackRecords
 from .extension.steps import ChecklistKind
 from .descriptor import TypeDescriptor
-from .envelope import FORM_VERSION, Envelope
-from .extension.vocabulary import VALUE_FIELD, Attribute, FieldSpec, KeyKind, MergeRule
+from .envelope import FORM_VERSION, ROLE_AGENT_PREFIX, Envelope
+from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldSpec, KeyKind, MergeRule
 from .id_list import closest
 from .facts import Facts
 from .ids import entry_id, record_id
@@ -173,7 +181,7 @@ class PreRead:
     form; the gate windows of the unit attempt in force, each a path and the ids it shows; the log of `unit_result`,
     oldest first (`results`), with the unit attempts of the lineage in force (`attempts`); the log of `unit`, oldest
     first, for a unit plan to bring into force (`units`); the pack copies, oldest first, for an evidence kind that names
-    a pack version (`copies`); the run's day's evidence of the kind a file's quote, or an earlier message's, is written as (`filed`); and what the day's open sittings are judged over, by key, for a pause that starts today
+    a pack version (`copies`); the run's day's evidence of the kind a file's quote, or an earlier message's, is written as, corrected since or not (`filed`); the record a correction is of (`amended`); and what the day's open sittings are judged over, by key, for a pause that starts today
     (`sittings`); what letting a point go is judged by (`letting`); what the type counts a programme plan over, None when
     it was not read (`counted`); what a thing called known is held against, None when it was not read (`against`); and the
     list entries, `<attribute>:<key>`, that a saved version of the plan being written cites and that are ended (`ended`)."""
@@ -191,6 +199,7 @@ class PreRead:
     units: Tuple[ValueRecord, ...] = ()
     copies: Tuple[PackCopy, ...] = ()
     filed: Tuple[EvidenceRecord, ...] = ()
+    amended: Optional[EvidenceRecord] = None
     sittings: Mapping[str, SittingRead] = field(default_factory=dict)
     letting: LetGoRead = LetGoRead()
     counted: Optional[Tuple[Facts, PackRecords]] = None
@@ -795,7 +804,8 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     earlier = run.turn.id if run.as_of is not None and run.turn is not None and not run.file_text else ""
 
     def apply(reads: CommitReads) -> CommitWrites:
-        if earlier and (stands := _standing(reads.day_evidence, earlier, same)) is not None:
+        day = (*reads.day_evidence, *reads.day_replaced)       # one corrected or withdrawn since is not written again
+        if earlier and (stands := _standing(day, earlier, same)) is not None:
             return CommitWrites(answer=Applied(texts.no_op(stands), label=Label(stands)))  # another process wrote it after the pre-read
         rid = record_id(RecordKind.EVIDENCE, reads.allocate(_EVIDENCE))
         frame = reads.doc(DocName(FRAME)).value() if versioned else None
@@ -816,6 +826,94 @@ def _prepare_observe(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prep
     exact = (Op.OBSERVE.value, kind_id, normalised(values), about, normalised(quote), normalised(note))
     return Prepared(names, apply, exact, loose=(Op.OBSERVE.value, kind_id, about),
                     already=_standing(ctx.pre.filed, earlier, same) if earlier else None)
+
+
+def _amend_given(args: Mapping[str, Any]) -> Optional[Tuple[Tuple[Dict[str, Any], Optional[str]], ...]]:
+    """What a correction puts in the record's place, each a map of the fields that change and a note (None: as it was);
+    empty for a withdrawal, None when it says neither or both."""
+    into, withdraw = args.get("into"), args.get("withdraw") is True
+    if withdraw or not isinstance(into, list) or not into:
+        return () if withdraw and not into else None
+    parts = []
+    for part in into:
+        fields = part.get("fields") if isinstance(part, dict) else None
+        if not isinstance(fields, dict):
+            return None
+        note = part.get("note")
+        parts.append((dict(fields), None if note is None else cut(str(note).strip(), MAX_EVIDENCE_NOTE)))
+    return tuple(parts)
+
+
+def _content(record: EvidenceRecord) -> Tuple[Any, ...]:
+    """What a correction may change of a record, as it is compared."""
+    return (record.withdrawn, normalised({k: v for k, v in record.fields.items() if k != PACK_VERSION}),
+            normalised(record.note))
+
+
+def _amended_fields(ctx: WriteContext, kind: EvidenceKind, old: EvidenceRecord,
+                    given: Mapping[str, Any]) -> Union[Dict[str, Any], str]:
+    """The old record's fields with the ones given over them (a null clears one), or why they are refused."""
+    typed = _typed(ctx, kind.id, kind.fields, given)
+    if isinstance(typed, str):
+        return typed
+    fields = {k: v for k, v in {**old.fields, **typed}.items() if v is not None}
+    taken = sources_for(kind, fields)
+    if kind.sources_by is not None and old.source.kind not in taken:
+        by = kind.sources_by.field
+        return texts.source_by_refused(kind.id, by, fields.get(by), old.source.kind, taken)
+    return fields
+
+
+def _prepare_amend(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
+    """A piece of evidence corrected by new records that supersede it (module docstring)."""
+    if not ctx.run.actor.startswith(ROLE_AGENT_PREFIX):
+        return texts.OP_UNKNOWN
+    named, given = str(item.args.get("record") or "").strip(), _amend_given(item.args)
+    old = ctx.pre.amended
+    if given is None:
+        return texts.AMEND_WHAT
+    kind = None if old is None else (ctx.descriptor.vocabulary.evidence_kind(old.evidence_kind)
+                                     or KERNEL_VOCABULARY.evidence_kind(old.evidence_kind))
+    if old is None or kind is None:
+        return texts.evidence_unknown(named)
+    parts = [(_amended_fields(ctx, kind, old, fields), old.note if note is None else note) for fields, note in given]
+    problems = tuple(dict.fromkeys(fields for fields, _ in parts if isinstance(fields, str)))
+    if problems:
+        return texts.fields_refused(problems)
+    box = ctx.descriptor.sitting_box
+    names = tuple(f.name for f in kind.fields if box is not None and f.name in box.named.evidence_fields)
+    first = {n: old.named_at_first.get(n, old.fields.get(n)) for n in names}
+    envelope = replace(old.envelope, actor=ctx.run.actor, why=why, flags=())
+
+    def stands(fields: Mapping[str, Any], note: str, withdrawn: bool = False) -> EvidenceRecord:
+        changed = any(fields.get(n) != first[n] for n in names)
+        return replace(old, envelope=envelope, fields=dict(fields), note=note, supersedes=old.envelope.id,
+                       withdrawn=withdrawn, named_at_first=first if changed else {},
+                       corrected_at=ctx.run.now if dict(fields) != dict(old.fields) else old.corrected_at)
+
+    wanted = (tuple(stands(fields, note) for fields, note in parts if not isinstance(fields, str))
+              or (stands(old.fields, old.note, withdrawn=True),))
+    asked = tuple(_content(r) for r in wanted)
+    if len(set(asked)) < len(asked):
+        return texts.AMEND_SAME
+
+    def apply(reads: CommitReads) -> CommitWrites:
+        after = tuple(e for e in (*reads.day_evidence, *reads.day_replaced) if e.supersedes == old.envelope.id)
+        same = after if sorted(map(repr, map(_content, after))) == sorted(map(repr, asked)) else ()
+        if not after and asked == (_content(old),):
+            same = (old,)
+        if same:
+            return CommitWrites(answer=Applied(texts.no_op(same[0].envelope.id), label=Label(same[0].envelope.id)))
+        if after:
+            return _refused(texts.evidence_replaced(old.envelope.id, [e.envelope.id for e in after]))
+        records = tuple(replace(r, envelope=replace(envelope, id=record_id(
+            RecordKind.EVIDENCE, reads.allocate(_EVIDENCE)))) for r in wanted)
+        ids = tuple(r.envelope.id for r in records)
+        return CommitWrites(records=records, answer=Applied(
+            texts.corrected_as(old.envelope.id, ids, records[0].withdrawn), ids, label=Label(ids[0])))
+
+    return Prepared(CommitNames(counters=(_EVIDENCE,), evidence_on=old.envelope.on), apply,
+                    (Op.AMEND.value, old.envelope.id, asked))
 
 
 def _prepare_note(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:
@@ -1173,7 +1271,7 @@ def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Pre
 
 
 _PREPARE = {Op.SET: _prepare_value, Op.ADD: _prepare_value, Op.OBSERVE: _prepare_observe, Op.NOTE: _prepare_note,
-            Op.PLAN: _prepare_plan}
+            Op.PLAN: _prepare_plan, Op.AMEND: _prepare_amend}
 
 
 def prepare(item: WriteItem, ctx: WriteContext) -> Union[Prepared, str]:

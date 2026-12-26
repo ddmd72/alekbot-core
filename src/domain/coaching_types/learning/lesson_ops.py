@@ -17,10 +17,11 @@ This module holds the shape and the parse of one op, waiving the one-public-clas
 
 Public interface:
     LESSON_OP, ACTIONS (OPEN, RECORD, CLOSE, REPORT), the parameters' names
-    LessonCall(action, line, day, fields, why, plan)
+    LessonCall(action, line, day, fields, why, plan, asked, message)
     parse_lesson(args, today) -> LessonCall | str          why it does not read
     says_none(text) -> bool                                whether a text says "none", and nothing narrower
     names_none(text) -> bool                               the same of a line's homework or a record's: it may go on
+    wants_none(message) -> bool                            the same of the message a close brings
     homework_set(record) -> str                            the homework a lesson's record holds
     lesson_evidence(args, homework_of, known) -> tuple of observe items
 """
@@ -42,6 +43,8 @@ ACTIONS: Final[Tuple[str, ...]] = (OPEN, RECORD, CLOSE, REPORT)
 ACTION_PARAM, LINE_PARAM, EVIDENCE_PARAM = "action", "line", "evidence"
 LINE_RAN_PARAM, HOMEWORK_PARAM, DAY_PARAM, WHY_PARAM = "line_ran", "homework", "day", "why"
 PLAN_PARAM: Final[str] = "lesson_plan"
+ASKED_ONCE: Final[str] = "asked_once"          # the one-time question asked (`ask_once.py`); the record's field too
+MESSAGE_PARAM: Final[str] = "homework_message"
 _OBSERVE_KEYS: Final[Tuple[str, ...]] = ("kind", "fields", "quote", "note", "about", "why")
 _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task")
 
@@ -50,7 +53,9 @@ _NAMED: Final[Tuple[str, ...]] = ("item", "can_do", "task")
 class LessonCall:
     """One lesson op: its action, the line it names ("" for none), the client day it is about, the record fields it
     reports (`ran`, `stopped`, `stopped_words`, `homework`, `next_line`, each only when given), its reason, and the
-    lesson's plan or a change of it as it came (None: none was sent)."""
+    lesson's plan or a change of it as it came (None: none was sent); `asked`: the one-time question it says was asked, as
+    it names it ("": none), which the desk turns into the field of the record; `message`: the homework message to the
+    learner, its line breaks kept."""
 
     action: str
     line: str
@@ -58,6 +63,8 @@ class LessonCall:
     fields: Mapping[str, str] = field(default_factory=dict)
     why: str = ""
     plan: Optional[Mapping[str, Any]] = None
+    asked: str = ""
+    message: str = ""
 
 
 def _text(args: Mapping[str, Any], name: str) -> str:
@@ -93,8 +100,9 @@ def parse_lesson(args: Mapping[str, Any], today: date) -> Union[LessonCall, str]
         return texts.REASON_DAY
     given = {RAN_FIELD: ran, STOPPED_FIELD: stopped, STOPPED_WORDS_FIELD: _text(args, STOPPED_WORDS_FIELD),
              "homework": _text(args, HOMEWORK_PARAM), NEXT_LINE_FIELD: _text(args, NEXT_LINE_FIELD).lower()}
+    asked = _text(args, ASKED_ONCE)
     return LessonCall(action, _text(args, LINE_PARAM).lower(), day, {k: v for k, v in given.items() if v},
-                      _text(args, WHY_PARAM), _plan(args))
+                      _text(args, WHY_PARAM), _plan(args), "" if says_none(asked) else asked, _text(args, MESSAGE_PARAM))
 
 
 def _fields(raw: Mapping[str, Any]) -> Dict[str, Any]:
@@ -125,6 +133,12 @@ def names_none(text: str) -> bool:
     return _BEGINS_NONE.match(text) is not None or says_none(text)
 
 
+def wants_none(message: str) -> bool:
+    """Whether a homework message says that the learner wants none, and is no message to them. It begins with that word:
+    one that begins with a sign, such as a list's or an emoji's, is a message."""
+    return message[:1].isalpha() and names_none(message)
+
+
 def homework_set(record: Mapping[str, Any]) -> str:
     """The homework a lesson's record holds; "" for none, also when the record says that none was set."""
     text = str(record.get(HOMEWORK_PARAM) or "").strip()
@@ -134,8 +148,8 @@ def homework_set(record: Mapping[str, Any]) -> str:
 def lesson_evidence(args: Mapping[str, Any], homework_of: Optional[str] = None,
                     known: Iterable[str] = ()) -> Tuple[Any, ...]:
     """The call's evidence as the coaching tool's observe items (module docstring), in order; an item that is no object
-    is kept as it is, for the write to refuse by its number. `homework_of`: the last lesson of an earlier day that set
-    homework, or the last one when none did: what a `homework_done` is about. `known`: the ids the unit's plan
+    is kept as it is, for the write to refuse by its number. `homework_of`: the lesson whose homework
+    waits for an answer (`homework_kept.answered_of`): what a `homework_done` is about. `known`: the ids the unit's plan
     names, as it writes them."""
     by_case = {i.casefold(): i for i in known}
     raw = args.get(EVIDENCE_PARAM)

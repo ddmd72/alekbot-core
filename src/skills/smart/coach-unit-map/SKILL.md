@@ -42,7 +42,7 @@ Give every open point of the level a place, with a role:
 - `known_paper`: a task that cannot be done without it, so it moves from paper into talk; it is not taught again;
 - `shaky` below the level: an early reminder, before something is built on it;
 - `assumed`: a spot check inside a task;
-- known in use: rides along; it costs no lesson;
+- known in use: rides along, at no lesson;
 - `too_early` or beyond their goals: excused, with the reason, on its `learning:item_label` or `learning:can_do`
   (`excused`). An honest excuse is fine, a silent hole is not: the level cannot be closed over it.
 The can-dos are placed too, each in a unit whose final task needs it. Those of listening are left for later, since a
@@ -66,8 +66,8 @@ fills three or four weeks alongside everything else, so heavy ones do not start 
 ## The units
 
 - A unit is a few weeks at their rhythm and ends in one task that shows it worked: something done with another person
-  or a real text, that can succeed or fail. Size it in lessons. Make the first one or two short: they show how fast
-  this learner really goes, and the rest is sized by that.
+  or a real text, that can succeed or fail. Size it in lessons, by what the last ones held (the summary). The first
+  one or two are short: they show how fast this learner goes.
 - Each final task has interaction in it. Vary what is asked over the map: getting something done at a counter, finding
   something out, small talk, arranging, telling what happened, passing on what someone said, giving a view and
   defending it, complaining, a real written message; by phone regularly once they reach A2. A prepared monologue twice

@@ -954,7 +954,7 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   its request and its stored answer stay as they are, and each fold that asked for some says so in one line of the log. Only a
   project type that writes to its records at the fold has any, and Learning, a registered type, is one
   (`decisions/fold_writes_type_records.md`). So it is the lever to pull after the switch when a fold writes what it should not:
-  the courses go on, their lessons and records as they are, and only the fold's own additions stop, from the next fold on. What
+  the courses go on, their lessons and records as they are, and only the fold's own additions stop, from the next fold on. A lesson the learner left without a goodbye is then closed by its day's end, with no homework sent: the fold leaves that as an errand to the tutor. What
   a fold wrote before stays. No deploy key: a value set by hand is gone after the next `make deploy`, so a lasting off is a
   change of the deploy or of the default.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
