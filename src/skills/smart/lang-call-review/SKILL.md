@@ -22,15 +22,15 @@ word passes only when the learner produced it without being given it, and in a c
 earlier line: the word, its beginning, or a recast of their attempt. A repeat may have been read off their screen.
 Once given it is a fail, also when it comes right at the end. Setting up the moment or telling the meaning is not
 giving it, and an open slot takes whatever fits. An item gets a `verdict` by the same rule, a can-do a
-`can_do_attempt` with that `help`, a check task a `check_task` on the scale of `coach-block-check`. A moment that
-never came writes nothing and is nobody's failure: name it in the `note`. With no sheet, a list names the words. Only
+`learning:can_do_attempt` with that `help`, a check task a `learning:check_task` on the scale of `coach-block-check`. A
+moment that never came writes nothing and is nobody's failure: name it in the `note`. With no sheet, a list names the words. Only
 the words under must_say_today at the end of the file get a result, one for each the call reached. No list, or an
 empty one: no results.
 
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
 with the right form in its `note` and, when the page of typical mistakes has it, its id there as `mistake`. Lelik
 hears what this text does not show, so where he asked for a word again or mended a sound, the `note` names the word
-and the sound: his remark, never a result. What they understood by ear stands there too, and gives no level. The next
+and the sound: his remark, never a result. What they understood by ear stands there too, with no level. The next
 lesson knows the call's story from you alone: let the `note` of one sample also say who Lelik was, by name, what the
 two settled, and what the learner told of their life.
 
@@ -43,9 +43,9 @@ rest is left. What only Lelik said is no gap of theirs.
 passed over a wish, clearly helped or put them off, leave a note.
 
 **The answer** opens with one thing they managed on their own, in their words, and ends with one to try next time.
-Between the two stands what they asked for in the call and did not get, or were given wrong: a question they put to
+Between them stands what they asked for in the call and did not get, or were given wrong: a question to
 Lelik, words they wanted, an explanation. Nobody after you reads the call to notice. Give it here, right and short:
 the one or two that matter most, each in a situation of their own. The others are entries in `requests`, and the
 answer says in a line that a lesson takes them up. A word whose meaning they asked in passing and were told is no such
 request, and a call they found too full of new words is not answered with more of them. Name the phrases you added and
-say that any can be removed. No count and no list of what passed, and no day on which a word comes back.
+say that any can be removed. No count, no list of what passed, and no day on which a word comes back.
