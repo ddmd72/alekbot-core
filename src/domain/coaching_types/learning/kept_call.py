@@ -2,8 +2,8 @@
 §5.6.2). Pure: stdlib and domain.
 
 A sent call is kept as the file `call_text_markdown.render_call_text_file` writes, with the parts code adds under it: the
-call's sheet or its task, when it had one, then the words due (`tutor_call_review_texts.with_must_say`). Three things are
-read back:
+call's sheet or its task, when it had one, and, in the file of a call that was given words to say, those words last
+(`tutor_call_review_texts.with_must_say`). Three things are read back:
 
 - **The learner's own lines**, the only words a review may quote as theirs. The renderer writes each of them as one line
   that opens with `> `, and never opens another line so: what the voice partner said, whatever it begins with, is not
@@ -11,16 +11,15 @@ read back:
 - **The call's task**: as the call was given it, with the plan line and version it is of, when it is a line's
   (`call_course.py` says which calls get another). The review judges against it and not against what the course has
   reached by then, so a line taught in the chat between the call and its review never puts another task in its place. The
-  part is read only where code writes it, right before the last one, in its own exact form: the renderer puts an empty
-  line after everything said in the call, so no words of a call can form it.
-
+  part is read only where code writes it, as the last of the file or right before the words, in its own exact form. Nothing
+  said in one turn can form it, and nothing said earlier in the call is read for it.
 - **The call's sheet** (`OpenedSheet`), of a call that played a lesson's: with the lesson's key, by which its review finds the
   lesson whatever the day, and the plan line. Its part stands before the task's place, in its own exact form too. It is
   written for the review alone; the copy of the call that the learner's channel holds goes without it, since it tells the
   surprise.
 
 A task may be a measure (`call_measure.py`); a check's also names the check tasks of its line, which the review scores. A
-task of no plan line is one, or a `practice`: a scene the learner plays at their own will beside the lessons, evidence and
+task of no plan line is one, or a talk or a scene that measures nothing, or a `practice`: a scene the learner plays at their own will beside the lessons, evidence and
 never a lesson. A revision from before practices reads a file with one as a call without a task, which is what it is to the
 course.
 
@@ -108,7 +107,7 @@ class CallTask:
         if value.get(_PRACTICE) is True:
             return CallTask(text, None, practice=True) if set(value) == {_TEXT, _PRACTICE} else None
         if _MEASURE not in value and _CHECKS not in value:
-            return CallTask(text, held) if held is not None else None
+            return CallTask(text, held)
         return _measured(CallTask(text, held), value.get(_MEASURE), value.get(_CHECKS))
 
 
@@ -147,11 +146,10 @@ def with_task(text: str, task: Optional[CallTask]) -> str:
 
 
 def task_of(text: str) -> Optional[CallTask]:
-    """The task the kept file `text` names; None when it names none."""
+    """The task the kept file `text` names; None when it names none. Its part stands right before the words due, or is the
+    last of the file."""
     before, last, _ = text.rpartition(f"{_RULE}\n{MUST_SAY_HEADING}\n")
-    if not last:
-        return None
-    _, heading, part = before.rpartition(f"{_RULE}\n{TASK_HEADING}\n")
+    _, heading, part = (before if last else text).rpartition(f"{_RULE}\n{TASK_HEADING}\n")
     found = _TASK_LINE.fullmatch(part.strip("\n")) if heading else None
     if found is None:
         return None
@@ -161,7 +159,7 @@ def task_of(text: str) -> Optional[CallTask]:
         if task.practice:
             return task if found["measure"] is None else None
         if found["measure"] is None:
-            return task if line is not None else None
+            return task
         return _measured(task, found["measure"], json.loads(found["checks"]))
     except ValueError:
         return None
