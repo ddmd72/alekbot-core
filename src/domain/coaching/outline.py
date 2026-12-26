@@ -27,8 +27,7 @@ A unit of a programme plan that stands under another number than in the base, an
 (`moved`): by its number it would carry on another unit's misses.
 
 Public interface:
-    Outline(lines, dropped, cut, missing, unchanged, moved)   the lines as stored, what the answer names, the numbers of the
-                                                          lines that stand as they are in the base, and the units moved, each
+    Outline(lines, dropped, cut, moved)                   the lines as stored, what the answer names, and the units moved, each
                                                           with its number, the one it had and the lineage it had there
     points(raw) -> bool                                   whether an entry points at a line of the base
     first_plan(plans, named, kind, for_) -> bool          no version is named and none of this plan is saved
@@ -40,7 +39,7 @@ Public interface:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Final, FrozenSet, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Final, List, Mapping, Optional, Tuple
 
 from . import coaching_tool_texts as texts
 from .descriptor import TypeDescriptor
@@ -59,8 +58,6 @@ class Outline:
     lines: Tuple[Dict[str, Any], ...] = ()
     dropped: Tuple[str, ...] = ()
     cut: Tuple[str, ...] = ()
-    missing: Tuple[str, ...] = ()
-    unchanged: FrozenSet[int] = frozenset()
     moved: Tuple[Tuple[int, int, str], ...] = ()
 
 
@@ -123,8 +120,6 @@ def read_outline(descriptor: TypeDescriptor, raw: Any, base: Optional[PlanRecord
     lines: List[Dict[str, Any]] = []
     dropped: List[str] = []
     cut: List[str] = []
-    missing: List[str] = []
-    unchanged: Set[int] = set()
     moved: List[Tuple[int, int, str]] = []
     for n, entry in enumerate(raw or (), start=1):
         if not isinstance(entry, dict):
@@ -144,13 +139,4 @@ def read_outline(descriptor: TypeDescriptor, raw: Any, base: Optional[PlanRecord
             moved.append((len(lines), number, lineage_of(base, f"u{number}")))
         dropped.extend(texts.outline_line_dropped(n, reason) for reason in (*reasons, *map(texts.line_field_gone, old)))
         cut.extend(texts.outline_line_cut(n, *of) for of in cuts)
-        if number is not None and line == stood:
-            unchanged.add(len(lines))
-            continue
-        there = {**stood, **sent}           # a field sent and left out is named already, not missing too
-        for name, needed in plan.line_needs:
-            absent = [other for other in needed if there.get(other) in _NOTHING]
-            if line.get(name) and absent:
-                missing.append(texts.outline_line_needs(n, name, absent))
-    return Outline(tuple(lines), tuple(dropped), tuple(cut), tuple(missing), frozenset(unchanged),
-                   tuple(moved))
+    return Outline(tuple(lines), tuple(dropped), tuple(cut), tuple(moved))

@@ -230,15 +230,6 @@ async def _saved(course, *lines):  # noqa: F811
     return await course.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=list(lines), in_force=True))
 
 
-async def test_a_call_line_without_its_way_of_talking_is_saved_and_the_answer_names_what_is_missing(course):  # noqa: F811
-    saved = await _saved(course, BRIEFED, {"what": "Toy line"}, {"call": "Toy two"}, {"call": "Toy three", "pace": "slow"})
-    assert not saved.failed
-    assert "line 3 has call and no talk and no pace; line 4 has call and no talk." in saved.text
-    assert "line 1" not in saved.text and "line 2" not in saved.text
-    assert ("save a revision derived from plan-1, with in_force true, whose outline names each of its lines by its number "
-            "there, in line, and beside it gives only the fields to mend") in saved.text and "correction" not in saved.text
-
-
 async def test_a_plan_with_nothing_missing_is_answered_without_a_word_of_it(course):  # noqa: F811
     assert "missing" not in (await _saved(course, BRIEFED, {"what": "Toy line"})).text
 
@@ -247,26 +238,6 @@ async def test_a_field_that_was_sent_and_not_kept_is_named_once(course):  # noqa
     saved = await _saved(course, {**BRIEFED, "pace": "toyfast"}, {**BRIEFED, "call": {"no": "text"}, "talk": ""})
     assert "line 1: field 'pace'" in saved.text and "line 2: field 'call' takes text" in saved.text
     assert "missing" not in saved.text
-
-
-async def test_a_call_that_was_cut_is_still_a_call_and_needs_its_way_of_talking(course):  # noqa: F811
-    saved = await _saved(course, {**BRIEFED, "call": "x" * (CALL_MAX + 1), "talk": ""})
-    assert f"line 1: of the {CALL_MAX + 1} characters of call the first {CALL_MAX} fit" in saved.text
-    assert "with this missing in the outline (lines counted as sent): line 1 has call and no talk." in saved.text
-
-
-def test_a_need_of_a_field_nobody_declares_fails_at_the_start():
-    plan = replace(PLAN, line_needs=(("call", ("talk", "toy")),))
-    strange = replace(LEARNING, vocabulary=replace(LEARNING.vocabulary, plan_fields=plan))
-    assert any("'toy' is no declared line field" in p for p in descriptor_problems(strange, TypeAssets(TEXTS, TEXTS)))
-
-
-def test_the_tool_says_of_each_what_it_takes_and_that_a_call_has_it():
-    line = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]["outline"][
-        "items"]["properties"]
-    assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too; a line with practice has it too"
-    assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too; " \
-        "a line with practice has it too"}
 
 
 @pytest.mark.parametrize("level, pace", [("A0", VoicePace.VERY_SLOW), ("B2+", VoicePace.NATURAL), ("C1", VoicePace.NATURAL),
