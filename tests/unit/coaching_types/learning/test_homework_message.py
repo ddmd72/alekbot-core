@@ -11,7 +11,6 @@ from src.domain.coaching.api import KeptState, KeptText
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching_hooks import joined_run_hooks
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
-from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.homework_kept import answered_of, has_homework, kept_homework
 from src.domain.coaching_types.learning.lesson_ops import wants_none
 from src.services.coaching.fold_writes import FOLD_ACTOR
@@ -22,6 +21,7 @@ from tests.unit.coaching.day_world import RecordingDispatch
 from tests.unit.coaching.write_world import DAY, ZONE
 from tests.unit.coaching_types.learning.test_lesson_plan import part, plan, stands
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import sheet_of_last
 from tests.unit.coaching_types.learning.test_call_desk import ALL, review, said
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
@@ -49,11 +49,6 @@ class World(LessonWorld):
 
     def kept(self, n=-1):
         return self.lessons()[n].get("kept_text")
-
-    async def shut(self, **more):
-        """A lesson held and closed, with its message kept."""
-        turn = await self.held()
-        return await self.wrote(turn.lesson("close", **{**ENDED, "homework_message": MESSAGE, **more}))
 
 
 @pytest.fixture
@@ -108,10 +103,13 @@ def test_a_message_says_none_only_by_beginning_with_it(message, none):
 
 
 async def test_in_a_lesson_that_set_homework_already_an_answer_is_still_of_the_one_before(world):
+    """Lessons from before calls were owed: one that has a call takes no such answer (`test_the_goodbye_gives_the_task.py`)."""
     turn = await world.held()
     await world.wrote(turn.lesson("close", homework="Toy task one", **ENDED))
+    world.of_before()
     world.night()
     turn = await world.held("G02")
+    world.of_before()
     await world.wrote(turn.lesson("record", homework="Toy task two"))
     await world.wrote(turn.lesson("record", evidence=[DONE]))
     await world.wrote(turn.lesson("record", evidence=[DONE]))
@@ -126,39 +124,39 @@ def test_with_no_lesson_an_answer_is_about_none():
 # ----------------------------------------------------------------------------- a lesson held as a call
 
 
-async def test_a_calls_lesson_ends_with_the_same_duties(world):
-    run = await review(world)
-    asked = await run.lesson("close", line_ran="cut_short", evidence=ALL)
-    assert asked.failed and "stopped or stopped_words" in asked.result_str and not world.lessons()
-    done = await world.wrote(run.lesson("close", homework_message=MESSAGE, **ENDED))
-    assert texts.MESSAGE_KEPT in done.result_str and world.kept()["text"] == MESSAGE
-
-
-async def test_a_call_that_fed_a_closed_lesson_gives_it_homework_only_when_it_has_none(world):
+async def test_a_call_is_asked_for_none_of_an_evenings_duties(world):
     turn = await world.held()
     await world.wrote(turn.lesson("close", **ENDED))
-    run = await review(world)
-    world.dispatch.fail = True
-    lost = await world.wrote(run.lesson("close", line_ran="cut_short", homework_message=MESSAGE, evidence=[said("G02")]))
-    assert call_texts.CALL_MESSAGE_NOT_KEPT in lost.result_str and "judged again" in lost.result_str
-    await world.wrote(run.lesson("close", line_ran="cut_short", homework="Toy task one"))
-    assert world.record()["homework"] == "Toy task one"
-    again = await world.wrote(run.lesson("close", line_ran="cut_short", homework="Toy task two", homework_message=MESSAGE))
-    assert texts.MESSAGE_NOT_TAKEN.strip() in again.result_str and world.record()["homework"] == "Toy task one"
+    done = await (await review(world, opened=sheet_of_last(world))).once(op="lesson", action="close", line_ran="yes", evidence=ALL)
+    assert not done.failed and world.record()["call"] == "in"
+    assert "homework" not in done.result_str and "stopped" not in done.result_str
+
+
+@pytest.mark.parametrize("ran", ["yes", "cut_short"])
+async def test_a_call_gives_its_lesson_no_homework_though_it_has_none(world, ran):
+    turn = await world.held()
+    await world.wrote(turn.lesson("close", **ENDED))
+    done = await world.wrote((await review(world, opened=sheet_of_last(world))).lesson("close", line_ran=ran, homework=MESSAGE))
+    assert "homework" not in world.record() and world.kept() is None and not world.dispatch.calls
+    assert call_texts.CALL_LEAVES_THE_EVENING in done.result_str
 
 
 async def test_a_call_whose_line_is_open_in_the_chat_owes_nothing(world):
     await world.held()
-    fed = await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[said("G02")]))
-    assert "homework" not in fed.result_str
+    run = await review(world, opened=sheet_of_last(world))
+    fed = await run.once(op="lesson", action="close", line_ran="yes", evidence=[said("G02")])
+    assert not fed.failed and call_texts.CALL_LESSON_OPEN in fed.result_str and "homework" not in fed.result_str
 
 
 async def test_a_call_reviewed_after_a_later_lesson_is_not_asked_for_homework(world):
-    day = world.today()
+    turn, day = await world.held(), world.today()
+    await world.wrote(turn.lesson("close", **ENDED))
+    opened = sheet_of_last(world)
     world.night()
     await world.held("G02")
-    late = await world.wrote((await review(world, day=day)).lesson("close", line_ran="cut_short", evidence=[said("G01")]))
-    assert "homework_message" not in late.result_str
+    late = await (await review(world, day=day, opened=opened)).once(op="lesson", action="close", line_ran="cut_short",
+                                                                    evidence=[said("G01")])
+    assert not late.failed and "u1:l1 of 2027-03-08" in late.result_str and "homework" not in late.result_str
 
 
 def test_a_homework_on_the_record_beside_its_text_waits_for_nothing():
