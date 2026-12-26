@@ -90,7 +90,8 @@ def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
     props: Dict[str, Dict[str, Any]] = {LINE: {**_schema([FieldKind.INTEGER]), "description": texts.LINE_OF_BASE}}
     props.update({name: _schema([kind]) for name, kind in _LINE_NAMES})
     plan = descriptor.vocabulary.plan_fields
-    props.update({spec.name: _line_field(spec, plan.line_needs) for spec in plan.line_fields})
+    props.update({spec.name: _line_field(spec, plan.line_needs) for spec in plan.line_fields
+                  if spec.name not in plan.kept})
     return {"type": "object", "properties": props}
 
 

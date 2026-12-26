@@ -488,11 +488,11 @@ def _taken_up(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: O
 
 
 def _record(d: TypeDescriptor, held: SittingRecord, uncut: bool, ids: bool) -> List[str]:
-    """What a sitting's record holds, in the order its box declares the fields, but for how it ended (`_ended`); its lists
-    of ids only with `ids`."""
+    """What a sitting's record holds, in the order its box declares the fields, but for how it ended (`_ended`) and what
+    its type says itself (`Box.by_code`); its lists of ids only with `ids`."""
     shown = []
     for spec in (f for b in d.boxes if b.id == held.box for f in b.record_fields
-                 if f.name not in (NEXT_LINE_FIELD, b.ending_field) and (ids or f.kind is not FieldKind.IDS)):
+                 if f.name not in (NEXT_LINE_FIELD, b.ending_field, *b.by_code) and (ids or f.kind is not FieldKind.IDS)):
         value = held.record.get(spec.name)
         if value not in (None, "", (), []):
             text = (", ".join(map(str, value)) if isinstance(value, (list, tuple))

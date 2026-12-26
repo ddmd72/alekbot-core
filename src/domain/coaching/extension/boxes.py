@@ -45,6 +45,15 @@ done is the same question for every type whose lines name things, so a type decl
 openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
 nothing (`NamelessLine`). A type with a rule of its own gives `rule` whole instead, and its `by_line` is None.
 
+**What else a line is to have before it is done** (`LineRule.owes`): a record field and the value of it that says it is
+still owed, for a type whose sitting has a second part held elsewhere, later. The kernel writes that value on every new
+sitting of a plan's line, whoever opens or reports it, and the type's own code writes another one once the part is in. A
+record without the field is of before there was one, and owes nothing. The trial owes nothing either.
+
+**What a record keeps that says nothing of the client** (`by_code`): fields the type writes for its own use, `owes`' field
+among them. They are no sign that a sitting was held, and the kernel's summary leaves them for the type to say; the pages of
+the sittings show the one still owed, since the outcome rests on it, and none of the others.
+
 **What the coach means to do** (`plan`, of the box that makes sittings): with `Planned` declared, an opening through the
 box brings the sitting's plan and is refused without one (`sitting_plan.py`). None: no sitting of the box has a plan, and
 nothing is asked or shown.
@@ -149,11 +158,13 @@ class NamelessLine:
 @dataclass(frozen=True)
 class LineRule:
     """What a type declares of the kernel's rule of a line (module docstring); `run_by`: those of the box's closers by
-    which the coach says that the line was run, whatever else the closing call says."""
+    which the coach says that the line was run, whatever else the closing call says; `owes`: the record field, and its value,
+    by which a sitting of a line is not done yet though all of it is answered (module docstring)."""
 
     opens_on: Tuple[Opener, ...]
     run_by: Tuple[str, ...] = ()
     nameless: NamelessLine = NamelessLine()
+    owes: Optional[Tuple[str, str]] = None
 
 
 @dataclass(frozen=True)
@@ -286,3 +297,4 @@ class Box:
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing
     named: NamedThings = NamedThings()
     plan: Optional[Planned] = None
+    by_code: Tuple[str, ...] = ()               # record fields that say nothing of the client (module docstring)

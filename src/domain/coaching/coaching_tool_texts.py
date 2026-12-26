@@ -569,6 +569,10 @@ def outline_line_dropped(line: int, reason: str) -> str:
     return f"line {line}: {reason}"
 
 
+def line_field_gone(name: str) -> str:
+    return f"{name}: a line no longer takes this field"
+
+
 def ids_dropped(name: str, entries: Sequence[str]) -> str:
     return (f"{', '.join(entries)} in field '{name}': an entry is one bare id, or one name of your own with no space "
             f"in it, and what you say about it goes in another field")

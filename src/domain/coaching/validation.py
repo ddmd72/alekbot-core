@@ -24,7 +24,8 @@ any (the pattern of `load_project_packages`). The checks, in the RFC's order:
 - every box origin (and every opener's) is registered; no box closer is one of the kernel's or named twice;
 - a box's named things are declared (fields of a plan line and of the evidence that answers, answers the box takes, pages
   of the type), and what it declares of the kernel's rule of a line (`line_rule.py`) names closers of the box, fields its
-  lines name things in, with a thing in each, and no record field the rule brings itself; no record field stands twice;
+  lines name things in, with a thing in each, what a sitting owes by a value of its record that code writes, and no record
+  field the rule brings itself; no record field stands twice, and one declared as written by code is a field of it;
 - the attributes a rule of values is asked of, and those it reads, are declared and keep one document each;
 - open points are declared on a box that makes sittings, whose lines name things and whose answers are declared; the days
   they are checked on stand in an attribute of open keys with a day its values fall due on;
@@ -158,6 +159,8 @@ def _named_problems(d: TypeDescriptor) -> List[str]:
         problems += [f"box {box.id}: named: no page {name!r}" for name in box.named.pages
                      if not any(p.name == name or (name.endswith("/") and p.name.startswith(name)) for p in d.views.pages)]
         problems += _line_rule_problems(box, not strange)
+        problems += [f"box {box.id}: by code: {name!r} is no field of its record"
+                     for name in box.by_code if name not in {f.name for f in box.record_fields}]
         problems += _open_points_problems(box, v)
         problems += _known_problems(box, v)
         brought = ({*box.named.line_fields, *(f.name for f in RECORD_FIELDS)}
@@ -206,6 +209,12 @@ def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:
     for closer in declared.run_by:
         if closer not in box.closers:
             yield f"box {box.id}: line rule: {closer!r} is no closer of the box"
+    if declared.owes is not None:
+        name, value = declared.owes
+        if not any(f.name == name and f.kind is FieldKind.ENUM and value in f.values for f in box.record_fields):
+            yield f"box {box.id}: line rule: {name!r} is no field of its record that takes {value!r}"
+        if name not in box.by_code:
+            yield f"box {box.id}: line rule: {name!r}, which it owes, is not declared as written by code"
     for name, ids in declared.nameless.things.items():
         if fields_known and name not in box.named.line_fields:
             yield f"box {box.id}: line rule: {name!r} is no field a line names things in"
@@ -264,12 +273,17 @@ def _sources_by_problems(kind: EvidenceKind) -> Iterable[str]:
 
 
 def _line_need_problems(d: TypeDescriptor) -> Iterable[str]:
-    """Of what a plan line's field needs beside it (`PlanFields.line_needs`): only declared line fields are kept typed."""
+    """Of what a plan line's field needs beside it (`PlanFields.line_needs`) and the fields only old lines hold (`kept`): only
+    declared line fields are kept typed."""
     plan = d.vocabulary.plan_fields
     declared = {spec.name for spec in plan.line_fields}
     for name, needed in plan.line_needs:
         for strange in sorted({name, *needed} - declared):
             yield f"the plan's lines: {name!r} needs: {strange!r} is no declared line field"
+        for gone in sorted({name, *needed} & set(plan.kept)):
+            yield f"the plan's lines: {name!r} needs: {gone!r} is a field no line gets any more"
+    for strange in sorted(set(plan.kept) - declared):
+        yield f"the plan's lines: kept: {strange!r} is no declared line field"
 
 
 def _value_set_problems(d: TypeDescriptor) -> Iterable[str]:

@@ -182,13 +182,16 @@ class EvidenceKind:
 class PlanFields:
     """`line_needs`: a line field, and the others a line that has it is to have too. A plan is saved without them, and its
     answer names them. `line_at_hand`: the fields the summary shows of the line at hand alone, not of the one that comes
-    after the day's sitting."""
+    after the day's sitting. `kept`: the fields lines were once written with and no line gets now. They stay declared, since
+    stored lines hold them and a line taken over from an older version brings them along; the tool does not offer them, and
+    one sent is left out with a word."""
 
     unit_kinds: Tuple[str, ...] = ()
     size_unit: str = ""
     line_fields: Tuple[FieldSpec, ...] = ()
     line_needs: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
     line_at_hand: Tuple[str, ...] = ()
+    kept: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

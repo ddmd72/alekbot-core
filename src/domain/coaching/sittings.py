@@ -30,6 +30,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
 | a late report that names its line (`of_line`) | that day's latest record of that line, as above; a day with records of other lines alone gets a new one | as above | as above |
 | a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
+| an addition to the very record the caller names (`SittingService.amend`), whatever its day and whatever was held since | see the amendment; one still open is fed, never added to | see the amendment | see the amendment |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, but for the fields that name things (the kernel's rule of a line), the outcome as it was | stays | same |

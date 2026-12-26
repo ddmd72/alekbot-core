@@ -18,12 +18,15 @@ them. The line is covered when every thing it names is answered, at least one of
 | Who closes, and what was said | Outcome |
 |---|---|
 | the coach, `ran: yes`, or a closer that itself says so (`LineRule.run_by`, kept as `ran: yes`); the line covered | `done` |
+| the same, the line covered, and the sitting still owes what the type declares (`LineRule.owes`) | `partial`, not flagged: what is missing is no answer (`owes`); an amendment that brings it is judged again |
 | the same, the line not covered | `partial`, flagged `yes_kept_partial`; `missing_things` names what has no answer |
 | the coach, `ran: cut_short`, or not saying, with something recorded or reported | `partial` |
 | a pause | `partial` (the kernel's) |
 | the day's end, something recorded or fed | `partial` |
 | nothing recorded and nothing reported | `unknown`: whether there was a sitting is asked, never guessed |
 | an amendment | judged as the coach's close, with everything the sitting holds now |
+
+A field the box declares as `by_code` is nothing recorded: it says nothing of the client.
 
 **A line that names nothing**, the trial included, works on what the type says every such line works on
 (`NamelessLine.things`), and is then judged as if it named that; with nothing said, it is covered by work on it in this
@@ -47,12 +50,14 @@ Public interface:
     with_line_rule(box, declared) -> the box with the rule, its record fields and its ending field
     missing_things(box, view) -> the things of the view's line with no answer in this sitting or an earlier one that counts
     works_on(box, line_fields) -> the things a line works on
+    owed_at_first(box, line) -> what a new sitting of `line` holds from its first write
+    owes(box, record) -> whether a sitting's record still holds what keeps it from being done though all is answered
     RECORD_FIELDS: the kernel's own fields of such a box's record
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Dict, Final, Mapping, Optional, Tuple
+from typing import Any, Collection, Dict, Final, Mapping, Optional, Tuple, Union
 
 from .extension.boxes import (NEXT_LINE_FIELD, Box, LineRule, NamedThings, SittingEvidence, SittingRule, SittingView, Verdict,
                               listed)
@@ -89,9 +94,23 @@ def _unanswered(named: NamedThings, view: SittingView, things: Things) -> Tuple[
     return tuple(i for i in _ids(things) if i not in known)
 
 
-def _held(view: SittingView) -> bool:
-    """Whether anything is known of the sitting: evidence, or a field with something in it."""
-    return bool(view.evidence) or any(value not in (None, "", (), []) for value in view.record.values())
+def _held(view: SittingView, by_code: Collection[str]) -> bool:
+    """Whether anything is known of the sitting: evidence, or a field with something in it that is not code's own."""
+    return bool(view.evidence) or any(value not in (None, "", (), []) for name, value in view.record.items()
+                                      if name not in by_code)
+
+
+def _owes(declared: Optional[LineRule], record: Mapping[str, Any]) -> bool:
+    return declared is not None and declared.owes is not None and record.get(declared.owes[0]) == declared.owes[1]
+
+
+def owes(box: Box, record: Mapping[str, Any]) -> bool:
+    return _owes(box.rule.by_line if box.rule is not None else None, record)
+
+
+def owed_at_first(box: Box, line: Union[SittingLine, str]) -> Mapping[str, Any]:
+    declared = box.rule.by_line if box.rule is not None else None
+    return dict([declared.owes]) if declared is not None and declared.owes and isinstance(line, SittingLine) else {}
 
 
 def missing_things(box: Box, view: SittingView) -> Tuple[str, ...]:
@@ -105,6 +124,7 @@ class _Line:
 
     named: NamedThings
     declared: LineRule
+    by_code: Tuple[str, ...] = ()
 
     def takes(self, line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bool:
         return set(self.named.told(evidence.fields)) <= set(_ids(_things(self.named, self.declared, line_fields)))
@@ -119,10 +139,12 @@ class _Line:
         if said or view.record.get(RAN_FIELD) == RAN_YES:
             covered = (any(answered.values()) and not _unanswered(self.named, view, things) if things
                        else self.declared.nameless.worked(view))
+            if covered and _owes(self.declared, view.record):
+                return Verdict(Outcome.PARTIAL, record)
             if covered:
                 return Verdict(Outcome.DONE, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})   # None: cleared
             return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
-        return Verdict(Outcome.PARTIAL if _held(view) else Outcome.UNKNOWN, record)
+        return Verdict(Outcome.PARTIAL if _held(view, self.by_code) else Outcome.UNKNOWN, record)
 
     def advance(self, view: SittingView, verdict: Verdict) -> Optional[str]:
         named = view.report.get(NEXT_LINE_FIELD)
@@ -136,7 +158,7 @@ class _Line:
 def with_line_rule(box: Box, declared: LineRule) -> Box:
     """`box` closed by the kernel's rule over its own named things. The record gets the fields its lines name things in
     and the kernel's (`RECORD_FIELDS`), so the type declares neither."""
-    rule = _Line(box.named, declared)
+    rule = _Line(box.named, declared, box.by_code)
     return replace(
         box, ending_field=RAN_FIELD,
         rule=SittingRule(declared.opens_on, judge=rule.judge, advance=rule.advance, takes=rule.takes, by_line=declared),
