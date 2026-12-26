@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from src.composition.coaching_setup import learning_call_course
-from src.domain.coaching_types.learning.lesson_sheet import CallStands, HeldCall, OpenedSheet, sheet_of, sheet_waiting
+from src.domain.coaching_types.learning.lesson_sheet import CallStands, HeldCall, sheet_of, sheet_waiting
 from src.domain.coaching_types.learning.strands import voice_tutor
 from src.domain.coaching_types.learning.vocabulary import CALL_TASK
 from src.services.coaching import call_reader
@@ -16,7 +16,7 @@ from tests.unit.coaching.write_world import DAY, ZONE, item
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import (ALL, RAW, SHEET, SMALL, evening,
                                                                                review, sheet_of_last, went)
-from tests.unit.coaching_types.learning.test_kept_calls import LINE, ONE, Kept
+from tests.unit.coaching_types.learning.test_kept_calls import ONE, Kept
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
 NAMED = ({"what": "Toy line one", "items": ["G01", "G02", "G03"]}, {"what": "Toy line two", "items": ["G04", "G05"]},
@@ -87,7 +87,6 @@ async def test_the_inbox_tells_the_sheet_a_call_was_played_from(kit_db):
     await kept.call(ONE)
     kept.course.night()
     assert [(c.again, c.played) for c in await kept.stand()] == [(None, SHEET)]
-    assert OpenedSheet(ONE, LINE, SHEET).sheet == SHEET
 
 
 # ----------------------------------------------------------------------------- a debt over the plan's versions

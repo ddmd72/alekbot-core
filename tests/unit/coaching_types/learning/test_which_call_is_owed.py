@@ -9,7 +9,7 @@ import pytest
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning.call_course import UNIT_TASK
 from src.domain.coaching_types.learning.lesson_sheet import (CallStands, HeldCall, OpenedSheet, Waiting, parse_sheet, sheet_of,
-                                                             sheet_waiting)
+                                                             sheet_text, sheet_waiting)
 from src.domain.coaching_types.learning.strands import voice_tutor
 from src.domain.coaching_types.learning.vocabulary import CALL_TASK
 from src.domain.voice_resume import RESUME_TTL_S
@@ -116,9 +116,9 @@ async def test_a_redial_in_time_opens_with_the_sheet_of_the_first_half(kept, sen
     calls = await kept.stand()
     opened = OpenedSheet(ONE, KEPT_LINE, SHEET)
     assert [c.again for c in calls] == [opened if resumes else None]
-    newer = replace(_lesson(days=0), record={"call": "owed", "call_sheet": _lesson().record["call_sheet"]})
-    found = sheet_waiting([newer], calls)
-    assert (found == Waiting(opened, True)) is resumes
+    held = replace(_lesson(days=0), record={"call": "owed", "call_sheet": sheet_text(SHEET)})
+    found = sheet_waiting([held, _lesson(days=1, line=OTHER)], calls)            # a later lesson owes one too, and comes first otherwise
+    assert found == Waiting(opened, True) if resumes else (found.opened.lesson, found.of_lesson) == (_key(1), True)
 
 
 async def test_nothing_is_gone_on_with_once_the_call_brought_its_lesson_in(world):

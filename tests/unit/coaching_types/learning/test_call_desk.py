@@ -410,6 +410,8 @@ async def test_the_line_on_the_voice_partner_says_what_is_known_of_calls_and_the
     binds(SLUG)
     assert await said_of_him() == f"bound to this project; {owed}; no call reviewed yet, 1 lesson held; {ahead} 1 day"
     world.night(7)
+    owed += (". One they held and did not send within its week is dropped and leaves no trace, so take their word for it if they "
+             "say so")
     assert await said_of_him() == f"bound to this project; {owed}; no call reviewed yet, 1 lesson held"       # nothing lies ahead
     await world.wrote((await review(world)).lesson("close", line_ran="yes", evidence=[said("G01")]))
     assert await said_of_him() == f"bound to this project; {owed}; last call reviewed Thu 2027-03-18"     # one of no lesson

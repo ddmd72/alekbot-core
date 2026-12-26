@@ -60,7 +60,7 @@ async def test_a_closed_lesson_says_what_it_held_and_an_open_one_counts_in_the_l
     await world.wrote(turn.lesson("close", line_ran="cut_short", stopped="too_much", homework="Toy homework"))
     assert _size((await world.turn()).note) == [LAST.format(agreed=MINUTES), (
         f"  Mon {DAY.isoformat()}, u1:l1: 3 messages of theirs; 0 of 2 parts finished; new phrases: 1; stopped before "
-        "the line's end (the line held more than one evening can); has its call; homework set"), OF_THE_CHAT.format(size=_COUNTED)]
+        "the line's end (the line held more than one evening can); has its call, which is still owed; homework set"), OF_THE_CHAT.format(size=_COUNTED)]
     world.night()
     await world.wrote((await world.turn()).lesson("open"))
     assert _size((await world.turn()).note) == []

@@ -55,14 +55,16 @@ def test_what_is_a_success_is_said_by_the_evidences_own_value(answer, right):
     assert given == ([] if answer.kind == "learning:sample" else [right])           # work that names nothing answers none
 
 
-@pytest.mark.parametrize("closer, record, outcome", [
-    ("sheet", {}, "partial"), ("tutor", {"ran": "yes"}, "done"), ("tutor", {"ran": "cut_short"}, "partial"),
-    ("tutor", {}, "partial"), ("day_end", {}, "partial"),
-    ("tutor", {"ran": "yes", "call": "in"}, "done"), ("tutor", {"ran": "yes", "call": "owed"}, "partial"),
+@pytest.mark.parametrize("closer, record, outcome, ran", [
+    ("tutor", {"ran": "yes"}, "done", None), ("tutor", {"ran": "cut_short"}, "partial", None), ("tutor", {}, "partial", None),
+    ("tutor", {"ran": "yes", "call": "in"}, "done", None), ("tutor", {"ran": "yes", "call": "owed"}, "partial", None),
+    *((closer, record, outcome, "yes") for closer in ("sheet", "fold", "day_end") for record, outcome in (
+        ({}, "done"), ({"call": "in"}, "done"), ({"call": "owed"}, "partial"))),
 ])
-def test_only_a_yes_finishes_a_line_and_the_phrase_sheet_says_nothing_of_it(closer, record, outcome):
+def test_the_tutors_word_or_after_a_closer_that_judges_nothing_the_answers_finish_a_line(closer, record, outcome, ran):
+    """The phrase sheet is such a closer: code sends it into a silence too. The word it leaves out is the rule's to write."""
     verdict = RULE.judge(view(ITEM, CAN_DO, TASK, closer=closer, **record))
-    assert (verdict.outcome.value, verdict.record.get("ran"), verdict.flags) == (outcome, None, ())
+    assert (verdict.outcome.value, verdict.record.get("ran"), verdict.flags) == (outcome, ran, ())
     assert [verdict.record[name] for name in LESSON_THINGS.line_fields] == [["G01"], ["CD001"], ["CHK01"]]
     lacks = RULE.judge(view(ITEM, closer="sheet"))
     assert (lacks.outcome, lacks.flags) == (Outcome.PARTIAL, ())        # it is no yes, so none was kept back
