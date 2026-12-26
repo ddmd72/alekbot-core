@@ -7,7 +7,9 @@ The model says what it observed; code writes the line:
   due today, not yet passed); update changes those fields by id, and with `result` records the learner's first answer
   of the day, from which code computes the word's next state at once (`item_clock.answered`; a call's review records
   the answers of the call). A second result of the same word on the same day is refused with a `Tool note:`: "one first
-  answer per contact" is held by code, not by the prompt. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
+  answer per contact" is held by code, not by the prompt. Two answers of a call count beside a day's pass: a pass is kept
+  as the day the word was said there, and a miss takes the pass's place (`item_clock.missed_in_call`), since a word missed
+  where it was needed is not known yet; the answer says which of the two it was. An add of a word the file already holds (case and spaces ignored) writes nothing and returns that record;
   `is_correction` on an add or an update says the phrase is the right form of the learner's own mistake: code dates
   it, and the clock then holds the phrase (`item_clock`);
 - `block`: one line of topics.md, a block of a topic (its topic, its name, its plan; an add without a plan is open); an
@@ -52,7 +54,7 @@ from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tup
 from . import learner_record_texts as texts
 from ... import project_catalogue_texts as record_texts
 from ...project_catalogue_write import ID_PARAM, KIND_PARAM, OP_PARAM, RecordOutcome, clean_value, field_form
-from .item_clock import answered, corrected, said_after_the_round
+from .item_clock import answered, corrected, missed_in_call, said_after_the_round
 from .phrase_sheet import (
     SHEET_SCOPES,
     PhraseSheet,
@@ -221,6 +223,7 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
     (`word_origin_for`): a new word's origin, and whether a result was given in a call; `capped`: whether a lesson
     brings at most `LESSON_NEW_PHRASES` new phrases of a block. Never raises for the model's input: a refusal is an
     outcome with nothing written."""
+    counted = ""
     try:
         op = clean_value(args.get(OP_PARAM) or "").lower()
         if op not in (texts.OP_ADD, texts.OP_UPDATE, *texts.WORD_MEASURE_OPS):
@@ -254,7 +257,8 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
         if op == texts.OP_ADD and ledger.role is RegistryRole.WORDS and ledger.field(ORIGIN) is not None:
             new_text = set_code_fields(new_text, ledger, record_id, {ORIGIN: origin})
         if result is not None:
-            new_text = _record_result(ledger, new_text, record_id, result, today, in_call=origin == ORIGIN_CALL)
+            new_text, counted = _record_result(ledger, new_text, record_id, result, today,
+                                               in_call=origin == ORIGIN_CALL)
         elif op == texts.OP_UPDATE and not fields and not correction:
             raise _Refused(record_texts.REASON_NOTHING_GIVEN)
         if correction:      # after the day's answer, so the hold is on whatever step it left
@@ -266,7 +270,7 @@ def write_learner_record(template: ProjectTemplate, ledger: LedgerFile, text: st
     if problems:
         return RecordOutcome(text=text, message=record_texts.refused(record_texts.reason_not_read_back(problems)))
     line = next((r.line.strip() for r in read_registry(new_text, ledger) if r.record_id == record_id), "")
-    return RecordOutcome(text=new_text, message=record_texts.written(op, record_id, ledger.path, line), written=True,
+    return RecordOutcome(text=new_text, message=record_texts.written(op, record_id, ledger.path, line) + counted, written=True,
                          record_id=record_id, line=line)
 
 
@@ -438,17 +442,22 @@ def _clock_of(ledger: LedgerFile, text: str, record_id: str) -> Tuple[WordClock,
 
 
 def _record_result(ledger: LedgerFile, text: str, record_id: str, result: WordResult, today: date, *,
-                   in_call: bool) -> str:
-    """The word's clock after today's first answer, written into its code fields; a later one is refused, but a call's
-    pass is kept as the day the word was said there (`item_clock.said_after_the_round`)."""
+                   in_call: bool) -> Tuple[str, str]:
+    """The word's clock after today's first answer, written into its code fields, and what is said of an answer that did
+    not count as a first one ("" for one that did). A later answer of the day is refused, but for a call's beside a pass:
+    its pass is the day the word was said there (`item_clock.said_after_the_round`), its miss takes the pass's place
+    (`item_clock.missed_in_call`)."""
     clock, word = _clock_of(ledger, text, record_id)
-    if clock.history and clock.history[-1].day >= today:
-        after = said_after_the_round(clock, today) if in_call and result is WordResult.PASS else None
-        if after is None:
-            raise _Refused(texts.reason_answered_today(record_id, word, clock.history[-1].result.value))
+    after: Optional[WordClock]
+    if not clock.history or clock.history[-1].day < today:
+        after, said = answered(clock, result, today, in_call=in_call), ""
+    elif in_call and result is WordResult.PASS:
+        after, said = said_after_the_round(clock, today), texts.PASS_SAID_IN_CALL
     else:
-        after = answered(clock, result, today, in_call=in_call)
-    return set_code_fields(text, ledger, record_id, after.fields())
+        after, said = missed_in_call(clock, today) if in_call else None, texts.MISS_TAKES_PLACE
+    if after is None:
+        raise _Refused(texts.reason_answered_today(record_id, word, clock.history[-1].result.value))
+    return set_code_fields(text, ledger, record_id, after.fields()), said
 
 
 def due_today_result(ledger: LedgerFile, text: str, today: date, *, independent: bool = False,
