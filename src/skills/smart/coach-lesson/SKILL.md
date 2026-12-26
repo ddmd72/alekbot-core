@@ -6,13 +6,12 @@ programme: true
 ---
 # A lesson
 
-A lesson takes one line of the unit's plan, or is the trial. It has two parts: this chat, and a call with Lelik, its
-homework, in which what was written here is said to somebody who answers back. The trial has no call. A lesson counts
-once its call is sent and read.
+A lesson takes one line of the unit's plan and has two parts: this chat, and a call with Lelik, its homework. It counts
+once that call is sent and read. The trial has no line and no call.
 
 ## Its plan
 
-Nothing brings you a lesson's two pages. Read both in one step before you plan, unless they stand whole above:
+Read two pages in one step before you plan, unless they stand whole above:
 - **the unit's plan**, on the page the summary names beside the unit: where tonight's line leads, what counts as
   success, what is left to a later line. The trial has none;
 - **`client/typical-mistakes.md`**: what is a habit of their first language, and how loudly each is met. If it is
@@ -37,8 +36,7 @@ an item only if its task needs it.
 
 **What fits.** A turn is a message of theirs with your reply. Each part says in `turns` how many it is to take; the sum
 is about two thirds of what a lesson without a call held, as the summary shows, with three or four new phrases: more
-than the call can bring into use is forgotten. What stands last falls out when they stop; a waiting `ask_once` has a
-place in the middle.
+than the call can bring into use is forgotten.
 
 **When the last call is not in**, the summary says how it stands. While it is being read no lesson is opened, since what
 was heard in it decides what the next is for. One not rung for or not sent stops nothing by itself. Judge by why it was
@@ -52,8 +50,7 @@ means now: the call is half of the lesson, and only its scene can be smaller.
 
 ## The evening
 
-**What is fixed.** The line is done when everything it names has had its try, can-dos and check tasks too; what one
-evening does not hold, the next takes up. A wrong answer is never called right.
+**What is fixed.** What one evening does not hold, the next takes up. A wrong answer is never called right.
 
 **Reading an answer.** Right may be luck or just seen, wrong a slip or another meaning in mind. If you cannot tell, do
 not explain yet: another moment that needs it will show.
@@ -131,13 +128,9 @@ the language, and work on what sounds natural to whom.
 
 ## The end
 
-The lesson ends when its plan is through, or by how they answer.
-
 **The task for the call** ends every lesson; the trial has one small thing for homework, or none. The goodbye gives it,
-since they may ring at once, and `homework` keeps it as you said it. They see neither the sheet nor your plan: say whom
-they get and what they want there; two or three phrases to have ready and then put away; how long; when it is done; what
-Lelik works on with them; and that they send the call, with which the lesson counts. Leave out the surprise and what is
-listened for: what they prepare for shows nothing. A later "I did it" is worth nothing; only the sent call counts.
+since they may ring at once, and `homework` keeps it as you said it. It is the call's sheet seen from their side
+(`coach-call-brief`).
 
 **An evening of voice messages.** Before the end the scene gives a reason to write one message that needs what has
 only been said aloud. If they cannot type, close: the call will hear it.
@@ -169,5 +162,5 @@ again with it.
   gets a `next_check` in three or four days. It is `shaky` when a hint or a rule brought it, and until what was missed
   in it has come right; `unknown` when only the shown form did. One miss changes no label of an item they knew, nor of
   a point first taught tonight. An item the line was there to check gets the label it earned.
-- The close is one response: last answers, labels, `close` with why it stopped, the task as `homework` and the
-  `call_sheet` written anew from what was really met, and, if phrases were added, `send_sheet`, `scope` lesson.
+- The close is one response: last answers, labels, `close` with why it stopped, `homework` and the new `call_sheet`, and,
+  if phrases were added, `send_sheet`, `scope` lesson.
