@@ -25,7 +25,7 @@ among them). A card of an unranked table (the events) has neither line.
 
 The `Title:` line says the moment in one sentence about the subject of its list (`_SUBJECTS`: "The learner …", "The
 answer …", "The tutor …"; one of the lesson is any sentence), so a titled card has a list. On a learner's message such
-a card is ranked by its title alone (`chain_ranking_service`), whatever input its name states. It never reaches the bot.
+a card is ranked by its title alone, when an input its name allows is at hand (`chain_ranking_service`). It never reaches the bot.
 
 The `Added:` line makes an added card: one whose moment is worth a word and never the place of its list. It is ranked by
 its title like the others of its list, so it has one; when it comes out on top, the next card takes the list's place and

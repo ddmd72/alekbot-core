@@ -366,6 +366,9 @@ class PlaybookTrace:
     # as the `LEARNING STATE` section. Smart hands in hook 1's summary of a run with a coaching programme; empty for every
     # other run.
     learning_state: Tuple[str, ...] = field(default=(), repr=False)
+    # A sitting of the course stood open when the run started (`begin(sitting_open=...)`): the run-start ranking asks for
+    # the cards of an open lesson's state only then.
+    sitting_open: bool = False
     signals: List[str] = field(default_factory=list)
     # The project's type keeps a run's hints in the talk (`TypeDescriptor.hints_stay`; `begin(keeps_hints=...)`): the
     # cards placed at the run's start, and those of each guidance field by the field's text, as the talk keeps them

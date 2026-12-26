@@ -56,8 +56,8 @@ the client's life: it keeps the programme's own records, which are never erased.
 
 A tutor also needs judgement in the moment. For that Learning has short hints, written from what experienced tutors know:
 about the learner, about the answer just given, about the tutor's own work, and about where the lesson stands. Each hint
-names its moment in one sentence. On each message a quick pass asks of every sentence how well it says what is going on,
-and picks the strongest: at most one of each kind, a second only when it lies close behind the first, and often none. The
+names its moment in one sentence. On each message a quick pass asks how well each sentence says what is going on, leaving
+out those that cannot be true now, such as one about an open lesson when none is open, and picks the strongest: at most one of each kind, a second only when it lies close behind the first, and often none. The
 tutor weighs them against the talk. They are never a list of steps to carry out. Some moments are worth a word and no
 more, such as slips of typing: they never take the place of a hint, and the tutor is told just that they were there. Each stays in the talk beside the message it came with until the session is folded away, so
 the tutor can come back to one it set aside earlier; the newest ones say that they are for the message at hand.
@@ -68,7 +68,7 @@ code counts how many it has had, and the coach sees both at every message. So on
 noticed while there is still room for the rest.
 
 Some moments nobody could read from the message, such as a word that has kept failing for days, or a free day with
-nothing to repeat. There code counts the fact, and whoever picks the hints has it before them. In this way a hint can also
+nothing to repeat. There code counts the fact, and only while it stands is its hint among those to pick from. In this way a hint can also
 reach the one message a day that the programme sends first. That message is now written from the same picture of the
 course a conversation has: what comes next and what was left, what is due, the homework, the dates ahead. And between
 sittings the coach sees what the client asked to work on, so that the next plan can take it up. Each such wish stands on

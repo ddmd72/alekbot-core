@@ -92,7 +92,7 @@ INPUTS: Mapping[str, InputValue] = MappingProxyType({v.value: v for v in (
                "other, with the fact in the ranker's context"),
     InputValue("lesson-state", "state of the lesson",
                "where the open lesson stands against its plan; no piece of new text brings it, so its card is reached "
-               "by its title alone, on a message of the learner's"),
+               "by its title alone, on a message of the learner's while a lesson is open"),
 )})
 
 MODES: Mapping[str, ModeValue] = MappingProxyType({v.value: v for v in (

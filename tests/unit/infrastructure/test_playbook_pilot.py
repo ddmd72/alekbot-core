@@ -1696,6 +1696,15 @@ class TestLearningStateRead:
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2
 
+    @pytest.mark.parametrize("is_open", [True, False])
+    async def test_the_run_start_ranking_is_told_whether_a_sitting_is_open(self, is_open):
+        start = Ranker(ChainSelection())
+        trace = await (pilot := _result_pilot(start)).begin(
+            user_id=USER, slug="vokabeln", project_type="learning", generation=1, run_origin="chat", owner_turn=True,
+            title="Vokabeln", mode="learning-words", sitting_open=is_open)
+        await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
+        assert [c["sitting_open"] for c in start.calls] == [is_open]
+
 
 class TestListedCardsIntroduced:
     """A card that names a list is what tutors know about a moment, and its block says so (`TUTOR_HINTS_ORDER`)."""

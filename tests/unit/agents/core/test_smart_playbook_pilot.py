@@ -901,3 +901,14 @@ class TestRunStartReachesThePilot:
                             summary_for=lambda holds: ("Unit 2, lesson 3.\nThe plan above is an older version.",))
         kwargs, trace = await self._begin_kwargs(lambda signal: ProjectRunHooks(run_start=run_start))
         assert kwargs["learning_state"] == trace.learning_state == ("Unit 2, lesson 3.",)
+
+    async def test_the_pilot_is_told_that_a_sitting_is_open_as_the_runs_start_says(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+        def hooks(is_open):
+            async def run_start(project, run):
+                return RunStart(sitting_open=is_open)
+            return lambda signal: ProjectRunHooks(run_start=run_start)
+        for is_open in (True, False):
+            kwargs, trace = await self._begin_kwargs(hooks(is_open))
+            assert kwargs["sitting_open"] is trace.sitting_open is is_open

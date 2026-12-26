@@ -50,8 +50,9 @@ and in a pause none is pending but the invitation: those messages are one small 
 
 **Of those that stand at once** the kernel hands the host a few kinds, those whose facts began last
 (`coaching/cards.foremost`); so each card says since when. In a run without the learner's message the best of them comes
-beside the other hints. On the learner's message every card with a title is ranked, its fact standing or not; a kind of
-the day's message alone could not be true there, so its card has no title. The planning cards, the lesson's and the course's cost no read, and no more do those of the
+beside the other hints. On the learner's message the cards of those kinds are ranked by their titles, among the
+cards of the message itself; the card of a kind that is not handed over is not asked. A kind of the day's message alone
+is never handed over there, so its card has no title. The planning cards, the lesson's and the course's cost no read, and no more do those of the
 answers: a chat's start reads them already (`strands.READS`).
 
 `learning_signal.SIGNAL_CARDS` is the table of the kinds and their files; `course_cards.py` and `answer_cards.py` count

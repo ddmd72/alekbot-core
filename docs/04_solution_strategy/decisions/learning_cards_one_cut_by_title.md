@@ -24,9 +24,12 @@ they are wrong: no share, no rank, no trace of what else could have been said.
 
 - **Cards are ranked by title on a learner's message.** A card names its moment in one sentence, `Title:`. The engine reads
   how to judge, the state of the course, the talk with the tutor's own note under each reply, and the new message, and
-  answers for each title how well it says what is going on and how much it matters now. No condition in code holds a card
-  back; a fact code counted stands in what the engine reads. The five cards of the day's message, which could not be true
-  there, have no title and so are not asked.
+  answers for each title how well it says what is going on and how much it matters now. A card
+  is asked when the input its file name states is at hand: the learner's message always; a fact code counts, while that
+  fact stands and is handed over; the state of the lesson, while a lesson is open. It is one rule read from the name, with
+  no list of cards. The five cards of the day's message have no title, since their input is never there.
+- **The words to judge by fit the moment.** With no lesson open there is no plan and there are no turns, so what the engine
+  is told of the lesson's side, and the question it is asked of it, speak of where the course stands instead.
 - **Four lists**, by what the title is about: `learner`, `answer`, `tutor`, `lesson`. What code counts is of the lesson
   and is no list of its own.
 - **One cut.** The best card of each list, ordered by share. The first is kept at 0.70 or more, else none is. Each next
@@ -50,6 +53,9 @@ they are wrong: no share, no rank, no trace of what else could have been said.
 - **No floor.** Rejected: on an ordinary message nothing is worth saying, and the tutor would hear the least false card.
 - **Always the first of each list.** Rejected: a list always has a first, true or not, and a false card can turn the
   reply to something that is not there.
+- **Every titled card asked on every message.** Rejected: a title is one sentence and cannot carry the whole of its
+  condition. The engine then has to infer what code already knows, that a fact does not stand or that no lesson is open,
+  and a card that cannot be true may take the lesson's place from one that is.
 - **A reminder line for each case.** Rejected: every new miss adds a line, none knows of the others, and nothing shows
   which of them to change.
 - **Titles fitted until the right cards win.** Rejected: the rule is chosen for the cards and not the cards for the rule.

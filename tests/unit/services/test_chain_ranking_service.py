@@ -481,3 +481,55 @@ async def test_the_run_line_names_the_kept_cards_with_their_shares_and_the_added
         await _by_titles(shares)
     [line] = [r.getMessage() for r in caplog.records if "[ChainRanking] run " in r.getMessage()]
     assert line.endswith(said) and "Shall we go on" not in line
+
+
+# --------------------------------------------------------------------------- a titled card is asked when its input is there
+
+_BY_INPUT = {
+    f"moments/{name}_for_learning.md": f"Title: The {name.split('-')[0]} is {name.split('_')[0]}.\nWhen: x\n"
+                                       f"List: {name.split('-')[0]}\n\nText."
+    for name in ("learner-said_by_owner-message", "lesson-fact_by_code-signal", "lesson-other_by_code-signal",
+                 "lesson-plan_by_lesson-state", "lesson-any", "lesson-day_by_day-message",
+                 "lesson-both_by_owner-message-or-code-signal")}
+_ALWAYS = {"learner-said", "lesson-any", "lesson-both"}
+
+
+async def _asked(**given):
+    ranker = FakeRanker()
+    playbook = load_moment_playbook(_BY_INPUT)
+    cards = SignalCards([(m.name.moment, m.path) for m in playbook.tables["moments"] if "_by_code-signal_" in m.path])
+    service = ChainRankingService(ranker, playbook, _TURN_START_CUTOFF, list_cutoff=_LIST_CUTOFF,
+                                  title_cutoff=_TITLE_CUTOFF, signal_cards=cards)
+    await service.rank_run_start(user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=(),
+                                 pieces=[owner_text_input("Shall we go on?")], **given)
+    [(_, _, request)] = ranker.calls
+    return {item.key.split(":")[1].split("_")[0] for item in request.tables[0].items}, request
+
+
+@pytest.mark.parametrize("given, more", [
+    ({}, set()),
+    ({"signals": (CodeSignal("lesson-fact", "A toy fact.", "S1"),)}, {"lesson-fact"}),
+    ({"signals": (CodeSignal("nobody-knows-it", "A toy fact.", "S1"),)}, set()),
+    ({"sitting_open": True}, {"lesson-plan"}),
+    ({"sitting_open": True, "signals": (CodeSignal("lesson-other", "A toy fact.", "S1"),)}, {"lesson-plan", "lesson-other"}),
+])
+async def test_a_titled_card_is_asked_on_a_learners_message_when_an_input_it_names_is_at_hand(given, more):
+    asked, _ = await _asked(**given)
+    assert asked == _ALWAYS | more                                        # the card of the day's message is never among them
+
+
+async def test_the_words_to_judge_by_speak_of_a_plan_and_its_turns_in_an_open_lesson_alone():
+    _, in_lesson = await _asked(sitting_open=True)
+    _, outside = await _asked()
+    questions = [{item.key: item.question for item in r.tables[0].items} for r in (in_lesson, outside)]
+    assert [c.title for c in in_lesson.context] == [c.title for c in outside.context]
+    assert in_lesson.context[1].text == GUIDE_TEXT.rstrip("\n") and "TURNS sets beside it" in in_lesson.context[1].text
+    said = " ".join([outside.context[0].text, outside.context[1].text, *questions[1].values()])
+    assert "No lesson is open" in outside.context[0].text and "None is open" in outside.context[1].text
+    for claim in ("TURNS", "Set the plan", "You get the plan", "tonight", "{point}", "{t}"):
+        assert claim not in said
+    learner, lesson = "c0:learner-said_by_owner-message_for_learning", "c0:lesson-any_for_learning"
+    assert questions[0][learner] == questions[1][learner] and questions[0][lesson] != questions[1][lesson]
+    # what is said of the answer, the tutor and the learner is one text but for the lesson's own point
+    rest = [r.context[1].text.split("THE ANSWER.")[1] for r in (in_lesson, outside)]
+    assert rest[0].replace("tonight's own point", "the point of the task") == rest[1]

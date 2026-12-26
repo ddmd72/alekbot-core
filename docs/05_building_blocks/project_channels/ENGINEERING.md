@@ -1862,9 +1862,12 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     lesson and the course stand: every `_by_code-signal_for_learning` card among them). The lists are a rule of
     selection, never of the request: the ranker sees one table and no list.
   - **On the learner's message the titles are ranked** (`title_ranking_texts.py`). Each card's `Title:` is one sentence, and the
-    call asks of every title, inside the question of its list, how well it says what is going on, whatever input the
-    card's name states. A card that can be true in the day's message alone has no title and is not asked. The context opens with how to judge; the talk carries the bot's own note under each reply that has one
-    (`note_kept_in`; a reply from before the fold has none). A fact of code stands in the context and brings no card by itself.
+    call asks of every title, inside the question of its list, how well it says what is going on. Asked are
+    the cards whose input is at hand (`ChainRankingService._at_hand`, from the name's `by_` part): `owner-message` always,
+    `code-signal` for the kinds among the signals handed over, `lesson-state` while a sitting is open
+    (`RunStart.sitting_open`). A card of the day's message alone has no title. With no sitting open the role, the guide
+    and the lesson's question speak of where the course stands, not of a plan and its turns. The context opens with how to judge; the talk carries the bot's own note under each reply that has one
+    (`note_kept_in`; a reply from before the fold has none). The facts handed over stand in the context too.
   - **One cut over the four lists** (`_TITLE_CUTOFF`, the owner's rule). The best card of each list, ordered by share: the
     first is kept at 0.70 or more, else none is; each next one while it lies at most 0.15 below the one before it
     (`ListCutoff.across`). The second engine gives points and no shares: the best of each list at point 2.0 or more.

@@ -202,7 +202,8 @@ class PlaybookPilot:
                     context: Optional[Mapping[str, Any]] = None,
                     subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
                     learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None,
-                    events: Sequence[PlaybookEvent] = (), keeps_hints: bool = False) -> PlaybookTrace:
+                    events: Sequence[PlaybookEvent] = (), keeps_hints: bool = False,
+                    sitting_open: bool = False) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -213,12 +214,14 @@ class PlaybookPilot:
         course stands (hook 1's summary, rendered by the caller): every ranker call of the run reads it. `return_gap_days` is the
         owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's. `events` are
         those the run's start names itself (hook 1, `RunStart.events`), beside the ones decided here. `keeps_hints`: the
-        project's type keeps a run's hints in the talk (`ProjectRunHooks.hints_stay`)."""
+        project's type keeps a run's hints in the talk (`ProjectRunHooks.hints_stay`). `sitting_open`: a sitting of
+        the course stood open at the run's start (hook 1, `RunStart.sitting_open`), which the run-start ranking is told."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
                               subprojects=tuple(subprojects), code_signals=tuple(signals),
-                              learning_state=tuple(learning_state), keeps_hints=keeps_hints)
+                              learning_state=tuple(learning_state), keeps_hints=keeps_hints,
+                              sitting_open=sitting_open)
         trace.signals.extend(dict.fromkeys(signal.kind_name() for signal in signals))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
@@ -428,7 +431,8 @@ class PlaybookPilot:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=contours,
                                      purposes=purposes, history=history, pieces=pieces,
                                      states=self._states(trace), kept_lead=trace.kept_lead,
-                                     signals=trace.code_signals, learning_state=trace.learning_state)
+                                     signals=trace.code_signals, learning_state=trace.learning_state,
+                                     sitting_open=trace.sitting_open)
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")

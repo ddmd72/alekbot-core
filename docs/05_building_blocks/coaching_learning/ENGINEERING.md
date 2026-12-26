@@ -215,8 +215,8 @@ desk per run; its docstring is the table of every action in every state of the e
   before (one that a correction replaces is none). Told, never refused. Which item a mistake belongs to is asked of the
   pack of the course's own language (`CourseThings.mistaken_items`), for this and for the hint `new-form-begins`: two
   packs may give one id to two mistakes.
-- **On a learner's message no code fact holds a card back**: what the next two points say of a kind's beginning and end
-  decides when its fact stands in the ranking's context, and in the day's own run when its card is ranked at all.
+- **A card of a code fact is ranked only while its fact is handed over**, on a learner's message as in the day's own run:
+  what the next two points say of a kind's beginning and end decides when its card is asked at all.
 - **`lesson-begins` and `picks-up-after-breaking-off` do not stand together where a record tells them apart.** Only the
   first is counted by code; the other is ranked on the learner's message. So the first is over once the open lesson has
   an answer or a finished part, and never stands on a line whose last lesson broke off, by the tutor's word or because
@@ -607,8 +607,8 @@ know about a moment of a course, in four lists (`List: learner | answer | tutor 
 learner's message by their titles, and kept in the talk beside that message until the fold (`hints_stay` in the type's descriptor). They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". Among those of the list
-`lesson` are the ones whose moment code counts (`*_by_code-signal_for_learning.md`): in a run without a message of the learner's they are ranked
-only while their fact stands, on such a message by their titles like all others, the fact standing in the context (the four of the day's message alone have no title and are not asked there). 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
+`lesson` are the ones whose moment code counts (`*_by_code-signal_for_learning.md`): they are ranked
+only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact
