@@ -5,7 +5,7 @@ import json
 
 from tests.unit.web.call_page_harness import FAKE_DOM, HTML, block, needs_node, run_node
 
-_TWO = [{"project": "palabras", "name": "Spanish", "language": "es", "level": "A2", "last": True},
+_TWO = [{"project": "vokabeln", "name": "German", "language": "de", "level": "B1", "last": True},
         {"project": "toy", "name": "Toylang", "language": None, "level": None, "last": False}]
 
 
@@ -37,7 +37,7 @@ def test_two_courses_open_the_choice_screen_and_only_the_second_tap_on_a_card_st
       cards()[1].click(); const first = [started.length, shown(), label.textContent];
       after(400); cards()[1].click();
       return { before, open, none, texts, first, started, after: shown(), label: label.textContent };""", courses=_TWO)
-    assert out == {"before": "Tutor", "open": True, "none": 0, "texts": [["ES", "SpanishLevel A2"], ["T", "Toylang"]],
+    assert out == {"before": "Tutor", "open": True, "none": 0, "texts": [["DE", "GermanLevel B1"], ["T", "Toylang"]],
                    "first": [0, True, "Tutor"], "started": ["toy"], "after": False, "label": "Toylang"}
 
 
@@ -51,7 +51,7 @@ def test_back_closes_the_choice_screen_and_starts_nothing():
 @needs_node
 def test_one_course_starts_at_once_names_none_and_shows_its_name_during_the_call():
     out = _run("btn.click(); return { open: shown(), started, label: label.textContent };", courses=_TWO[:1])
-    assert out == {"open": False, "started": [None], "label": "Spanish"}
+    assert out == {"open": False, "started": [None], "label": "German"}
 
 
 @needs_node
@@ -145,8 +145,8 @@ def test_the_first_tap_arms_a_card_and_the_second_calls_its_course():
       after(400); cards()[0].click();
       return { before, first, started, open: shown(), left: [armed(), live(), timers.length] };""", courses=_TWO)
     assert out == {"before": [[], ""],
-                   "first": [["palabras"], 0, True, ["course.tap_again", ""], "Spanish. course.tap_again"],
-                   "started": ["palabras"], "open": False, "left": [[], "", 0]}
+                   "first": [["vokabeln"], 0, True, ["course.tap_again", ""], "German. course.tap_again"],
+                   "started": ["vokabeln"], "open": False, "left": [[], "", 0]}
 
 
 @needs_node
@@ -154,14 +154,14 @@ def test_a_double_tap_neither_calls_nor_disarms_and_a_late_tap_only_arms_again()
     out = _run(_CLOCK + """const card = cards()[0]; card.click(); after(399); card.click(); const early = [started.length, armed()];
       after(2601); const over = armed(); card.click(); const late = [started.length, armed()];
       after(2999); card.click(); return { early, over, late, started };""", courses=_TWO)
-    assert out == {"early": [0, ["palabras"]], "over": [], "late": [0, ["palabras"]], "started": ["palabras"]}
+    assert out == {"early": [0, ["vokabeln"]], "over": [], "late": [0, ["vokabeln"]], "started": ["vokabeln"]}
 
 
 @needs_node
 def test_a_tap_after_the_three_seconds_arms_anew_even_when_the_timer_runs_late():
     out = _run(_CLOCK + """cards()[0].click(); now += 3001; cards()[0].click();
       return { started: started.length, armed: armed(), timers: timers.length };""", courses=_TWO)
-    assert out == {"started": 0, "armed": ["palabras"], "timers": 1}
+    assert out == {"started": 0, "armed": ["vokabeln"], "timers": 1}
 
 
 @needs_node
@@ -181,7 +181,7 @@ def test_a_tap_beside_the_cards_back_and_leaving_the_page_drop_the_arm():
       const again = arm(); document.querySelector(".course-back").click(); btn.click(); left.push(armed());
       arm(); document.visibilityState = "hidden"; document.listeners.visibilitychange.forEach((fn) => fn()); left.push(armed());
       return { kept, again, left, started, timers: timers.length };""", courses=_TWO)
-    assert out == {"kept": ["palabras"], "again": 1, "left": [[], [], []], "started": [], "timers": 0}
+    assert out == {"kept": ["vokabeln"], "again": 1, "left": [[], [], []], "started": [], "timers": 0}
 
 
 @needs_node

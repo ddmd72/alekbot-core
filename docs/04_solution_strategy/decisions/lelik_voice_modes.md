@@ -125,7 +125,7 @@ interpreter, the tutor, the lesson, on every provider whose adapter can set the 
 both can today). A test walks every provider's modes and profiles and fails when a new one comes without it.
 
 - **The paces** are five names (`VoicePace`): `very_slow`, `slow`, `unhurried`, `natural`, `quick`. Their numbers stand in
-  one place, `src/domain/voice_speed.py`; the first four were chosen by the owner's ear. `quick` is only ever a
+  one place, `src/domain/voice_speed.py`; the first four were chosen by ear. `quick` is only ever a
   caller's wish, never a pace a course names.
 - **The tool takes a move, not a pace**, because the model does not know the present one: a step `slower` or `faster`,
   `much_slower` (the slowest at once), `full_speed` (at once as fast as people talk; never slower than now), `usual`.
@@ -161,8 +161,8 @@ the end of a call with live text says how many phrases had a start time.
 ## The pause before he answers (owner, 2026-12-23)
 
 **Why.** The end of a caller's turn is a silence, today a short one. Whoever looks for a word is answered in the middle of a
-sentence, and Lelik cannot keep a promise to wait, because he does not decide when he is made to speak. The owner is content
-with how Lelik reacts today, so the usual pause stays; what was missing is a way to lengthen it when somebody asks.
+sentence, and Lelik cannot keep a promise to wait, because he does not decide when he is made to speak. The usual
+pause suits an ordinary talk, so it stays; what was missing is a way to lengthen it when somebody asks.
 
 **What.** Every Lelik has a second tool, `set_waiting_pause` (`src/domain/voice_pause_tool.py`), under the same rule and the
 same test as the pace tool. It is a tool of its own because the two cure different faults: "do not interrupt me" is the

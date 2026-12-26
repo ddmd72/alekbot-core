@@ -6,7 +6,7 @@ from typing import Callable, Dict, Final
 from src.domain.voice_setting_update import SettingUpdate
 from src.domain.voice_pace import VoicePace
 
-# The first four by the owner's ear, 2026-12-23; nobody has listened to QUICK yet.
+# The first four were chosen by ear; QUICK is a first guess.
 VOICE_SPEED: Final[Dict[VoicePace, float]] = {
     VoicePace.VERY_SLOW: 0.7, VoicePace.SLOW: 0.8, VoicePace.UNHURRIED: 0.9, VoicePace.NATURAL: 1.0, VoicePace.QUICK: 1.15,
 }

@@ -14,7 +14,7 @@ from src.web.voice_web_call_app import create_voice_web_call_blueprint
 from tests.unit.web.test_voice_ui_language_route import FakeLanguages
 from tests.unit.web.test_voice_web_call_app import AUTH, CIPHER, MemoryStore, _room, signed_in_verifier
 
-COURSES = (VoiceCourse("palabras", "Іспанська", "es", "A2", last=True), VoiceCourse("toy", "Toylang"))
+COURSES = (VoiceCourse("vokabeln", "Німецька", "de", "B1", last=True), VoiceCourse("toy", "Toylang"))
 
 
 class _Courses:
@@ -38,7 +38,7 @@ class _Courses:
 
 
 class _World:
-    def __init__(self, courses, *, pointer="palabras", fed=True, languages=True):
+    def __init__(self, courses, *, pointer="vokabeln", fed=True, languages=True):
         self.store, self.room, self.courses = MemoryStore(), _room(), courses
 
         async def feed(project, mode):
@@ -73,7 +73,7 @@ class _World:
 async def test_the_list_has_each_open_course_in_the_ui_language():
     world = _World(_Courses(*COURSES))
     assert await world.listed() == (200, {"courses": [
-        {"project": "palabras", "name": "Іспанська", "language": "es", "level": "A2", "last": True},
+        {"project": "vokabeln", "name": "Німецька", "language": "de", "level": "B1", "last": True},
         {"project": "toy", "name": "Toylang", "language": None, "level": None, "last": False}]})
     assert world.courses.asked == [("u1", LanguageCode.UK)]
 
@@ -90,7 +90,7 @@ async def test_the_list_needs_a_session():
 
 
 async def test_the_named_course_takes_the_call_whatever_the_binding_names_and_the_binding_follows():
-    world = _World(_Courses(*COURSES), pointer="palabras")
+    world = _World(_Courses(*COURSES), pointer="vokabeln")
     status, _ = await world.start(project="toy")
     assert status == 201 and world.courses.moved == [("u1", "toy")]
     [ticket] = world.tickets()
@@ -99,10 +99,10 @@ async def test_the_named_course_takes_the_call_whatever_the_binding_names_and_th
 
 @pytest.mark.parametrize("body", [{}, {"project": None}], ids=["absent", "null"])
 async def test_a_start_that_names_no_course_goes_where_the_binding_points(body):
-    world = _World(_Courses(*COURSES), pointer="palabras")
+    world = _World(_Courses(*COURSES), pointer="vokabeln")
     status, _ = await world.start(**body)
     assert status == 201 and world.courses.moved == []
-    assert world.tickets()[0]["instructions"] == "base\n\ncourse palabras"
+    assert world.tickets()[0]["instructions"] == "base\n\ncourse vokabeln"
 
 
 @pytest.mark.parametrize("courses", [_Courses(*COURSES), _Courses(*COURSES, broken=True), None],
@@ -115,7 +115,7 @@ async def test_a_course_that_cannot_take_the_call_is_refused_and_nothing_is_clai
 
 async def test_a_refused_course_leaves_the_running_call_alone():
     world = _World(_Courses(*COURSES))
-    _, first = await world.start(project="palabras")
+    _, first = await world.start(project="vokabeln")
     before = dict(world.store.data)
     assert (await world.start(project="nowhere"))[0] == 409
     assert world.store.data == before and f"voice_web_call:{first['call_id']}" in before
