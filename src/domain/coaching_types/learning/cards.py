@@ -17,7 +17,7 @@ row says holds, which is within one day.
 | `unit-opens` | the chat | a unit is open for the first time and no lesson of it was closed | lesson days | its first lesson is closed |
 | `lesson-ends` | the chat | of the open lesson's plan, two parts or more, at most one is not finished | tonight | the lesson is closed, or a part is added |
 | `lesson-begins` | the chat | a lesson is open with no part finished, or agreed for today and none was held; the last one, of today or of the last four weeks, left a part or worked on a line; that one did not break off on this line, by the tutor's word or because the day's end or a pause closed it with a part not finished | tonight | an answer is recorded in it or a part is finished, or the lesson is closed |
-| `homework-waits` | the chat | a lesson is open, or agreed for today and none was held; nothing is recorded of the homework an earlier one of the last two lessons set | tonight | something is recorded of it, or the lesson is closed |
+| `homework-waits` | the chat | a lesson is open, or agreed for today and none was held; the lesson held last, on an earlier day, owes its call, or, for lessons without one, nothing is recorded of the homework an earlier one of the last two set | tonight | the call is in, something is recorded of the homework, or the lesson is closed |
 | `new-form-begins` | the chat | the open lesson's line names grammar with neither an answer nor a label, which in a course older than the look-back no other unit's plan named and no begun part of an earlier lesson worked on | tonight, once a lesson | an answer on it is recorded, or in this lesson a typical mistake that belongs to it, or the parts that work on it are finished, or the card came in this lesson and stands in the talk still |
 | `new-words-begin` | the chat | the same of a phrase block | tonight | a phrase of a block is added, an answer on it is recorded, or the parts that work on it are finished |
 | `rhythm-not-agreed` | the chat | the course has its plan, and neither a rhythm nor lesson days are recorded | three days, then in the first three lessons | either is recorded |
@@ -132,7 +132,7 @@ _COUNTED: Final[Mapping[SignalKind, Tuple[Callable[[Facts], CardsFound], Tuple[R
                             "unit {unit} opened on {on}, and none of its lessons has been held to the end yet"),
     SignalKind.LESSON_ENDS: (course.lesson_ends, _CHAT, "{done} of the {parts} parts of the open lesson's plan are finished; {left}"),
     SignalKind.LESSON_BEGINS: (course.lesson_begins, _CHAT, "{now}; the last lesson, on {on}, {left}"),
-    SignalKind.HOMEWORK_WAITS: (course.homework_waits, _CHAT, "homework set on {on}, {words}: nothing recorded of it yet"),
+    SignalKind.HOMEWORK_WAITS: (course.homework_waits, _CHAT, "{what}"),
     SignalKind.NEW_FORM: (course.new_form, _CHAT,
                           "the open lesson's line names grammar with no recorded answer of the learner's yet: {items}"),
     SignalKind.NEW_WORDS: (course.new_words, _CHAT,

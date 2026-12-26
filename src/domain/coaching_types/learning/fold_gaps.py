@@ -6,7 +6,7 @@ and nobody looks at either again. So it is told, beside the places of the talk (
 
 | Gap | Counted when | Named |
 |---|---|---|
-| `end`, `homework` | the learner is quiet, and the last lesson was not ended or has no homework (`fold_end.py`) | the lesson's id |
+| `end`, `homework` | the learner is quiet, and the last lesson was not ended, or its end lacks its homework or what its call is to be played from (`fold_end.py`) | the lesson's id |
 | `mistake` | an error of any day, a call's included, names neither an item nor a typical mistake, so it counts for nothing | the record's id |
 | `label` | an item is called known in a skill, and a miss of it was recorded, or put right to be one, after that, whatever its day: who set the label could not count it (`EvidenceRecord.counts_from`) | the label's key, `<item>:<skill>` |
 | `answer` | a part of a lesson's plan was finished, and an item it works on has no answer of that day | `<day>:<item>` |

@@ -87,8 +87,8 @@ one sentence that shows it best is enough. What simply works is no finding.
 thing. Whoever writes the next daily message knows of it from here alone, so its own sentence says when: once, in that
 message or in the next lesson, whichever comes first; for a learner who stopped tired, in the next lesson alone.
 
-Homework is one only where `type_records` says, outside its gaps, that a lesson has none or that code will not give what
-was written: a small task out of this evening, unless they want none. Under the gaps you write it yourself.
+A lesson's homework is its call with Lelik, and `type_records` shows how that stands. It is an errand only where
+`type_records` says, outside its gaps, that code will not give the task that was written.
 
 **The rest in short:** what is used up, how you two talk, what the talk adds to the parts not reached.
 
@@ -137,7 +137,7 @@ put a record right, the tutor's too; the old one is kept behind yours. Each gap 
 that is a true answer, a guessed id a false one.
 
 **So is the end nobody made.** Who falls silent says no goodbye, so the tutor was not called again: the lesson's gap
-asks you why it stopped and for the homework, which code brings them.
+asks you why it stopped, for Lelik's sheet and for the learner's task, which code brings them.
 
 Where the course stands, its plans and the homework as it was given are not yours: the tutor and the learner agree on
 them.

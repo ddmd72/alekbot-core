@@ -5,10 +5,7 @@ Every value is a marker."""
 import pytest
 
 from src.domain.coaching_types.learning import lesson_texts as texts
-from src.domain.coaching_types.learning.homework_tonight import agreed_none
 from src.domain.coaching_types.learning.lesson_ops import names_none, says_none
-from tests.support.coaching_store_kit import value
-from tests.support.learning_kit import facts
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
 
 TASK = "Toy homework: two lines"
@@ -59,17 +56,6 @@ async def test_homework_set_when_a_line_is_taken_up_again_waits_and_is_said_once
 
 
 # ----------------------------------------------------------------------------- what is agreed of it
-
-
-@pytest.mark.parametrize("agreed, none", [
-    ({}, False), ({"load": "one toy message"}, False), ({"rules": "none before a lesson on the next day"}, False),
-    ({"rules": "No homework; toy reason"}, True), ({"load": "none"}, True),
-    ({"rules": "The learner wants no homework at all"}, True), ({"load": "one toy message", "rules": "No homework"}, True),
-    ({"rules": "No homework, except on Fridays"}, False), ({"load": "none, except on Fridays"}, False),
-    ({"rules": "none, except on Fridays"}, False), ({"rules": "none"}, False)])       # a bare none among the rules is no rule
-def test_the_learners_homework_is_agreed_to_be_none_only_by_a_text_that_says_so_with_no_exception(agreed, none):
-    held = [value(f"val-{part}", "learning:homework", {"text": text}, key=part) for part, text in agreed.items()]
-    assert agreed_none(facts(*held)) is none
 
 
 @pytest.mark.parametrize("text, none", [

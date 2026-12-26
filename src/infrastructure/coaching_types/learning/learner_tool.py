@@ -69,11 +69,12 @@ from ....domain.coaching_types.learning.lesson_ops import (
     LESSON_OP,
     LINE_PARAM,
     LINE_RAN_PARAM,
-    MESSAGE_PARAM,
     PLAN_PARAM,
+    SHEET_PARAM,
     WHY_PARAM,
 )
 from ....domain.coaching_types.learning.lesson_rule import CUT_SHORT, YES
+from ....domain.coaching_types.learning.lesson_sheet import sheet_schema
 from ....domain.coaching_types.learning.lesson_texts import (
     KIND_WITH_LESSON,
     LESSON_DESCRIPTION,
@@ -136,6 +137,7 @@ def _bare(schema: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
     """The parameters `props` with the op `lesson` and its own."""
+    sheet = sheet_schema()
     kind, op, plan = props["kind"], props["op"], plan_schema(LESSON_WORD, LESSON_BOX.plan is not None and LESSON_BOX.plan.turns)
     return {
         **props,
@@ -144,10 +146,11 @@ def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[s
         ACTION_PARAM: _string(LESSON_PARAMS[ACTION_PARAM], ACTIONS),
         EVIDENCE_PARAM: _evidence_schema(kinds),
         PLAN_PARAM: {**plan, "description": LESSON_PARAMS[PLAN_PARAM] + plan["description"]},
+        SHEET_PARAM: {**sheet, "description": LESSON_PARAMS[SHEET_PARAM] + sheet["description"]},
         LINE_RAN_PARAM: _string(LESSON_PARAMS[LINE_RAN_PARAM], (YES, CUT_SHORT)),
         STOPPED_FIELD: _string(LESSON_PARAMS[STOPPED_FIELD], STOPPED),
         **{name: _string(LESSON_PARAMS[name])
-           for name in (LINE_PARAM, STOPPED_WORDS_FIELD, HOMEWORK_PARAM, MESSAGE_PARAM, ASKED_ONCE, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
+           for name in (LINE_PARAM, STOPPED_WORDS_FIELD, HOMEWORK_PARAM, ASKED_ONCE, NEXT_LINE_FIELD, DAY_PARAM, WHY_PARAM)},
     }
 
 
@@ -157,8 +160,8 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     parameters are the union of the files' own fields (each saying which kinds use it), with a words file the result,
     until and is_correction, and with a blocks file asked_for_more (the cap of a lesson's phrases, which a course with
     lessons has not: the lesson's plan says how much it holds) and send_sheet's scope and ids; never a field code owns. `records` takes a turn's records at once, each item with those same parameters;
-    so a call needs either `op` or `records`, and the schema requires neither. `records`, `evidence` and `lesson_plan`
-    travel as text where the adapter takes that (`domain/text_arguments.py`). `evidence_kinds`: what a lesson of the
+    so a call needs either `op` or `records`, and the schema requires neither. `records`, `evidence`, `lesson_plan`
+    and `call_sheet` travel as text where the adapter takes that (`domain/text_arguments.py`). `evidence_kinds`: what a lesson of the
     course may record; none, and the tool has no lesson (module docstring). With a lesson the parameters are described
     once, at the top level: inside `records` they keep types and enums, and the item says where the words are."""
     files = learner_registries(registries)
@@ -198,7 +201,7 @@ def build_learner_record_declaration(registries: Sequence[LedgerFile],
     description = LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION if evidence_kinds else LEARNER_RECORD_DESCRIPTION
     return {"name": LEARNER_RECORD_TOOL, "description": description,
             "parameters": {"type": "object", "properties": props, "required": []},
-            TEXT_ARGUMENTS_KEY: [name for name in (RECORDS_PARAM, EVIDENCE_PARAM, PLAN_PARAM) if name in props]}
+            TEXT_ARGUMENTS_KEY: [name for name in (RECORDS_PARAM, EVIDENCE_PARAM, PLAN_PARAM, SHEET_PARAM) if name in props]}
 
 
 def _given(value: Any) -> bool:
@@ -215,7 +218,7 @@ def _given(value: Any) -> bool:
 def _say_unread(result: ToolResult, args: Mapping[str, Any]) -> ToolResult:
     """`result` of a lesson call, with a sentence for each list or object that came as text (the adapter reads the
     text; what still is a string did not read), and then failed: the desk's own answer says only what it found in it."""
-    unread = [name for name in (EVIDENCE_PARAM, PLAN_PARAM)
+    unread = [name for name in (EVIDENCE_PARAM, PLAN_PARAM, SHEET_PARAM)
               if isinstance(args.get(name), str) and args[name].strip()]
     if not unread:
         return result
