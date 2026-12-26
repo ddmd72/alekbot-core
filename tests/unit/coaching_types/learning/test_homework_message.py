@@ -69,7 +69,7 @@ async def test_a_part_said_to_be_finished_needs_an_answer_when_the_line_was_cut_
     await world.wrote(turn.lesson("open", lesson_plan=plan(part("toy warm up", "G05"), part("toy talk", "G01"))))
     await stands(turn, "p1 finished alone; p2 finished alone")
     turn = await world.turn()
-    asked = await turn.lesson("close", evidence=[verdict("G01")], **ENDED)
+    asked = await turn.once(op="lesson", action="close", evidence=[verdict("G01")], **ENDED)
     assert asked.failed and "no answer is on record for G05:" in asked.result_str and "homework_message" not in asked.result_str
 
 
@@ -78,24 +78,24 @@ async def test_each_thing_of_a_finished_part_needs_an_answer_and_one_the_fold_ga
     await world.wrote(turn.lesson("open", lesson_plan=plan(part("toy warm up", "G05", "G04")), evidence=[
         {"kind": "learning:error", "quote": "Línea dos", "fields": {"skill": "writing"}}, verdict("G05")]))
     await stands(turn, "p1 finished alone")
-    asked = await (await world.turn()).lesson("close", homework_message=MESSAGE, **ENDED)
+    asked = await (await world.turn()).once(op="lesson", action="close", homework=MESSAGE, **ENDED)
     assert "no answer is on record for G04:" in asked.result_str
     fold = CoachingRun(user_id=USER, slug=SLUG, package="learning", zone=ZONE, now=world.clock.now, actor=FOLD_ACTOR)
     done = await world.kernel.write(fold, {"step": "sitting", "records": [{
         "op": "amend", "record": world.evidence()[0]["id"], "why": "toy", "into": [{"fields": {"item": "G04"}}]}]})
     assert done.written
-    assert not (await (await world.turn()).lesson("close", homework_message=MESSAGE, **ENDED)).failed
+    assert not (await (await world.turn()).once(op="lesson", action="close", homework=MESSAGE, **ENDED)).failed
 
 
 async def test_a_close_that_names_the_next_line_is_not_asked_for_what_it_leaves_open(world):
     turn = await world.held("G01")
-    assert not (await turn.lesson("close", line_ran="yes", homework_message=MESSAGE, next_line="u1:l2")).failed
+    assert not (await turn.once(op="lesson", action="close", line_ran="yes", homework=MESSAGE, next_line="u1:l2")).failed
 
 
 async def test_a_spoken_turn_is_not_asked_for_answers_it_cannot_store(world):
     await world.held("G01")
     spoken = await world.turn(spoken=True)
-    assert not (await spoken.lesson("close", line_ran="yes", homework_message=MESSAGE)).failed
+    assert not (await spoken.once(op="lesson", action="close", line_ran="yes", homework=MESSAGE)).failed
 
 
 @pytest.mark.parametrize("message, none", [

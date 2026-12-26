@@ -5,6 +5,7 @@ descriptor is the shipped one with the owed step texts taken as written; `COACHI
 runs live. Every value is a marker."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
@@ -38,12 +39,24 @@ WITH_CAN_DO = ({**LINES[0], "can_dos": ["CD001"]}, *LINES[1:])          # the sa
 
 # What a lesson is opened with when a test is not about its plan: one part that works on nothing with an id.
 ANY_PLAN = {"why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}
+# The sheet of its call, when a test is not about that: one thing to hear, which the course teaches.
+ANY_SHEET = {"call_gives": "Toy aim.", "situation": "Toy scene.", "settled": "Toy end.",
+             "look_for": [{"id": "G01", "moment": "Toy moment."}]}
 
 
-def _planned(args: Mapping[str, Any]) -> Dict[str, Any]:
-    """`args` of one record, with `ANY_PLAN` beside an opening that says nothing of a plan."""
-    opens = args.get("op") == "lesson" and str(args.get("action")).lower() == "open"
-    return {"lesson_plan": ANY_PLAN, **args} if opens else dict(args)
+def _planned(args: Mapping[str, Any], owes: bool = True) -> Dict[str, Any]:
+    """`args` of one record, with `ANY_PLAN` beside an opening that says nothing of a plan, and `ANY_SHEET` beside what opens
+    or ends a lesson and says nothing of the sheet of its call. The trial has no call, so it gets none; `owes`: whether the
+    lesson the call is of has one still to come. A test that means to leave either out sends None."""
+    if args.get("op") != "lesson" or str(args.get("line") or "").lower() == "trial":
+        opens = args.get("op") == "lesson" and str(args.get("action")).lower() == "open"
+        return {"lesson_plan": ANY_PLAN, **args} if opens else dict(args)
+    action = str(args.get("action")).lower()
+    sheet = {"call_sheet": ANY_SHEET} if action == "report" or owes and action in ("open", "close") else {}
+    return {**({"lesson_plan": ANY_PLAN} if action == "open" else {}), **sheet, **args}
+
+
+COMES_BACK = "the end is said in one call"
 
 
 class Turn:
@@ -56,10 +69,28 @@ class Turn:
     def note(self) -> str:
         return "\n".join(self.start.summary)
 
-    async def tool(self, **args: Any) -> ToolResult:
+    async def once(self, **args: Any) -> ToolResult:
+        """One call, answered as it is."""
         if isinstance(args.get("records"), list):
-            args["records"] = [_planned(record) for record in args["records"]]
-        return await self.start.handlers["learner_record"](ToolCall(name="learner_record", args=_planned(args)))
+            args["records"] = [_planned(record, self._owes(record)) for record in args["records"]]
+        return await self.start.handlers["learner_record"](ToolCall(name="learner_record", args=_planned(args, self._owes(args))))
+
+    async def tool(self, **args: Any) -> ToolResult:
+        """One call; an end that comes back once for what it leaves out (`LessonDesk`) is sent again as it was, but for the
+        evidence, which is written: so an evening that is not about that ends as its test says it. Its answer is then both."""
+        first = await self.once(**args)
+        if COMES_BACK not in first.result_str:
+            return first
+        ends = [r for r in args.get("records") or [args] if r.get("op") == "lesson" and r.get("action") in ("close", "report")]
+        again = await self.once(**{k: v for k, v in ends[-1].items() if k != "evidence"})
+        written = first.result_str.partition("The lesson's record was not changed")[0].removeprefix("Tool note: ")
+        written = f"Tool note: {written}" if written else ""
+        return replace(again, result_str=f"{written}{again.result_str}")
+
+    def _owes(self, args: Mapping[str, Any]) -> bool:
+        """Whether an opening or a close now takes a sheet: the one opens a lesson, the other ends one that has a call."""
+        now = [held for held in self.world.lessons() if held["status"] == "open"]
+        return not now if str(args.get("action")).lower() == "open" else any("call" in held["record"] for held in now)
 
     async def lesson(self, action: str = "", **args: Any) -> ToolResult:
         return await self.tool(op="lesson", action=action, **args)
