@@ -1041,11 +1041,11 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
     named = str(args.get("derived_from") or "").strip()
     base = saved.get(derived_from or "")
     pointing = points(args.get("outline")) and not first_plan(saved, named, kind, for_)
+    # `unfit`, every refusal that rests on what is saved, is told in `apply` alone, past the re-run keys: a turn run again sends
+    # the same plan over what its first attempt saved, and is answered with that attempt's plan.
+    unfit = ""
     if pointing:
-        problem = base_problem(saved, base, named, kind, for_)
-        problem = problem or (unknown_lines(args["outline"], base) if base is not None else "")
-        if problem:
-            return problem
+        unfit = base_problem(saved, base, named, kind, for_) or (unknown_lines(args["outline"], base) if base is not None else "")
     if base is not None and (base.plan_kind, base.for_) != (kind, for_):
         base = None                     # another plan's version: a source, and nothing of it is taken over
     newer = newer_version(saved, base) if base is not None and pointing else None
@@ -1058,7 +1058,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         cites, text = tuple(dict.fromkeys((*_cites_kept(ctx, base), *cites))), text or base.text
     rule = ctx.descriptor.unit_plan_rule if kind == PlanKind.UNIT_PLAN.value else None
     problems = rule(outline, _names_cited(cites), _standing_lines(ctx, base, read)) if rule is not None else ()
-    unfit = texts.fields_refused([*([outgrown] if outgrown else []), *problems, *read.dropped, *read.cut]) if problems else outgrown
+    unfit = unfit or (outgrown if not problems else texts.fields_refused(
+        [*([outgrown] if outgrown else []), *problems, *read.dropped, *read.cut]))
     by_label = named.startswith(LABEL_PREFIX)
     in_force = args.get("in_force") is True
     # What was sent and not used is named in the answer, beside the outline's own parts.
@@ -1086,8 +1087,8 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
         problem_ = _rule_problem(ctx, reads, aim, {"value": for_})
         if problem_:
             return _refused(problem_)
-        if unfit:               # told here, past the re-run keys: a turn run again sends the same change over the same base,
-            return _refused(unfit)      # which its first attempt took out of force, so that no line of it stands any more
+        if unfit:
+            return _refused(unfit)
         log = _log(ctx)
         supersedes = _replaced_today(ctx, reads, log, kind, for_) if in_force else None
         source = signal_value(derived_from) if derived_from and not by_label and derived_from not in log.plans else ""
@@ -1131,7 +1132,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 
     exact = (Op.PLAN.value, kind, for_, normalised(list(outline)), normalised(text), derived_from, in_force, cites)
     return Prepared(CommitNames(docs=docs, counters=counters, open_sittings=aside), apply, exact,
-                    loose=(Op.PLAN.value, kind, for_, *((derived_from,) if pointing else ())))
+                    loose=(Op.PLAN.value, kind, for_, *((derived_from,) if pointing and named else ())))
 
 
 def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:

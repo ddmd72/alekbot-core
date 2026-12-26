@@ -16,8 +16,8 @@ with no version named and none saved, `line` is a number the coach gave its own 
 
 **What a pointing entry is refused for** (`base_problem`, `unknown_lines`, `newer_version`): there is no base, it is no version
 of this same plan (kind and `for`), it has no such line, or a newer version was made from it: a change of the older one would
-lose, unseen, what the newer one changed. The answer says what to send instead. The last is told only at the commit, once the
-turn's earlier writes were looked through: a turn that is run again sends the same change over the same base.
+lose, unseen, what the newer one changed. The answer says what to send instead. All of it is told only at the commit, once the
+turn's earlier writes were looked through: a turn that is run again sends the same plan over what its first attempt saved.
 
 **What does not hold of a line is never a reason to refuse it** (§5.3.1). A text over its field's length is cut
 (`write_rules.within_limits`); any other field that does not hold is left out, and beside `line` the base's then stays. The

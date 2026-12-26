@@ -203,6 +203,24 @@ async def test_a_change_of_a_plan_the_turns_earlier_attempt_wrote_is_no_repeat_o
     assert len(world.raw("coaching_plans")) == 2
 
 
+@pytest.mark.parametrize("saved_before, outline, args", [
+    (False, [{"line": 1, **ONE}, {"line": 2, **TWO}], {"derived_from": None}),
+    (False, [ONE, TWO], {"derived_from": None}),
+    (True, [{"line": 1}, {"line": 2, "drill": "toy anew"}], {}),
+    (True, [TWO, ONE], {}),
+    (True, [{"line": 1}, {"line": 2}], {}),
+], ids=["first-plan-own-numbers", "first-plan-whole", "one-line-changed", "whole-outline", "pointing-alone"])
+async def test_a_plan_sent_again_by_a_turn_run_again_is_answered_with_its_first_attempts(world, saved_before, outline, args):
+    if saved_before:
+        await _first(world)
+    first = await _change(world, outline, attempt=1, **args)
+    assert not first.failed, first.text
+    pid, stored = first.written[0], len(world.raw("coaching_plans"))
+    again = await _change(world, outline, attempt=2, **args)
+    assert not again.failed and f"already written in this turn as {pid}" in again.text and again.written == (), again.text
+    assert len(world.raw("coaching_plans")) == stored == 1 + saved_before
+
+
 async def test_the_same_change_twice_in_a_turn_is_written_once_and_another_one_is_told_of_the_newer(world):
     await _first(world)
     change = [{"line": 1, "drill": "toy anew"}]
