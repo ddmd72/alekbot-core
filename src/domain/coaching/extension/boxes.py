@@ -50,7 +50,8 @@ with a rule of its own gives `rule` whole instead, and its `by_line` is None.
 **What else a line is to have before it is done** (`LineRule.owes`): a record field and the value of it that says it is
 still owed, for a type whose sitting has a second part held elsewhere, later. The kernel writes that value on every new
 sitting of a plan's line, whoever opens or reports it, and the type's own code writes another one once the part is in. A
-record without the field is of before there was one, and owes nothing. The trial owes nothing either.
+text the sitting keeps to be given (`kept_text.py`) is dropped with it: it was to bring that part about. A record without
+the field is of before there was one, and owes nothing. The trial owes nothing either.
 
 **What a record keeps that says nothing of the client** (`by_code`): fields the type writes for its own use, `owes`' field
 among them. They are no sign that a sitting was held, and the kernel's summary leaves them for the type to say; the pages of

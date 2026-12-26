@@ -110,7 +110,8 @@ from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
-from .kept_text import KeptText
+from .kept_text import KeptState, KeptText
+from .line_rule import settled
 from .line_versions import fields_of, id_in, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
@@ -431,9 +432,13 @@ def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
     return tuple(problems)
 
 
-def _still_kept(record: SittingRecord, held: Mapping[str, Any]) -> Optional[KeptText]:
-    """The text the sitting keeps, unless its field has been filled: then it is given, or nothing of it is wanted."""
-    return record.kept_text if record.kept_text is not None and not held.get(record.kept_text.field) else None
+def _still_kept(record: SittingRecord, box: Box, held: Mapping[str, Any]) -> Optional[KeptText]:
+    """The text the sitting keeps, unless its field has been filled: then it is given, or nothing of it is wanted. Nor is one
+    that still waits wanted once what the sitting owed is in (`LineRule.owes`)."""
+    kept = record.kept_text
+    if kept is None or held.get(kept.field) or kept.state is not KeptState.POSTING and settled(box, held):
+        return None
+    return kept
 
 
 def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
@@ -441,7 +446,7 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
     """`record` with `amendment` added, or why it is refused. The coach's is judged again over what the sitting holds
     now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome. Under the kernel's
     rule of a line the fields that name things are left out of code's: nothing judges it, and only evidence answers.
-    Either ends a kept text whose field it fills (`kept_text.py`)."""
+    Either ends a kept text whose field it fills, or whose sitting it settles (`kept_text.py`)."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
     if amendment.actor is not Actor.COACH_TURN and _by_line(box):
@@ -452,7 +457,7 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
         return problems
     held = merge_fields(record.record, amendment.record)
     view = _view(record, box, act, read, held)
-    added = replace(record, amendments=record.amendments + (amendment,), kept_text=_still_kept(record, held))
+    added = replace(record, amendments=record.amendments + (amendment,), kept_text=_still_kept(record, box, held))
     if amendment.actor is not Actor.COACH_TURN or box.rule is None:
         return Judged(replace(added, record=held), view, Verdict(record.outcome or Outcome.UNKNOWN))
     verdict = box.rule.judge(view)

@@ -55,6 +55,7 @@ Public interface:
     works_on(box, line_fields) -> the things a line works on
     owed_at_first(box, line) -> what a new sitting of `line` holds from its first write
     owes(box, record) -> whether a sitting's record still holds what keeps it from being done though all is answered
+    settled(box, record) -> whether it had such a part to come, and that is in
     RECORD_FIELDS: the kernel's own fields of such a box's record
 """
 from __future__ import annotations
@@ -109,6 +110,11 @@ def _owes(declared: Optional[LineRule], record: Mapping[str, Any]) -> bool:
 
 def owes(box: Box, record: Mapping[str, Any]) -> bool:
     return _owes(box.rule.by_line if box.rule is not None else None, record)
+
+
+def settled(box: Box, record: Mapping[str, Any]) -> bool:
+    declared = box.rule.by_line if box.rule is not None else None
+    return declared is not None and declared.owes is not None and bool(record.get(declared.owes[0])) and not _owes(declared, record)
 
 
 def owed_at_first(box: Box, line: Union[SittingLine, str]) -> Mapping[str, Any]:

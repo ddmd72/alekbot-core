@@ -10,6 +10,7 @@ to write. A fold that comes in the middle of a talk (its size, a fresh start) is
 |---|---|
 | still open | `lesson_end`: why it stopped, and what of the next two rows it lacks |
 | it owes its call (`lesson_rule.py`), and has no sheet written since the evening, or no task on record nor kept to be given | `lesson_end`: the sheet of the call, the task as a message, or both |
+| its call is in, before it ended or after | nothing but the end of an open one: the call was its homework |
 | it has no call, and no homework on its record nor kept to be given | `lesson_end`: the homework |
 
 **A sheet written since the evening** is one that came after the close: the tutor's stands as an addition to the lesson
@@ -44,7 +45,7 @@ from typing import Any, Collection, Dict, Final, List, Mapping, Optional, Union
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import RAN_FIELD, STOPPED_WORDS_FIELD, FoldItem, FoldTalk, SittingLine, SittingRecord
 from .fold_writes import ALREADY, Already, Refusal
-from .homework_kept import kept_homework, owes_its_call
+from .homework_kept import homework_is_in, kept_homework, owes_its_call
 from .lesson_ops import HOMEWORK_PARAM, MESSAGE_PARAM, SHEET_PARAM, homework_set, names_none, wants_none
 from .lesson_rule import CUT_SHORT, FOLD, SHEET_FIELD
 from .lesson_sheet import parse_sheet, sheet_schema, sheet_text
@@ -139,7 +140,7 @@ def left(talk: FoldTalk) -> Optional[Left]:
     if owes_its_call(lesson):
         owed, sheet = not homework_set(lesson.record) and kept_homework(lesson) is None, not _sheet_since(lesson)
     else:
-        owed, sheet = not lesson.record.get(HOMEWORK_PARAM) and kept_homework(lesson) is None, False
+        owed, sheet = not (homework_is_in(lesson.record) or lesson.record.get(HOMEWORK_PARAM) or kept_homework(lesson)), False
     return Left(lesson, now is not None, owed, sheet) if owed or sheet or now is not None else None
 
 

@@ -8,7 +8,8 @@ called set.
 
 **A lesson with a call of its own** (`lesson_rule.CALL_FIELD`) has that call for its homework, and the call alone answers it:
 what stands on its record is the task the learner was given for it. So such a lesson waits for no answer here, and a word
-that they did it answers nothing.
+that they did it answers nothing. Once the call is in (`homework_is_in`) the homework is done: no task of it is given any
+more, none is asked for, and none is written on it, whoever ends the lesson.
 
 An answer (`homework_done`) belongs to the lesson that set the homework. The learner says "done" and names no lesson, so
 code finds it: the latest one whose homework has no answer yet, one of today included, since homework that arrives after
@@ -17,6 +18,7 @@ they tell of at its beginning is the one before.
 
 Public interface:
     kept_homework(lesson) -> KeptText | None         its homework, written and not known to be given
+    homework_is_in(record) -> bool                   the lesson's call, which was its homework, is in
     has_homework(lesson) -> bool                     the learner has some of it, or may have
     owes_its_call(lesson) -> bool                    it has a call of its own, and that is not in
     sets_homework(lesson) -> bool                    it has some that an answer is waited for
@@ -27,16 +29,20 @@ Public interface:
 from __future__ import annotations
 
 from datetime import date
-from typing import Collection, FrozenSet, Optional, Sequence
+from typing import Any, Collection, FrozenSet, Mapping, Optional, Sequence
 
 from ...coaching.api import Facts, KeptState, KeptText, SittingRecord
 from .lesson_ops import HOMEWORK_PARAM, homework_set
-from .lesson_rule import CALL_FIELD, OWED
+from .lesson_rule import CALL_FIELD, IN, OWED
 from .vocabulary import HOMEWORK_DONE
 
 
+def homework_is_in(record: Mapping[str, Any]) -> bool:
+    return record.get(CALL_FIELD) == IN
+
+
 def kept_homework(lesson: SittingRecord) -> Optional[KeptText]:
-    kept = lesson.to_be_given
+    kept = lesson.to_be_given if not homework_is_in(lesson.record) else None
     return kept if kept is not None and kept.field == HOMEWORK_PARAM else None
 
 

@@ -320,6 +320,8 @@ def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, shee
 CLOSED_AS_SAID: Final[str] = (
     " It was closed with what your close had said, which came back: what you have still to add goes into another close.")
 
+HOMEWORK_IS_IN: Final[str] = (" The homework was not kept: the lesson's call was its homework, and that is in, so nothing more is set "
+                              "for it.")
 HOMEWORK_KEPT: Final[str] = " The homework is on the lesson's record."
 NO_HOMEWORK_KEPT: Final[str] = " That none is set is on the lesson's record."
 QUESTION_MARKED: Final[str] = "The one-time question is marked asked, and is not shown again as waiting.\n"
@@ -352,6 +354,8 @@ PLAN_NEEDS_OPEN: Final[str] = (" The lesson_plan was not kept: a plan is of a le
 
 SHEET_WHY: Final[str] = "the sheet of the lesson's call was written anew after its close"
 SHEET_KEPT: Final[str] = " The sheet of its call is on the lesson's record: Lelik plays it from the next call on."
+SHEET_FOR_PRACTICE: Final[str] = (" The call_sheet is on the lesson's record, but its call is in already: Lelik plays it as practice, and "
+                                  "no lesson waits for it.")
 SHEET_NEEDS_LESSON: Final[str] = (" The call_sheet was not kept: it is of a lesson, and none was opened today; it comes with "
                                   "the opening, or with a report of the lesson it is of.")
 SHEET_NOT_OWED: Final[str] = " The call_sheet was not kept: this lesson has no call of its own."

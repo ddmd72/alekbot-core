@@ -82,7 +82,7 @@ from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, STOPPED_FIELD, 
 from ....domain.coaching_types.learning import lesson_texts as texts
 from ....domain.coaching_types.learning.ask_once import marked, named, waiting
 from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
-from ....domain.coaching_types.learning.homework_kept import answered_of, answers
+from ....domain.coaching_types.learning.homework_kept import answered_of, answers, homework_is_in
 from ....domain.coaching_types.learning.lesson_ops import (CLOSE, HOMEWORK_PARAM, OPEN, RECORD, LessonCall, homework_set,
                                                            lesson_evidence, names_none, parse_lesson)
 from ....domain.coaching_types.learning.lesson_rule import (CALL_FIELD, LESSON_THINGS, SHEET, SHEET_FIELD, TUTOR, YES, beside, counts,
@@ -301,7 +301,8 @@ class LessonDesk:
             fields = {SHEET_FIELD: sheet_text(sheet)}
             done = (await self._sittings.feed(self._run, LESSON, lambda record: fields) if held.closed_at is None else
                     await self._sittings.amend(self._run, LESSON, held.envelope.id, fields, texts.SHEET_WHY))
-            return (texts.sheet_refused(done), True) if isinstance(done, str) else (texts.SHEET_KEPT, False)
+            return (texts.sheet_refused(done), True) if isinstance(done, str) else (
+                texts.SHEET_FOR_PRACTICE if homework_is_in(held.record) else texts.SHEET_KEPT, False)
         except Exception as e:
             self._failed("given its call's sheet", e)
             return texts.sheet_refused(texts.REASON_SHEET_UNWRITTEN), True
@@ -321,10 +322,12 @@ class LessonDesk:
         writes the same field, so homework is on a lesson once."""
         homework = {HOMEWORK_PARAM: call.fields[HOMEWORK_PARAM]}
         kept = texts.NO_HOMEWORK_KEPT if names_none(str(homework[HOMEWORK_PARAM])) else texts.HOMEWORK_KEPT
+        held = standing.open_now or self._of(standing, standing.today, call.line)
+        if held is not None and homework_is_in(held.record):
+            return texts.HOMEWORK_IS_IN
         if standing.open_now is not None:
             self._took(await self._sittings.feed(self._run, LESSON, lambda held: homework))
             return kept
-        held = self._of(standing, standing.today, call.line)
         if held is None:
             raise _Refused(texts.reason_homework_of_no_lesson(_named(standing.last) if standing.last is not None else ""))
         self._took(await self._sittings.report(self._run, LESSON, TUTOR, held.performed_on, homework,
@@ -401,7 +404,8 @@ class LessonDesk:
             sheet = await self._ask_once(fields, call.sheet, held, held.line)
             done = self._took(await self._sittings.close(self._run, LESSON, TUTOR, fields))
             self._came_back = None
-            return self._closed(done, standing, written) + (await self._sheet_put(sheet, done.record))[0]
+            return self._closed(done, standing, written) + self._untaken(call, held.record) + (
+                await self._sheet_put(sheet, done.record))[0]
         held_today = self._of(standing, standing.today, call.line)
         if held_today is not None:
             return await self._add(held_today, call, standing, written)
@@ -414,7 +418,8 @@ class LessonDesk:
         """What a call adds to the closed lesson `held`: it is judged again, unless its call's sheet alone was sent."""
         fields = self._end_fields(call, held.record)
         said = await self._again(held, fields, call.why or texts.REPORT_WHY, standing, written) if fields or written else ""
-        return (said + (await self._sheet_put(call.sheet, held))[0]).lstrip() or texts.NOTHING_TO_ADD
+        said += self._untaken(call, held.record) + (await self._sheet_put(call.sheet, held))[0]
+        return said.lstrip() or texts.NOTHING_TO_ADD
 
     async def _report(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
         """A lesson of the day `call.day`: that day's record (of the line named) judged again, or, when it had none,
@@ -441,11 +446,15 @@ class LessonDesk:
     @staticmethod
     def _end_fields(call: LessonCall, record: Mapping[str, Any]) -> Dict[str, Any]:
         """The record fields of a call that ends or completes a lesson. Homework on the record stays when the call says
-        none: no more is meant, and the learner has what was set in the evening."""
+        none: no more is meant, and the learner has what was set in the evening. None is taken once its call is in."""
         fields = dict(call.fields)
-        if homework_set(record) and names_none(str(fields.get(HOMEWORK_PARAM) or "")):
+        if homework_is_in(record) or homework_set(record) and names_none(str(fields.get(HOMEWORK_PARAM) or "")):
             fields.pop(HOMEWORK_PARAM, None)
         return fields
+
+    @staticmethod
+    def _untaken(call: LessonCall, record: Mapping[str, Any]) -> str:
+        return texts.HOMEWORK_IS_IN if homework_is_in(record) and HOMEWORK_PARAM in call.fields else ""
 
     async def _ask_once(self, fields: Mapping[str, Any], sheet: Sent, held: Optional[SittingRecord], line: Line) -> Sent:
         """Refuse a close that leaves something of the end out, the first time in this run; else the call's sheet it brings,
@@ -584,7 +593,7 @@ class LessonDesk:
         record = done.record.record
         if owes(LESSON_BOX, record):
             return texts.sheet_owes(not homework_set(record))
-        return "" if record.get(HOMEWORK_PARAM) else texts.SHEET_HOMEWORK
+        return "" if homework_is_in(record) or record.get(HOMEWORK_PARAM) else texts.SHEET_HOMEWORK
 
     async def _word(self, phrases: Phrases) -> str:
         """Without a block nothing says that the word was taught, so it opens no lesson and joins none that is closed."""
