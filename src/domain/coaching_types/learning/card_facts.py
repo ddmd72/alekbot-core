@@ -20,7 +20,7 @@ said only of two results with no break between. On the first evenings after an a
 what the answers show, not a check, not a look back (`coach-pause-return` says why).
 
 **The answers** are the verdicts and the errors of the look-back, which a chat's start reads already (`PointsRead`), by
-thing (a course item, or a typical mistake) and skill, one result a day: a day with a miss is a day it was missed. What
+thing (a course item, or a typical mistake that belongs to none: `by_item`) and skill, one result a day: a day with a miss is a day it was missed. What
 was answered of a thing until the day the tutor let it go (`let_go`) is left out, which ends every card about it. Speech
 is what a call's text holds and writing what the learner typed (`vocabulary.yaml`, `sources_by`).
 
@@ -45,13 +45,14 @@ Public interface:
     round_day(facts, since, every) -> Optional[date]        the last day on which `every` days were full again
     evidence(facts, *kinds) -> Optional[records, oldest first]          None: not read
     Track(thing, skill, days)               .right, .wrong, .last, .missed_last
+    by_item(facts, mistaken) -> Facts       a typical mistake counted under its course item
     tracks(facts) -> Tuple[Track, ...]
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Dict, Final, Iterable, Optional, Tuple
+from typing import Any, Dict, Final, Iterable, Mapping, Optional, Tuple
 
 from ...coaching.api import (LOOKBACK_DAYS, EntryStatus, EvidenceRecord, Facts, RankedCard, SittingRecord, ValueRecord,
                              agreed_days, span_end)
@@ -210,6 +211,23 @@ def let_go(facts: Facts) -> Dict[str, date]:
             thing = str(v.fields.get("thing"))
             found[thing] = max(found.get(thing, v.envelope.on), v.envelope.on)
     return found
+
+
+def by_item(facts: Facts, mistaken: Mapping[str, str]) -> Facts:
+    """`facts` with every error that names a typical mistake alone counted under the course item the mistake belongs to
+    (`mistaken`: `CourseThings.mistaken_items`), so that one form missed under two names is one thing. One that belongs to no
+    item is followed as itself."""
+    standing = facts.standing
+    extra = standing.extra if standing is not None else None
+    if standing is None or extra is None or not extra.evidence.get(ERROR):
+        return facts
+
+    def named(e: EvidenceRecord) -> EvidenceRecord:
+        item = mistaken.get(str(e.fields.get("mistake") or ""))
+        return replace(e, fields={**e.fields, "item": item}) if item and not e.fields.get("item") else e
+
+    errors = tuple(map(named, extra.evidence[ERROR]))
+    return replace(facts, standing=replace(standing, extra=replace(extra, evidence={**extra.evidence, ERROR: errors})))
 
 
 def tracks(facts: Facts) -> Tuple[Track, ...]:

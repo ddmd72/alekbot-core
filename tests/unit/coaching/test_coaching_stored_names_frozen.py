@@ -18,6 +18,7 @@ from src.domain.coaching import names as n
 from src.domain.coaching.envelope import ENVELOPE_FIELDS, TURN_FIELDS, Envelope, TurnRef
 from src.domain.coaching.extension.vocabulary import FieldKind, Vocabulary
 from src.domain.coaching.ids import RECORD_PREFIXES
+from src.domain.coaching.kept_text import KeptState, KeptText
 from src.domain.coaching.kernel_vocabulary import KERNEL_VOCABULARY
 from src.domain.coaching.records import (Amendment, ContactIn, DayClaim, EpochRecord, EvidenceRecord, EvidenceSource,
                                          NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord, ProgrammeRoot,
@@ -42,7 +43,7 @@ RECORDS = {
 # What a record holds nested, by where its fields stand; the envelope and its turn are walked by their own lists.
 NESTED = {"evidence.source": EvidenceSource, "sitting.line": SittingLine, "sitting.amendment": Amendment,
           "sitting.plan": SittingPlan, "sitting.plan.part": PlanPart, "sitting.plan.change": PlanChange,
-          "sitting.state": SittingState, "sitting.state.part": PartState}
+          "sitting.state": SittingState, "sitting.state.part": PartState, "sitting.kept_text": KeptText}
 
 
 def _values(enum: type) -> List[str]:
@@ -77,7 +78,8 @@ def generated() -> Set[str]:
                         (n.Modality, "source.modality"), (n.PlanKind, "plan.plan_kind"),
                         (n.SittingStatus, "sitting.status"), (n.Outcome, "sitting.outcome"),
                         (n.KernelCloser, "sitting.closed_by"), (n.PartStands, "sitting.state.part.stands"),
-                        (n.PartMark, "sitting.state.part.mark"), (n.ClaimState, "day_claim.state")):
+                        (n.PartMark, "sitting.state.part.mark"), (KeptState, "sitting.kept_text.state"),
+                        (n.ClaimState, "day_claim.state")):
         add(f"value:{owner}", _values(enum))
     add("value:envelope.by", [n.ENGINE])     # `by` is a step (namespace `step`) or `engine` (§5.2.3)
     add("value:value.standing", (n.PROVISIONAL, n.NOT_SHOWN))

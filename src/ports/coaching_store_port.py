@@ -93,9 +93,15 @@ class CoachingStorePort(ABC):
 
     @abstractmethod
     async def evidence_since(self, user_id: str, slug: str, day: date, kinds: Optional[Tuple[str, ...]] = None,
-                             page_by: Optional[str] = None) -> Page[EvidenceRecord]:
-        """Evidence of client days from `day` on, oldest first; only `kinds` when given; grouped by the typed field
+                             page_by: Optional[str] = None, every: bool = False) -> Page[EvidenceRecord]:
+        """Evidence in force of client days from `day` on (`projection.in_force`: the one place a superseded or withdrawn
+        record is left out for every reader; the data export keeps them all, and `every` gives them to the write that asks
+        whether a thing was ever written), oldest first; only `kinds` when given; grouped by the typed field
         `page_by` (its value's text, a missing value first) when given, a gate page's split (§5.3.3)."""
+
+    @abstractmethod
+    async def evidence_record(self, user_id: str, slug: str, record_id: str) -> Optional[EvidenceRecord]:
+        """One piece of evidence by its id, in force or not, or None: what a correction starts from."""
 
     @abstractmethod
     async def notes_since(self, user_id: str, slug: str, day: date) -> Page[NoteRecord]:

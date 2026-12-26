@@ -71,9 +71,9 @@ class Course(LessonWorld):
         self.clock.now += timedelta(hours=14)
         return self
 
-    def task(self, *answers):
+    def task(self, *answers, records=None):
         host, self.requests, scripted = self.host, [], list(answers)
-        deps = ServicesDeps(host.projects, host.store, host.guard)
+        deps = ServicesDeps(host.projects, host.store, host.guard, records=records)
         reader = ProgrammeReader(self.store, REGISTRY, {"learning": learning_services(deps)})
         folds = coaching_folds(REGISTRY, deps, (TypeEntry("learning", descriptor, learning_services, fold=learning_fold),))
 
@@ -151,3 +151,42 @@ async def test_the_fold_is_shown_the_places_and_its_talk(course):
     [blocks] = course.requests
     places, _, facts = blocks["type_records"].partition("EVERY FACT CODE COUNTS")
     assert facts and "W1" in places and "frase uno" in places
+
+
+def _of_record(record, kind, **fields):
+    return {"record": record, "kind": kind, "why": "toy reason", **fields}
+
+
+async def test_what_the_record_holds_wrong_is_shown_put_right_and_neither_applied_nor_asked_twice(course, caplog):
+    """The lesson is over and its line judged: ids given now change what is asked of the course and neither of those."""
+    caplog.set_level(logging.INFO)
+    turn = await course.turn("Línea uno y línea dos. Línea tres.")
+    await course.wrote(turn.coaching("sitting", *(
+        item("observe", kind="learning:error", quote=quote, fields={"skill": "writing"}, note="toy slip")
+        for quote in ("Línea uno y línea dos.", "Línea tres.", "línea dos")),
+        item("observe", kind="learning:verdict", quote="Línea uno", fields={"item": "G02", "skill": "writing", "verdict": "right"})))
+    first, second, third, right = (e["id"] for e in course.evidence()[-4:])
+    lessons, line, asked = course.lessons(), course.next_line(), [
+        _of_record(first, "split", into=[{"item": "G01", "note": "one"}, {"note": "two"}]),
+        _of_record(second, "leave", answer="no_id_fits"),
+        _of_record(third, "correct", item="G02"),
+        _of_record("G02:writing", "label", value="known_use", cites=[right]),
+        {**_asked(1, "fact", "una frase uno"), "about": "interests"}]
+    task = course.task(_answer(asked), records=course.store)
+    commit = course.host.projects.commit_cut
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("the instance died")
+    course.host.projects.commit_cut = down
+    assert (await course.deliver(task))[1] == 503
+    shown = course.requests[0]["type_records"]
+    assert all(f"a mistake without an id · {n} · " in shown for n in (first, second, third)) and "THE COURSE'S ITEMS UP TO" in shown
+    assert "type records asked=5 written=4 already=0 refused=1" in caplog.text and Refusal.MISSED_SINCE.value in caplog.text
+    assert "left=1 (mistake 1)" in caplog.text
+    fields = [(e["fields"].get("item"), e.get("supersedes")) for e in course.evidence() if e.get("supersedes")]
+    assert sorted(fields, key=str) == sorted([("G01", first), (None, first), ("G02", third)], key=str)
+    assert (course.lessons(), course.next_line()) == (lessons, line)
+
+    stored, course.host.projects.commit_cut = course.evidence(), commit
+    assert (await course.deliver(task))[0]["status"] == "folded"
+    assert "type records asked=5 written=0 already=4 refused=1" in caplog.text and course.evidence() == stored

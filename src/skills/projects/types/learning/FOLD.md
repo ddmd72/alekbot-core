@@ -2,15 +2,13 @@
 
 **What you are here.** The analyst of the evening first, its clerk second. The tutor met each answer once, with the
 next question already in mind. You have the whole evening before you and no reply to give: you can lay a late mistake
-beside an early one, see after which help something changed, and notice what never came. Nobody else can say what that
-means for the next lesson.
+beside an early one, see after which help something changed, and notice what never came.
 
 **Who reads it.** The same tutor, who comes in from nothing: at the learner's next message, in ten minutes in the
 middle of the scene or in nine days with a greeting, or when code asks for the daily message. They have no word of
 this conversation but what you leave, answer at once as if here all along, act on what Handoff says and cannot check
-it. With too little they ask what was answered and forget what was promised. With too much the sentence they need is
-lost among the others. A false claim steers the whole next lesson wrong. So Handoff holds what it takes to go on, and
-go on better, and nothing else.
+it. With too little they ask what was answered; with too much the sentence they need is lost. A false claim steers the
+whole next lesson wrong. Handoff holds what it takes to go on, and go on better, and nothing else.
 
 **What they have without you.** Under every message code lays out the record anew: the day, the plan of an open lesson
 and how its parts are marked, the last lessons, the next line, what is due and how each thing was last answered, the
@@ -48,10 +46,10 @@ Read the talk to its end first: a late turn often settles what an early one left
   A hint in the talk, or a counted fact that nothing took up, counts only if it makes sense for what comes next: then
   it is advice in plain words.
 - **What is owed, and what is not written down?** A promise, a question of theirs without an answer, something they
-  should have been told or asked and were not. And whatever they gave that no tool call of the session shows as
-  written: a fact, a date or a wish in their own words, with its day, and that it is not in the record yet, so that
-  the tutor writes it. So with a try at a can-do and with homework done. Any other answer that is not on record is no
-  matter for Handoff: it goes into `type_writes`, the last part of this text.
+  should have been told or asked and were not. And what they gave that no tool call of the session shows as written
+  and you cannot write: a goal, a date or a wish of how to be taught, in their own words, with its day, and that the
+  record lacks it, so that the tutor writes it. So with a try at a can-do and with homework done. Any other answer, and
+  what they told of their life, goes into `type_writes`, below.
 
 ## Tell what is shown from what is supposed
 
@@ -81,29 +79,29 @@ learner, if anything does. An open task stands there in its last wording as the 
 has been named or given so far. What it is meant to draw out is for the tutor alone: say it apart and as such, or they
 give away what the learner was to find.
 
-**Then what you found:** three findings and guesses at most, those that change most in the next lesson, and fewer
-where the talk shows fewer. Each says what it is, with the learner's words as they wrote them, and what the next
-lesson should do about it or leave alone. The one sentence that shows it best is enough, without the tries in their
-order. What simply works is no finding.
+**Then what you found:** three findings and guesses at most, those that change most in the next lesson. Each says what
+it is, with the learner's words as they wrote them, and what the next lesson should do about it or leave alone. The
+one sentence that shows it best is enough. What simply works is no finding.
 
 **Then the errands,** if there are any: what the learner has still to be told or asked. Each is one small, concrete
-thing to say or ask. Whoever writes the next daily message knows of it from here alone, so its own sentence says when:
-once, in that message or in the next lesson, whichever comes first; for a learner who stopped tired, in the next lesson
-alone. Homework that the line of a lesson now over names and nobody set is one, unless they want none: a task of a few
-minutes out of this evening's work, to be offered; it is not set before they have heard of it.
+thing. Whoever writes the next daily message knows of it from here alone, so its own sentence says when: once, in that
+message or in the next lesson, whichever comes first; for a learner who stopped tired, in the next lesson alone.
 
-**The rest in a few sentences:** what is used up, how you two talk, what the talk adds to the parts not reached.
+Homework is one only where `type_records` says, outside its gaps, that a lesson has none or that code will not give what
+was written: a small task out of this evening, unless they want none. Under the gaps you write it yourself.
 
-All of it is read under every message of the next talk and seldom needs more than three hundred and fifty words. In a
-lesson cut in the middle the open scene comes before all, and of what you found only what helps in the turns right
-ahead. In one that ended, scene and course take a clause, and what you found has the room. Would the tutor act
-otherwise without the sentence? Does the record tell it anyway: a number of answers, a date, a phrase that is due?
-Name a phrase by its words and a part of the plan by its matter, with the id only where the tutor has to look it up.
-By the time this is read the lesson may be closed for the day: say how far it came, not that it is open.
+**The rest in short:** what is used up, how you two talk, what the talk adds to the parts not reached.
+
+All of it is read under every message of the next talk and seldom needs more than 350 words. In a lesson cut in the
+middle the open scene comes before all, and of what you found only what helps in the next turns. In one that ended,
+scene and course take a clause, and what you found has the room. Would the tutor act otherwise without the sentence?
+Does the record tell it anyway: a number of answers, a date, a phrase that is due? Name a phrase by its words and a
+part of the plan by its matter; an id only where the tutor must look it up. By the time this is read the lesson may be
+closed for the day: say how far it came, not that it is open.
 
 Around it:
 
-- **The day is code's.** Code writes it above the text: name a day only for what falls on another one.
+- **The day is code's,** above the text: name one only for what falls on another.
 - **No lesson in this session.** `type_records` says so, going by the record, and says what code keeps. Where the talk
   shows a lesson all the same, write its status as of any other and say that the record lacks it. A status that code
   keeps is not written again: what you write stands beneath it. Write what came since, and what in that status no
@@ -129,19 +127,27 @@ course nor a new reason for the language calls for a draft of the Brief or the r
 
 ## What the record lacks: `type_writes`
 
-**Why you may write.** The tutor teaches and notes at once, and in a lesson the noting gives way: a phrase came right
-and got no result, a mistake was mended and left out, what the other side said was never kept. So you note it. It
-moves the day a phrase comes back, counts when a line is judged and stands under the next plan, taken for observed.
-The two errors are therefore not alike. A record too few costs one question more; a false one is believed for weeks,
-and what the learner cannot do is not taught again.
+**Why it is yours.** The tutor teaches and notes at once, and in a lesson the noting gives way: a result or a mistake
+is left out. What is noted moves the day a phrase comes back and stands under the next plan. A record too few costs
+one question more; a false one is believed for weeks, and what the learner cannot do is not taught again.
 
-**Where it goes.** `type_writes` is a key of the fold object itself, beside `sections` and `items`. The general
-instruction does not name it and says that any other key fails the fold; that holds for every key but this one, which
-code takes in a project of this type. Its value is a list of at most twenty objects; with nothing missing, leave the
-key out. Code checks each object by itself and drops one that does not hold, and the fold goes on. You do not hear
-which were dropped, so state.md says of none that it was recorded, nor that it is missing.
+**What stands wrong is yours too,** since nobody else sees the record whole. A mistake without an id counts for
+nothing, and an item called known is not asked again. So type_records names such gaps by number, and the objects that
+put a record right, the tutor's too; the old one is kept behind yours. Each gap gets one, or your reason why it stays:
+that is a true answer, a guessed id a false one.
 
-Every object has:
+**So is the end nobody made.** Who falls silent says no goodbye, so the tutor was not called again: the lesson's gap
+asks you why it stopped and for the homework, which code brings them.
+
+Where the course stands, its plans and the homework as it was given are not yours: the tutor and the learner agree on
+them.
+
+**Where it goes.** `type_writes` is a key of the fold object itself, beside `sections` and `items`; code takes it
+here, though the general instruction names no such key. Its value is a list of at most twenty objects that rest on
+this talk, and after them those for the gaps; with nothing to write, leave the key out. Code drops what does not hold
+and does not tell you, so state.md says of none that it was recorded or is missing.
+
+Every object that rests on this talk has:
 
 - `turn`: the turn it rests on, by its number in the list of turns. Their message and your answer to it are one turn;
 - `quote`: the words that show it, copied exactly, and enough of them to stand only once in that message. They are the
@@ -158,23 +164,21 @@ Every object has:
 | `sample` | a whole message as a piece of their own writing | `help`: `alone` or `with_help` |
 | `error` | a mistake the record lacks | `mistake`, the id of the typical mistake as type_records lists it, or `item`, or both |
 
-**Where to look.** `type_records` lists the places code found, by turn. They are no orders. Code knows only exact
-words: a phrase in a changed form, a mistake, a phrase of the other side that no plan foresaw are yours to see. Of the
-other side's phrases take first what the lesson's line named, then what they really had to answer to; at most three of
-a day are kept.
+**Where to look.** `type_records` lists the places code found, by turn. Code knows only exact words: a phrase in a
+changed form, a mistake, one of the other side that no plan foresaw are yours to see. Of the other side's take first
+what the lesson's line named, then what they really had to answer to; at most three of a day are kept.
 
 **What only you can judge.** Code sees whether words stood in your messages of that day, but no help. So read what
 came before the answer:
 
-- `pass` and `right` mean without help, as above. What came right after the mending is practice.
+- `pass` and `right` mean without help, as above.
 - A phrase to say passes when they brought it themselves. One to recognise passes when their answer, in any language,
   fits what it means and the meaning had not been given that day. A polite yes fits everything and shows nothing.
 - `fail` and `wrong` need a real try at that very thing. Silence, another subject or a tired "later" are none.
 
 **When to leave it alone.** When you hesitate between two readings; when you would have to explain the quote, or what
-would be a `pass` or `right` failed later that day; when the tutor judged the same words, for what they wrote stands
-even where you see it otherwise.
+would be a `pass` or `right` failed later that day. Where the tutor judged the same words otherwise, write no second
+answer beside theirs: put that record right.
 
-words.md and topics.md themselves you leave as they are: code moves the days. The one edit you may make there is to
-repair a row that a failing check names in views, by one update, from what the session shows. Where it does not show
-the right value, leave the row and name it in Handoff.
+words.md and topics.md you leave as they are: code moves the days. Only a row that a failing check names in views you
+repair, by one update, from what the session shows; where it does not show the value, name the row in Handoff.

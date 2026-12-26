@@ -20,7 +20,7 @@ Public interface:
     MirrorMark(mode, generation, day)                 `_mirror`: the stage mirror's last write
     PointerMark(line, plan, version, attempt)         `_pointer`: the next line (None: none is left) and its plan
     CommitNames(docs, counters, open_sittings, pointer, mirror, sittings_on, evidence_on)
-    CommitReads(docs, counters, open_sittings, pointer, mirror, day_sittings, day_evidence) with .doc(name) and .allocate(counter)
+    CommitReads(docs, counters, open_sittings, pointer, mirror, day_sittings, day_evidence, day_replaced) with .doc(name) and .allocate(counter)
     CommitWrites(records, sittings, pointer, mirror, answer, pack_parts)
     Committed(written, answer)
     ProjectionRead(docs, exits, latest_evidence, pointer, mirror, skipped)
@@ -40,6 +40,7 @@ from enum import Enum
 from typing import Any, Dict, Generic, Mapping, Optional, Tuple, TypeVar, Union
 
 from .anchors import Anchors
+from .kept_text import kept_problem
 from .names import ClaimState, SittingStatus
 from .projection import DocName, ProjectionDoc
 from .records import (ContactIn, DayClaim, EpochRecord, EvidenceRecord, NoteRecord, PackCopy, PackPart, PlanFinding, PlanRecord,
@@ -83,7 +84,8 @@ class CommitNames:
     attribute's key for its entry ids), and optionally the open sittings (a pause span closes them in its own
     transaction, §5.3.2), the pointer, the mirror, every sitting performed on one client day (`sittings_on`: a
     commit that writes a new sitting of that day takes its sequence number from them) and the evidence of one client day
-    (`evidence_on`: a commit for an earlier message writes nothing that stands there already)."""
+    (`evidence_on`: a commit for an earlier message writes nothing that stands there already, and one that corrects a
+    piece of evidence reads whether it is in force)."""
 
     docs: Tuple[DocName, ...] = ()
     counters: Tuple[str, ...] = ()
@@ -96,13 +98,15 @@ class CommitNames:
 
 class CommitReads:
     """What `apply` sees: the named documents (an absent one is empty), the open sittings, the pointer, the mirror,
-    the day's sittings and the day's evidence when named, and the named counters, through `allocate`, which hands out the next number of a
+    the day's sittings and the day's evidence when named (`day_evidence` in force, `day_replaced` the rest of that day's
+    log: superseded or withdrawn), and the named counters, through `allocate`, which hands out the next number of a
     counter in this attempt (counted from 1)."""
 
     def __init__(self, docs: Mapping[DocName, ProjectionDoc], counters: Mapping[str, int],
                  open_sittings: Tuple[SittingRecord, ...] = (), pointer: Optional[PointerMark] = None,
                  mirror: Optional[MirrorMark] = None, day_sittings: Tuple[SittingRecord, ...] = (),
-                 day_evidence: Tuple[EvidenceRecord, ...] = ()) -> None:
+                 day_evidence: Tuple[EvidenceRecord, ...] = (),
+                 day_replaced: Tuple[EvidenceRecord, ...] = ()) -> None:
         self._docs = dict(docs)
         self._next = dict(counters)
         self.open_sittings = open_sittings
@@ -110,6 +114,7 @@ class CommitReads:
         self.mirror = mirror
         self.day_sittings = day_sittings
         self.day_evidence = day_evidence
+        self.day_replaced = day_replaced
 
     def doc(self, name: DocName) -> ProjectionDoc:
         """The named document as read; ValueError for a document the commit did not name."""
@@ -211,7 +216,7 @@ def allowed_claim_move(expected: ClaimState, state: ClaimState) -> bool:
 
 _FIXED_AT_OPEN = ("envelope", "box", "seq", "line", "origin", "performed_on", "recorded_on", "opened_at")
 _SET_AT_CLOSE = ("closed_at", "closed_by", "outcome")
-_KEPT_AFTER_CLOSE = ("closed_at", "closed_by", "closed_turn")
+_KEPT_AFTER_CLOSE = ("closed_at", "closed_by", "closed_turn", "messages", "last_message")
 
 
 def _missing_at_close(record: SittingRecord) -> Optional[str]:
@@ -230,7 +235,12 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
     what it was opened with, closes once (`open` → `closed`, with its close fields), never reopens, and afterwards
     only gains amendments (each earlier one kept as it was) and the record fields they bring. Its plan stays as first
     written and gains changes only while the sitting is open (`sitting_plan.plan_problem`). How the plan's parts stand
-    may be said after the close too, and then nothing else changes (`sitting_state.state_problem`)."""
+    may be said after the close too, and then nothing else changes (`sitting_state.state_problem`); so may a text it
+    keeps to be given, or how that stands (`kept_text.kept_problem`)."""
+    keeps = kept_problem(old.kept_text if old is not None else None, new.kept_text,
+                         new.status is SittingStatus.CLOSED, new.record)
+    if keeps:
+        return keeps
     if old is None:
         if new.status is not SittingStatus.OPEN or new.closed_at or new.closed_by or new.outcome or new.amendments:
             return "a sitting is opened open, with nothing closed or amended"
@@ -252,6 +262,8 @@ def sitting_change_problem(old: Optional[SittingRecord], new: SittingRecord) -> 
         if any(getattr(new, name) != getattr(old, name) for name in _KEPT_AFTER_CLOSE):
             return "a closed sitting keeps its close"
         if new.state != old.state and replace(new, state=old.state) == old:
+            return None
+        if new.kept_text != old.kept_text and replace(new, kept_text=old.kept_text) == old:
             return None
         if new.amendments[:len(old.amendments)] != old.amendments or len(new.amendments) <= len(old.amendments):
             return "a closed sitting changes only by an added amendment"

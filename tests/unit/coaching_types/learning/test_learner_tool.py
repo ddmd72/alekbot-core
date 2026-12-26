@@ -409,8 +409,8 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     before, props = plain["parameters"]["properties"], course["parameters"]["properties"]
     assert course["description"] == LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION
     assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
-    added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework", "next_line",
-             "day", "why"}
+    added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework",
+             "homework_message", "asked_once", "next_line", "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
     assert set(before) - set(props) == {"asked_for_more"}         # the lesson's plan says how much is new
     assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records", "asked_for_more"})
@@ -438,7 +438,7 @@ def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_ph
     course, _ = _with_a_lesson()
     props, before = course["parameters"]["properties"], plain["parameters"]["properties"]
     assert set(props) - set(before) == {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line",
-                                        "homework", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
+                                        "homework", "homework_message", "asked_once", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
     assert set(before) - set(props) == {"asked_for_more"} and "asked_for_more" in plain["description"]
     assert course["description"].endswith(LESSON_DESCRIPTION) and "asked_for_more" not in course["description"]
     # the plan's piece is the kernel's, in the course's own word, with what a language course adds said before it

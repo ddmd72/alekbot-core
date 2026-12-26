@@ -10,7 +10,8 @@ refused alone, and the items after it still run.
 This module holds the call's shapes and their parse, one concept, waiving the one-public-class rule (RFC §4.1).
 
 Public interface:
-    Op                                                       the five ops
+    Op                                                       the five ops, and `amend`, a role agent's alone (it is
+                                                             offered to no coach, and refused from one)
     WriteItem(index, op, label, args), WriteCall(step, items)
     ItemAnswer(index, op, text, written, refused), WriteAnswer(text, failed, written)
     parse_call(args, steps) -> WriteCall | CallRefusal       `CallRefusal(reason, step_missing)`
@@ -32,6 +33,7 @@ class Op(str, Enum):
     OBSERVE = "observe"
     NOTE = "note"
     PLAN = "plan"
+    AMEND = "amend"
 
 
 @dataclass(frozen=True)

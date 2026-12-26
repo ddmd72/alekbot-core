@@ -69,6 +69,10 @@ sittings the coach sees what the client asked to work on, so that the next plan 
 its own, until it is met or taken back. And on a day agreed for a sitting the message comes even when there is nothing to
 practise: the invitation is reason enough, also between two units, when no next step is planned yet.
 
+What the client is to do after a sitting does not depend on how the goodbye went. The coach writes it as the sitting ends,
+and it comes as a message of its own once the client has been quiet for a few minutes. If they go on instead, or begin another
+sitting, it waits, or the coach gives it in the talk.
+
 The larger plans, the way to a goal and the next unit, take minutes to think through. Nobody waits for them: the reply goes
 out, and the coach makes the plan on its own right after, as it also answers what an independent check found in one; with
 a sitting open, once that has ended. The client
@@ -191,6 +195,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - Why the unit's plan and the reference texts are pages and not part of the instructions: [coaching_texts_read_from_pages.md](../../04_solution_strategy/decisions/coaching_texts_read_from_pages.md).
 - Why the hints stay in the talk: [hints_stay_in_the_talk.md](../../04_solution_strategy/decisions/hints_stay_in_the_talk.md).
 - What the fold may write to the records, and why code decides: [fold_writes_type_records.md](../../04_solution_strategy/decisions/fold_writes_type_records.md).
+- Why the fold also has to put wrong records right, and how nothing is lost by it: [fold_puts_the_record_right.md](../../04_solution_strategy/decisions/fold_puts_the_record_right.md).
 - How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).
 - The Learning type's code, what lives where: [its engineering map](../coaching_learning/ENGINEERING.md).
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,

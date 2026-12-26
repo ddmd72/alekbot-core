@@ -16,9 +16,11 @@ reader (hook 1's summary and `client/`), the kernel's after-write dispatch and t
 | `settle`, `mirror` | the kernel's one `settle` and status mirror, shared with hook 1 (`coaching_setup.coaching_kernel`) |
 | `gate` | the reminders gate (`ReminderGate.decide`, hook 4) |
 | `write` | the kernel's one write, for what code itself records (a sent call's mark) |
+| `fold_ends` | what ends a sitting nobody ended, when the fold asks for it (`FoldEnds`, §5.7) |
 | `folds` | the halves of the types that write their records at the fold (`coaching_setup.coaching_folds`) |
 | `deadline_seconds` | the tick's enqueue deadline: the REMINDER kind's (the day message is a reminder-kind run) |
 | `plan_runs` | the plan run's queue (`PlanRunQueue`, §5.4.8), shared by hook 1, the plan check, the day task and its own runner; None without a task queue: the chat plans |
+| `kept_texts` | the texts closed sittings keep until code gives them (`KeptTexts`, §5.4.9), shared by whoever writes one (the lesson's desk) and its own runner; None without a task queue: none is asked for |
 
 The kernel's write service queues each pending plan check on the task queue (`PlanCheckQueue`, §5.3.6 item 2; no
 queue: the check is written and nothing runs it); the `coaching_plan_check` runner is built from the engine's parts and
@@ -44,6 +46,8 @@ from ..ports.user_repository import UserRepository
 from ..ports.workspace_store_port import WorkspaceStorePort
 from ..services.coaching.day_tick_task import Dispatch
 from ..services.coaching.engine_reader import EngineReader
+from ..services.coaching.fold_ends import FoldEnds
+from ..services.coaching.kept_texts import KeptTexts
 from ..services.coaching.mode_mirror import ModeMirror
 from ..services.coaching.plan_check_queue import PlanCheckQueue
 from ..services.coaching.plan_run_queue import PlanRunQueue
@@ -68,7 +72,9 @@ class CoachingEngine:
     deadline_seconds: int
     write: Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]      # what code itself records
     plan_runs: Optional[PlanRunQueue] = None
+    kept_texts: Optional[KeptTexts] = None
     folds: Mapping[str, TypeFold] = field(default_factory=dict)
+    fold_ends: Optional[FoldEnds] = None
 
 
 class CoachingReads(NamedTuple):
@@ -106,15 +112,19 @@ def build_coaching_wiring(basis: ProjectBasis, reads: CoachingReads, projects: P
     registry, store = basis.coaching_registry, basis.coaching_store
     deadline = dispatch_deadline_s(NotificationKind.REMINDER)       # the day message and the plan run are such runs
     plan_runs = PlanRunQueue(task_queue, store, deadline) if task_queue is not None else None
+    kept_texts = KeptTexts(task_queue, store) if task_queue is not None else None
     kernel = coaching_kernel(registry, store, reads.services, reads.reader,
                              passport_writer=commands.passport_status_writer if commands is not None else None,
                              on_check=PlanCheckQueue(task_queue).enqueue if task_queue is not None else None,
                              plan_ahead=plan_runs.start if plan_runs is not None else None)
     learning = learning_run_hooks(reads.words, projects.tutor_binding,
-                                  learning_lessons(registry, kernel.sittings))
+                                  learning_lessons(registry, kernel.sittings,
+                                                   kept_texts.keep if kept_texts is not None else None))
     hooks = joined_run_hooks(kernel.hooks, learning)
     engine = CoachingEngine(registry=registry, store=store, reader=EngineReader(store, registry, reads.services),
                             settle=kernel.settle, mirror=kernel.mirror,
                             gate=ReminderGate(projects.store, users, store, registry).decide,
-                            deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs, folds=reads.folds)
+                            deadline_seconds=deadline, write=kernel.write, plan_runs=plan_runs, kept_texts=kept_texts,
+                            folds=reads.folds,
+                            fold_ends=FoldEnds(store, kernel.sittings, kept_texts.keep if kept_texts is not None else None))
     return CoachingWiring(hooks, engine)

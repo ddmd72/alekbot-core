@@ -8,7 +8,7 @@ pack would run its course without one: `learning_vocabulary` refuses that, and s
 
 Public interface:
     PACKAGE, LEVEL, LEVEL_CERTIFIED, STAGE, ITEM_LABEL, CAN_DO, HOMEWORK, LANGUAGE, FIRST_LANGUAGE, LESSON_LENGTH,
-    RETURN_PACE
+    RETURN_PACE, GAP_ANSWER
     SAMPLE, VERDICT, CAN_DO_ATTEMPT, TASK_STEP, CHECK_TASK, ERROR, HOMEWORK_DONE, CALL_RESULT, CALL_TASK (TASK_DONE,
     TASK_PARTLY), CALL_PACE, CALL_UNREAD, SENT_CALL_ORIGIN
     SKILLS                                       the four skills, the parts of `learning:level`
@@ -36,6 +36,7 @@ LANGUAGE: Final[str] = "learning:language"
 FIRST_LANGUAGE: Final[str] = "learning:first_language"
 LESSON_LENGTH: Final[str] = "learning:lesson_length"
 RETURN_PACE: Final[str] = "learning:return_pace"
+GAP_ANSWER: Final[str] = "learning:gap_answer"            # the fold's own (`fold_gaps.py`)
 
 SAMPLE: Final[str] = "learning:sample"
 VERDICT: Final[str] = "learning:verdict"

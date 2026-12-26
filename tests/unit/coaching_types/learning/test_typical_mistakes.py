@@ -152,3 +152,15 @@ def test_a_mistake_corrected_from_a_level_above_is_only_said_back_and_one_that_s
     assert "- XL1006 · toy error C1" in text.split(tm.SAID_BACK)[1]
     full = page.render(_facts(writing="C2"), PageExtra(parts={read.name: parts[read.name] for read in page.reads}))
     assert "XL1007" in full and "XL1009" not in full
+
+
+def test_the_fold_is_given_the_list_up_to_the_level_its_items_go_to_and_no_page_to_open():
+    """An id comes from the items or from this list: one that ends lower would leave a mistake of a taught item without any."""
+    facts, extra = _facts(frame="A2", writing="A1"), PageExtra(parts={read.name: PARTS[read.name] for read in PAGE.reads})
+    given = tm.for_the_fold(PAGE).render(facts, extra)
+    assert re.findall(r"^- (\S+)", given, re.M) and set(re.findall(r"^- (\S+)", given, re.M)) == set(_listed(_facts(writing="A2"))[0])
+    assert "up to A2, the level the items below go to" in given and "client/" not in given
+    assert _page(facts) == _page(_facts(writing="A1"))
+    assert tm.for_the_fold(PAGE).render(_facts(first="other"), extra) == tm.NO_LIST + "\n"
+    other = next(p for p in LEARNING.views.pages if p.name != tm.TYPICAL_MISTAKES_PAGE)
+    assert tm.for_the_fold(other) is other

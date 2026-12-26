@@ -67,6 +67,7 @@ coaching:coaching.records[].key  # stored tests/unit/coaching_types/learning/tes
 coaching:coaching.records[].kind  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_the_common_fields_of_a_write_are_stored
 coaching:coaching.records[].note  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_the_common_fields_of_a_write_are_stored
 coaching:coaching.records[].op  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_the_common_fields_of_a_write_are_stored
+coaching:coaching.records[].outline[].ask_once  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].call  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].call_gives  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines
 coaching:coaching.records[].outline[].can_dos  # stored tests/unit/coaching_types/learning/test_coaching_tool_fields_e2e.py::test_a_plan_is_stored_with_every_field_of_its_lines

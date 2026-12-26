@@ -20,9 +20,8 @@ only what a language course has to say:
   its own copy, in which the thing may still be taught, and an answer to it must be kept. No plan is asked to take it up.
 - **An item is called known** by a label `known_paper` or `known_use` of one skill (`LabelOf`). What went wrong with it is an
   error or a verdict that names the item, or an error that names a typical mistake of it, in that skill or in none named:
-  what was typed says nothing of the label of speaking, nor the other way round. An error of the mistake alone is
-  followed as that mistake and is no miss of the item; at the label it is told all the same, as the coach alone knows what
-  it was about.
+  what was typed says nothing of the label of speaking, nor the other way round. So the cards count it too: an error of the
+  mistake alone is a miss of its item (`card_facts.by_item`).
 - **The day an item is checked on again** stands in its labels, one for each skill (`learning:item_label`). A can-do's
   value and a check task hold no such day.
 - **The phrase sheet** of the lesson (`SHEET`) says by itself that its line was run, and nothing more: the line is judged
@@ -43,11 +42,13 @@ Public interface:
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
                                      own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
-                                     that language's packs alone
+                                     that language's packs alone; `.index(facts, level)`, its items up to a level with their words
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
                                      holds the course's language
+    worked(view) -> bool             whether the lesson holds any work of the learner's
     beside(view, written) -> ids     what the evidence `written` answers that the lesson's line does not name
     counts(view, written) -> bool    whether any of it is work on the lesson's line
+    worked_unanswered(lesson, told) -> ids   what the finished parts of its plan work on that has no answer
 """
 from __future__ import annotations
 
@@ -55,14 +56,16 @@ import re
 from dataclasses import dataclass
 from typing import Any, Collection, Dict, Final, Mapping, Tuple
 
-from ...coaching.api import RAN, Answer, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, SittingView
-from .pack import Pack
+from ...coaching.api import (RAN, Answer, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, PartStands,
+                             SittingRecord, SittingView)
+from .pack import LEVELS, Pack, level_of
 from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
 from .vocabulary import (CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, LANGUAGE, SENT_CALL_ORIGIN, SKILLS,
                          TASK_STEP, VERDICT)
 
 SHEET: Final[str] = "sheet"
 TUTOR: Final[str] = "tutor"
+FOLD: Final[str] = "fold"                   # nobody ended it: the fold of its talk did, once they were quiet (`fold_end.py`)
 YES, CUT_SHORT = RAN
 _MANAGED: Final[Tuple[str, ...]] = ("alone", "with_help")
 _WORD = re.compile(r"W\d+")
@@ -122,6 +125,15 @@ class CourseThings:
         """The typical mistakes of the packs of the course's language."""
         return tuple(dict.fromkeys(e.id for pack in self._taught(facts) for e in pack.errors))
 
+    def index(self, facts: Facts, level: str) -> Tuple[Tuple[str, str], ...]:
+        """The items still taught up to the whole level `level` in the packs of the course's language, by id with the pack's
+        words, then the spelling rules the levels up to there place (one that no level places is of every one)."""
+        up_to, taught = LEVELS[:LEVELS.index(level) + 1], self._taught(facts)
+        placed = {e.id: e.half for pack in taught for e in pack.lists if e.half is not None}
+        return (*((r.id, r.text) for pack in taught for r in pack.items if not r.retired and level_of(r.half) in up_to),
+                *((e.id, e.text) for pack in taught for e in pack.lists if e.half is None and e.id.startswith(_SPELLING)
+                  and (e.id not in placed or level_of(placed[e.id]) in up_to)))
+
     def mistaken_items(self, facts: Facts) -> Mapping[str, str]:
         """The course item each typical mistake of the course's language belongs to, of those that belong to one. Two
         packs may give one id to two mistakes, so another language's is never asked."""
@@ -152,16 +164,24 @@ LESSON_THINGS: Final[NamedThings] = NamedThings(
     open_points=OpenPoints(checks=ITEM_LABEL, check_keys=item_labels))
 
 
-def _worked(view: SittingView) -> bool:
+def worked(view: SittingView) -> bool:
     """Whether the lesson holds work on a line that names nothing (module docstring)."""
     return bool(view.record.get("words") or view.record.get("phrases")) or any(
         e.kind != HOMEWORK_DONE for e in view.evidence)
 
 
+def worked_unanswered(lesson: SittingRecord, told: Collection[str]) -> Tuple[str, ...]:
+    """The things a finished part of the lesson's plan works on that are not in `told`, what has an answer: what the close
+    asks the tutor for (`lesson_desk.py`) and, of what was still left out, the fold (`fold_gaps.py`)."""
+    done = {p.id for p in lesson.state.parts if p.stands is PartStands.FINISHED} if lesson.state is not None else set()
+    return tuple(dict.fromkeys(i for p in (lesson.plan.parts_now if lesson.plan is not None else ()) if p.id in done
+                               for i in p.ids if i not in told))
+
+
 LESSON_RULE: Final[LineRule] = LineRule(
     opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback"),
               Opener("call_review", SENT_CALL_ORIGIN)),
-    run_by=(SHEET,), nameless=NamelessLine(worked=_worked))
+    run_by=(SHEET,), nameless=NamelessLine(worked=worked))
 
 
 def beside(view: SittingView, written: Collection[str]) -> Tuple[str, ...]:

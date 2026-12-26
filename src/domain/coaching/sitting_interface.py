@@ -103,8 +103,10 @@ class SittingInterface(Protocol):
         """The box's open record, fed or new, or why none opens. `plan`: what the coach sent as the sitting's plan."""
 
     async def close(self, run: CoachingRun, box: str, closer: str,
-                    record_fields: Mapping[str, Any]) -> Union[SittingAnswer, str]:
-        """The box's open record, closed with what the coach reports, or why there is none to close."""
+                    record_fields: Mapping[str, Any],
+                    still: Optional[Callable[[SittingRecord], bool]] = None) -> Union[SittingAnswer, str]:
+        """The box's open record, closed with what the coach reports, or why there is none to close. `still`: what must hold
+        of the stored record at the instant of the close; when it does not, nothing is closed."""
 
     async def report(self, run: CoachingRun, box: str, closer: str, performed_on: date,
                      record_fields: Mapping[str, Any], why: str, origin: str,

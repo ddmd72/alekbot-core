@@ -41,6 +41,7 @@ from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE
 from ..domain.project_draft_receipt import button_label as project_button_label
 from ..domain.project_draft_receipt import render as render_project_draft
 from ..domain.project_draft_receipt import save_button_message as project_save_button
+from ..domain.project_post import ProjectPost
 from ..domain.project_close_reminders import CloseReminder, close_reminders_frame, render_close_reminders
 from ..domain.project import HISTORY_SESSION_ID_KEY, HISTORY_WINDOW_FULL, HISTORY_WINDOW_KEY, PROJECT_RUN_SLUG_KEY, ProjectExecutionSetting
 from ..domain.turn_note import ReplyNote
@@ -1209,6 +1210,43 @@ class UserNotificationService:
         except Exception:
             logger.error(f"[Notification] Reminders pair of closed {slug} not stored for {user_id[:8]}", exc_info=True)
         return True
+
+    async def post_to_workroom(self, user_id: str, slug: str, text: str, *, turn_id: str, frame: str) -> ProjectPost:
+        """`text` as it is, posted into the channel of the project `slug` with the owner's mention, and stored as one
+        background turn of its session under `turn_id`: `frame` (a `[System: …]` line saying why the message stands
+        there) on the user's side, `text` as the answer, so a reply to it is read with it. No agent runs. The session
+        may have been folded since the text was written: the turn goes into the generation that is current. Never raises:
+        the answer says whether anything can have reached the owner, and a turn that is not stored after the post is
+        logged."""
+        who = f"{slug} of {user_id[:8]}"
+        if self._project_target is None:
+            logger.error(f"[Notification] No project sessions wired: nothing posted into {who}")
+            return ProjectPost.NO_ROOM
+        try:
+            if self._inactive_users is not None and await self._inactive_users.is_inactive(user_id):
+                logger.warning(f"🔒 [Notification] User {user_id[:8]} is inactive (account lock): nothing posted")
+                return ProjectPost.NO_ROOM
+            room = await self._project_target.workroom(user_id, slug)
+            channel = (self._channel_factory.create(platform=_SLACK, channel_id=room.channel_id)
+                       if room is not None and room.channel_id else None)
+            if room is None or channel is None:
+                logger.warning(f"[Notification] No workroom to post into: {who}")
+                return ProjectPost.NO_ROOM
+            shown = await self._with_owner_mention(self._project_target, user_id, text)
+        except Exception as exc:
+            logger.error(f"[Notification] The workroom of {who} not read: {type(exc).__name__}: {exc}", exc_info=True)
+            return ProjectPost.NOT_STARTED
+        try:
+            await channel.send_long_text(shown)
+        except Exception as exc:
+            logger.error(f"[Notification] The post into {who} broke off: {type(exc).__name__}: {exc}", exc_info=True)
+            return ProjectPost.UNSURE
+        logger.info(f"📬 [Notification] Posted into the workroom of {who}")
+        try:
+            await self._project_target.append_background(room, turn_id=turn_id, text=frame, answer=text)
+        except Exception as exc:
+            logger.error(f"[Notification] The post into {who} is not in its history: {exc}", exc_info=True)
+        return ProjectPost.SENT
 
     async def _active_primary(self, user_id: str) -> Optional["NotificationChannel"]:
         """The owner's primary chat when he is active; None otherwise and on a failed read (logged)."""

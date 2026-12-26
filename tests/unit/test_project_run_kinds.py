@@ -73,6 +73,8 @@ RUN_KINDS: Dict[str, Row] = {
         "when the talk may go on from it, `keep_warm` keeps its frame too"),
     "src/services/user_notification_service.py::UserNotificationService.notify_document_link::"
     "write:append_background": Row("document_link", "none", False, _NO_RUN),
+    "src/services/user_notification_service.py::UserNotificationService.post_to_workroom::write:append_background": Row(
+        "kept_text", "none", False, "a text a coach wrote earlier, posted by code as it stands; " + _NO_RUN),
     "src/services/project_session_target.py::ProjectSessionTarget.append_background::write:append_background_turn": Row(
         "notify", "any", True, "the forward of notify's background turn"),
     # -- the fold and the keep-alive re-send the stored frame: the owner turn's or a posted background run's --------

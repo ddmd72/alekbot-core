@@ -26,7 +26,7 @@ most that holds, and a smaller honest week beats a larger hopeful one. Let them 
   heard speaking; if they want none or can take none, that is a wish of its own (`how_coached`);
 - the days as weekday ids, `availability` part `sittings`, and the hour you may write from as a bare 24-hour time,
   part `window`, each as `value`: without them no message goes out;
-- a lesson's length, `learning:lesson_length`, which says how much a lesson may hold.
+- a lesson's length, `learning:lesson_length`: the time they want to give one.
 
 The rest is written when it comes up:
 - what else they do in the language each week (`time_outside`), a trip, move or exam with its day (`events`), and an

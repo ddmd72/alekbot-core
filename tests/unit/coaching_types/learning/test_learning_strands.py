@@ -186,6 +186,20 @@ def test_a_read_that_failed_is_said_by_its_own_section_and_the_others_stand(name
     assert [title for title, text in shown.items() if "not computed" in text] == [section] and len(shown) == 3
 
 
+def test_nothing_is_said_of_the_last_homework_when_the_answers_were_not_read_and_the_newest_is_of_another_lesson():
+    """With the answers read it waits, whatever was recorded of an earlier one."""
+    set_ = lesson(_ago(1), homework="toy task")
+    earlier = replace(drill("ev-9", DAY), evidence_kind="learning:homework_done", about=("toy-earlier-lesson",),
+                      fields={"outcome": "partly"})
+    held = replace(_facts(evidence=(earlier,)), recent_sittings=(set_,), latest_evidence={"learning:homework_done": earlier})
+    assert "nothing recorded of it yet" in strands.homework(held)
+    extra = replace(held.standing.extra, evidence={}, unread=("learning:homework_done",))
+    unread = replace(held, standing=replace(held.standing, extra=extra))
+    assert strands.homework(unread) == ""
+    same_evening = replace(earlier, envelope=replace(earlier.envelope, at=set_.closed_at))
+    assert "nothing recorded" in strands.homework(replace(unread, latest_evidence={"learning:homework_done": same_evening}))
+
+
 def test_a_check_task_answered_badly_is_answered_and_never_called_right():
     [rule] = [a for b in LEARNING_BOXES for a in b.named.answers if a.kind == "learning:check_task"]
     assert rule.success({"task": "T1", "score": 0, "max": 10}) is None

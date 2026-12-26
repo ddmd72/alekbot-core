@@ -74,6 +74,14 @@ attributes:
     fields:
       - {name: value, kind: enum, values: ["on", lifted]}
     page: programme.md
+  # Why the fold left a gap of the record as it is (`fold_gaps.py`): the key names the gap, the reason is the record's `why`.
+  # Written by the fold alone, so that the same gap is not asked about at every fold.
+  - key: "learning:gap_answer"
+    layer: process
+    key_kind: keyed_open
+    fields:
+      - {name: value, kind: enum, values: [no_id_fits, not_sure]}
+    page: programme.md
   # The language learnt: a pack's code, which code selects the pack by, or `other` with its `name`. The code of
   # every other pack the bot holds is added at start; a code named here with no pack refuses it (`vocabulary.py`).
   - key: "learning:language"
@@ -218,10 +226,12 @@ plan_fields:
     # What the other side says on the line and the learner is to understand, the phrases parted by ";". Code reads it, to
     # say which of them are not kept (`fold_places.py`); a line may lack it.
     - {name: to_understand, maximum: 600, parted: ";"}
+    # A question to the learner that one answer settles. Code keeps it in sight until it is marked asked (`ask_once.py`).
+    - {name: ask_once, maximum: 600}
   line_needs:
     call: [talk, pace]
     practice: [talk, pace]
-  line_at_hand: [call, call_gives, practice, talk, pace]
+  line_at_hand: [call, call_gives, practice, talk, pace, ask_once]
 
 # The whole levels, `pack.LEVELS`. A course aims as far as its pack goes: `value_rule.py` refuses what is past it.
 frame_values: [A1, A2, B1, B2, C1, C2]

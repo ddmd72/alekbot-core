@@ -143,6 +143,8 @@ ENQUEUE_PAYLOADS: Dict[str, dict] = {
     "coaching_plan_check": {"user_id": "u1", "slug": "demo-project", "check": "val-1"},
     # One plan run as `PlanRunQueue` enqueues it (COACHING_PLATFORM_RFC §5.4.8).
     "coaching_plan_run": {"user_id": "u1", "slug": "demo-project", "key": "slack:ev-1:1", "look": 1},
+    # One look at the text a closed sitting keeps as `KeptTexts` enqueues it, by the sitting's key (COACHING_PLATFORM_RFC §5.4.9).
+    "coaching_kept_text": {"user_id": "u1", "slug": "demo-project", "sitting": "2027-03-08:learning:lesson:1"},
 }
 
 # A retired type's body that a live scheduler job still posts though the script no longer names the job (it would bring
@@ -257,6 +259,8 @@ MATRIX: Dict[str, Expect] = {
     "coaching_plan_check": Expect(200, {"skipped": "not_an_open_programme"}),
     # The plan run (§5.4.8): no such project is stored, so it starts no run.
     "coaching_plan_run": Expect(200, {"skipped": "not_a_running_programme"}),
+    # The look at a kept text (§5.4.9): no such sitting is stored, so it posts nothing.
+    "coaching_kept_text": Expect(200, {"skipped": "nothing_kept"}, log="2027-03-08:learning:lesson:1: {'skipped': 'nothing_kept'}"),
     "owner_inbox_prepare": Expect(200, {"status": "no_item"}, log="[OwnerInbox] id=i1 prepare: no such item"),
     "owner_inbox_process": Expect(200, {"handed": 0, "not_started": [], "locked": [], "errors": ["no_such_type"]},
                                   log="[OwnerInbox] type=no_such_type user=u1 run: the type is not registered"),

@@ -16,7 +16,7 @@ for a phrase of the other side (`extension/fold.py`). Here is what an item of ea
 | `heard` | `meaning` | the quoted phrase of the tutor's answer is not kept yet in any of its forms, is no more than a phrase, and is at most the third to recognise added on that day |
 | `verdict` | `item`, `verdict` | the item is one the course's pack teaches; nothing of the message says otherwise of it. `right`: what had been shown is known, and no words of the quote were read that day (`said_words.copied`) |
 | `sample` | `help` | the message has none; what had been shown is known; less than half of the message was read that day |
-| `error` | `mistake`, `item` | the pack has what it names; no error stands on the same words, with ids or without |
+| `error` | `mistake`, `item` | the pack has what it names; no error stands on the same words. One that stands on just these words with no id is that very mistake: it is given the ids |
 
 **Read that day** (`_shown`): every answer of the client's day before the message, a daily message among them, and the
 answer the learner replied to, which may be of the evening before. A phrase sheet is a file, so the talk holds only that
@@ -27,7 +27,9 @@ that day began before the message: what is said in a call is not in the talk. A 
 reviewed after the fold, code does not see.
 
 **The same thing again.** A stored fold is applied again after a crash, and the tutor may have noted the thing as well. What
-stands already in the same sense is `ALREADY`; what stands in another sense is refused: the tutor's word stands.
+stands already in the same sense is `ALREADY`; what stands in another sense is refused here: an item that only quotes a
+message must not write a second, contrary answer beside the first. The fold that holds the first for wrong names it and puts
+it right (`fold_amends.py`).
 
 Whether a hint had been given, whether an answer fits what a phrase means and whether a mistake is one are the fold's
 judgement: no code can tell.
@@ -38,7 +40,7 @@ Public interface:
     Refusal                                      why an item was refused; its value goes to the log
     ALREADY
     WordRecord(args)                             a `learner_record` call on words.md, dated the item's day
-    Observation(record)                          one observe item of the coaching tool
+    Observation(record)                          one item of the coaching tool: an observation, or a correction of one
     judged(item, rows, things) -> Refusal | WordRecord | Observation | ALREADY       `rows`: words.md now
     pass_refused(talk, turn, words, row) -> Refusal | None      a pass, as the list of places looks for one
 """
@@ -100,6 +102,11 @@ class Refusal(str, Enum):
     DAY_FULL = "that day has its phrases to recognise"
     UNKNOWN_ID = "the course's pack has no such id"
     STANDS = "the record says otherwise of the same words, and stands"
+    NO_ANSWER = "the record it names is no answer of the learner's that a fold puts right"
+    NOT_CITED = "it cites no answer on that item in that skill, or something else beside them"
+    MISSED_SINCE = "no right answer is cited that stands after every miss"
+    NOT_THEIR_WORD = "nobody said that no homework is wanted in the words it gives"
+    NO_GAP = "no gap the fold was asked about has that name"
 
 
 class Already(Enum):
@@ -357,8 +364,13 @@ def _error(item: FoldItem, rows: Sequence[Row], things: CourseThings) -> Judged:
         return Refusal.UNKNOWN_ID
     held = [e for e in _of(item, ERROR) if _overlap(item, e)]
     if held:
-        same = any(all(e.fields.get(n) == v for n, v in fields.items()) for e in held)
-        return ALREADY if same else Refusal.STANDS
+        if any(all(e.fields.get(n) == v for n, v in fields.items()) for e in held):
+            return ALREADY
+        [first, *more] = held
+        loose = not first.fields.get("item") and not first.fields.get("mistake")
+        if loose and not more and as_read(first.answer_text) == as_read(item.words):
+            return Observation({"op": "amend", "record": first.envelope.id, "into": [{"fields": fields}], "why": item.write.why})
+        return Refusal.STANDS                       # other words of the message may hold another slip
     if any(e.fields.get("verdict") == _RIGHT and e.fields.get("item") == fields.get("item") and _overlap(item, e)
            for e in _of(item, VERDICT)):
         return Refusal.STANDS

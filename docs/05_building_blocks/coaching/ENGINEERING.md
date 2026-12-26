@@ -85,7 +85,7 @@ due-kind evaluators (P19, the return's P21, the review cadence's P22): P9 builds
 
 | Where | Holds |
 |---|---|
-| `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), the newest evidence per kind, `rebuild_projection` |
+| `src/domain/coaching/projection.py` | the sharded projection: one document per attribute (per key for `keyed: open`), the fold of one value (M1–M3, supersedes, a list's open entries and its `CLOSED_KEPT` 50 latest closed), the record-kind exits' anchors (`exit_of`, `with_exit`), which evidence is in force (`in_force`), the newest per kind, `rebuild_projection` |
 | `src/domain/coaching/store_calls.py` | the port's call shapes: `CommitNames` / `CommitReads` / `CommitWrites` (what `apply` names, sees and writes; `pack_parts` are the parts of the commit's one pack copy), `ProjectionRead`, `Page` (with `skipped`), `Appended`, `SittingChange`; `allowed_claim_move`, `sitting_change_problem`, `stored_data` |
 | `src/domain/coaching/store_schema.py` | `StoreSchema`: the kernel's and the registered types' field kinds, by attribute, evidence kind, box and package, so a typed field is encoded and decoded by its declared kind |
 | `src/ports/coaching_store_port.py` | `CoachingStorePort`: domain records only, no delete; `plan_versions` (P14) lists every saved plan version by kind, `for` and version; `read_pack_part` (P16b) reads one part of a pack copy, for what resolves a pack id, never for a run's facts; `values_by_key` (P16d) reads a `keyed: open` attribute to a limit, for a page; `values_due` its earliest due values to a limit and `values_of` those of given keys, for a chat |
@@ -189,8 +189,17 @@ Rules the write path keeps:
   An identical item of the same step is a no-op in any attempt; in a later attempt `plan` keys on kind and `for`, `observe` on kind and `about`, `add` on attribute and normalised
   value; `note` keys on topic and normalised text in any attempt.
 - **A quote of a file is known by its file** (P16d): file, kind, fields and words, looked for among the evidence, from the run's client day on, of
-  the kind before the commit, whatever turn, run or process reads the file. Two reviews of one call running at the same
+  the kind before the commit, whatever turn, run or process reads the file, and whether it was corrected since. Two reviews of one call running at the same
   moment could still write it twice.
+- **Evidence is corrected by records that supersede it** (op `amend`, a role agent's alone; the coach's tool does not offer
+  it and is refused): each keeps the day, instant, step, turn, words and source of the old one, so a chain lies in one
+  client day and `evidence_since` can leave out what is superseded or withdrawn with no other read. The commit reads that
+  day and corrects only what nothing supersedes yet: of two at once the first stands, the same one again is on record,
+  another is refused with what stands instead. When the newest record of a kind is withdrawn, the commit looks for the
+  one before it by one query of the kind, so `_latest_evidence` stays the fold of the log. `corrected_at` is when a correction last changed the fields
+  (`counts_from`: since when it can have been counted for them). `named_at_first` keeps the
+  names the first record gave, and a plan line is counted by those (`EvidenceRecord.line_fields`): an id given later
+  neither finishes a line that is over nor opens it.
 - **Sittings** change in place only through `sitting_conditional`, or inside a pause's commit. A new one is written by a
   `commit` that read the day's sittings (`CommitNames.sittings_on`) and holds its key, so two openers at once make one.
   Hook 1 runs `settle` at every run start, and it replays the after-write mirrors.
@@ -266,6 +275,14 @@ where nothing is due. `KernelRunHooks` reads it when the run ends
 | call review, the call's day has a planned sitting that is open, or that the review itself closed | its parts | a miss |
 | call review, else | none: a closed sitting's plan and state are shown, and a value said all the same changes nothing | nothing |
 | the day's message, a reminder, another background run; a run with no reply; a prefix that predates the key | never read | nothing |
+
+**The size of a sitting.** `SittingRecord.messages` is how many messages of the client's it holds: the one that opened it,
+then one for each chat run while it is open (`SittingService.heard`, called by hook 1 beside the contact, before the
+record is read). The count stands on the open sitting itself, so no closer and no fold can lose it, and `last_message`,
+the turn counted last, keeps a turn that runs twice from counting twice. Runs that code starts, call reviews and reminders
+count nothing. None: a sitting reported afterwards, held in a call, or older than the count. It is a fact for a type to
+show; the kernel refuses and computes nothing by it. A failed count is logged, and the run goes on. The cost is one query a
+chat run, and one transaction while a sitting is open.
 
 `SittingRecord.state` holds the parts, when they were said, when the run that said them began (`started`: a run that
 began earlier, or the same one again, changes nothing), the time of a later miss and the parts the last value did not
@@ -360,17 +377,28 @@ and every fact of the type's `dues.cards` that holds now, of every kind of run (
   refuses it and the fold is asked again. A fold that fails leaves `state.md` and the conversation as they were.
 - **Length.** The head lines count towards `state_max_chars`; nothing is cut, an answer over it is asked for again.
 
-**What the fold writes** (hook 9; `decisions/fold_writes_type_records.md`). The fold's answer asks for records of what the
+**What the fold writes** (hook 9; `decisions/fold_writes_type_records.md`, `fold_puts_the_record_right.md`). The fold's answer asks for records of what the
 talk showed and nobody wrote down; code decides, one item at a time (`fold_writes.py`).
 
 - **The kernel checks**: the number is one of the folded turns; the words are the client's and known to have been typed; the
   quote stands in them exactly once (for a kind of `TypeFold.answer_kinds`, in the answer). The finder (`quote.py`, the
   coaching tool's too) looks at the words as they are read: the marks of italics, bold and code are no part of them, in the
   text or in the quote, and are not kept with the words (`src/domain/emphasis.py`). The type's half then says what
-  the item means and writes or refuses it. The write it is handed takes observations alone.
+  the item means and writes or refuses it. The write it is handed takes observations, corrections of evidence (`amend`) and
+  the values of `TypeDescriptor.fold_sets`; anything else is refused as `OBSERVES_ONLY`.
+- **An item that names a record** (`FoldWrite.record`) rests on no turn: it goes to the half with a run of the fold's own day,
+  after every item of the talk (`decisions/fold_puts_the_record_right.md`). `FoldTalk.evidence` is all that is in force, of any day.
+- **The end of a sitting nobody ended** (`FoldItem.end`, `fold_ends.FoldEnds`). Only when `FoldTalk.quiet`; not with another sitting open or a later
+  one held. The close is the sitting service's with a closer of the type's, so the line rule judges it and moves the pointer; `still`, judged in the
+  close's own transaction, refuses a sitting whose `last_message` the talk does not hold. One closed already is given what its record lacks. The text goes to
+  `KeptTexts.keep(by_day=True)`. Items that name a sitting come after the talk's and before the other amendments; `FoldResult.filled` counts the gap as
+  answered although the sitting still stands in the record.
+- **Gaps.** A half that is a `KeepsGaps` says what the record lacks (`Gap(id, kind, about)`), before the items and after them. The
+  log line `gaps asked=… written=… left=… refused=… skipped=…` counts each by kind and names the open ones, which the next fold is asked
+  about again; `gaps shown to the fold` is logged at hook 8, since hook 9 is not called by an answer without items.
 - **The run is the message's** (`CoachingRun.as_of`): its records carry that message's instant, client day, turn and words,
-  and the actor `role_agent:fold`. So a verdict that comes after its sitting closed lies in that sitting. No sitting is judged,
-  opened or closed, and the pointer does not move.
+  and the actor `role_agent:fold`. So a verdict that comes after its sitting closed lies in that sitting. These records judge, open or
+  close no sitting and move no pointer.
 - **Applied again**, the same items write nothing: an observation of the same message, kind, fields and words that stands on
   record, whoever wrote it, is answered as already written (`PreRead.filed`), in any process. The commit looks once more in
   its own transaction (`CommitNames.evidence_on`), so two deliveries at the same moment write it once.
@@ -550,8 +578,8 @@ P14's (below).
 Composition: `coaching_setup.coaching_kernel` builds the write service, the one sitting service, the contact service,
 the status mirror and hook 1-2's kernel part once (`CoachingKernel`); `coaching_engine_setup.build_coaching_wiring`,
 called in `build_application_graph` after the project commands (the mirror writes through their Passport writer),
-returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate, the plan run's queue, the kernel's `write` for what code itself records,
-the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask`, `DayTask` and `PlanRunTask` from them (501 without
+returns the joined run hooks and the engine's parts (`CoachingEngine`: registry, store, reader, settle, mirror, gate, the plan run's queue, the kept texts' writer, the kernel's `write` for what code itself records,
+the REMINDER kind's dispatch deadline); `build_worker_tasks` builds `DayTickTask`, `DayTask`, `PlanRunTask` and `KeptTextTask` from them (501 without
 the engine, the task queue or the project store) and gives `ExecuteReminderTask` the gate.
 
 Rules the engine keeps:
@@ -702,6 +730,7 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings), `look_again`, `before_day` |
 | `src/services/coaching/plan_run_task.py` | `PlanRunTask` (`coaching_plan_run`): whether it runs, the run through `notify(post=False)`, what came of it |
 | `src/services/coaching/at_run_end.py` | what hook 1 hands on when a run ends: the sitting's state and the plan run |
+| `src/services/coaching/on_message.py` | what hook 1 hands on when a message of the client's starts a run: the contact and the message count |
 
 - **The records decide, not the task:** a task finds what is due when it starts and again when its run ended. The chat may
   have made the plan, a pause may have begun, an earlier try may have written half.
@@ -729,6 +758,28 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   too; when nothing came by then, the task reads the records and ends without a model call. Only a chat drops the step: the plan run keeps it
   beside a sitting that code alone opened, which does not hold that run back.
 - **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
+
+## The text a closed sitting keeps (RFC §5.4.9)
+
+| Where | Holds |
+|---|---|
+| `src/domain/coaching/kept_text.py` | `KeptText` (the record field it fills, the text, its state, `by_day`), what may follow what, the quiet time, the hours of a `by_day` text, the frame its turn is stored under |
+| `src/services/coaching/kept_texts.py` | `KeptTexts`: `keep`, the one way in for whoever writes such a text (`CoachingEngine.kept_texts`), and the moves of its state |
+| `src/services/coaching/kept_text_task.py` | `KeptTextTask` (`coaching_kept_text`): whether and when it goes out, the post, what came of it |
+
+- **The kernel knows a text and a field name,** never what the text is about. A type writes it; Learning's is the homework.
+- **The look is queued before the text is stored.** A text without a look would wait for ever; a look without a text ends.
+- **A lost look comes again.** The hourly day tick queues one for an overdue text code still sees to (`KeptTexts.look_again`,
+  `KeptText.looked_after`), in the hours of the day. A look due within `AGAIN` is put off by it, so none is queued under the running one's name.
+- **A filled field wins over a text left beside it** (`SittingRecord.to_be_given`), as an older revision may leave them.
+- **Taken before posted.** `waiting` becomes `posting` in a transaction, so of two deliveries one posts. What breaks off after that
+  stays `posting` and is never posted again: at most once, and the coach is told that nobody knows. Only a post that failed
+  before anything was sent goes back to `waiting`.
+- **It fills its field only when it is given.** So everything that reads the record reads what the client has.
+- **A coach who gives it himself writes the field,** and `sittings.amended` clears the text in that same transaction.
+- **It does not depend on the talk.** The task reads records and the project alone; `post_to_workroom` stores the turn in
+  whatever generation the session is in, so a fold, `$new` or a restart in between changes nothing.
+- **`left` is final:** a break, a later sitting, no channel. The coach sees the text and decides.
 
 ## The toy type and the kernel suite
 

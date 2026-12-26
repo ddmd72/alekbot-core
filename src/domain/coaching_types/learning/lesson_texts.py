@@ -9,6 +9,7 @@ the learner gave is asked for a second time. And a refusal names the call that d
 Public interface:
     LESSON_DESCRIPTION, LESSON_PARAMS, KIND_WITH_LESSON, OP_WITH_LESSON, RECORDS_ITEM_WITH_LESSON     the declaration's texts
     SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_FACTS`
+    close_owes(...), MESSAGE_*                              the end's duties, and what became of a homework message
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
     CALL_*, call_*                                          what the lesson of a sent call is answered with
 """
@@ -37,12 +38,15 @@ LESSON_DESCRIPTION: Final[str] = (
 LESSON_PARAMS: Final[Dict[str, str]] = {
     "action": (
         "lesson only: open starts today's lesson; record writes answers into it, and when today's lesson is closed "
-        "already, code judges it again with them; close ends it, with line_ran; report is for a lesson that was never "
+        "already, code judges it again with them; close ends it, with line_ran, what stopped it when it was cut short, "
+        "and homework_message, and comes back once to ask for what it left out; report is for a lesson that was never "
         "recorded, or not wholly, on the day given as day."
     ),
     "lesson_plan": (
         "lesson with open; with a record or a close it changes the plan. How much a lesson holds, new phrases too, is "
-        "yours to decide here. Its parts may work on what the course teaches beside the line, what an earlier unit "
+        "yours to decide here, by what the last lessons held in fact, which the summary shows: each scene, each thing mended "
+        "and each extra costs the learner messages, and what stands last is lost when they stop early. So the line's homework "
+        "and a one-time question that waits have a place in the middle of the plan. Its parts may work on what the course teaches beside the line, what an earlier unit "
         "left open included, and on the learner's words, by their ids in words.md. "
     ),
     "line": (
@@ -85,9 +89,24 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "values fits."
     ),
     "homework": (
-        "lesson with record, close or report: the homework you set, in one line, taken from what the line names. In the chat "
-        "it is recorded in the turn you tell it to the learner, so it is kept however the evening ends, and the close does "
-        "not need it again. When they want none tonight, none."
+        "lesson with record, close or report: homework the learner has been given, in one line. In the chat it is recorded in "
+        "the turn you tell it to them, so it is kept however the evening ends, and the close then needs none. When they want "
+        "none tonight, none. Homework they have not been told of yet goes into homework_message."
+    ),
+    "homework_message": (
+        "lesson with close or report, when no homework of this lesson is on record: the homework as a message of its own to "
+        "the learner. Every lesson held leaves some, whoever ended it and however it ended, since what is taught fades by "
+        "the next one; a tired learner gets less of it, not none. Your goodbye neither holds it nor announces it: code "
+        "posts this text as it stands, a few minutes after they have fallen silent, and then puts it on the lesson's record. "
+        "So write it whole and short, in the language you talk with them in: what to do, with everything it takes, how long "
+        "it takes, and where the answer goes. The homework the line names is a proposal; what this lesson showed comes "
+        "first. When they want none, send none, then a colon and their own words; nothing is posted then."
+    ),
+    "asked_once": (
+        "lesson, with any action, and also with no lesson today: the one-time question of a plan's line, ask_once, which you "
+        "asked in this turn, or which no longer needs asking since they said it already. A question kept for later is lost with "
+        "an evening that ends early, so the state of the lesson shows it, and after the lesson the state of the course, until "
+        "this mark takes it away; unmarked, it is asked twice. Give the name the state calls it by, the id of its line."
     ),
     "next_line": (
         "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
@@ -190,6 +209,9 @@ def reason_none_open(last: str, line: str = "") -> str:
     known = f"; if you mean {last}, send report with its day" if last else ""
     return f"no lesson{' on ' + line if line else ''} was opened today. If one was held today, send report with line_ran, and it is written whole{known}"
 
+REASON_NOTHING_MARKED: Final[str] = "no lesson of the last weeks is there to hold the mark; send it once one is open"
+REASON_MARK_UNWRITTEN: Final[str] = "it could not be written right now; send asked_once again with action record"
+
 
 def reason_homework_of_no_lesson(last: str) -> str:
     """`last`: the latest lesson named, "" when none is in the last weeks."""
@@ -257,8 +279,54 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
+def close_owes(homework: bool, reason: bool, unanswered: Sequence[str]) -> str:
+    """The close that comes back once: what its end is still owed, and why each is wanted."""
+    parts = []
+    if homework:
+        parts.append("no homework is on this lesson's record: send homework_message, small if they are tired, since a lesson "
+                     "with nothing to do after it fades by the next one; or none, a colon and their own words when they want none")
+    if reason:
+        parts.append("why the line was not gone through to its end is not said: send line_ran, and with cut_short stopped or "
+                     "stopped_words, since the next lesson is planned by the reason, and a line too long wants another "
+                     "remedy than one they did not get on with")
+    if unanswered:
+        parts.append(f"no answer is on record for {', '.join(unanswered)}: record as evidence what the learner answered to "
+                     "them, right or wrong, since without it they count as not reached; what they were not asked stays without")
+    return ("the end is said in one call, and this one leaves something out: " + "; ".join(parts) + ". Send the close again "
+            "in this same reply with all it had, but the evidence that is written, and what you can add; it is taken then as "
+            "it comes, so nothing is made up to fill it, and the learner is asked nothing more")
+
+
+MESSAGE_KEPT: Final[str] = (
+    " The homework message is kept with the lesson, written and not given. Code posts it by itself once the learner has been "
+    "quiet for a few minutes, so your goodbye neither holds it nor announces it.")
+MESSAGE_NOT_KEPT: Final[str] = (
+    " The homework message could not be kept, so nobody will post it: give it to the learner in this reply, after the goodbye, "
+    "and record it with action record and homework.")
+MESSAGE_NOT_TAKEN: Final[str] = (
+    " The homework message was not taken: what became of this lesson's homework is on its record already.")
+MESSAGE_LESSON_OVER: Final[str] = (
+    " The homework message was not taken: a later lesson has begun, and homework goes with that one's end.")
+REASON_MESSAGE_AT_THE_END: Final[str] = (
+    "homework_message goes with the close, and was not kept; homework you give in this reply is recorded in homework")
+MESSAGE_AT_THE_END: Final[str] = (
+    " The homework_message was not kept: it goes with the close. Homework you give in this reply is recorded in homework.")
+CLOSED_AS_SAID: Final[str] = (
+    " It was closed with what your close had said, which came back: what you have still to add goes into another close.")
+
 HOMEWORK_KEPT: Final[str] = " The homework is on the lesson's record."
 NO_HOMEWORK_KEPT: Final[str] = " That none is set is on the lesson's record."
+QUESTION_MARKED: Final[str] = "The one-time question is marked asked, and is not shown again as waiting.\n"
+
+
+def no_such_question(sent: str, names: Sequence[str]) -> str:
+    """`asked_once` that names no question of a line; `names`: those that wait, as the state names them."""
+    known = f"those that wait are {', '.join(names)}" if names else "none waits to be asked"
+    return f"No one-time question goes by {json.dumps(sent, ensure_ascii=False)}, so nothing was marked: {known}.\n"
+
+
+def question_unmarked(reason: str) -> str:
+    return f"The one-time question was not marked asked: {reason}.\n"
 
 
 def opened(line: str, again: bool, parts: Sequence[str] = ()) -> str:
@@ -388,6 +456,9 @@ def sheet_alone(reason: str) -> str:
 
 
 SHEET_HOMEWORK: Final[str] = " If homework was set, send close with homework."
+SHEET_OWES_HOMEWORK: Final[str] = (
+    " No homework of it is on record: send close with homework_message, the message code posts to the learner by itself a few "
+    "minutes after they have fallen silent, or with none, a colon and their own words when they want none.")
 SHEET_CLOSED_ALREADY: Final[str] = "Today's lesson was closed before, so the sheet changed nothing in its record."
 SHEET_OF_ANOTHER_DAY: Final[str] = ("It holds the phrases of an earlier lesson, so it closed none; close today's with "
                                     "lesson, action close.")
@@ -395,6 +466,9 @@ LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right no
 
 # ----------------------------------------------------------------------------- the lesson of a sent call (`call_desk`)
 
+CALL_MESSAGE_NOT_KEPT: Final[str] = (
+    " The homework message could not be kept, so nobody will post it: put it at the end of your answer to the learner, and "
+    "send close again with homework.")
 CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
 CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
 CALL_TASK_WHY: Final[str] = "the review said how the call's task went"

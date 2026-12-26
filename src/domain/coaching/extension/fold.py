@@ -8,24 +8,38 @@ there exactly once. The type then says what an item of its kinds means, what it 
 through `item.programme.write` (the coaching tool's `observe` alone; the run is that message's: its words, its day, its
 instant, the actor the fold), its own ledgers itself, dated `item.day`.
 
+An item may also put right what is on record (`FoldWrite.record`): the tutor's answers of any day among them, since nobody
+else reads the record a second time. It rests on no turn, so the kernel checks nothing of it before the type is asked; its
+run is of the day of the fold. The type corrects evidence by the write op `amend` (a new record supersedes the old one, which
+stays) and sets the values its descriptor names (`TypeDescriptor.fold_sets`). These items are written after every item that
+rests on a turn: what a talk showed is lost if the time runs out, and a gap of the record is still there at the next fold.
+
+A sitting nobody ended may be ended here too (`FoldItem.end`): the fold that comes once the client is quiet is the last
+reader of the evening. These items come right after the ones that rest on a turn, so that the close judges what those wrote.
+
+A type that counts what its record lacks (`KeepsGaps`) has the fold answer each gap: with a write, or by leaving it with a
+reason the type keeps. The kernel counts the gaps before and after the items and logs what became of each.
+
 The same item may come again, since a stored fold is applied again after a crash. The kernel answers an item as already
 on record when an observation of the same message, kind, fields and words stands; the type looks at `talk.on_record`
 for its own idea of "the same thing", whoever wrote it, and guards its own ledgers.
 
 Public interface:
     FoldTurn, FoldWrite                       the hooks' shapes (`domain/coaching_hooks.py`)
-    FoldTalk(programme, facts, zone, turns, days, on_record, since_day, of_files) with .before(turn),
+    FoldTalk(programme, facts, zone, turns, days, on_record, since_day, of_files, evidence, quiet, replaced) with .before(turn),
         .sees_day_before(turn), .sees_up_to(turn, earlier)
     FoldItem(write, turn, words, day, talk, programme)
-    FoldResult(written, already, refused)
+    FoldResult(written, already, refused, left)
+    Gap(id, kind, about)                      something the record lacks, as the fold is asked about it
     result_of(answer) -> FoldResult           what the coaching tool's answer to one item came to
     TypeFold                                  the protocol a type's services package implements
+    KeepsGaps                                 what one that counts gaps implements beside it
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import FrozenSet, Mapping, Optional, Protocol, Tuple
+from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Protocol, Tuple, runtime_checkable
 
 from ...coaching_hooks import FoldTurn as FoldTurn
 from ...coaching_hooks import FoldWrite as FoldWrite
@@ -40,8 +54,11 @@ from .services import ProgrammeRef
 class FoldTalk:
     """The folded talk beside the records: the programme, its facts at the fold, the client's zone, the turns in order,
     each turn's client day (`days`, by number), the evidence each message has on record (`on_record`, by number, whoever
-    wrote it), the client day of the fold before (None: there was none), and the evidence of these days that quotes a
-    file and no message (`of_files`), for what a client did beside the talk."""
+    wrote it), the client day of the fold before (None: there was none), the evidence of these days that quotes a
+    file and no message (`of_files`), for what a client did beside the talk, and all the evidence in force, of any day, the
+    oldest first (`evidence`). `quiet`: the fold came because the client had fallen silent, and they have not written since
+    (`FoldMoment.quiet`): only then may a sitting be ended here. `replaced`: by the id of evidence no longer in force, the ids
+    of what was written in its place, for an item that knows it by the old one (`now_of`)."""
 
     programme: ProgrammeRef
     facts: Facts
@@ -51,6 +68,14 @@ class FoldTalk:
     on_record: Mapping[int, Tuple[EvidenceRecord, ...]] = field(default_factory=dict)
     since_day: Optional[date] = None
     of_files: Tuple[EvidenceRecord, ...] = ()
+    evidence: Tuple[EvidenceRecord, ...] = ()
+    quiet: bool = False
+    replaced: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+
+    def now_of(self, record: str) -> Tuple[str, ...]:
+        """The ids that stand at the end of what replaced `record`, itself when nothing did."""
+        after = self.replaced.get(record, ())
+        return tuple(last for one in after for last in self.now_of(one)) if after else (record,)
 
     def before(self, turn: FoldTurn) -> Tuple[FoldTurn, ...]:
         """The turns of the same client day before `turn`: what the client had been shown that day when they wrote."""
@@ -69,10 +94,17 @@ class FoldTalk:
         return all(n in numbers for n in range(earlier.number + 1, turn.number))
 
 
+# (the sitting's id, a closer of the type's, the record fields, a record field and the text that fills it once the client has
+# it): the sitting closed when it is open, and the text kept for code to give; refused while the client may be back
+EndSitting = Callable[[str, str, Mapping[str, Any], Optional[Tuple[str, str]]], Awaitable["FoldResult"]]
+
+
 @dataclass(frozen=True)
 class FoldItem:
     """One item the kernel let through: as the fold sent it, its turn, the quoted words as they are read there (`quote.py`), the client
-    day of the message, the talk, and the run of that message with the write bound to it (module docstring)."""
+    day of the message, the talk, and the run of that message with the write bound to it (module docstring). For an item that
+    names a record: a turn with nothing in it, no words, the day of the fold, and its run. `end` ends a sitting nobody ended
+    (`EndSitting`; None for an item that rests on a turn)."""
 
     write: FoldWrite
     turn: FoldTurn
@@ -80,15 +112,30 @@ class FoldItem:
     day: date
     talk: FoldTalk
     programme: BoundProgramme
+    end: Optional[EndSitting] = None
 
 
 @dataclass(frozen=True)
 class FoldResult:
-    """What came of an item: the ids written, or `already` on record, or why it was refused (for the log, never told)."""
+    """What came of an item: the ids written, or `already` on record, or why it was refused (for the log, never told).
+    `left`: what was written is a reason for leaving a gap as it is. `filled`: the gap it names is filled, which the talk's
+    facts, read before the items, do not show."""
 
     written: Tuple[str, ...] = ()
     already: bool = False
     refused: str = ""
+    left: bool = False
+    filled: bool = False
+
+
+@dataclass(frozen=True)
+class Gap:
+    """`id`: the name the fold is told and an item answers it by; `kind`: a word of the type's, for the log; `about`: what an
+    item that rests on a turn names when it fills the gap ("" when only an item with this `record` can)."""
+
+    id: str
+    kind: str
+    about: str = ""
 
 
 def result_of(answer: WriteAnswer) -> FoldResult:
@@ -108,3 +155,9 @@ class TypeFold(Protocol):
 
     async def write(self, item: FoldItem) -> FoldResult:
         """The item, checked and written, or refused."""
+
+
+@runtime_checkable
+class KeepsGaps(Protocol):
+    async def gaps(self, talk: FoldTalk) -> Tuple[Gap, ...]:
+        """What the record lacks as `talk` holds it, each once: the ones the fold's request names."""

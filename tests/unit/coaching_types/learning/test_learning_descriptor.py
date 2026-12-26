@@ -88,6 +88,7 @@ ATTRIBUTES = {
     "learning:language": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
     "learning:first_language": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
     "learning:lesson_length": (Layer.GIVEN, SINGLE, MergeRule.REPLACE),
+    "learning:gap_answer": (Layer.PROCESS, KEYED, MergeRule.REPLACE),
 }
 
 
@@ -183,7 +184,8 @@ def test_each_typed_field_keeps_its_kind_and_only_these_have_bounds():
     bounds = {name: (spec.minimum, spec.maximum) for name, spec in _fields().items()}
     assert {name: pair for name, pair in bounds.items() if pair != (None, None)} == {
         "learning:lesson_length.minutes": (10, 240), "line.call": (None, 2000), "line.call_gives": (None, 300),
-        "line.practice": (None, 2000), "line.talk": (None, 300), "line.to_understand": (None, 600)}
+        "line.practice": (None, 2000), "line.talk": (None, 300), "line.to_understand": (None, 600),
+        "line.ask_once": (None, 600)}
     assert {name: spec.parted for name, spec in _fields().items() if spec.parted} == {"line.to_understand": ";"}
 
 
@@ -283,7 +285,7 @@ def test_only_the_lesson_makes_sitting_records_and_only_it_is_the_learners_prese
                      "learning:practice": (True, False, False, False)}
     lesson = LEARNING.box(boxes.LESSON)
     assert lesson.origins == ("chat", "intake", "fallback", "learning:sent_call")
-    assert lesson.closers == ("sheet", "tutor")
+    assert lesson.closers == ("sheet", "tutor", "fold")
     origin = next(o for o in V.origins if o.id == "learning:sent_call")
     assert (origin.activity, origin.presence) == (None, False)
 

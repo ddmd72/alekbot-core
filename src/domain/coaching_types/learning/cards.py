@@ -62,13 +62,13 @@ Public interface:
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import CardKind, CardsFound, DayLine, DayRow, Facts, RankedCard, RunKind, agreed_on
 from . import answer_cards as answers
 from . import course_cards as course
-from .card_facts import counted
+from .card_facts import by_item, counted
 from .learning_signal import SIGNAL_CARDS, SignalKind
 from .learning_signal_finders import find_signals, known_words, last_miss
 from .lesson_rule import CourseThings
@@ -191,6 +191,24 @@ CARDS: Final[Tuple[CardKind, ...]] = tuple(
     for kind in SIGNAL_CARDS for evaluate, runs, fact in (_COUNTED[kind],))
 
 
+# The kinds that follow one thing over its answers, a typical mistake under its item (`card_facts.by_item`).
+_BY_THING: Final[Tuple[SignalKind, ...]] = (
+    SignalKind.RIGHT_ON_PAPER, SignalKind.DOES_NOT_COME, SignalKind.NOW_AND_THEN, SignalKind.ONLY_IN_TRANSCRIPT, SignalKind.SOUND,
+    SignalKind.STANDING_STILL, SignalKind.CAME_OUT_WORSE, SignalKind.LONG_UNSEEN)
+
+
+@dataclass(frozen=True)
+class ByItem:
+    """A kind counted with each typical mistake under its course item. A class, for the reason `CourseThings` is one."""
+
+    evaluate: Callable[[Facts], CardsFound]
+    things: CourseThings
+
+    def __call__(self, facts: Facts) -> CardsFound:
+        return self.evaluate(by_item(facts, self.things.mistaken_items(facts)))
+
+
 def cards(things: CourseThings) -> Tuple[CardKind, ...]:
-    new_form = f"{PACKAGE}:{SignalKind.NEW_FORM.value}"
-    return tuple(replace(kind, evaluate=course.NewForm(things)) if kind.id == new_form else kind for kind in CARDS)
+    new_form, by_thing = f"{PACKAGE}:{SignalKind.NEW_FORM.value}", {f"{PACKAGE}:{kind.value}" for kind in _BY_THING}
+    return tuple(replace(kind, evaluate=course.NewForm(things)) if kind.id == new_form
+                 else replace(kind, evaluate=ByItem(kind.evaluate, things)) if kind.id in by_thing else kind for kind in CARDS)

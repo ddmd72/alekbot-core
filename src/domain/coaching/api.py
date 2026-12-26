@@ -14,7 +14,7 @@ from .descriptor import TypeDescriptor, ValueRule
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
-from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, TypeFold, result_of
+from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, Gap, TypeFold, result_of
 from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Milestone, StepsSpec, StepUse,
@@ -26,6 +26,7 @@ from .extension.vocabulary import (Attribute, BreakKind, EvidenceKind, FieldKind
 from .day_message import DayMessage
 from .day_plan import DayLine, DayPlan, DayRow
 from .facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, TypeFacts
+from .kept_text import KeptState, KeptText
 from .ladder import silence
 from .line_rule import missing_things, with_line_rule
 from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
@@ -49,7 +50,7 @@ __all__ = [
     "Attribute", "BoundProgramme", "Box", "BreakKind", "COMMON_TEXT", "CardKind", "CardsFound", "CheckProgress",
     "ChecklistItem", "ChecklistKind", "ClientWait", "CoachingRun", "DayLine", "DayMessage", "DayPlan", "DayRow", "DueKind", "DueLine", "DuesSpec", "EntryStatus",
     "EvidenceKind", "EvidenceRecord", "ExitWrite",
-    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
+    "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "Gap", "KeptState", "KeptText", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
     "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",

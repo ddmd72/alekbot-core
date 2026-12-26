@@ -378,6 +378,9 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
     for name in d.pack.select_by:       # the commit reads each attribute's one document
         if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(v)):
             say(f"pack: select_by {name!r} is no attribute with one document")
+    for name in d.fold_sets:
+        if not any(a.key == name for a in _attributes(v)):
+            say(f"fold_sets: undeclared attribute {name!r}")
     for name in sorted({n for asked, read in d.value_rule.reads.items() for n in (asked, *read)} if d.value_rule else ()):
         if not any(a.key == name and a.key_kind is not KeyKind.KEYED_OPEN for a in _attributes(v)):
             say(f"value_rule: {name!r} is no attribute with one document")

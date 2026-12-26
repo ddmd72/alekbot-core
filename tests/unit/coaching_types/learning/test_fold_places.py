@@ -7,7 +7,9 @@ import pytest
 
 from src.domain.coaching.extension.views import PageExtra
 from src.domain.coaching.standing import Standing
+from src.domain.coaching_types.learning.fold_gaps import MISTAKE_GAP, Shelf, lacks
 from src.domain.coaching_types.learning.fold_places import fold_places, phrases_of
+from src.domain.coaching_types.learning.lesson_rule import CourseThings
 from src.domain.coaching_types.learning.word_schedule import HistoryEntry, WordResult
 from tests.support.coaching_store_kit import plan
 from tests.support.fold_talk_kit import evidence, row, talk
@@ -46,12 +48,16 @@ def test_a_phrase_with_nothing_to_write_is_not_named(line, turns):
     assert _place(fold_places(talk(*turns, rows=(row(line),))), "kept phrases") is None
 
 
-def test_the_typed_messages_with_no_evidence_are_given_by_number_and_a_mistake_without_an_id_is_named():
+def test_the_typed_messages_with_no_evidence_are_given_by_number_and_a_mistake_without_an_id_is_left_to_the_gaps():
     held = {2: (evidence("ev-4", "error", "two", 2),), 5: (evidence("ev-5", "error", "five", 5, mistake="TX1"),)}
-    said = fold_places(talk(("one", ""), ("two", ""), ("three", ""), ("four", ""), ("five", ""), ("", "Day."),
-                            ("seven", "", DAY, False), ("eight", ""), held=held))
+    of = talk(("one", ""), ("two", ""), ("three", ""), ("four", ""), ("five", ""), ("", "Day."),
+              ("seven", "", DAY, False), ("eight", ""), held=held)
+    said = fold_places(of)
     assert _place(said, "typed messages") == "typed messages of theirs from which no evidence was taken: 1, 3-4, 8"
-    assert _place(said, "mistakes") == "mistakes kept without an id, not to be written a second time: ev-4 (turn 2)"
+    # A mistake without an id is put right now, not only passed by (decisions/fold_puts_the_record_right.md)
+    assert _place(said, "mistakes") is None and "ev-4" not in said and "ev-5" not in said
+    of = replace(of, evidence=tuple(e for some in held.values() for e in some))
+    assert [lack.gap.id for lack in lacks(of, CourseThings(()), Shelf()) if lack.gap.kind == MISTAKE_GAP] == ["ev-4"]
 
 
 def test_what_the_other_side_says_on_the_line_is_held_against_what_is_kept():

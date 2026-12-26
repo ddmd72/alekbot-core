@@ -107,6 +107,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `coaching_day` | Cloud Task | `DayTask` | Payload `{user_id, account_id, slug, day}`: one programme's daily message under the day's claim (see § Coaching Day); 400 on a malformed payload; 501 like the tick |
 | `coaching_plan_check` | Cloud Task | `PlanCheckTask` | Payload `{user_id, slug, check}` (`check`: the id of the `plan_check` status record): one model check of a programme's plan (see § Coaching Plan Check); 400 on a malformed payload; 501 without the coaching kernel or the project store |
 | `coaching_plan_run` | Cloud Task | `PlanRunTask` | Payload `{user_id, slug, key, look}`: one run of the coach's own that makes a programme's next plan, nothing posted (see § Coaching Plan Run); 400 on a malformed payload; 501 like the day tick |
+| `coaching_kept_text` | Cloud Task | `KeptTextTask` | Payload `{user_id, slug, sitting}`: posts the text a closed sitting keeps for its client, once they are quiet, no model call (see § Coaching Kept Text); 400 on a malformed payload; 501 like the day tick |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file, a course's first try on OpenAI (`decisions/course_call_review_on_openai.md`; see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -134,10 +135,11 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `memory_inbox_triage`, `memory_inbox_final` (the sweep's enqueue, a deferral, a retry, the confirmation's own task) | `src/domain/memory_inbox_task_keys.py::INBOX_DEADLINE_S` (1800 s, the review's value); a deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `project_draft_event` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its turn runs under (`project_draft_event_task.DRAFT_EVENT_KIND`), passed to `ProjectDraftEventSender` by composition |
 | `tutor_call_review` | `dispatch_deadline_s(EXTERNAL_TASK)`, the SLA kind its run takes (`tutor_call_review_task.CALL_REVIEW_KIND`), passed to `TutorCallService` in its `CallDelivery` by composition |
-| `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (120 s) is left |
+| `project_fold` (every trigger) | `src/domain/project_fold_task_keys.py::FOLD_DEADLINE_S` (1800 s); one fold call is made only while its agent budget plus `DEADLINE_RESERVE_S` (210 s) is left |
 | `project_keepalive` | `src/domain/project_keepalive.py::KEEPALIVE_DEADLINE_S` (300 s): one prefill-only call, cut at 120 s (`PROJECT_KEEPALIVE.call_timeout_s`) |
 | `coaching_plan_check` | `src/services/coaching/plan_check_queue.py::CHECK_DEADLINE_S` (1800 s) |
 | `coaching_plan_run` | `dispatch_deadline_s(REMINDER)`, the SLA kind its run takes, passed to `PlanRunQueue` by composition |
+| `coaching_kept_text` | 120 s (`KEPT_TEXT_DEADLINE_S`): a few reads, one post, two writes |
 | `owner_inbox_prepare`, `owner_inbox_process` | `src/services/owner_inbox_service.py::TASK_DEADLINE_S` (1800 s, the Cloud Tasks maximum) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
@@ -284,6 +286,20 @@ Answers (`src/services/coaching/plan_run_task.py`): 200 `skipped` with `no_coach
 "sitting_open"}`; 503 `still_due`, delivered again; the third delivery (`MAX_RUN_DELIVERIES`) marks the need `failed` and
 answers 200 `{"failed": 3}`; 500 `store_failed`, delivered again and counted among the three. One of the first three deliveries
 makes one Smart run on the project's own execution setting; a later one (after a 500) only reads what came of them.
+
+### Coaching Kept Text
+
+`coaching_kept_text` (no Scheduler job; COACHING_PLATFORM_RFC §5.4.9) gives the client the text a closed sitting keeps for them.
+`src/services/coaching/kept_texts.py` enqueues it five minutes ahead when the text is written, and the task enqueues its own next
+look for the instant a wait ends, under the dedup key `coaching_kept_text:<user>:<slug>:<sitting>:<due, epoch seconds>`. A look that
+was lost (a revision that does not know the task answered it) gets another from `coaching_day_tick`, within the day's hours. No
+model is called. That it is posted once is the stored state's doing (`posting` before the post), never the name's.
+
+Answers (`src/services/coaching/kept_text_task.py`): 200 `skipped` with `no_coaching_type`, `nothing_kept`, the state the text is in
+(`posting`, `left`) or `changed_meanwhile`; 200 `waits` with the next look's time; 200 `left` with `user_inactive`,
+`not_a_running_programme`, `not_active`, `a_later_sitting`, `no_day_window` or `no_room`: the coach has it now; 200 `posted`, with
+`on_record` false when the write after the post failed; 200 `unsure`, logged as an error and not posted again; 500 `not_posted`
+(nothing was sent) and `look_failed`, delivered again.
 
 ### Reconnect Notice Sweep
 

@@ -177,9 +177,11 @@ _FOLD_KEYS = ("sections", "items", "log", "keep", "off_topic")
 _OPTIONAL_FOLD_KEYS = ("status", "records", "appends", "owner_drafts", "thread", "awaiting_answers_outcomes",
                        "subprojects", "type_writes")
 TYPE_WRITES = "type_writes"
-TYPE_WRITES_MAX = 20                # the items of one answer that are read; a lesson brings a handful
+TYPE_WRITES_MAX = 20                # the items of one answer that rest on a turn; a lesson brings a handful
+RECORD_WRITES_MAX = 60              # those that put a record right: above the gaps one fold is shown
 TYPE_WRITE_QUOTE_MAX = 300          # a quote longer than this is a retelling, and is dropped
 _TYPE_WRITE_KEYS = ("turn", "kind", "quote", "why")
+_RECORD = "record"
 _CHILD_FOLD_KEYS = ("sections", "items", "status")
 _HEADING_LIKE = re.compile(r"\s*#+\s*(.*?)[\s#]*")
 # Every line boundary str.splitlines knows except "\n": a model text with one would split differently in a reader.
@@ -278,8 +280,9 @@ class ChildFold:
 class FoldWrite:
     """One item of `type_writes`, the records the fold's answer asks for: its `place` in the list (from 1), the number of
     the `turn` it rests on, its `kind`, a word of the type's, the exact words it quotes from that turn, the reason, and
-    every other key of the item as it was sent (`fields`), which only the type reads. The host has checked the shape and
-    nothing more (`parse_type_writes`)."""
+    every other key of the item as it was sent (`fields`), which only the type reads. An item that puts right what is on
+    record names that instead (`record`, the name the type gave it in the request) and rests on no turn: its `turn` is 0 and its
+    `quote` empty. The host has checked the shape and nothing more (`parse_type_writes`)."""
 
     place: int
     turn: int
@@ -287,6 +290,7 @@ class FoldWrite:
     quote: str
     why: str
     fields: Mapping[str, Any] = field(default_factory=dict)
+    record: str = ""
 
 
 @dataclass(frozen=True)
@@ -366,14 +370,30 @@ def parse_fold_output(raw: str) -> FoldOutput:
 def parse_type_writes(raw: Any) -> Tuple[Tuple[FoldWrite, ...], int]:
     """The fold's `type_writes` as items, and how many were dropped: an item is an object with a turn number and three
     texts that say something, its quote at most `TYPE_WRITE_QUOTE_MAX` characters, and it is one of the first
-    `TYPE_WRITES_MAX`. Its other keys are the type's to read. Never raises; a value that is no list is one dropped item."""
+    `TYPE_WRITES_MAX`; or one that names a `record`, with a kind and a reason, among the first `RECORD_WRITES_MAX` of those.
+    The two are counted apart, so that old gaps never push out what a talk showed. Its other keys are the type's to read.
+    Never raises; a value that is no list is one dropped item."""
     if raw is None:
         return (), 0
     if not isinstance(raw, list):
         return (), 1
-    found = [write for place, item in enumerate(raw[:TYPE_WRITES_MAX], start=1)
-             if (write := _type_write(place, item)) is not None]
+    left = {False: TYPE_WRITES_MAX, True: RECORD_WRITES_MAX}
+    found = []
+    for place, item in enumerate(raw, start=1):
+        of_record = isinstance(item, dict) and isinstance(item.get(_RECORD), str) and bool(item[_RECORD].strip())
+        left[of_record] -= 1
+        write = _record_write(place, item) if of_record else _type_write(place, item)
+        if write is not None and left[of_record] >= 0:
+            found.append(write)
     return tuple(found), len(raw) - len(found)
+
+
+def _record_write(place: int, item: Mapping[str, Any]) -> Optional[FoldWrite]:
+    kind, why = (value.strip() if isinstance(value := item.get(key), str) else "" for key in ("kind", "why"))
+    if not (kind and why):
+        return None
+    return FoldWrite(place, 0, kind, "", why, {k: v for k, v in item.items() if k not in (_RECORD, *_TYPE_WRITE_KEYS)},
+                     item[_RECORD].strip())
 
 
 def _type_write(place: int, item: Any) -> Optional[FoldWrite]:

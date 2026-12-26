@@ -18,6 +18,9 @@ the return (P21).
   the run's client day; a call review of their call: origin `call`, on the call's day) writes its `contact_in`
   (`contact`, create-only) after the root is read and before `settle` and the read; a failed write is logged and the
   run goes on (the day then counts as silent until another contact of the day lands).
+- **The size of a sitting** (`SittingRecord.messages`): the message of a chat run is counted on the sitting open on its day
+  (`heard`, the sitting service's), beside the contact and so before the record is read: what the run is shown holds it. A
+  count that fails is logged and the run goes on, one message short.
 - **The status mirror** (§5.4.5): after the read, the status the spans give on the run's day is written to the
   Passport's line through the host's writer (`mirror`), which writes only when the line says otherwise.
 - **The summary** (`summary.render_summary`) is read after `settle` (`read`, the programme reader) for the run's
@@ -71,12 +74,12 @@ the return (P21).
   `TURNS_COUNTED` turns and guarded by an asyncio.Lock.
 
 Collaborators come in as callables (REQ-ARCH-22: no service imports another; REQ-ARCH-14: no service imports
-infrastructure): the write service's `write`, the sitting service's `settle`, the contact service's `record`, the
+infrastructure): the write service's `write`, the sitting service's `settle`, the contact service's `record`, the sitting service's `heard`, the
 status mirror's `mirror`, the sitting service's `keep_state`, the plan run queue's `start`, and the tool's declaration and
 handler builders.
 
 Public interface:
-    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, contact, mirror,
+    KernelRunHooks(registry, store, write, settle, declare, handler, read, recorded, clock, on_message, mirror,
                    at_end)
     .hooks() -> ProjectRunHooks
 """
@@ -117,6 +120,7 @@ from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .at_run_end import AtRunEnd
 from .card_count import CARD_SECONDS, count_cards
+from .on_message import OnMessage
 
 Write = Callable[[CoachingRun, Mapping[str, Any]], Awaitable[WriteAnswer]]
 BoundWrite = Callable[[Mapping[str, Any]], Awaitable[WriteAnswer]]
@@ -125,8 +129,7 @@ Declare = Callable[[TypeDescriptor], Dict[str, Any]]
 MakeHandler = Callable[[BoundWrite], ToolHandler]
 Read = Callable[[str, str, str, date, date], Awaitable[SummaryInput]]
 Recorded = Callable[[CoachingRun], Awaitable[Tuple[str, ...]]]
-# (user, slug, day, origin, turn id) -> whether it wrote; (user, slug, spans, day) -> None
-Contact = Callable[[str, str, date, str, str], Awaitable[Any]]
+# (user, slug, spans, day) -> None
 Mirror = Callable[[str, str, Tuple[Any, ...], date], Awaitable[None]]
 # (run, the key's value or None, whether the client's own message was answered) -> what came of it
 CHAT_ORIGIN, CALL_ORIGIN = "chat", "call"
@@ -190,10 +193,10 @@ def _turn_text(context: Mapping[str, Any]) -> str:
 class KernelRunHooks:
     def __init__(self, registry: CoachingRegistry, store: CoachingStorePort, write: Write, settle: Settle,
                  declare: Declare, handler: MakeHandler, read: Read, recorded: Recorded = _nothing_recorded,
-                 clock: Callable[[], datetime] = _utc_now, contact: Optional[Contact] = None,
+                 clock: Callable[[], datetime] = _utc_now, on_message: OnMessage = OnMessage(),
                  mirror: Optional[Mirror] = None, at_end: AtRunEnd = AtRunEnd()) -> None:
         self._registry = registry
-        self._contact = contact
+        self._contact, self._heard = on_message.contact, on_message.heard
         self._mirror = mirror
         self._state, self._plan_ahead = at_end.state, at_end.plan_ahead
         self._read = read
@@ -234,7 +237,7 @@ class KernelRunHooks:
             return self._refusing(run, texts.NO_PROGRAMME, summary_texts.NO_PROGRAMME, package, kind)
         coaching = replace(await self._run(project, run), planning=kind is RunKind.PLANNING)
         day = coaching.day(self._registry.entry(package).switches.day_cutoff_hour)
-        await self._contact_in(run, coaching, kind, day)
+        await asyncio.gather(self._contact_in(run, coaching, kind, day), self._count_message(coaching, kind))
         try:
             await self._settle(coaching)
         except Exception as e:      # the next run's settle closes what is left open
@@ -352,6 +355,15 @@ class KernelRunHooks:
         except Exception as e:      # the day reads as silent until another contact of it lands
             logger.error("[CoachingHooks] %s:%s contact_in not written: %s: %s", run.user_id[:8], coaching.slug,
                          type(e).__name__, e, exc_info=True)
+
+    async def _count_message(self, coaching: CoachingRun, kind: RunKind) -> None:
+        if self._heard is None or kind is not RunKind.CHAT:
+            return
+        try:
+            await self._heard(coaching)
+        except Exception as e:      # the sitting's size is then one message short
+            logger.error("[CoachingHooks] %s:%s the message is not counted on the open sitting: %s: %s",
+                         coaching.user_id[:8], coaching.slug, type(e).__name__, e, exc_info=True)
 
     # ------------------------------------------------------------------------- the state of the plan
 

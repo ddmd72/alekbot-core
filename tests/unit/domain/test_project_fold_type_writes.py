@@ -9,7 +9,7 @@ import pytest
 from src.domain.coaching_hooks import FoldTurn
 from src.domain.project import ProjectTurn, ProjectTurnDraft, TurnKind
 from src.domain.project_fold import (
-    TYPE_WRITE_QUOTE_MAX, TYPE_WRITES_MAX, FoldWrite, parse_fold_output, parse_type_writes, without_type_writes)
+    RECORD_WRITES_MAX, TYPE_WRITE_QUOTE_MAX, TYPE_WRITES_MAX, FoldWrite, parse_fold_output, parse_type_writes, without_type_writes)
 from src.domain.project_fold_inputs import fold_turns
 from tests.unit.services.test_project_fold_task import _fold
 
@@ -81,3 +81,23 @@ def test_only_an_owner_turn_says_how_its_words_came():
 def test_a_message_that_quotes_another_is_not_all_typed_and_the_tools_of_the_turn_are_told(text, typed):
     [told] = fold_turns([_turn(1, spoken=False, text=text, tool_activity="Tool call: toy({})")])
     assert (told.typed, told.words, told.tools) == (typed, text, "Tool call: toy({})")
+
+
+# ----------------------------------------------------------------------------- the items that name a record
+
+
+NAMED = {"record": " ev-1 ", "kind": "toy", "why": "toy reason", "value": "x"}
+
+
+def test_an_item_that_names_a_record_needs_no_turn_and_has_a_cap_of_its_own():
+    [read], dropped = parse_type_writes([NAMED])
+    assert (read, dropped) == (FoldWrite(1, 0, "toy", "", "toy reason", {"value": "x"}, "ev-1"), 0)
+    many = [ITEM] * (TYPE_WRITES_MAX + 1) + [NAMED] * (RECORD_WRITES_MAX + 2)
+    writes, dropped = parse_type_writes(many)
+    assert sum(1 for w in writes if w.record) == RECORD_WRITES_MAX and len(writes) == RECORD_WRITES_MAX + TYPE_WRITES_MAX
+    assert dropped == 3
+
+
+@pytest.mark.parametrize("over", [{"record": ""}, {"record": 7}, {"why": " "}, {"kind": None}])
+def test_an_item_that_names_a_record_badly_is_dropped(over):
+    assert parse_type_writes([{**NAMED, **over}]) == ((), 1)

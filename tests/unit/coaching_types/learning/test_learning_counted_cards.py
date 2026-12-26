@@ -974,3 +974,11 @@ async def test_the_look_back_counts_from_a_plan_that_changed_the_course_and_not_
     assert "when its first unit opened" in (await course.chat(58))[Kind.LOOK_BACK][0]
     await course.values((58, "programme_plan", {"plan": "plan-19", "version": 1}, None))
     assert Kind.LOOK_BACK not in await course.chat(59)
+
+
+async def test_a_form_missed_under_its_own_id_and_as_a_typical_mistake_is_one_thing(course):
+    await course.wrote((await course.turn()).coaching("start", item("set", attribute="learning:language", value="es")))
+    typical = "learning:error", {"mistake": "XL001", "skill": W}                          # of G01
+    await course.answers((1, *typical), (8, "G01", W, True), (9, *typical), (16, "G01", W, False), (24, *typical))
+    [fact] = (await course.chat(24))[Kind.DOES_NOT_COME]
+    assert "G01" in fact and "XL001" not in fact

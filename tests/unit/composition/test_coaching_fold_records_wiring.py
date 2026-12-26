@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import src.composition.application_graph as application_graph
 from src.domain.coaching.registry import CoachingRegistry
 from src.domain.coaching_hooks import FoldRecords
+from src.services.coaching.kept_texts import KeptTexts
+from src.services.coaching.sitting_service import SittingService
 from tests.support import prod_graph as production
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
@@ -51,3 +53,14 @@ def test_the_switch_of_what_a_fold_writes_is_read_at_each_fold(monkeypatch):
     for value, on in (("off", False), ("on", True)):
         monkeypatch.setenv("PROJECT_FOLD_TYPE_WRITES", value)
         assert fold.side.writes_on() is on
+
+
+async def test_the_folds_writer_ends_a_sitting_by_the_kernels_service_and_keeps_its_text(monkeypatch):
+    graph = await production.build(monkeypatch)
+    try:
+        writer = graph.app.worker_handler._tasks["project_fold"]._writes.__self__
+        ends = writer._ends
+        assert ends._store is writer._store and isinstance(ends._sittings, SittingService)
+        assert isinstance(ends._keep.__self__, KeptTexts)
+    finally:
+        await graph.app.shutdown()

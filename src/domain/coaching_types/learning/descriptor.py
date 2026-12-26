@@ -24,6 +24,7 @@ from ...coaching.api import Box, DuesSpec, KnownMark, StoredPack, TypeData, Type
 from .boxes import BOXES
 from .cards import cards
 from .course_pack import AnyPack, parse_packs
+from .fold_amends import FOLD_SETS
 from .lesson_rule import KNOWN, CourseThings, LabelOf
 from .pack import PACK_PARTS, Pack
 from .pack_stored import pack_of
@@ -78,5 +79,5 @@ def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bo
     return TypeDescriptor(package=PACKAGE, vocabulary=vocabulary, steps=STEPS, dues=DuesSpec(cards=cards(things)), boxes=boxes,
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
-                          hints_stay=True, writes_at_fold=True, own_room=True, unit_plan_rule=scene_problems,
+                          hints_stay=True, writes_at_fold=True, fold_sets=FOLD_SETS, own_room=True, unit_plan_rule=scene_problems,
                           value_rule=value_rule(things.packs))

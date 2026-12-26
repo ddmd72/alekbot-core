@@ -3,6 +3,7 @@ bring, and what the end of a run of each kind makes of it, row by row of `sittin
 builds, over the store kit and the toy whose sittings open with a plan; a run is what the host makes of one, its end the
 host's `RunEnd`. Every value is invented."""
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -227,12 +228,12 @@ async def test_after_the_sitting_none_is_due_but_a_whole_state_still_reaches_it(
 
 
 @pytest.mark.parametrize("outcome", [AnswerOutcome.NO_REPLY, AnswerOutcome.NOT_ASKED])
-async def test_a_run_with_no_reply_or_that_was_not_asked_changes_nothing(world, misses, outcome):
+async def test_a_run_with_no_reply_or_that_was_not_asked_counts_the_message_and_changes_nothing_else(world, misses, outcome):
     await world.begin()
     await world.reply(WHOLE)
     before = await world.held()
     await world.reply(outcome, turn="t-2")
-    assert await world.held() == before and misses() == []
+    assert await world.held() == replace(before, messages=before.messages + 1, last_message="t-2") and misses() == []
 
 
 async def test_a_sitting_code_opened_owes_nothing_until_it_has_a_plan(world, misses):
@@ -494,11 +495,11 @@ async def test_a_store_that_hangs_is_not_waited_for(world, monkeypatch, outcomes
     assert outcomes() == ["failed"]
 
 
-async def test_a_state_is_put_beside_what_the_sitting_holds_and_moves_nothing(world):
+async def test_a_state_is_put_beside_what_the_sitting_holds_and_moves_nothing_but_the_count_of_messages(world):
     await world.begin()
     before, pointer = await world.held(), world.raw("coaching_current").get("_pointer")
     await world.reply(WHOLE)
     after = await world.held()
-    assert after.state is not None and {f: getattr(after, f) for f in vars(after) if f != "state"} == {
-        f: getattr(before, f) for f in vars(before) if f != "state"}
+    assert after.state is not None and before.state is None
+    assert after == replace(before, state=after.state, messages=before.messages + 1, last_message="t-1")
     assert world.raw("coaching_current").get("_pointer") == pointer

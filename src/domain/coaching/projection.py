@@ -25,6 +25,11 @@ step is anchored the same way (`_last_note`): a note-only call is a coaching cal
 Unknown content is kept (§5.2.8): a projection document carries `kept`, the stored keys and entries this version
 cannot read, which the store writes back unchanged on every read-modify-write.
 
+**Evidence** is superseded too (§5.2.7): a record is in force while no other names it in `supersedes` and it is not
+`withdrawn` itself. A correction stands on the day of what it corrects, so the records of a day, or from a day on, hold
+every link of a chain and `in_force` needs no other read. Two corrections of one record both stand (a split); the write
+path lets the first one through only (`write_ops.py`).
+
 This module holds the frozen shapes and the fold of one concept, the projection, waiving the one-public-class rule
 (RFC §4.1).
 
@@ -36,6 +41,8 @@ Public interface:
     fold_value(doc, record, attribute) -> ProjectionDoc
     with_exit(anchors, step, anchor) -> Anchors         a record-kind exit's anchor (the plan, a sitting's close)
     exit_of(record) -> Optional[Anchor]                 the anchor a plan record, a note or a closed sitting gives
+    written_order(record) -> tuple                      by client day, instant and id: a correction after what it corrects
+    in_force(evidence) -> tuple                         without what a later record supersedes, and what is withdrawn
     with_evidence(latest, record) -> dict               the newest evidence per kind (`_latest_evidence`)
     rebuild_projection(values, attribute_of, plans, sittings, evidence, notes) -> Rebuilt
 """
@@ -139,6 +146,19 @@ def exit_of(record: Union[PlanRecord, SittingRecord, NoteRecord]) -> Optional[An
 EXIT_KINDS: Tuple[RecordKind, ...] = (RecordKind.PLAN, RecordKind.SITTING)   # the kinds `EXIT_WRITES` names
 
 
+def written_order(record: EvidenceRecord) -> Tuple[Any, ...]:
+    """Day, instant, then the id's number: a correction keeps the day and instant of what it corrects."""
+    number = record.envelope.id.rpartition("-")[2]
+    return record.envelope.on, record.envelope.at, int(number) if number.isdigit() else 0
+
+
+def in_force(evidence: Iterable[EvidenceRecord]) -> Tuple[EvidenceRecord, ...]:
+    """The records of `evidence` that count (module docstring), in the order given."""
+    held = tuple(evidence)
+    superseded = {e.supersedes for e in held if e.supersedes}
+    return tuple(e for e in held if not e.withdrawn and e.envelope.id not in superseded)
+
+
 def with_evidence(latest: Mapping[str, EvidenceRecord], record: EvidenceRecord) -> Dict[str, EvidenceRecord]:
     """The newest evidence per kind after `record` is written (`_latest_evidence`, F9)."""
     out = dict(latest)
@@ -182,6 +202,6 @@ def rebuild_projection(values: Iterable[ValueRecord], attribute_of: Callable[[st
             if anchor is not None:
                 exits[kind.value] = with_exit(exits.get(kind.value, Anchors()), exit_record.envelope.by, anchor)
     latest: Dict[str, EvidenceRecord] = {}
-    for item in evidence:
+    for item in sorted(in_force(evidence), key=written_order):
         latest = with_evidence(latest, item)
     return Rebuilt(docs=docs, exits=exits, latest_evidence=latest, skipped=skipped)
