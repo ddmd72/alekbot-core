@@ -7,7 +7,7 @@ call asks of the next lesson, by their ids, and each points to the page that hol
 
 | What | Its record |
 |---|---|
-| whether the task was held to its end | `learning:call_task`, written by the call's desk whatever became of that day's lesson |
+| whether what the call was for came up, and whether the lesson it is of still owes its call | `learning:call_task`, written by the call's desk with the lesson's key in `about`, and that lesson's own record; of a call older than sheets, whether its task was held to its end |
 | what happened in its scene: who Lelik was, what was settled, what the learner told of himself | the `note` of a sample of the call (of another piece that is no mistake, when no sample has one), as the review is asked to write it (`lang-call-review`) |
 | how fast Lelik spoke, when it was not as asked or a wish about it was not met | `learning:call_pace`, written by code once the review is over (`call_pace.py`) |
 | what went wrong | the evidence quoted from the call's file: an error, a wrong verdict, an attempt not managed; one of each id |
@@ -39,7 +39,9 @@ from ...call_text_markdown import call_project_file_day
 from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import MAX_EVIDENCE_NOTE, RECENT_DAYS, DayRow, EvidenceRecord, Facts, RunKind, SummarySection
 from .boxes import LESSON, SENT_CALL
+from .call_unread import lesson_day, lesson_in
 from .learning_signal_finders import known_records
+from .lesson_rule import CALL_FIELD, OWED
 from .pages import WORDS_LEDGER
 from .strands import WORKED, last_call
 from .vocabulary import CALL_PACE, CALL_TASK, ERROR, SAMPLE, TASK_DONE
@@ -128,15 +130,23 @@ def call_found(facts: Facts, run_kind: str) -> str:
     return "\n".join(line for line in (left, story) if line)
 
 
+def _how_it_went(facts: Facts, task: EvidenceRecord) -> str:
+    came_up, key = task.fields.get("outcome") == TASK_DONE, lesson_in(task.about)
+    if not key:
+        return f"its task was {'held to its end' if came_up else 'broken off'}"
+    owes = next((s.record.get(CALL_FIELD) == OWED for s in facts.recent_sittings if s.envelope.id == key), None)
+    stands = "" if owes is None else ", and the lesson still owes a call" if owes else ", and the lesson's call is in"
+    return f"it was the call of the lesson of {lesson_day(key)}: what it was for {'came up' if came_up else 'never came up'}{stands}"
+
+
 def _for_the_lesson(facts: Facts, call: EvidenceRecord, evidence: Optional[List[EvidenceRecord]]) -> str:
     file, on, task = call.source.file or "", call.envelope.on, facts.latest_evidence.get(CALL_TASK)
-    held = task.fields.get("outcome") if task is not None and task.source.file == file else None
     pace = facts.latest_evidence.get(CALL_PACE)
     wrong = _went_wrong(e for e in evidence if e.source.file == file) if evidence is not None else None
     missed = _missed(facts, call_project_file_day(file.rsplit("/", 1)[-1]) or on)
     parts = [
-        "" if held is None else f"its task was {'held to its end' if held == TASK_DONE else 'broken off'}",
-        f"{pace.fields.get('text')}; weigh it before the next call's pace; a line already planned keeps its own until you change it (coach-call-brief)"
+        _how_it_went(facts, task) if task is not None and task.source.file == file else "",
+        f"{pace.fields.get('text')}; weigh it before the pace of the next call's sheet (coach-call-brief)"
         if pace is not None and pace.source.file == file else "",
         "what went wrong: not computed" if wrong is None else
         f"went wrong → client/evidence/{on:%Y-%m}.md: {_some(wrong, _WENT_WRONG)}" if wrong else "",

@@ -13,8 +13,8 @@ context's `RECORD_DAY_KEY`), not by the day the run happens to run.
 
 A project that is a coaching programme (`course_cutoff`, which composition gives, answers the hour its day ends at, and
 None for any other project; COACHING_PLATFORM_RFC §5.6.2) gets a review that records into the course. Its run may quote the learner's own lines of the file, and only those
-(`RUN_FILE_KEY`, `kept_call.learner_lines`), so what Lelik said can never be stored as the learner's; the call's task
-travels beside them for Learning's desk; the turn has an id of its own, the file's, so the same call reviewed again
+(`RUN_FILE_KEY`, `kept_call.learner_lines`), so what Lelik said can never be stored as the learner's; the sheet the
+call opened with and its lesson, or the task of a call with none, travel beside them for Learning's desk; the turn has an id of its own, the file's, so the same call reviewed again
 finds its records. The first run of its first try goes on a setting of its own (`call_tries.REVIEW_EXECUTION`,
 `decisions/course_call_review_on_openai.md`); a redelivery and every later try run on the project's. The course's records are dated by the course's day of the call's start, so a call held after midnight
 belongs to the evening before it, as a chat of that hour does; the words keep the calendar day. The file's text comes inside the repo's wrapper of outside text, under a header that says it is
@@ -57,6 +57,10 @@ The next try is queued also when that last delivery cannot even read whose call 
 within seconds, and a store's outage may not be. With the first tries over such a delivery raises all the same: a delivery
 that comes after the outage then writes the mark.
 
+**A call of a lesson that was read is known as read** by the run's own word on how it went (`learning:call_task`, the
+desk's). A run that ended well and never gave it leaves nothing that says so, and the lesson's call would look as if it
+were still being read: code then writes the mark that a call was read, the one it writes over a mark that it was not.
+
 **How fast Lelik spoke** is kept by code once the review is over (`call_pace.py`), whatever the run recorded, so the
 coach hears of it also from a call that brought nothing else. Not written: logged, and the review stands, since a run
 again would answer the learner twice; the kept file still tells it.
@@ -92,14 +96,18 @@ from ....domain.coaching_types.learning.call_pace import PACE_IN_REVIEW, PACES_I
 from ....domain.coaching_types.learning.call_tries import (LAST_TRY, MAX_REVIEW_TRIES, RETRY_DELAYS_S,
                                                           REVIEW_EXECUTION, next_try_in, tried_until)
 from ....domain.coaching_types.learning.call_unread import GIVEN_UP, READ, CallMark
-from ....domain.coaching_types.learning.kept_call import TASK_FIELD, learner_lines, task_of
+from ....domain.coaching_types.learning.kept_call import (SHEET_OPENED, TASK_FIELD, learner_lines, opened_of, opened_record,
+                                                          task_of)
 from ....domain.coaching_types.learning.tutor_call_review_texts import (
     TUTOR_CALL_ORIGIN,
+    CallKind,
     alert_frame,
     course_event_header,
     event_header,
     is_call_file_path,
+    names_words_due,
 )
+from ....domain.coaching_types.learning.vocabulary import CALL_TASK
 from ....domain.local_time import local_date
 from ....ports.project_store_port import ProjectStorePort
 from ....domain.user import UserProfile
@@ -266,7 +274,8 @@ class TutorCallReviewTask:
             return {"error": "not delivered"}, 503
         if record is not None:
             await self._pace_kept(record, profile, slug, path, text, day)
-            if mark is not None or before:          # an earlier delivery may have queued a late try and failed at the mark
+            # An earlier delivery may have queued a late try and failed at the mark.
+            if mark is not None or before or await self._unsaid(record, user_id, slug, path, text, day):
                 await self._marked_read(record, profile, slug, path, text, day)
         if result.delivered:
             logger.info("[TutorCallReview] %s: call reviewed", who)
@@ -329,21 +338,35 @@ class TutorCallReviewTask:
                                                                        max(attempt, MAX_REVIEW_TRIES), zone)
                 until = tried_until(attempt, now, zone) if more else today
                 what = f"tried again until {until}" if more else "given up"
-                task = task_of(text)
+                task, opened = task_of(text), opened_of(text)
+                line = opened.line if opened is not None else task.line if task is not None else None
                 if not more or mark is None or not mark.tried_on(until):
-                    await record.mark(profile.user_id, slug, zone, path, lines, day, task.line if task is not None else None,
-                                      until, "" if more else GIVEN_UP)
+                    await record.mark(profile.user_id, slug, zone, path, lines, day, line, until,
+                                      "" if more else GIVEN_UP, opened.lesson if opened is not None else "")
         logger.error("[TutorCallReview] %s: try %d of the call's review failed (%s); %s", who, attempt, why, what)
         return {"status": "unread"}, 200
+
+    @staticmethod
+    async def _unsaid(record: "TutorCallRecord", user_id: str, slug: str, path: str, text: str, day: Optional[date]) -> bool:
+        """Whether the run that read a lesson's call never said how it went (module docstring). Not known: left as it is."""
+        if opened_of(text) is None or not learner_lines(text).strip():
+            return False
+        try:
+            return all(piece.kind != CALL_TASK for piece in await record.held(user_id, slug, path, day))
+        except Exception:
+            logger.error("[TutorCallReview] %s/%s: what the review left could not be read", user_id[:8], slug, exc_info=True)
+            return False
 
     @staticmethod
     async def _marked_read(record: "TutorCallRecord", profile: UserProfile, slug: str, path: str, text: str,
                            day: Optional[date]) -> None:
         """Asked twice, as nothing else keeps a try still queued from reading the call once more; never raised, since the
         queue's retry would do just that."""
+        opened = opened_of(text)
         for last in (False, True):
             try:
-                await record.mark(profile.user_id, slug, profile.config.timezone, path, learner_lines(text), day, outcome=READ)
+                await record.mark(profile.user_id, slug, profile.config.timezone, path, learner_lines(text), day, outcome=READ,
+                                  lesson=opened.lesson if opened is not None else "")
                 return
             except Exception:
                 if last:
@@ -373,15 +396,21 @@ class TutorCallReviewTask:
         """What the review of a course's call is started with (module docstring). A call in which the learner said
         nothing has no file to quote, so its run can record nothing of theirs, and the course's day is the run's.
         `held`: the evidence an earlier, failed review left; `again`: what the run of a later try is told of that."""
-        name, said, task = path.rsplit("/", 1)[-1], learner_lines(text), task_of(text)
+        name, said, task, opened = path.rsplit("/", 1)[-1], learner_lines(text), task_of(text), opened_of(text)
         block = wrap_untrusted(text, nonce=secrets.token_hex(8), store=FileRefKind.WORKSPACE.value, ref=path, label=name)
-        header = course_event_header(path, review_of_measure(task.measure, task.checks) if task is not None else "",
-                                     (PACE_IN_REVIEW if pace_kept(text) else "")
-                                     + (PACES_IN_REVIEW if paces_in(text) else "") + again)
+        measured = (review_of_measure(opened.sheet.measure, opened.sheet.checks) if opened is not None
+                    else review_of_measure(task.measure, task.checks) if task is not None else "")
+        kind = (CallKind.SHEET if opened is not None else CallKind.TALK if task is None
+                else CallKind.TASK if task.line is None else CallKind.LINE_TASK)
+        header = course_event_header(path, measured, (PACE_IN_REVIEW if pace_kept(text) else "")
+                                     + (PACES_IN_REVIEW if paces_in(text) else "") + again,
+                                     kind=kind, words_due=names_words_due(text))
         event = {"turn_event": TurnEvent(header, tuple(block.splitlines()), outside=True), "turn_id": f"call:{name}"}
         if not said.strip():
             return {**event, "record_day": day.isoformat()} if day is not None else event
         about: Dict[str, Any] = {TASK_FIELD: task.to_record()} if task is not None else {}
+        if opened is not None:
+            about[SHEET_OPENED] = opened_record(opened)
         if held:
             about[RECORDED_FIELD] = [piece.to_record() for piece in held]
         return {**event, "run_file": RunFile(path, said, about, day)}

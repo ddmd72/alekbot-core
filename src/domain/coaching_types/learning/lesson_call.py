@@ -10,6 +10,12 @@ for the coach), plus the `title` the type's prepare writes afterwards (the tutor
 it failed). Only a bound call becomes an
 item: an unbound call has no project to go to.
 
+**A call broken off and gone on with is one call.** A re-dial within `RESUME_TTL_S` goes on with the same talk
+(`domain/voice_resume.py`), and its end is reported as a call of its own. When both opened with the same sheet of the same
+lesson, and the first is still here, the second's turns are put after the first's (`goes_on_with`, `joined_payload`), so the
+review reads one call. The payload then names the sources of the calls it took in (`joined`), by which a second report of one
+of them is known, and the item the page of the second call asks for is found.
+
 `lesson_call_payload` builds the payload a receipt stores and refuses a call above `MAX_LESSON_CALL_BYTES`
 (`LessonCallTooLarge`): the call page's own body cap, well under a Firestore document's 1 MiB, so an item is never a
 write the store refuses later. `LessonCall.from_payload` reads it back strictly. `call_span` is when a call started and
@@ -25,6 +31,9 @@ Public interface:
     call_span(turns, now) -> (started, duration_s)
     lesson_call_payload(turns, opening, started, duration_s, pace=None) -> dict
     payload_hash(payload) -> str
+    goes_on_with(held, opening, started) -> bool    whether a call that began at `started` goes on with the kept one
+    joined_payload(payload, source, turns, started, duration_s, pace=None) -> dict      the kept call with the turns of `source`
+    sources_joined(payload) -> tuple of source ids
     LessonCall.from_payload(payload) -> LessonCall
     LessonCall.request() -> CallTextRequest;  LessonCall.lines() -> tuple of InboxCardLine
 """
@@ -41,6 +50,7 @@ from .call_pace import paces_of, pace_told
 from .tutor_lesson_opening import LessonOpening
 from ...voice_call_pace import CallPace
 from ...voice_mode import VoiceMode
+from ...voice_resume import RESUME_TTL_S
 
 LESSON_CALL_TYPE_ID = "lesson_call"
 LESSON_CALL_KEEP = timedelta(days=7)          # an unsent call is dropped a week after it happened (owner, 2026-12-18)
@@ -53,6 +63,7 @@ LESSON_CALL_POLICY = InboxTypePolicy(
 
 _TURNS, _OPENING, _STARTED, _DURATION, _TITLE = "turns", "opening", "started", "duration_s", "title"
 _PACE = "pace"
+_JOINED = "joined"
 
 
 class LessonCallTooLarge(ValueError):
@@ -92,6 +103,10 @@ def lesson_call_payload(turns: Sequence[Any], opening: LessonOpening, started: d
     payload = {_TURNS: list(turns), _OPENING: opening.to_record(),
                _STARTED: started.astimezone(timezone.utc).isoformat(), _DURATION: float(duration_s),
                **({_PACE: pace.to_record()} if pace is not None else {})}
+    return _within_the_cap(payload)
+
+
+def _within_the_cap(payload: Dict[str, Any]) -> Dict[str, Any]:
     size = _size(payload)
     if size > MAX_LESSON_CALL_BYTES:
         raise LessonCallTooLarge(f"{size} bytes")
@@ -112,6 +127,11 @@ def with_title(payload: Mapping[str, Any], title: str) -> Dict[str, Any]:
     if title.strip():
         out[_TITLE] = title.strip()
     return out
+
+
+def sources_joined(payload: Mapping[str, Any]) -> Tuple[str, ...]:
+    held = payload.get(_JOINED)
+    return tuple(source for source in held if isinstance(source, str)) if isinstance(held, list) else ()
 
 
 @dataclass(frozen=True)
@@ -161,3 +181,24 @@ class LessonCall:
             if entry.text:
                 out.append(InboxCardLine(Speaker.LELIK, entry.text))
         return tuple(out)
+
+
+def goes_on_with(held: LessonCall, opening: LessonOpening, started: datetime) -> bool:
+    """See the module docstring. The time between them is counted from the last word reported of the kept call."""
+    if opening.sheet is None or held.opening.slug != opening.slug or held.opening.sheet != opening.sheet:
+        return False
+    ended = held.started + timedelta(seconds=held.duration_s)
+    return held.started < started <= ended + timedelta(seconds=RESUME_TTL_S)
+
+
+def joined_payload(payload: Mapping[str, Any], source: str, turns: Sequence[Any], started: datetime, duration_s: float,
+                   pace: Optional[CallPace] = None) -> Dict[str, Any]:
+    """The kept call of `payload` with what was said in the call `source` after it: one call from the start of the first to the
+    end of the second, with its title and its opening. `LessonCallTooLarge` above the cap."""
+    held = LessonCall.from_payload(payload)
+    entries_from_turns(turns)
+    ended = started + timedelta(seconds=duration_s)
+    spoken = replace(held.pace, changes=held.pace.changes + pace.changes) if held.pace and pace else held.pace or pace
+    return _within_the_cap({
+        **payload, _TURNS: [*held.turns, *turns], _DURATION: max(held.duration_s, (ended - held.started).total_seconds()),
+        _JOINED: [*sources_joined(payload), source], **({_PACE: spoken.to_record()} if spoken is not None else {})})

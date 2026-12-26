@@ -13,6 +13,11 @@ app's body needs no change (its entries are not read, `parse_call_text_request`)
 second call never overwrites the first. Sending is the inbox's `send_one`, one call per press, whoever presses: it hands
 on only an item not sent yet, under the type's run lock, and the project file is kept first, so no call is posted twice.
 
+A call of a lesson that broke off and was gone on with within minutes is one call (`lesson_call.goes_on_with`): the second
+report puts its turns into the first one's item while that still waits to be sent. When it does not any more, is being sent
+right now, or both together are over the size cap, the second is an item of its own, judged by the same sheet. A second report
+of a call taken in changes nothing, and its page's button sends the item that took it in.
+
 - `call_ended` runs at every tutor call's end report. An unbound call or one with no text is not kept (there is no
   project to send it to). A bound one is received into the inbox (a call above the size cap is refused: it raises, and
   the route alerts); when the learner asked Lelik to send it, it is sent at once from the report, with no model call
@@ -40,13 +45,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
 
 from ....domain.call_text_file import CallTextFileOutcome, entries_from_turns
 from ....domain.coaching_types.learning.lesson_call import (
-    LESSON_CALL_KEEP, LESSON_CALL_TYPE_ID, call_span, lesson_call_payload, payload_hash,
+    LESSON_CALL_KEEP, LESSON_CALL_TYPE_ID, LessonCall, LessonCallTooLarge, call_span, goes_on_with, joined_payload,
+    lesson_call_payload, payload_hash, sources_joined,
 )
-from ....domain.owner_inbox import ReceiveOutcome, SendOutcome, item_id_for
+from ....domain.owner_inbox import OwnerInboxItem, ReceiveOutcome, SendOutcome, item_id_for
 from ....domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from ....domain.voice_call_pace import CallPace
 from ....domain.voice_mode import VoiceMode
@@ -74,6 +80,11 @@ _BUTTON: Dict[SendOutcome, CallTextFileOutcome] = {
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _with_source(items: List[OwnerInboxItem], source: str) -> Optional[OwnerInboxItem]:
+    """The item that took the call `source` in."""
+    return next((item for item in items if source in sources_joined(item.payload)), None)
 
 
 class TutorCallHandoff:
@@ -119,18 +130,48 @@ class TutorCallHandoff:
             logger.error("[TutorCallHandoff] %s: no owner inbox in this process; the call is not kept", user_id[:8])
             return
         source = lesson_call_source(self._digest_key, ticket)
-        received = await self._inbox.receive(LESSON_CALL_TYPE_ID, user_id, account_id, source, payload, started,
-                                             payload_hash(payload))
-        logger.info("[TutorCallHandoff] %s: call kept for the project (turns=%d receive=%s)", user_id[:8],
-                    len(turns), received.value)
-        if received is ReceiveOutcome.CONFLICT:
-            logger.error("[TutorCallHandoff] %s: a second, different report of one call; the first is kept",
-                         user_id[:8])
-            return
+        item_id = (await self._taken_in(self._inbox, user_id, source, turns, opening, started, duration, pace)
+                   if opening.sheet is not None else None)
+        if item_id is None:
+            item_id = self._item_id(user_id, source)
+            received = await self._inbox.receive(LESSON_CALL_TYPE_ID, user_id, account_id, source, payload, started,
+                                                 payload_hash(payload))
+            logger.info("[TutorCallHandoff] %s: call kept for the project (turns=%d receive=%s)", user_id[:8],
+                        len(turns), received.value)
+            if received is ReceiveOutcome.CONFLICT:
+                logger.error("[TutorCallHandoff] %s: a second, different report of one call; the first is kept",
+                             user_id[:8])
+                return
         if send_requested:
-            sent = await self._inbox.send_one(user_id, self._item_id(user_id, source))
+            sent = await self._inbox.send_one(user_id, item_id)
             log = logger.info if sent in (SendOutcome.SENT, SendOutcome.ALREADY_SENT) else logger.error
             log("[TutorCallHandoff] %s: the call asked for during the call: %s", user_id[:8], sent.value)
+
+    async def _taken_in(self, inbox: "OwnerInboxService", user_id: str, source: str, turns: Any, opening: LessonOpening,
+                        started: datetime, duration_s: float, pace: Optional[CallPace]) -> Optional[str]:
+        """The item that has this call in it: the one that took it in at an earlier report, or the call it goes on with, which
+        takes it in now. None: it is a call of its own, also when what is kept could not be read."""
+        try:
+            items = await inbox.items_of(user_id, LESSON_CALL_TYPE_ID)
+            if any(item.source_id == source for item in items):
+                return None
+            taken = _with_source(items, source)
+            if taken is not None:
+                return taken.item_id
+            for item in reversed(items):
+                if not item.is_final and goes_on_with(LessonCall.from_payload(item.payload), opening, started):
+                    joined = joined_payload(item.payload, source, turns, started, duration_s, pace)
+                    # The hash stays that of the first call's own report, by which a second one of it is a duplicate.
+                    if await inbox.extend(item.item_id, joined, item.body_hash):
+                        logger.info("[TutorCallHandoff] %s: the call goes on with the kept one %s", user_id[:8], item.label)
+                        return item.item_id
+                    return None
+        except LessonCallTooLarge:
+            logger.warning("[TutorCallHandoff] %s: the two halves of a call are too large for one; kept apart", user_id[:8])
+        except Exception:
+            logger.error("[TutorCallHandoff] %s: whether the call goes on with a kept one is not known; kept apart",
+                         user_id[:8], exc_info=True)
+        return None
 
     async def page_call_ended(self, user_id: str, call_id: str, ticket: str) -> None:
         """Record which lesson call the page's `call_id` is (module docstring). Never raises."""
@@ -163,22 +204,25 @@ class TutorCallHandoff:
             if self._inbox is None:
                 logger.error("[TutorCallHandoff] %s: no owner inbox in this process; nothing to send", user_id[:8])
                 return CallTextFileOutcome(saved=False, reason="failed")
-            outcome = await self._send_when_kept(user_id, self._item_id(user_id, source))
+            outcome = await self._send_when_kept(user_id, source)
             logger.info("[TutorCallHandoff] %s: the button: %s", user_id[:8], outcome.value)
             return _BUTTON[outcome]
         except Exception:
             logger.error("[TutorCallHandoff] %s: sending the call failed", user_id[:8], exc_info=True)
             return CallTextFileOutcome(saved=False, reason="failed")
 
-    async def _send_when_kept(self, user_id: str, item_id: str) -> SendOutcome:
-        """`send_one`, pressed again while the item is not there yet (the report lands seconds after the page's bye),
-        up to `wait_s`."""
+    async def _send_when_kept(self, user_id: str, source: str) -> SendOutcome:
+        """`send_one`, pressed again while the call's item, or the one that took the call in, is not there yet (the report
+        lands seconds after the page's bye), up to `wait_s`."""
         if self._inbox is None:
             return SendOutcome.FAILED
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._wait_s
         while True:
-            outcome = await self._inbox.send_one(user_id, item_id)
+            outcome = await self._inbox.send_one(user_id, self._item_id(user_id, source))
+            if outcome is SendOutcome.NOT_FOUND:
+                taken = _with_source(await self._inbox.items_of(user_id, LESSON_CALL_TYPE_ID), source)
+                outcome = await self._inbox.send_one(user_id, taken.item_id) if taken is not None else outcome
             if outcome is not SendOutcome.NOT_FOUND or loop.time() >= deadline:
                 return outcome
             await self._sleep(self._poll_s)

@@ -8,6 +8,12 @@ type's own policy behind `hand` (§9.4): this service, its run lock and its tick
   with the same body hash is `duplicate`, with another `conflict`, §7.3), makes sure the `(user, type)` schedule state
   exists and enqueues `owner_inbox_prepare`. It returns only after the item is stored and the task enqueued: a failed
   enqueue raises, so the source answers an error and its sender retries (Cloud Run throttles CPU after the response).
+- `items_of(user_id, type_id)`: the user's items of a type that still wait or were handed on, for a source that has to know
+  what it brought before.
+- `extend(item_id, payload, body_hash)`: a source's later word on an item it brought: the item with `payload` in place of the
+  one it had. Only while the item waits (`received`, `pending`), and under the pair's run lock, so that a hand-over under way
+  never sends one half and marks both as sent. The item keeps its place; one still `received` is prepared anew, since a
+  prepare under way holds the payload of before. False: nothing changed (it moved on, or the lock is held).
 - `prepare(item_id)`: the `owner_inbox_prepare` task. The type's `prepare`, then `pending`; an `immediate` type gets its
   `owner_inbox_process` task at once, or at the end of the quiet hours.
 - `process_now(user_id, type_id)`: `$inbox` and the Cabinet's Process now. Enqueues the type's `owner_inbox_process` task
@@ -154,6 +160,43 @@ class OwnerInboxService:
             # A duplicate still `received`: the first upload's enqueue may have failed after the item was stored.
             await self._enqueue_prepare(stored, raise_on_failure=True)
         return outcome
+
+    async def items_of(self, user_id: str, type_id: str) -> List[OwnerInboxItem]:
+        """The user's open items of `type_id` and those handed on that are still kept, oldest first."""
+        return await self._store.list_items(user_id, {*OPEN_STATES, OwnerInboxState.DONE}, type_id)
+
+    async def extend(self, item_id: str, payload: Mapping[str, Any], body_hash: str) -> bool:
+        """The waiting item with `payload` in place of its own (module docstring)."""
+        item = await self._store.get(item_id)
+        schedule = await self._store.schedule(item.user_id, item.type_id) if item is not None else None
+        if item is None or schedule is None:
+            return False
+
+        written: List[bool] = []
+
+        async def write(tally: _RunTally) -> bool:      # a run that did its work whatever became of the write
+            written.append(await self._extended(item_id, payload, body_hash))
+            return True
+
+        await self._under_lock(schedule, SEND_LOCK_FOR, write)
+        if written == [True]:
+            return True
+        logger.info(f"[OwnerInbox] type={item.type_id} id={item.label} not extended: it moved on or is being handed on")
+        return False
+
+    async def _extended(self, item_id: str, payload: Mapping[str, Any], body_hash: str) -> bool:
+        """The write under the lock, over the item as it is now."""
+        item = await self._store.get(item_id)
+        if item is None or item.state not in (OwnerInboxState.RECEIVED, OwnerInboxState.PENDING):
+            return False
+        anew = item.state is OwnerInboxState.RECEIVED
+        changed = OwnerInboxItem.model_validate({**item.model_dump(), "payload": dict(payload), "body_hash": body_hash,
+                                                 **({"state_at": self._clock(), "attempts": 0} if anew else {})})
+        if not await self._apply(InboxTransition(item.item_id, item.state, item.state_at, changed), "extended"):
+            return False
+        if anew:
+            await self._enqueue_prepare(changed)
+        return True
 
     async def prepare(self, item_id: str) -> Optional[OwnerInboxItem]:
         """The item after its prepare step (None: no such item). Not `received` any more: nothing is done."""
