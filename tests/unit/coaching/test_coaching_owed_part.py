@@ -55,6 +55,11 @@ def test_a_line_is_done_once_its_sitting_owes_nothing_more(record, evidence, rep
     assert owes(OWING, held.record) == (held.record.get("walk") == "owed")
 
 
+def test_a_line_that_only_owes_its_part_did_not_end_short():
+    held = _held(OWED, LEFT, RIGHT, report={**YES, "stopped": "stuck", "stopped_words": "toy reason"})
+    assert held.outcome.value == "partial" and "stopped" not in held.record and "stopped_words" not in held.record
+
+
 @pytest.mark.parametrize("record", [OWED, IN, {**OWED, "route": "past the toy mill"}])
 def test_what_code_keeps_is_no_sign_that_a_sitting_was_held(record):
     assert _held(record, closer="day_end").outcome.value == "unknown"

@@ -35,8 +35,8 @@ sitting (`NamelessLine.worked`).
 **What the record keeps**, beside the type's own fields: the things of the line answered in this sitting, in the
 fields a line names them in; `ran`, the coach's word; and why a sitting that ended short stopped, when the coach says it:
 `stopped` (too much for once, stuck on something, something from outside) and `stopped_words`. Nobody is there to say it
-when the day's end or a pause closes a sitting, so those give no reason. A line that is done did not end short: a
-reason given with it is not kept. What a call says in a field of things, the closing one or one that fed the open
+when the day's end or a pause closes a sitting, so those give no reason. A line that is done, or lacks only
+what its sitting owes, did not end short: a reason given with it is not kept. What a call says in a field of things, the closing one or one that fed the open
 sitting, is not taken: an answer is evidence, and a second list of answered things beside it would drift from it.
 
 **What a line takes** of the day's evidence (`SittingRule.takes`): what names no thing, and what names things of the
@@ -139,10 +139,9 @@ class _Line:
         if said or view.record.get(RAN_FIELD) == RAN_YES:
             covered = (any(answered.values()) and not _unanswered(self.named, view, things) if things
                        else self.declared.nameless.worked(view))
-            if covered and _owes(self.declared, view.record):
-                return Verdict(Outcome.PARTIAL, record)
             if covered:
-                return Verdict(Outcome.DONE, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})   # None: cleared
+                outcome = Outcome.PARTIAL if _owes(self.declared, view.record) else Outcome.DONE
+                return Verdict(outcome, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})        # None: cleared
             return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
         return Verdict(Outcome.PARTIAL if _held(view, self.by_code) else Outcome.UNKNOWN, record)
 
