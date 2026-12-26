@@ -48,7 +48,7 @@ every counter `apply` moved); its answer, an `Applied`, rides `CommitWrites.answ
 - **plan** writes a plan version, counted per plan kind and `for`, whole: an entry of its outline that points at a line of the
   version in `derived_from` is that line, with what is changed of it (`outline.py`), and with such entries the base's prose and
   cites are taken over. Such a write has a re-run key of its own, with its base, since a later attempt may change a line of the
-  plan an earlier one wrote. A unit's is refused, with every line and what to write,
+  plan an earlier one wrote; with no base named only the identical write is a repeat. A unit's is refused, with every line and what to write,
   when the type's `unit_plan_rule` finds a problem in its lines; at the milestones that hold
   (`plan_check.milestones_at_save`) it writes `plan_check` pending for that version in the same transaction (code's
   record, by the call's step, naming the first milestone and the others that held). `in_force` brings it into
@@ -1132,7 +1132,7 @@ def _prepare_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepare
 
     exact = (Op.PLAN.value, kind, for_, normalised(list(outline)), normalised(text), derived_from, in_force, cites)
     return Prepared(CommitNames(docs=docs, counters=counters, open_sittings=aside), apply, exact,
-                    loose=(Op.PLAN.value, kind, for_, *((derived_from,) if pointing and named else ())))
+                    loose=(Op.PLAN.value, kind, for_, *((derived_from,) if pointing else ())))
 
 
 def _prepare_set_plan(item: WriteItem, ctx: WriteContext, why: str) -> Union[Prepared, str]:

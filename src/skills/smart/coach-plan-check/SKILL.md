@@ -41,19 +41,18 @@ the learner's own word on calls is, or that the chat would give the same.
 
 One call of `plan_check`: `phase` plan_check; `bound_for`, unit_plan when no unit is running, sitting when one is,
 review, in the second call too, when a reason of theirs has gone meanwhile; then `finding` for each id, `accepted` or
-`rejected`, last. Then the plan:
+`rejected`, last. Then the plan, from its base: the checked version, or the newest made from it where there is one.
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
-  unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the checked one, or from the newest made from it
-  where there is one, mended only where an accepted finding or its consequences reach, with each accepted finding in
-  `cites` and `in_force` true. Its outline lists every line or unit it is to have; one that stays is named by its number
-  in the version derived from (`line`) and not written again, one you mend has beside the number only the fields that
-  change. Every line of a unit keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks
-  in it, `talk` and `pace` (`coach-call-brief`). Written by plan_check, it would leave this step open.
-- **Nothing accepted**: a map comes into force by `set` `programme_plan` to the checked version's id, the last item of
-  the same call. A unit plan comes into force by unit_plan, as a version derived in the same way, with `in_force`,
-  whose outline names every line by its number alone; if it is running already marked unchecked, the answers alone
-  settle it.
+  unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the base, mended only where an accepted finding or
+  its consequences reach, with each accepted finding in `cites` and `in_force` true. Its outline lists every unit or line
+  it is to have, of a unit already running only the lines still to run; one that stays is named by its number in the base
+  (`line`) and not written again, one you mend has only the changed fields beside it. Every line of a unit
+  keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks in it, `talk` and `pace`
+  (`coach-call-brief`). Written by plan_check, it would leave this step open.
+- **Nothing accepted**: a map comes into force by `set` `programme_plan` to the base's id, the last item of the same
+  call; a unit plan by unit_plan, as a version derived from the base, with `in_force`, every line by its number alone. If
+  it is running already marked unchecked, the answers alone settle it.
 
 The unit now running goes on: what you accepted reaches the learner from the next unit. If the answer to the write
 opens a re-plan trigger, or an accepted finding makes the running unit teach something wrong, change that unit's

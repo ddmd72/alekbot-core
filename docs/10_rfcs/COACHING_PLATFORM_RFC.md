@@ -595,10 +595,10 @@ the type's services by composition; its protocol `SittingInterface` is in `src/d
   it adds; closes that record when it is still open; or writes a new record, already closed, with the next sequence
   number when there is none;
 - **the pointer** is the next line of the unit plan in force, stamped `plan`, `version`, `attempt`. A sitting moves it
-  only when its own line carries the same stamp, or is a line of an older version of the same unit and attempt that the
-  version in force words the same (§5.3.6 item 6), and only in two cases: the line was gone through (`done`) and the
-  pointer stands on it, and then to the next line, or to none after the unit's last; or the report names the line to
-  take next (`next_line`, a line of that plan), unless a later day of the box has run. `advance(view, verdict)` names
+  only when its own line carries the same stamp, or is of an older version of the same unit and attempt (§5.3.6 item 6), and
+  only in two cases: the line was gone through (`done`) and the pointer stands on it, in a newer version on the line worded
+  the same, and then to the next line, or to none after the unit's last; or the report names the line to
+  take next (`next_line`, a line of that plan, which a newer version in force must have too), unless a later day of the box has run. `advance(view, verdict)` names
   the line, and the kernel holds it to this rule. A `partial` or `unknown` outcome, a pause and the trial leave it. An
   amendment moves it only by turning the outcome into `done`, and never back, so it cannot undo a later sitting's move.
   A line after it that is done already is passed, so a line told of out of its turn is not offered again; a line run once more

@@ -9,9 +9,9 @@ Public interface:
     fold_message(user_id, account_id, slug, seqs, blocks=None, live_state=None) -> AgentMessage
     create_project_fold_agent(...) -> ProjectFoldAgent
 
-Why it is built this way. The fold runs after a pause, shortly before the provider's cache of the last turn the talk could
-go on from cools (`project_cache_schedule`), with that turn's model, so the cache is read instead of written: the fold is
-cheap only if its request is byte-identical to that turn's up to the final message. So nothing is rebuilt: the agent
+Why it is built this way. The idle fold is timed from the owner's last turn alone, shortly before the provider's cache of
+it cools (`project_cache_schedule`), and runs on the kept frame's model, so the cache is read instead of written: the fold
+is cheap only if its request is byte-identical to that frame's turn's up to the final message. So nothing is rebuilt: the agent
 sends the stored request frame (`RequestFrame`, saved after each owner turn and each background turn that posted and may
 be answered) — its system prompt with the project block and the generation's key, its tools, its response schema, model and thinking effort — and the
 session's turns rendered exactly as Smart reads them (`generation_history`: the generation's note on where the
