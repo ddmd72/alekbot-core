@@ -271,7 +271,7 @@ async def test_a_call_is_given_its_sheet_in_words_and_remembers_the_lesson_the_b
 
 
 @pytest.mark.parametrize("course, task", [
-    (_course(_lesson(call="in")), None), (_course(), None),
+    (_course(_lesson(call="in")), ONCE_MORE), (_course(), CallTask(f"{WAITING_TALK}something they like: they tell, you ask.", None)),
     (_course(values=(INTAKE,)), CallTask(INTAKE_TASK, None, Measure.INTAKE)),
     (_course(coming=None, spent=SPENT), CallTask(UNIT_TASK + "Toy final task", None, Measure.UNIT)), (CallCourse(read=False), None),
 ], ids=["once-more", "a-talk", "intake", "unit", "unread"])
@@ -300,5 +300,5 @@ async def test_an_old_calls_words_and_a_samples_task_are_still_read_from_the_kep
     w = sending_world()
     await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=LessonOpening("vokabeln", words, task))
     kept = w.store.live_text("u1", KEPT)
-    assert task_of(kept) == task and MUST_SAY_HEADING in kept and ('- W1: "toy word"' in kept) is bool(words)
+    assert task_of(kept) == task and (MUST_SAY_HEADING in kept, '- W1: "toy word"' in kept) == (bool(words), bool(words))
     assert (MUST_SAY_HEADING in w.notes.files[0]["data"].decode()) is bool(words)

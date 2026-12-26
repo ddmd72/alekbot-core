@@ -42,9 +42,7 @@ def test_a_line_taken_over_brings_it_along_and_loses_it_only_to_a_null():
     assert read.lines == ({"what": "toy stand"},) and not read.dropped
 
 
-def test_startup_refuses_a_kept_field_nobody_declared_and_one_a_line_would_need():
+def test_startup_refuses_a_kept_field_nobody_declared():
     assets = TypeAssets(toy.SKILLS, toy.TEXTS)
     assert descriptor_problems(_type(), assets) == ()
     assert any("kept: 'gone' is no declared line field" in p for p in descriptor_problems(_type(kept=("gone",)), assets))
-    needs = _type(line_needs=(("sides", ("tempo",)),))
-    assert any("'tempo' is a field no line gets any more" in p for p in descriptor_problems(needs, assets))

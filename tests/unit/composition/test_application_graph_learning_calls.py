@@ -1,5 +1,5 @@
-"""The calls of a course over the graph `main()` builds with Learning registered (COACHING_PLATFORM_RFC §5.6.2): the scene of
-a plan line in the voice partner's block, the call that was kept unsent told of as a repeat, and a sent call nobody could
+"""The calls of a course over the graph `main()` builds with Learning registered (COACHING_PLATFORM_RFC §5.6.2): the sheet of
+a lesson in the voice partner's block, the call that was kept unsent told of as a repeat, and a sent call nobody could
 read, tried again by itself at the learner's waking hours or at once when they send it again.
 
 The parts have tests of their own; here the queue, the course's store and the owner inbox are composition's. Every value is
@@ -28,8 +28,9 @@ from tests.unit.web.test_voice_web_call_app import MemoryStore
 pytestmark = pytest.mark.slow       # builds and starts the production graph
 
 REVIEW = "tutor_call_review"
-PRACTICE = {"what": "Toy line one", "practice": "Toy practice scene", "talk": "Toy manner", "pace": "slow"}
-CALL = {"what": "Toy line two", "call": "Toy call scene", "call_gives": "Toy reason", "talk": "Toy manner", "pace": "slow"}
+LINES = ({"what": "Toy line one", "call_gives": "Toy reason of the line"}, {"what": "Toy line two"})
+SHEET = {"call_gives": "Toy aim", "situation": "Toy call scene", "settled": "Toy end", "manner": "Toy manner", "pace": "slow",
+         "look_for": [{"id": "G01", "moment": "Toy moment"}]}
 
 
 async def _planned(chats: _Chats, *lines: Dict[str, Any]) -> None:
@@ -59,14 +60,30 @@ def _block(given: str) -> List[str]:
     return [line.strip() for line in given[given.index(f"{TUTOR_BLOCK_NAME} {{"):].splitlines()]
 
 
-async def test_a_practice_waits_in_the_block_and_one_kept_unsent_makes_the_next_a_repeat(open_chats):  # noqa: F811
+def _task(block: List[str]) -> str:
+    [task] = [line for line in block if line.startswith("task: ")]
+    return task
+
+
+async def test_a_lessons_sheet_waits_in_the_block_and_a_call_kept_unsent_makes_the_next_a_repeat(open_chats):  # noqa: F811
     chats = await open_chats()
-    await _planned(chats, PRACTICE, CALL)
+    await _planned(chats, *LINES)
+    given, opening = await _rung(chats)
+    assert "This call is of no lesson" in given and "Toy reason of the line" not in given       # no lesson, so no sheet yet
+    assert LessonOpening.from_record(opening[OPENING_FIELD]).sheet is None
+
+    await chats.say("Shall we begin?", tools(("learner_record", {
+        "op": "lesson", "action": "open", "call_sheet": SHEET,
+        "lesson_plan": {"why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}})))
     given, opening = await _rung(chats)
     block = _block(given)
-    assert COURSE_BLOCK_FRAMING in given
-    assert 'task: "Toy practice scene"' in block and 'practice: "yes"' in block and 'talk: "Toy manner"' in block
-    assert "Toy call scene" not in given and not any(line.startswith("repeat:") for line in block)
+    assert COURSE_BLOCK_FRAMING in given and "This call is of no lesson" not in given
+    for said in ("Toy aim", "Toy call scene", "Toy end", "Toy moment"):
+        assert said in _task(block)
+    assert 'talk: "Toy manner"' in block and 'pace: "slow"' in block
+    assert not any(line.startswith("repeat:") for line in block)
+    opened = LessonOpening.from_record(opening[OPENING_FIELD]).sheet
+    assert opened.line.line == "u1:l1" and opened.lesson not in given
 
     ended = datetime.now(timezone.utc)
     handoff = build_tutor_call_handoff(store=MemoryStore(), digest_key=chats.app.digest_key,
@@ -75,18 +92,8 @@ async def test_a_practice_waits_in_the_block_and_one_kept_unsent_makes_the_next_
         {"request_text": "Line marker", "response_text": "Partner marker",
          "started_at": (ended - timedelta(minutes=5)).isoformat(), "ended_at": ended.isoformat()}], False)
     block = _block((await _rung(chats))[0])
-    assert 'task: "Toy practice scene"' in block and 'repeat: "yes"' in block
+    assert "Toy call scene" in _task(block) and 'repeat: "yes"' in block
     assert _bodies(REVIEW) == []
-
-
-async def test_a_line_held_as_a_call_gives_its_scene_and_keeps_its_reason_from_the_partner(open_chats):  # noqa: F811
-    chats = await open_chats()
-    await _planned(chats, CALL)
-    given, opening = await _rung(chats)
-    block = _block(given)
-    assert 'task: "Toy call scene"' in block and not any(line.startswith("practice:") for line in block)
-    assert "Toy reason" not in given
-    assert LessonOpening.from_record(opening[OPENING_FIELD]).task.line is not None
 
 
 def _queued_for(attempt: int) -> datetime:

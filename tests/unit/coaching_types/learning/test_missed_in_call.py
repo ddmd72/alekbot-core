@@ -1,6 +1,6 @@
 """A call's miss on a day the phrase was already answered right (`item_clock.missed_in_call`): over many courses of a
-phrase, the clock is the one of a phrase that never had the day's pass and was missed, or the pass stands where that clock
-cannot be told. Every value is invented."""
+phrase, the clock is the one of a phrase that never had the day's pass and was missed, or a lower one where that clock cannot
+be told (`test_missed_in_call_untold.py`). The pass never stands. Every value is invented."""
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import product
@@ -57,15 +57,16 @@ def test_the_miss_counts_as_if_the_days_pass_had_never_been(today, early):
         elif today == "a round, then a correction":
             now, never = corrected(now, day), corrected(never, day)
         got = missed_in_call(now, day)
-        if got is None:
+        assert got is not None and clock_problem(got.fields()) is None, (before, now)
+        assert (got.due, got.recheck, got.lapses, got.history) == (never.due, never.recheck, never.lapses, never.history)
+        if _as_met(got) != _as_met(never) or on_hold(got) != on_hold(never):
             hidden = now.said_in_call == day and now.corrected is not None and now.corrected < day
             lost = corrections + (today == "a round, then a correction") > 1        # only the last one has its day
             capped = now.corrected == day and now.step == HOLD_STEP or now.corrected is not None and now.step == LAST_STEP
             assert hidden or lost or capped, (before, now)
+            assert lost or max(got.step, 1) <= max(never.step, 1) and on_hold(got) >= on_hold(never), (before, now)
             continue
         told += 1
-        assert _as_met(got) == _as_met(never) and on_hold(got) == on_hold(never), (before, now)
-        assert clock_problem(got.fields()) is None
     assert told > 300
 
 
@@ -110,9 +111,12 @@ def test_a_miss_ends_a_parking_of_the_same_day_and_counts_after_a_reset():
     assert (missed.step, missed.lapses) == (1, 1)
 
 
-def test_a_call_that_came_too_late_to_tell_the_hold_leaves_the_pass():
+def test_a_call_that_came_too_late_to_tell_the_hold_leaves_the_miss_and_the_hold():
     held = corrected(_step(new_word(DAY), "due"), DAY + timedelta(days=1))
     said = _step(held, "in a call")
-    assert missed_in_call(said, said.history[-1].day) is None
+    day = said.history[-1].day
+    missed = missed_in_call(said, day)
+    assert (missed.step, missed.due, missed.history[-1].result) == (1, day + timedelta(days=1), FAIL)
+    assert on_hold(missed) and (missed.corrected, missed.said_in_call) == (held.corrected, None)
     fresh = _step(_step(new_word(DAY), "due"), "in a call")     # never corrected: there is no hold to tell
     assert missed_in_call(fresh, fresh.history[-1].day).said_in_call is None

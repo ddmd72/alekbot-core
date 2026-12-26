@@ -12,7 +12,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from src.composition.coaching_setup import (ServicesDeps, build_words_ledger, coaching_kernel, learning_lessons,
                                             learning_run_hooks, learning_services)
+from src.domain.coaching.envelope import TurnRef
+from src.domain.coaching.names import Modality
 from src.domain.coaching.records import ProgrammeRoot
+from src.domain.coaching.run import CoachingRun
+from src.domain.coaching_types.learning.boxes import LESSON
 from src.domain.coaching_types.learning.vocabulary import SKILLS
 from src.domain.coaching_hooks import ProjectRun, ProjectView, RunStart, joined_run_hooks
 from src.domain.llm import ToolCall
@@ -88,9 +92,10 @@ class Turn:
         return replace(again, result_str=f"{written}{again.result_str}")
 
     def _owes(self, args: Mapping[str, Any]) -> bool:
-        """Whether an opening or a close now takes a sheet: the one opens a lesson, the other ends one that has a call."""
+        """Whether an opening or a close now takes a sheet: the one opens a lesson, the other ends one whose call is to come."""
         now = [held for held in self.world.lessons() if held["status"] == "open"]
-        return not now if str(args.get("action")).lower() == "open" else any("call" in held["record"] for held in now)
+        return (not now if str(args.get("action")).lower() == "open" else
+                any(held["record"].get("call") == "owed" for held in now))
 
     async def lesson(self, action: str = "", **args: Any) -> ToolResult:
         return await self.tool(op="lesson", action=action, **args)
@@ -192,6 +197,22 @@ class LessonWorld:
 
     def next_line(self) -> Optional[str]:
         return self.kit.raw("coaching_current")["_pointer"]["line"]
+
+    async def call_in(self, n: int = -1) -> None:
+        """The call the lesson `n` owes is sent and read, and what it was for came up: put on that lesson by its key, open or
+        closed, as the call's review puts it there (`call_desk.py`). A lesson that owes none fails the test."""
+        key, lesson = sorted(self.kit.raw("coaching_sittings").items())[n]
+        assert lesson["record"].get("call") == "owed", lesson["record"]
+        run = CoachingRun(user_id=USER, slug=SLUG, package="learning", zone=ZONE, now=self.clock.now, origin="toy",
+                          modality=Modality.TYPED, turn=TurnRef(f"call:{key}", 1, 0, 1), turn_text="", asked_text="")
+        done = (await self.kernel.sittings.feed(run, LESSON, lambda held: {"call": "in"}) if lesson["status"] == "open" else
+                await self.kernel.sittings.amend(run, LESSON, key, {"call": "in"}, "the call came in"))
+        assert not isinstance(done, str), done
+
+    def of_before(self, n: int = -1) -> None:
+        """The lesson `n` as a revision from before calls were owed wrote it."""
+        record = self.lessons()[n]["record"]
+        record.pop("call"), record.pop("call_sheet", None)
 
     def evidence(self) -> List[dict]:
         return [doc for _, doc in sorted(self.kit.raw("coaching_evidence").items())]

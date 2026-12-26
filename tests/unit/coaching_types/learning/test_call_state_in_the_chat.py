@@ -13,7 +13,8 @@ from src.domain.coaching_types.learning.fold_places import fold_places
 from src.domain.coaching_types.learning.homework_kept import answered_of, goes_by_itself
 from src.domain.coaching_types.learning.lesson_sheet import CallStands, HeldCall, parse_sheet, sheet_text
 from src.domain.coaching_types.learning.lesson_size import lesson_size
-from src.domain.coaching_types.learning.strands import _sheet_lines, call_sheet, on_hold_words, voice_tutor
+from src.domain.coaching_types.learning.strands import (_WORD_CAP, _sheet_lines, _sheet_short, call_sheet, on_hold_words,
+                                                        voice_tutor, whole_call_sheet)
 from src.domain.coaching_types.learning.views import SHEET_BUDGET, SHEET_SECTION
 from src.services.coaching.kept_texts import KeptTexts
 from tests.support.coaching_store_kit import SLUG, USER
@@ -82,12 +83,14 @@ async def test_the_open_lessons_call_is_spoken_of_once_it_was_rung_for(world):
 # ----------------------------------------------------------------------------- the sheet
 
 
-async def test_the_open_lesson_shows_its_sheet_whole_with_how_he_talks(world):
+async def test_the_open_lesson_shows_its_sheet_and_whole_it_has_how_he_talks(world):
+    """Which of the two stands where: `test_call_sheet_short_in_the_summary.py`."""
     turn = await world.turn()
     await world.wrote(turn.lesson("open", call_sheet=TWO))
-    note = (await world.turn()).note
-    assert "SHEET OF THE CALL OF THE OPEN LESSON" in note
-    assert all(part in note for part in ('situation: "Toy scene."', 'look_for: G02: "Toy moment two."', 'manner: "Toy manner."',
+    assert "SHEET OF THE CALL OF THE OPEN LESSON" in (await world.turn()).note
+    whole = whole_call_sheet(await _facts(world))
+    assert "SHEET OF THE CALL OF THE OPEN LESSON" in whole
+    assert all(part in whole for part in ('situation: "Toy scene."', 'look_for: G02: "Toy moment two."', 'manner: "Toy manner."',
                                          'pace: "slow"'))
 
 
@@ -110,14 +113,15 @@ async def test_a_word_is_named_by_what_it_is_and_answered_in_the_words_file(worl
     [word] = world.lessons()[0]["record"]["words"]
     sheet = {**ANY_SHEET, "look_for": [{"id": word, "moment": "Toy moment."}]}
     await world.wrote(turn.lesson("close", call_sheet=sheet, **ENDED))
-    assert f'look_for: {word} "Toy phrase one": "Toy moment."' in call_sheet(await _facts(world))
+    assert f'look_for: {word} "Toy phrase one"\n' in call_sheet(await _facts(world))
+    assert f'look_for: {word} "Toy phrase one": "Toy moment."' in whole_call_sheet(await _facts(world))
     assert f"since its day: {word}" in call_sheet(await _facts(world))
     world.night()
     await world.wrote((await world.turn()).tool(kind="word", op="update", id=word, result="pass"))
     assert "each thing it was to show has something on record" in call_sheet(await _facts(world))
 
 
-async def test_a_sheet_at_every_limit_fits_the_sections_budget_and_nothing_of_it_is_cut():
+async def test_of_a_sheet_at_every_limit_the_short_form_fits_the_sections_budget_and_the_whole_one_cuts_nothing():
     wide = "ж"
     most = {"call_gives": wide * 300, "situation": wide * 2000, "settled": wide * 300, "by_ear": wide * 400, "manner": wide * 300,
             "pace": "slow", "look_for": [{"id": f"G0{n}", "moment": wide * 300} for n in range(1, 7)],
@@ -125,7 +129,11 @@ async def test_a_sheet_at_every_limit_fits_the_sections_budget_and_nothing_of_it
     sheet = parse_sheet(most, [f"G0{n}" for n in range(1, 7)])
     lines = _sheet_lines(sheet, {})
     assert "\n".join(lines).count(wide) == sheet_text(sheet).count(wide)
-    assert len("\n".join(lines).encode()) < SHEET_BUDGET - 1000 and SHEET_SECTION.inside
+    words = parse_sheet({**most, "look_for": [{"id": f"W{n}", "moment": wide * 300} for n in range(1, 7)]},
+                        [f"W{n}" for n in range(1, 7)])
+    short = "\n".join(_sheet_short(words, {f"W{n}": f'"{wide * _WORD_CAP}"' for n in range(1, 7)}))
+    assert short.count(wide) == 300 + 6 * _WORD_CAP and all(f"W{n} " in short for n in range(1, 7))
+    assert len(short.encode()) < SHEET_BUDGET - 400 and SHEET_SECTION.inside        # 400: its title and how the call stands
 
 
 # ----------------------------------------------------------------------------- the phrases on hold

@@ -35,11 +35,12 @@ from tests.support.fold_talk_kit import THINGS, evidence, talk
 from tests.support.learning_kit import DAY, PACKAGES, lesson
 from tests.unit.coaching.day_world import RecordingDispatch
 from tests.unit.coaching.write_world import ZONE, item
-from tests.unit.coaching_types.learning.lesson_world import LINES, LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LINES, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 from tests.unit.services.test_project_fold_task import _success
 
 MESSAGE = "Toy task one.\nSend the answer here."
+BOTH = {"homework_message": MESSAGE, "call_sheet": ANY_SHEET}          # what the end of a lesson that owes its call brings
 WORK = ({**LINES[0], "homework": "Toy task of the line"}, *LINES[1:])
 
 
@@ -141,12 +142,18 @@ async def course(kit_db):
 # ----------------------------------------------------------------------------- the whole path
 
 
-async def test_a_lesson_nobody_ended_is_closed_cut_short_and_its_homework_reaches_them_once(course, caplog):
+@pytest.mark.parametrize("owes_call", [True, False])
+async def test_a_lesson_nobody_ended_is_closed_cut_short_and_its_homework_reaches_them_once(course, caplog, owes_call):
+    """`owes_call`: False, a lesson from before calls were owed, whose homework is the one its line names."""
     caplog.set_level(logging.INFO)
+    if not owes_call:
+        course.of_before()
     said = {"turn": 2, "kind": "verdict", "quote": "Línea uno de prueba.", "why": "toy", "item": "G01", "verdict": "right"}
-    assert (await course.quiet(_end(course.id, homework_message=MESSAGE), said))[0]["status"] == "folded"
+    asked = BOTH if owes_call else {"homework_message": MESSAGE}
+    assert (await course.quiet(_end(course.id, **asked), said))[0]["status"] == "folded"
     [shown] = course.requests
-    assert f"was not ended · {course.id} · " in shown and '"Toy task of the line"' in shown
+    assert f"was not ended · {course.id} · " in shown
+    assert ('"Toy task of the line"' in shown, "`call_sheet` is what Lelik plays from" in shown) == (not owes_call, owes_call)
     assert "has no homework on record, and its line names some" not in shown                 # no errand beside it
     lesson_ = course.lessons()[-1]
     assert (lesson_["status"], lesson_["closed_by"], lesson_["outcome"]) == ("closed", "fold", "partial")
@@ -164,7 +171,7 @@ async def test_a_lesson_nobody_ended_is_closed_cut_short_and_its_homework_reache
 
 async def test_late_at_night_the_homework_waits_for_the_next_days_hours(kit_db):
     course = await Course(kit_db).evening(hours=4)                                          # 22:00 and later in Berlin
-    await course.quiet(_end(course.id, homework_message=MESSAGE))
+    await course.quiet(_end(course.id, **BOTH))
     assert "waits" in await course.due() and not course.posted
     assert await course.due() == {"posted": True, "on_record": True} and course.posted == [MESSAGE]
     assert course.clock.now.astimezone().utctimetuple()[3:5] >= (17, 30)                     # 18:30 in Berlin
@@ -177,13 +184,16 @@ async def test_the_same_answer_applied_again_ends_nothing_twice(course):
     async def down(*args, **kwargs):
         raise RuntimeError("the instance died")
     course.host.projects.commit_cut = down
-    assert (await course.quiet(_end(course.id, homework_message=MESSAGE)))[1] == 503
+    assert (await course.quiet(_end(course.id, **BOTH)))[1] == 503
     stored, course.host.projects.commit_cut = course.lessons(), commit
+    assert stored[-1]["closed_by"] == "fold" and stored[-1]["kept_text"]["text"] == MESSAGE
     assert (await course.quiet(hours=0))[0]["status"] == "folded"
     assert course.lessons() == stored and len(course.requests) == 1
 
 
 async def test_a_close_whose_text_could_not_be_kept_is_asked_for_its_homework_at_the_next_fold(course):
+    """A lesson from before calls were owed; the task of a call: `test_fold_writes_the_sheet.py`."""
+    course.of_before()
     course.dispatch.fail = True
     await course.quiet(_end(course.id, homework_message=MESSAGE))
     assert course.lessons()[-1]["closed_by"] == "fold" and course.lessons()[-1].get("kept_text") is None
@@ -201,7 +211,7 @@ async def test_a_message_that_came_while_the_fold_was_made_keeps_the_lesson_open
     async def back():
         await course.says("Toy once more.")
     course.meanwhile = back
-    await course.quiet(_end(course.id, homework_message=MESSAGE))
+    await course.quiet(_end(course.id, **BOTH))
     assert course.lessons()[-1]["status"] == "open" and not course.dispatch.calls
 
 
@@ -211,26 +221,36 @@ async def test_a_message_the_project_has_not_stored_yet_keeps_the_lesson_open_in
     async def back():
         await course.turn("Toy once more.")                    # its run has begun: the lesson counted it, the talk lacks it
     course.meanwhile = back
-    await course.quiet(_end(course.id, homework_message=MESSAGE))
+    await course.quiet(_end(course.id, **BOTH))
     assert course.lessons()[-1]["last_message"] == "t-7" and "written=0 left=0 refused=1" in caplog.text
+    assert "changed while this was written" in caplog.text                       # the close's own refusal, not the item's
     assert course.lessons()[-1]["status"] == "open" and not course.dispatch.calls
 
 
+@pytest.mark.parametrize("owes_call", [True, False])
 @pytest.mark.parametrize("trigger", ["ceiling", "new"])
-async def test_a_fold_in_the_middle_of_a_lesson_is_asked_for_no_end_and_makes_none(course, trigger):
-    await course.quiet(_end(course.id, homework_message=MESSAGE), trigger=trigger)
+async def test_a_fold_in_the_middle_of_a_lesson_is_asked_for_no_end_and_makes_none(course, trigger, owes_call):
+    if not owes_call:
+        course.of_before()
+    await course.quiet(_end(course.id, **BOTH), trigger=trigger)
     assert "lesson_end" not in course.requests[0] and course.lessons()[-1]["status"] == "open"
-    assert "has no homework on record, and its line names some" in course.requests[0]
+    # The homework a line names is of a lesson that has no call; one that has is never told of another.
+    assert ("has no homework on record, and its line names some" in course.requests[0]) is not owes_call
 
 
-async def test_with_the_writing_switched_off_the_homework_is_an_errand_as_before(course):
+@pytest.mark.parametrize("owes_call", [True, False])
+async def test_with_the_writing_switched_off_nothing_is_ended_and_the_homework_of_a_line_is_an_errand(course, owes_call):
     course.on = False
-    await course.quiet(_end(course.id, homework_message=MESSAGE))
+    if not owes_call:
+        course.of_before()
+    await course.quiet(_end(course.id, **BOTH))
     assert "lesson_end" not in course.requests[0] and course.lessons()[-1]["status"] == "open"
-    assert "has no homework on record, and its line names some" in course.requests[0]
+    assert ("has no homework on record, and its line names some" in course.requests[0]) is not owes_call
 
 
 async def test_a_lesson_passed_over_ends_with_its_day_and_its_homework_is_asked_for_again(course, caplog):
+    """A lesson from before calls were owed; that no word of theirs stands for a call's task: `test_fold_writes_the_sheet.py`."""
+    course.of_before()
     caplog.set_level(logging.INFO)
     await course.quiet()
     assert "skipped=" in caplog.text and course.lessons()[-1]["status"] == "open"
@@ -373,12 +393,16 @@ async def test_the_kernel_ends_nothing_for_a_client_who_may_be_back_or_sits_else
 async def test_a_writer_with_no_way_to_end_a_sitting_refuses_the_end(course, caplog):
     caplog.set_level(logging.INFO)
     course.fold._writes.__self__._ends = None
-    await course.quiet(_end(course.id, homework_message=MESSAGE))
+    await course.quiet(_end(course.id, **BOTH))
     assert NO_ENDS in caplog.text and course.lessons()[-1]["status"] == "open"
     of = _talk(closed=[lesson(DAY, words=("W1",))])
-    half = LearningFold(None, None, None, shelf=lambda programme: _none())
+    half = LearningFold(None, _no_rows, THINGS, shelf=lambda programme: _none())
     named = _item(of, record=of.facts.recent_sittings[0].envelope.id, homework_message=MESSAGE)
     assert (await half.write(named)).refused == Refusal.KIND.value
+
+
+async def _no_rows(*args):
+    return ()
 
 
 async def _none():

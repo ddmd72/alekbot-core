@@ -174,11 +174,13 @@ HOMEWORK = 'homework set on Mon 2027-03-08, "Toy homework": nothing recorded of 
 
 
 async def test_homework_waits_from_the_first_message_of_a_lesson_until_something_is_recorded_of_it(course):
+    """Lessons from before calls were owed; the card of one that has a call: `test_call_state_in_the_chat.py`."""
     await course.chat(0)
     await course.open()
     await course.wrote((await course.turn()).lesson("close", line_ran="cut_short", homework="Toy homework"))
     await course.agree("wednesday")
     await course.open()
+    course.of_before(0), course.of_before()
     assert Kind.HOMEWORK_WAITS not in await course.chat(0)                         # a second lesson of the same evening
     await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
     assert Kind.HOMEWORK_WAITS not in await course.chat(1)                         # no lesson that day
@@ -195,6 +197,7 @@ async def test_homework_waits_no_longer_once_the_lesson_is_closed_and_the_next_l
     await course.held(0, homework="Toy homework")
     assert Kind.HOMEWORK_WAITS not in await course.chat(3)
     await course.open()                                                            # a day nobody agreed
+    course.of_before()
     assert Kind.HOMEWORK_WAITS in await course.chat(3)
     await course.wrote((await course.turn()).lesson("close", line_ran="cut_short"))
     assert Kind.HOMEWORK_WAITS not in await course.chat(3)

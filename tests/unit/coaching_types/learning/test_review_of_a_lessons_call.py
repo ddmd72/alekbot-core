@@ -17,7 +17,7 @@ from src.domain.untrusted_text import EXTERNAL_REMINDER
 from src.services.coaching_types.learning.tutor_call_review_task import MAX_REVIEW_TRIES, TutorCallReviewTask
 from tests.support.coaching_store_kit import USER
 from tests.unit.coaching_types.learning.lesson_world import EVENING
-from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import RAW, SHEET, desk_by_the_file, evening, went
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import RAW, SHEET, evening, went
 from tests.unit.coaching_types.learning.test_call_review_again import DONE, FAILED, PATH, SAID, SAMPLE, VERDICT, _world
 
 LINE = SittingLine("plan-1", 1, "u1", 1, "u1:l1")
@@ -26,10 +26,8 @@ CHECKS = parse_sheet({**RAW, "look_for": [{"id": "CHK001", "moment": "Toy moment
 
 
 @pytest.fixture
-async def called(kit_db, monkeypatch):
+async def called(kit_db):
     """`called(play, *results)`: a course whose evening is over and whose call, opened with its sheet, was sent."""
-    desk_by_the_file(monkeypatch)
-
     async def begin(play, *results):
         w = await _world(kit_db, play, results)
         w.opened = await evening(w.course, "G01", "G02", "G03")

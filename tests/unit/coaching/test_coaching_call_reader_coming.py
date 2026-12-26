@@ -59,6 +59,22 @@ async def test_the_line_the_coach_named_is_the_one_that_comes(world):
     assert _line(await _now(world)) == world.next_line() == "u1:l3"
 
 
+async def test_a_sitting_is_of_its_line_whatever_number_a_newer_plan_gave_it_and_of_none_when_that_plan_dropped_it(world):
+    async def replanned(turn, days, *drills):
+        saved = await world.write("unit_plan", item("plan", kind="unit_plan", for_="u1", in_force=True, why="correction: toy reason",
+                                                    outline=[{"what": f"Toy {drill}", "drill": drill} for drill in drills]),
+                                  run=world.run(turn=turn, days=days))
+        assert not saved.failed, saved.text
+        now = await _now(world)
+        return now.coming.at.line, now.coming.fields["drill"]
+    assert await replanned("t-plan-2", 0, "stand", "run") == ("u1:l1", "stand")
+    await world.evening("left", "right", line=world.line(plan="plan-2", version=2))
+    assert _line(await _now(world)) == "u1:l2"
+    assert await replanned("t-plan-3", 1, "sit", "stand", "run") == ("u1:l1", "sit")       # the new first line was never held
+    assert await replanned("t-plan-4", 2, "stand", "sit", "run") == ("u1:l2", "sit")
+    assert await replanned("t-plan-5", 3, "hop", "run") == ("u1:l1", "hop")
+
+
 async def test_after_the_last_line_nothing_comes_and_the_unit_is_not_spent_while_a_part_is_owed(world):
     await world.evening("left", "right", fields={**YES, "walk": "in"})
     held = await world.evening("left", "right", days=1, line=world.line("u1:l2"))

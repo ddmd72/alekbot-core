@@ -1,6 +1,7 @@
 """A call that measures (COACHING_PLATFORM_RFC §5.6.2; `call_measure.py`): which calls get such a task and from what, how
 the mark travels to the voice partner's block and to the call's review, and what the review may record. From facts, and
 over a stored course through the real hooks, kernel and store kit. Every value is a marker."""
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
 
@@ -13,20 +14,22 @@ from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
-from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, call_course
+from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, WAITING_TALK, call_course
 from src.domain.coaching_types.learning.call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure, review_of_measure
+from src.domain.coaching_types.learning.lesson_sheet import OpenedSheet
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, TASK_MAX, CallTask, task_of, with_task
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
                                                                  render_course_block)
-from src.domain.coaching_types.learning.tutor_call_review_texts import (TASK_HEADING, TUTOR_CALL_RUN_ORIGIN,
-                                                                        course_event_header, with_must_say)
+from src.domain.coaching_types.learning.tutor_call_review_texts import (SHEET_HEADING, TASK_HEADING, TUTOR_CALL_RUN_ORIGIN,
+                                                                        CallKind, course_event_header, with_must_say)
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.services.coaching.call_reader import CallReader
 from tests.support.coaching_store_kit import SLUG, USER, value
 from tests.support.learning_kit import facts
 from tests.unit.coaching.write_world import ZONE, item
-from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LessonWorld
+from tests.unit.coaching_types.learning.test_call_plays_its_sheet import CHECK, SHEET, _key, _lesson
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
 LINE = SittingLine("plan-1", 1, "u1", 1, "u1:l1")
@@ -39,10 +42,15 @@ SPENT = ({"what": "Toy final  task"}, ({"call": "Toy call one"}, {"what": "Toy l
 # ----------------------------------------------------------------------------- which call measures, and what
 
 
-def test_a_line_with_check_tasks_makes_its_call_a_measure_of_them():
+def test_a_sheet_that_looks_for_check_tasks_makes_its_call_a_measure_of_them_and_a_line_alone_does_not():
     line = (LINE, {"call": "Toy task one", "check_tasks": ("toy-check-1", "toy-check-2")})
-    assert call_course(facts(), True, line, None, True).task == CHECKED
-    assert call_course(facts(), True, line, (), ()).task == CHECKED
+    two = replace(CHECK, look_for=(*CHECK.look_for, replace(CHECK.look_for[0], id="CHK2")))
+    played = call_course(facts(), True, line, (_lesson(sheet=two),), ()).sheet
+    assert played == OpenedSheet(_key(), LINE, two)
+    assert (played.sheet.measure, played.sheet.checks) == (Measure.CHECK, ("CHK1", "CHK2"))
+    assert SHEET.measure is None
+    unwritten = call_course(facts(), True, line, (), ())
+    assert unwritten.task is None and unwritten.sheet is None
 
 
 def test_every_call_of_the_intake_is_a_first_sample_whatever_the_day_held():
@@ -52,7 +60,7 @@ def test_every_call_of_the_intake_is_a_first_sample_whatever_the_day_held():
     assert call_course(facts(INTAKE), False, None, (), ()).task is None                            # paused: practice
     later = value("b1", "bound_for", {"value": "goals"})
     after = call_course(facts(later), True, None, (), ()).task                                     # over, no unit planned
-    assert after.practice and after.measure is None
+    assert after.text.startswith(WAITING_TALK) and after.line is None and after.measure is None
 
 
 def test_the_intakes_task_names_the_soonest_situation_still_ahead():
@@ -66,7 +74,7 @@ def test_the_intakes_task_names_the_soonest_situation_still_ahead():
 
 @pytest.mark.parametrize("spent, text", [
     (SPENT, UNIT_TASK + "Toy final task"),
-    (({}, SPENT[1]), "Toy call one"),                              # no map: the last call the plan had
+    (({}, SPENT[1]), None),                                        # no map: an old line's call is no final task
     (({}, ({"what": "Toy line"},)), None),
 ])
 def test_after_the_last_line_a_call_has_the_units_own_task(spent, text):
@@ -74,9 +82,9 @@ def test_after_the_last_line_a_call_has_the_units_own_task(spent, text):
     assert task == (CallTask(text, None, Measure.UNIT) if text else None)
 
 
-def test_the_evening_of_the_last_line_still_has_that_lines_task():
-    today = (LINE, {"call": "Toy task one"})
-    assert call_course(facts(), True, today, None, True, spent=SPENT).task == CallTask("Toy task one", LINE)
+def test_after_the_last_line_its_lessons_call_comes_before_the_units_task():
+    course = call_course(facts(), True, None, (_lesson(),), (), spent=SPENT)
+    assert course.sheet == OpenedSheet(_key(), LINE, SHEET) and course.task is None
 
 
 # ----------------------------------------------------------------------------- the mark on its way
@@ -89,8 +97,10 @@ def test_a_measure_is_read_back_from_its_record_and_from_the_kept_file(task):
     assert task_of(with_must_say(with_task(call, task), ())) == task
 
 
-def test_a_task_of_no_line_and_no_measure_and_a_broken_mark_are_no_task():
-    assert CallTask.from_record({"text": "Toy task"}) is None
+def test_a_task_of_no_line_reads_back_without_a_measure_and_a_broken_mark_is_no_task():
+    assert CallTask.from_record({"text": "Toy task"}) == CallTask("Toy task", None)
+    for broken in ({}, {"text": ""}, {"text": 1}, {"text": "Toy task", "line": "u1:l1"}, {"text": "Toy task", "practice": True, "line": "u1:l1"}):
+        assert CallTask.from_record(broken) is None
     for change in ({"measure": "toy"}, {"checks": "toy-check-1"}, {"checks": [1]}, {"checks": None}):
         assert CallTask.from_record({**CHECKED.to_record(), **change}) is None
     assert set(CallTask("Toy task", LINE).to_record()) == {"text", "line", "plan", "version", "attempt"}   # as before
@@ -102,9 +112,8 @@ def test_the_block_of_a_measure_says_so_and_any_other_stays_as_it_was():
     assert f'    task: "{HEARD_ALONE}Toy task one"\n    measure: "check"\n' in measured
     assert measured.startswith(COURSE_MEASURE_FRAMING) and MEASURE_FRAMING in measured
     assert plain.startswith(COURSE_BLOCK_FRAMING) and "measure" not in plain and HEARD_ALONE not in plain
-    # The two never stand together: the lists are what a lesson's task works with, and wait in a measure.
-    works_with = "the lists below are what it works with"
-    assert works_with in plain and works_with not in measured
+    of_no_lesson = "nothing in it has to be got through"                     # a measure is there to be done whole
+    assert of_no_lesson in plain and of_no_lesson not in measured
 
 
 def test_a_task_as_long_as_a_line_may_hold_is_whole_in_a_measures_block():
@@ -112,9 +121,10 @@ def test_a_task_as_long_as_a_line_may_hold_is_whole_in_a_measures_block():
     assert f'"{HEARD_ALONE}{long}"' in render_course_block({}, "", long, measure=Measure.UNIT)
 
 
-def test_the_review_of_a_measure_is_sent_to_the_text_with_the_scale_and_told_which_check_tasks():
-    header = course_event_header("toy.md", review_of_measure(CHECKED.measure, CHECKED.checks))
-    for said in ("check_tasks", '["toy-check-1", "toy-check-2"]', "coach-block-check", "learning:check_task", TASK_HEADING):
+@pytest.mark.parametrize("kind, heading", [(CallKind.SHEET, SHEET_HEADING), (CallKind.LINE_TASK, TASK_HEADING)])
+def test_the_review_of_a_measure_is_sent_to_the_text_with_the_scale_and_told_which_check_tasks(kind, heading):
+    header = course_event_header("toy.md", review_of_measure(CHECKED.measure, CHECKED.checks), kind=kind)
+    for said in ("check_tasks", '["toy-check-1", "toy-check-2"]', "coach-block-check", "learning:check_task", heading):
         assert said in header
     assert "coach-intake" in review_of_measure(Measure.INTAKE) and "coach-unit-end" in review_of_measure(Measure.UNIT)
     assert review_of_measure(None) == "" and "coach-block-check" not in course_event_header("toy.md")
@@ -147,21 +157,25 @@ async def test_a_call_of_the_stored_intake_and_after_the_stored_units_last_line(
     await world.wrote(lesson.lesson("open"))
     await world.wrote(lesson.lesson("close", line_ran="yes", evidence=[{"kind": "sample", "fields": {
         "skill": "writing", "help": "alone"}}]))
+    evening = await of(USER, SLUG, ZONE)                                        # the lesson's own, until it is in
+    assert (evening.sheet.lesson, evening.sheet.sheet.situation) == (world.lessons()[0]["id"], ANY_SHEET["situation"])
+    assert evening.task is None
+    await world.call_in()
     assert world.next_line() is None
-    assert (await of(USER, SLUG, ZONE)).task.measure is None                    # that evening: the lesson's own
     world.night()
-    assert (await of(USER, SLUG, ZONE)).task == CallTask("Toy call one", None, Measure.UNIT)
+    once_more = CallTask(ANY_SHEET["situation"], None)
+    assert (await of(USER, SLUG, ZONE)).task == once_more                       # the unit has no map to take its task from
     turn = await world.turn()
     await world.wrote(turn.coaching("plan", item("plan", kind="programme_plan", for_="A1", in_force=True,
                                                  outline=[{"what": "Toy final task"}], why="correction: toy reason")))
-    assert (await of(USER, SLUG, ZONE)).task.text == "Toy call one"             # the map is still being checked
+    assert (await of(USER, SLUG, ZONE)).task == once_more                       # the map is still being checked
     [plan] = [k for k, p in world.kit.raw("coaching_plans").items() if p["plan_kind"] == "programme_plan"]
     await world.kit.append(value("val-map", "programme_plan", {"plan": plan, "version": 1}, on=world.today()))
     world.kit.meter.take()
     assert (await of(USER, SLUG, ZONE)).task == CallTask(UNIT_TASK + "Toy final task", None, Measure.UNIT)
     assert world.kit.meter.take() <= 36                     # the interests among them, for the talk of a course with no unit
     await world.wrote(turn.coaching("unit_end", item("set", attribute="unit_result", fields={"result": "met"})))
-    assert (await of(USER, SLUG, ZONE)).task == CallTask("Toy call one", None, practice=True)   # judged: practice
+    assert (await of(USER, SLUG, ZONE)).task == once_more                       # judged: nothing is measured any more
 
 
 async def _review(world, task):
@@ -188,6 +202,8 @@ async def test_a_measure_of_no_line_is_evidence_and_never_a_lesson(kit_db):
     sample = {"kind": "sample", "fields": {"skill": "speaking", "help": "alone"}, "quote": "marker number two"}
     kept = await turn.lesson("record", evidence=[sample])
     assert not kept.failed and call_texts.CALL_RECORDED_ALONE in kept.result_str
-    refused = await turn.lesson("close", line_ran="yes")
-    assert refused.failed and call_texts.CALL_HAS_NO_TASK in refused.result_str and world.lessons() == []
+    for action in ("report", "close"):
+        said = await turn.lesson(action, line_ran="yes")
+        assert call_texts.CALL_RECORDED_ALONE in said.result_str and world.lessons() == []
+    assert world.next_line() == "u1:l1"
     assert [e["fields"].get("task") for e in world.evidence()] == [None, "Toy task two"]     # the call's own result

@@ -11,7 +11,6 @@ import pytest
 from src.composition.coaching_setup import learning_call_course
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
-from src.domain.coaching_hooks import COACHING_PLAN_RUN_ORIGIN
 from src.domain.coaching_types.learning.call_pace import (PACE_HEADING, PACE_IN_REVIEW, PaceTold, pace_kept, pace_told,
                                                           with_pace)
 from src.domain.coaching_types.learning.call_talk import PACES
@@ -152,8 +151,8 @@ async def test_a_kept_call_is_sent_with_what_the_voice_side_reported():
     await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=opening)
     kept = w.store.live_text("u1", KEPT)
     assert "slow, not natural, from minute 2 on" in pace_kept(kept).words and pace_kept(kept).asked_for is SLOW and task_of(kept) == TASK
-    [posted] = w.notes.files                            # the learner's copy: the call and its list, never the scene
-    assert posted["data"].decode("utf-8") == with_must_say(CALL_TEXT, opening.words)
+    [posted] = w.notes.files                            # the learner's copy: the call, never the scene nor the pace
+    assert posted["data"].decode("utf-8") == CALL_TEXT
 
 
 # ----------------------------------------------------------------------------- the review, and the coach's next turn
@@ -177,7 +176,7 @@ async def test_a_call_that_brought_nothing_else_still_tells_the_coach_its_pace_u
         "learning:call_pace", {"text": TOLD.words, "value": "slow"}, "code", PATH)
     assert PACE_IN_REVIEW in w.runs.given[0]["turn_event"].header
     shown = await _shown(w)
-    assert f"{TOLD.words}; weigh it before the next call's pace" in shown and "went wrong" not in shown
+    assert f"{TOLD.words}; weigh it before the pace of the next call's sheet" in shown and "went wrong" not in shown
     w.course.night()
     turn = await w.course.turn()
     await w.course.wrote(turn.lesson("open"))
@@ -232,53 +231,6 @@ async def test_a_pace_asked_for_once_stands_before_the_coach_and_opens_every_lat
     w.course.night()
     assert line in (await w.course.turn()).note
     assert (await of(USER, SLUG, ZONE)).own_pace is SLOW
-
-
-CALLS = ({"what": "Toy one"}, {"what": "Toy two", "call": "Toy scene", "talk": "Toy way", "pace": "natural"},
-         {"what": "Toy three", "pace": "natural"}, {"what": "Toy four", "call": "Toy scene", "talk": "Toy way", "pace": "slow"},
-         {"what": "Toy five", "call": "Toy scene", "talk": "Toy way"},
-         {"what": "Toy six", "call": "Toy scene", "talk": "Toy way", "pace": "unhurried"})
-BEFORE = "planned before that with another pace: "
-
-
-async def _wished(kit_db, lines=CALLS):
-    """The plan of `lines` in force, then the review of a call in which the learner asked for a slow pace."""
-    w = await _call(kit_db, PaceTold("Toy words", SLOW))
-    await w.course.plan(lines)
-    w.course.clock.now += timedelta(minutes=1)
-    assert BEFORE not in (await w.course.turn()).note
-    await w.deliver()
-    w.course.clock.now += timedelta(minutes=1)
-    return w
-
-
-async def test_the_lines_planned_before_the_wish_with_another_pace_are_named_until_the_plan_is_saved_again(kit_db):
-    w = await _wished(kit_db)
-    for run in (await w.course.turn(), await w.course.turn(learner=False, origin=COACHING_PLAN_RUN_ORIGIN)):
-        assert f"{BEFORE}u1:l2 natural, u1:l6 unhurried; a call begins at its line's pace" in run.note
-    await w.course.plan([*CALLS[:-1], {**CALLS[-1], "talk": "Toy way of the coach's own"}])
-    note = (await w.course.turn()).note
-    assert BEFORE not in note and "- pace in calls: slow" in note           # a version saved since is the coach's word
-
-
-async def test_a_plan_that_goes_by_the_wish_already_or_names_no_pace_is_not_spoken_of(kit_db):
-    w = await _wished(kit_db, CALLS[2:5])
-    note = (await w.course.turn()).note
-    assert "- pace in calls: slow" in note and BEFORE not in note
-
-
-async def test_a_line_that_was_done_is_not_named_and_with_none_left_the_last_call_line_is(kit_db):
-    """The final task of a unit takes its way of talking from the last line with a call."""
-    w = await _wished(kit_db, (CALLS[1], CALLS[5]))
-    for before, after in (("u1:l1 natural, u1:l2 unhurried;", "u1:l2 unhurried;"), ("u1:l2 unhurried;", "u1:l2 unhurried;")):
-        turn = await w.course.turn()
-        assert BEFORE + before in turn.note
-        await w.course.wrote(turn.lesson("open"))
-        await w.course.wrote(turn.lesson("close", line_ran="yes", evidence=[{"kind": "sample", "fields": {
-            "skill": "writing", "help": "alone"}}]))
-        assert BEFORE + after in (await w.course.turn()).note
-        w.course.night()
-    assert w.course.next_line() is None
 
 
 async def test_a_change_not_known_to_be_the_learners_is_told_once_and_asks_for_nothing_later(kit_db):

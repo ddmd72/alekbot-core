@@ -98,7 +98,7 @@ def test_the_tool_offers_a_line_none_of_the_four_and_says_nothing_of_a_need():
     line = build_coaching_declaration(SHIPPED)["parameters"]["properties"]["records"]["items"]["properties"]["outline"][
         "items"]["properties"]
     assert not set(OLD_FIELDS) & set(line) and "call_gives" in line
-    assert SHIPPED.unit_plan_rule is None and set(PLAN.kept) == set(OLD_FIELDS)
+    assert set(PLAN.kept) == set(OLD_FIELDS)
 
 
 def test_what_a_line_says_of_its_call_is_a_part_of_the_sheet_by_the_same_name_and_length():

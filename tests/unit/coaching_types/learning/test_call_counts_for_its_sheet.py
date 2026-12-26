@@ -4,18 +4,15 @@ from datetime import timedelta
 
 import pytest
 
-from src.composition import coaching_setup
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning.boxes import LESSON
-from src.domain.coaching_types.learning.call_evidence import held_pieces
-from src.domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_from, opened_record
+from src.domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_record
 from src.domain.coaching_types.learning.lesson_sheet import OpenedSheet, parse_sheet, sheet_of, sheet_text
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from src.domain.coaching_types.learning.vocabulary import CALL_TASK
-from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile, run_file_of
+from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
-from src.services.coaching_types.learning.call_desk import CallDesk
 from src.services.coaching_types.learning.tutor_call_record import TutorCallRecord
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, item
@@ -33,28 +30,8 @@ PAUSE = {"start": (DAY + timedelta(days=1)).isoformat(), "span_kind": "pause", "
          "contact": "unsaid", "resumes_on": (DAY + timedelta(days=5)).isoformat()}
 
 
-def desk_by_the_file(monkeypatch):
-    """The desk of a call's review is built from the run's file, with what the file says the call opened with."""
-    chat = coaching_setup._lesson_desk
-
-    def desk(lessons, words, programme, slug, run):
-        if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
-            return chat(lessons, words, programme, slug, run)
-
-        async def known():
-            return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
-
-        file = run_file_of(run.context.get(RUN_FILE_KEY))
-        return CallDesk(lessons.sittings, programme, file.text, opened=opened_from(file.about.get(SHEET_OPENED)),
-                        task=CallTask.from_record(file.about.get(TASK_FIELD)),
-                        held=held_pieces(file.about.get("recorded")), known=known)
-
-    monkeypatch.setattr(coaching_setup, "_lesson_desk", desk)
-
-
 @pytest.fixture
-async def world(kit_db, monkeypatch):
-    desk_by_the_file(monkeypatch)
+async def world(kit_db):
     return await LessonWorld(kit_db).begin()
 
 
@@ -210,7 +187,7 @@ async def test_a_call_never_takes_its_lesson_or_the_course_back(world):
         await world.wrote((await review(world, opened, name=name)).lesson("close", line_ran=ran, call_sheet=SMALL,
                                                                           evidence=[said("G01", "wrong")]))
     assert went(world) == [("done", "in"), ("partial", "owed")] and world.next_line() == "u1:l2"
-    assert "call_sheet" not in world.lessons()[0]["record"]
+    assert sheet_of(world.lessons()[0]["record"]["call_sheet"]) == SHEET          # the evening's, and never the review's small one
 
 
 async def test_what_is_the_evenings_own_is_said_not_to_be_kept(world):

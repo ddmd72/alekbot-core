@@ -56,15 +56,16 @@ def test_what_is_a_success_is_said_by_the_evidences_own_value(answer, right):
 
 
 @pytest.mark.parametrize("closer, record, outcome", [
-    ("sheet", {}, "done"), ("tutor", {"ran": "yes"}, "done"), ("tutor", {"ran": "cut_short"}, "partial"),
+    ("sheet", {}, "partial"), ("tutor", {"ran": "yes"}, "done"), ("tutor", {"ran": "cut_short"}, "partial"),
     ("tutor", {}, "partial"), ("day_end", {}, "partial"),
+    ("tutor", {"ran": "yes", "call": "in"}, "done"), ("tutor", {"ran": "yes", "call": "owed"}, "partial"),
 ])
-def test_the_phrase_sheet_says_by_itself_that_the_line_was_run(closer, record, outcome):
+def test_only_a_yes_finishes_a_line_and_the_phrase_sheet_says_nothing_of_it(closer, record, outcome):
     verdict = RULE.judge(view(ITEM, CAN_DO, TASK, closer=closer, **record))
-    assert (verdict.outcome.value, verdict.record.get("ran")) == (outcome, "yes" if closer == "sheet" else None)
+    assert (verdict.outcome.value, verdict.record.get("ran"), verdict.flags) == (outcome, None, ())
     assert [verdict.record[name] for name in LESSON_THINGS.line_fields] == [["G01"], ["CD001"], ["CHK01"]]
     lacks = RULE.judge(view(ITEM, closer="sheet"))
-    assert (lacks.outcome, lacks.flags) == (Outcome.PARTIAL, (Flag.YES_KEPT_PARTIAL,))      # it says no more than a yes
+    assert (lacks.outcome, lacks.flags) == (Outcome.PARTIAL, ())        # it is no yes, so none was kept back
 
 
 @pytest.mark.parametrize("line", [LINE, "trial"])

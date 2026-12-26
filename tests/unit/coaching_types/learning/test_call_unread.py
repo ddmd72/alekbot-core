@@ -20,6 +20,7 @@ from tests.support.lesson_call_world import USER as INBOX_USER
 from tests.support.lesson_call_world import LessonCallWorld
 from tests.unit.coaching.write_world import DAY
 from tests.unit.coaching_types.learning.day_course import DayCourse
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import went
 from tests.unit.coaching_types.learning.test_call_review_again import (DONE, FAILED, LINE, PATH, SAID, SAMPLE, TASK, VERDICT,
                                                                        _read_call,                                                                     _world)
 from tests.unit.coaching_types.learning.test_tutor_call_service import (CALL_TEXT, KEPT, NAME, OPENING, _review_tasks,
@@ -64,9 +65,9 @@ def test_a_plan_line_is_kept_in_words_and_read_back_and_other_words_are_no_line(
 # ----------------------------------------------------------------------------- the bot tries again by itself
 
 
-async def _unread(kit_db, *later, play=None):
+async def _unread(kit_db, *later, play=None, chat=None):
     """The course after the first three tries failed; `later`: how the later runs end."""
-    w = await _world(kit_db, *([play] if play else []), results=[FAILED] * MAX_REVIEW_TRIES + list(later))
+    w = await _world(kit_db, *([play] if play else []), results=[FAILED] * MAX_REVIEW_TRIES + list(later), chat=chat)
     w.task._clock = w.course.clock
     for _ in range(MAX_REVIEW_TRIES):
         answer = await w.deliver()
@@ -83,7 +84,7 @@ async def test_a_late_try_that_comes_through_answers_as_late_and_the_records_are
         if run > MAX_REVIEW_TRIES:
             await turn.lesson("close", evidence=[VERDICT, SAMPLE], line_ran="yes")
 
-    w = await _unread(kit_db, DONE, play=play)
+    w = await _unread(kit_db, DONE, play=play, chat=("G02", "G03"))
     assert [task[1]["attempt"] for task in w.queue.tasks] == [2, 3, 4]
     [mark] = _marks(w)
     assert str(mark["until"]) == "2027-03-09" and "outcome" not in mark and "u1:l1" in mark["line"]
@@ -95,7 +96,7 @@ async def test_a_late_try_that_comes_through_answers_as_late_and_the_records_are
     assert "comes late" in header and "2027-03-08" in header and "in a few words that it is late" in header
     assert {e["on"] for e in w.course.evidence()} == {"2027-03-08"}
     [lesson] = w.course.lessons()
-    assert str(lesson["performed_on"]) == "2027-03-08"
+    assert str(lesson["performed_on"]) == "2027-03-08" and went(w.course) == [("done", "in")]
     assert _marks(w)[-1] == {"outcome": "read"} and len(w.queue.tasks) == 3
     note = (await w.course.turn()).note
     assert LINE not in note and "Not read" not in note and BESIDE not in note

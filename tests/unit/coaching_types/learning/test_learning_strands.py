@@ -223,6 +223,7 @@ async def test_a_course_shows_how_it_goes_outside_a_lesson_and_only_the_line_ins
         item("add", attribute="how_coached", fields={"text": "Toy wish"})))
     await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
     await world.wrote(turn.lesson("close", line_ran="yes"))
+    await world.call_in()
     world.night(1)
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[verdict("G02"), verdict("G03", "wrong")]))
@@ -314,6 +315,7 @@ async def test_a_line_begun_before_the_plan_was_revised_is_still_begun_and_named
     assert 'Mon 2027-03-08 · u1:l2 "Toy line two" · partial' in turn.note
     await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
     await world.wrote(turn.lesson("close", line_ran="yes"))
+    await world.call_in()
     note = (await world.turn()).note
     assert "in force: u1:l2 " in note and "begun on 1 day: Mon 2027-03-08" in note
     assert "  right: G02 · no answer yet: G03" in note
@@ -324,6 +326,7 @@ async def test_a_unit_concluded_with_none_begun_is_said_and_its_lessons_keep_the
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
     await world.wrote(turn.lesson("close", line_ran="yes"))
+    await world.call_in()
     await world.wrote(turn.coaching("unit_end", item("set", attribute="unit_result", fields={"result": "met"}, why="toy")))
     world.night(1)
     note = (await world.turn()).note

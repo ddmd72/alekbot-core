@@ -27,6 +27,7 @@ from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
 from src.domain.coaching_types.learning.fold_writes import KINDS
 from src.domain.coaching_types.learning.lesson_ops import ACTIONS
 from src.domain.coaching_types.learning.lesson_rule import CUT_SHORT
+from src.domain.coaching_types.learning.lesson_sheet import sheet_schema
 from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
 from src.domain.coaching_types.learning.pack import PACK_PARTS
 from src.domain.coaching_types.learning.word_schedule import WordResult
@@ -101,13 +102,19 @@ def _specs(vocabulary):
         yield from vocabulary.plan_fields.line_fields
 
 
+def _sheet_names():
+    """The parts of the sheet a lesson's call is played from, and what an entry of its lists has."""
+    parts = sheet_schema()["properties"]
+    return set(parts).union(*(part["items"]["properties"] for part in parts.values() if "items" in part))
+
+
 def _names():
     """Every name a text may set in code font, but for the pages."""
     names = {coaching_tool_texts.COACHING_TOOL, USE_SKILL_TOOL, *hand_over_intents(), "history", *coaching_tool_texts.OPS,
              *coaching_tool_texts.PARAMS, *(k.value for k in PlanKind), CONFIRMED, NOT_SHOWN, PROVISIONAL,
              *OUTLINE_FIELDS, *PACK_PARTS, ORDER_PART, *ACTIONS, *LESSON_PARAMS, CUT_SHORT, "<item>:<skill>",
              record_tool.LEARNER_RECORD_TOOL, *record_tool.LEARNER_OPS, *record_tool.LEARNER_PARAMS,
-             *record_tool.FIELD_MEANINGS}
+             *record_tool.FIELD_MEANINGS, *_sheet_names()}
     names |= set(plan_schema(LESSON_WORD, LESSON_BOX.plan.turns)["properties"]["parts"]["items"]["required"])
     names |= {skill.name for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if "learning" in skill.project_types}
     names |= {value for values in registered_sets(LEARNING).values() for value in values}

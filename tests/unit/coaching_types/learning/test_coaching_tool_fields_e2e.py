@@ -83,14 +83,16 @@ REFUSED: Tuple[Tuple[str, str, Dict[str, Any], str], ...] = (
     ("pause", "pauses", {"start": "2027-03-20", "ended_on": "2027-03-21"}, "the field ended_on " + BY_CODE),
 )
 LINE = {"what": "toy line", "lineage": "u0", "kind": "toy kind", "size": 2, "success": "toy sign", "items": ["G01"],
-        "can_dos": ["CD001"], "check_tasks": ["CT001"], "call": "toy call",
-        "call_gives": "toy reason", "talk": "toy way", "pace": "slow", "to_understand": "toy question", "ask_once": "toy one-time question?"}
+        "can_dos": ["CD001"], "check_tasks": ["CT001"], "call_gives": "toy reason", "to_understand": "toy question", "ask_once": "toy one-time question?"}
 UNIT_PLAN = {"op": "plan", "kind": "unit_plan", "for": "u1", "text": "toy prose", "outline": [LINE], "in_force": True}
 FIRST_VERSION = {"op": "plan", "kind": "programme_plan", "for": "A2", "text": "toy version one", "outline": [
-    LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
-WITH_PRACTICE = {**UNIT_PLAN, "outline": [LINE, {"what": "toy line two", "practice": "toy practice", "talk": "toy way", "pace": "slow"}]}
+    LINE, {"what": "toy line two", "call_gives": "toy reason two"}]}
+TWO_LINES = {**UNIT_PLAN, "outline": [LINE, {"what": "toy line two", "call_gives": "toy reason two"}]}
+# What a line of an older plan may hold and no line is given any more (`test_plan_lines_without_scenes.py`).
+OLD_FIELDS = {"call": "toy call", "practice": "toy practice", "talk": "toy way", "pace": "slow"}
+WITH_OLD_FIELDS = {**UNIT_PLAN, "outline": [LINE, {"what": "toy line two", "call_gives": "toy reason two", **OLD_FIELDS}]}
 SECOND_VERSION = {**FIRST_VERSION, "text": "toy version two", "derived_from": "plan-1"}
-ONE_LINE_CHANGED = {**UNIT_PLAN, "derived_from": "plan-1", "outline": [{"line": 2, "practice": "toy other practice"}, {"line": 1}]}
+ONE_LINE_CHANGED = {**UNIT_PLAN, "derived_from": "plan-1", "outline": [{"line": 2, "call_gives": "toy other reason"}, {"line": 1}]}
 NOTE = {"op": "note", "topic": "toytopic", "text": "toy note text", "about": ["G01"]}
 BELIEF = {"op": "set", "as": "belief", "attribute": "patterns", "value": "toy pattern", "standing": "provisional"}
 SAMPLE = {"op": "observe", "as": "sample", "kind": "learning:sample", "fields": {"skill": "writing", "help": "alone"},
@@ -148,15 +150,16 @@ async def test_a_plan_is_stored_with_every_field_of_its_lines(world):
                         "unit": {"id": "u1", "lineage": "u1", "attempt": 1}}
 
 
-async def test_a_unit_plan_is_stored_with_the_practice_of_a_line(world):
-    await world.wrote(_args("unit_plan", WITH_PRACTICE))
+async def test_a_unit_plan_is_stored_without_the_scene_an_older_line_had_and_with_all_the_rest(world):
+    answer = await world.call(_args("unit_plan", WITH_OLD_FIELDS))
     [plan] = world.raw("coaching_plans").values()
-    assert plan["outline"] == WITH_PRACTICE["outline"] and plan["outline"][1]["practice"] == "toy practice"
+    assert not answer.failed and plan["outline"] == TWO_LINES["outline"]
+    assert all(f"line 2: {name}: a line no longer takes this field" in answer.result_str for name in OLD_FIELDS)
 
 
-@pytest.mark.parametrize("name, most", [("call_gives", 300), ("practice", 2000)])
-async def test_a_scenes_words_that_are_too_long_are_cut_and_the_answer_says_so(world, name, most):
-    line = {k: v for k, v in LINE.items() if k not in ("call", "call_gives")}
+@pytest.mark.parametrize("name, most", [("call_gives", 300), ("to_understand", 600)])
+async def test_a_lines_words_that_are_too_long_are_cut_and_the_answer_says_so(world, name, most):
+    line = {k: v for k, v in LINE.items() if k != name}
     answer = await world.call(_args("unit_plan", {**UNIT_PLAN, "outline": [{**line, name: "x" * (most + 1)}]}))
     assert f"line 1: of the {most + 1} characters of {name} the first {most} fit" in answer.result_str
     [plan] = world.raw("coaching_plans").values()
@@ -171,10 +174,10 @@ async def test_a_revision_is_stored_with_the_plan_it_derives_from(world):
 
 
 async def test_a_line_named_by_its_number_is_stored_whole_as_it_stood_with_what_is_changed_of_it(world):
-    await world.wrote(_args("unit_plan", WITH_PRACTICE))
+    await world.wrote(_args("unit_plan", TWO_LINES))
     await world.wrote(_args("unit_plan", ONE_LINE_CHANGED))
-    first, second = WITH_PRACTICE["outline"]
-    assert world.raw("coaching_plans")["plan-2"]["outline"] == [{**second, "practice": "toy other practice"}, first]
+    first, second = TWO_LINES["outline"]
+    assert world.raw("coaching_plans")["plan-2"]["outline"] == [{**second, "call_gives": "toy other reason"}, first]
 
 
 async def test_the_common_fields_of_a_write_are_stored(world):
@@ -228,7 +231,7 @@ async def test_a_field_code_writes_is_refused_by_name_and_nothing_is_stored(worl
 CALLS = ([_args(step, write) for step, write, _ in VALUES + IN_A_UNIT]
          + [_args("sitting", {"op": "observe", **observed}) for observed in EVIDENCE]
          + [_args(step, {"op": "set", "attribute": attribute, "fields": fields}) for step, attribute, fields, _ in REFUSED]
-         + [_args("unit_plan", UNIT_PLAN), _args("unit_plan", WITH_PRACTICE), _args("plan", FIRST_VERSION), _args("plan", SECOND_VERSION),
+         + [_args("unit_plan", UNIT_PLAN), _args("unit_plan", TWO_LINES), _args("plan", FIRST_VERSION), _args("plan", SECOND_VERSION),
             _args("unit_plan", ONE_LINE_CHANGED), _args("intake", BELIEF, SAMPLE, PART, NOTE, QUOTED)])
 
 

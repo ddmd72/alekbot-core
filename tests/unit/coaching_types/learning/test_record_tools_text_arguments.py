@@ -19,7 +19,7 @@ _BROKEN = '[{"kind": "word", "word": "хліб"'
 def test_the_record_tools_name_their_lists_and_nothing_else():
     assert build_learner_record_declaration(_learning_registries())["text_arguments"] == ["records"]
     course, _ = _with_a_lesson()
-    assert course["text_arguments"] == ["records", "evidence", "lesson_plan"]
+    assert course["text_arguments"] == ["records", "evidence", "lesson_plan", "call_sheet"]
     assert build_coaching_declaration(LEARNING)["text_arguments"] == ["records"]
 
 

@@ -89,36 +89,9 @@ def _service(bound="vokabeln", archived=None, files=None):
 OPEN = Projects().project
 
 
-def _files_with_meaning():
-    return {"projects/vokabeln/words.md": _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")}
-
-
-async def test_a_bound_open_project_gives_its_block():
-    service = _service(files=_files_with_meaning())
-
-    context = await service.call_context(OPEN)
-
-    assert context is not None and context.slug == "vokabeln"
-    # the learner fields are empty: the profile went with the old ledgers (COACHING_PLATFORM_RFC §6.3 P5b2) until P16
-    assert 'language: ""' in context.block
-    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in context.block
-
-
-async def test_the_block_carries_an_empty_how_to_talk_and_the_words_already_answered_today():
-    words = _file(WORDS, op="add", word="das Haus", meaning="the house", use="say")
-    words = write_learner_record(TEMPLATE, WORDS, words.decode(), "", {"op": "update", "id": "W1", "result": "pass"},
-                                 today=date(2026, 3, 2)).text.encode()
-    service = _service(files={"projects/vokabeln/words.md": words})
-
-    context = await service.call_context(OPEN)
-
-    assert context is not None and context.words == ()
-    assert 'how_to_talk: ""' in context.block
-    assert '{word: "das Haus", meaning: "the house"}' in context.block
-
-
 async def test_a_failing_read_gives_no_context_rather_than_failing_the_call():
-    service = _service(files={})
+    service = _course_service(COURSE)
+    assert await service.call_context(OPEN) is not None
     service._workspace = SimpleNamespace(read=_raise)
     assert await service.call_context(OPEN) is None
 
@@ -145,25 +118,24 @@ def _setup(tutor):
 
 
 async def test_a_bound_tutor_call_carries_the_block_and_names_the_project_on_its_record():
-    service = _service(files=_files_with_meaning())
+    service = _course_service(COURSE)
     setup, store = _setup(service)
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
-    assert store.data[ticket_key("t1")]["instructions"].startswith("base\n\n")
-    assert '{id: "W1", word: "das Haus", meaning: "the house"}' in store.data[ticket_key("t1")]["instructions"]
+    assert store.data[ticket_key("t1")]["instructions"] == "base\n\n" + (await service.call_context(OPEN)).block
     assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor", "project": "vokabeln",
-                                               "tutor_opening": {"slug": "vokabeln",
-                                                                 "words": [{"id": "W1", "word": "das Haus"}]}}
+                                               "tutor_opening": {"slug": "vokabeln", "words": [], "task": TASK.to_record(),
+                                                                 "pace": "very_slow"}}
 
 
 async def test_a_bound_tutor_calls_opening_rides_its_call_kind_record():
-    setup, store = _setup(_service(files=_files_with_meaning()))
+    setup, store = _setup(_course_service(COURSE))
 
     await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     record = store.data[call_kind_key("t1")]
-    assert LessonOpening.from_record(record[OPENING_FIELD]) == LessonOpening("vokabeln", (MustSayWord("W1", "das Haus"),))
+    assert LessonOpening.from_record(record[OPENING_FIELD]) == LessonOpening("vokabeln", (), TASK, VoicePace.VERY_SLOW)
     assert not any(key.startswith("voice_tutor_lesson") for key in store.data)    # no per-user copy any more
 
 
@@ -200,11 +172,12 @@ def _lesson_setup(store, tutor, agent):
                                  bound_project=bound_project)
 
 
-@pytest.mark.parametrize("bound,lesson", [("vokabeln", True), (None, False)], ids=["bound", "unbound"])
-async def test_a_bound_tutor_call_is_a_lesson_and_an_unbound_one_is_not(bound, lesson):
+@pytest.mark.parametrize("bound,of_course,lesson", [("vokabeln", True, True), ("vokabeln", False, False), (None, True, False)],
+                         ids=["bound", "bound-to-no-course", "unbound"])
+async def test_a_bound_tutor_call_is_a_lesson_and_an_unbound_one_is_not(bound, of_course, lesson):
     agent = _LessonAgent()
 
-    await _lesson_setup(MemoryStore(), _service(bound=bound), agent).prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+    await _lesson_setup(MemoryStore(), _course_service(COURSE if of_course else None, bound=bound), agent).prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
 
     assert agent.asked == [(VoiceMode.TUTOR, lesson)]
 
@@ -229,18 +202,6 @@ def _lesson_files():
         words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": record_id, "result": result},
                                      today=day).text
     return {"projects/vokabeln/words.md": words.encode(), "projects/vokabeln/topics.md": topics.encode()}
-
-
-async def test_the_block_carries_the_latest_lessons_phrases_once_and_the_open_topics():
-    context = await _service(files=_lesson_files()).call_context(OPEN)
-
-    assert context is not None and context.words == ()
-    new_part = context.block.split("    new_phrases: [", 1)[1].split("    ]", 1)[0]
-    practise_part = context.block.split("    practise_today: [", 1)[1].split("    ]", 1)[0]
-    assert '{word: "der Termin", meaning: "the appointment"}' in new_part
-    assert '{word: "die Praxis", meaning: "the practice"}' in new_part
-    assert practise_part.strip() == ""                                   # in new_phrases, so not here too
-    assert '    topics: [\n        "Dentist"\n    ]' in context.block
 
 
 async def test_an_unbound_tutor_calls_ticket_is_exactly_what_it_was_before_the_lesson_lists():
@@ -426,12 +387,12 @@ async def test_a_sent_call_carries_the_list_it_opened_with_in_the_posted_and_the
     assert w.notes.files[0]["data"].decode("utf-8") == kept
 
 
-async def test_an_opening_with_nothing_due_says_so():
+async def test_an_opening_with_no_words_leaves_the_call_as_it_was():
     w = sending_world()
 
     await w.service.send_call("u1", "a1", CALL_TEXT, NAME, "Lesson call", opening=LessonOpening("vokabeln", ()))
 
-    assert _list_part(w.store.live_text("u1", KEPT)) == ["(none)"]
+    assert w.store.live_text("u1", KEPT) == CALL_TEXT == w.notes.files[0]["data"].decode("utf-8")
 
 
 # ---------------------------------------------------------------------------------------------- sent from the owner inbox
@@ -577,7 +538,7 @@ COURSE = CallCourse(language="Toylang", first_language="Otherlang", how_to_talk=
                     next_up=NextUp(phrases=("toy next",)))
 
 
-def _course_service(course, asked=None):
+def _course_service(course, asked=None, bound="vokabeln"):
     async def of(user_id, slug, zone):
         if asked is not None:
             asked.append((user_id, slug, zone))
@@ -585,7 +546,7 @@ def _course_service(course, asked=None):
             raise course
         return course
 
-    service = _service(files=_lesson_files())
+    service = _service(bound=bound, files=_lesson_files())
     service._course = of
     return service
 
@@ -594,7 +555,7 @@ async def test_a_courses_call_has_its_languages_its_task_and_the_three_lists():
     asked = []
     context = await _course_service(COURSE, asked).call_context(OPEN)
 
-    assert asked == [("u1", "vokabeln", "UTC")] and context is not None
+    assert asked == [("u1", "vokabeln", "UTC")] and context is not None and context.slug == "vokabeln"
     assert context.task == TASK and context.opening == LessonOpening("vokabeln", (), TASK, VoicePace.VERY_SLOW)
     for line in ('language: "Toylang"', 'first_language: "Otherlang"', 'how_to_talk: "Toy wish"', 'task: "Toy task one"'):
         assert f"    {line}\n" in context.block
@@ -608,11 +569,15 @@ async def test_a_courses_call_that_cannot_read_the_course_runs_without_its_task_
     assert context.course_tools[-1].texts["none"] == NEXT_UNREAD
 
 
-async def test_a_project_that_is_no_course_gets_the_call_it_always_got():
-    plain, asked = await _service(files=_lesson_files()).call_context(OPEN), await _course_service(None).call_context(OPEN)
+async def test_a_project_that_is_no_course_gets_the_call_of_a_tutor_bound_to_none(caplog):
+    setup, store = _setup(_course_service(None))
 
-    assert asked == plain and asked is not None
-    assert asked.course_tools == () and "task" not in asked.opening.to_record()
+    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
+
+    assert store.data[ticket_key("t1")] == {"instructions": "base", "tools": [], "user_id": "u1", "account_id": "a1",
+                                            "call_kind": "web", "mode": "tutor"}
+    assert "is no course" in caplog.text                                 # it has lost its record, so the log says it
+    assert store.data[call_kind_key("t1")] == {"call_kind": "web", "mode": "tutor"}
 
 
 async def test_a_courses_ticket_carries_the_three_tools_and_its_record_the_task():
@@ -632,19 +597,3 @@ async def test_a_sent_call_is_kept_with_the_task_it_was_given():
 
     kept = w.store.live_text("u1", KEPT)
     assert task_of(kept) == TASK and kept.startswith(CALL_TEXT.rstrip("\n"))
-
-
-async def test_a_call_of_a_project_that_is_no_course_has_its_due_words_and_no_list_to_ask_for():
-    day = date(2026, 3, 1)                                              # failed yesterday, so due today
-    words = write_learner_record(TEMPLATE, WORDS, "", "", {"op": "add", "word": "der Termin", "use": "say"},
-                                 today=day).text
-    words = write_learner_record(TEMPLATE, WORDS, words, "", {"op": "update", "id": "W1", "result": "fail"},
-                                 today=day).text
-    setup, store = _setup(_service(files={"projects/vokabeln/words.md": words.encode()}))
-
-    await setup.prepare("t1", "u1", "a1", "web", VoiceMode.TUTOR)
-
-    ticket = store.data[ticket_key("t1")]
-    assert CALL_LOCAL_TOOLS_FIELD not in ticket and ticket["tools"] == []
-    assert 'word: "der Termin"' in ticket["instructions"] and LEARNT_PHRASES not in ticket["instructions"]
-    assert [w.record_id for w in LessonOpening.from_record(store.data[call_kind_key("t1")][OPENING_FIELD]).words] == ["W1"]

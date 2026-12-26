@@ -410,7 +410,7 @@ def test_a_course_declares_the_lesson_and_leaves_every_parameter_there_was_as_it
     assert course["description"] == LEARNER_RECORD_UNCAPPED + LESSON_DESCRIPTION
     assert props["op"]["enum"] == [*before["op"]["enum"], "lesson"]
     added = {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line", "homework",
-             "homework_message", "asked_once", "next_line", "day", "why"}
+             "call_sheet", "asked_once", "next_line", "day", "why"}
     assert set(props) - set(before) == added and added <= set(LESSON_PARAMS)
     assert set(before) - set(props) == {"asked_for_more"}         # the lesson's plan says how much is new
     assert all(props[name] == before[name] for name in set(before) - {"op", "kind", "records", "asked_for_more"})
@@ -438,7 +438,7 @@ def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_ph
     course, _ = _with_a_lesson()
     props, before = course["parameters"]["properties"], plain["parameters"]["properties"]
     assert set(props) - set(before) == {"action", "evidence", "lesson_plan", "line_ran", "stopped", "stopped_words", "line",
-                                        "homework", "homework_message", "asked_once", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
+                                        "homework", "call_sheet", "asked_once", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
     assert set(before) - set(props) == {"asked_for_more"} and "asked_for_more" in plain["description"]
     assert course["description"].endswith(LESSON_DESCRIPTION) and "asked_for_more" not in course["description"]
     # the plan's piece is the kernel's, in the course's own word, each part owing its turns, with what a language course
@@ -457,6 +457,14 @@ def test_the_tool_of_a_project_without_a_course_is_byte_for_byte_what_it_was():
     tool = build_learner_record_declaration(_learning_registries())
     # The one key added since: which arguments an adapter may send as text (decisions/claude_list_arguments_as_text.md).
     assert tool.pop("text_arguments") == ["records"]
+    # The one sentence changed since: a miss in a call takes the place of the day's pass, in every project.
+    said = ("a later one. In a call's review two answers count beside a pass of that day: another pass is kept as the day the "
+            "word was said right in a call and moves no schedule, and a miss takes the pass's place, because a word missed where "
+            "it was needed is not known yet. ")
+    before = ("a later one, except a pass in a call's review, which it keeps as the day the word was said right in a call and "
+              "which moves no schedule. ")
+    assert tool["description"].count(said) == 1
+    tool["description"] = tool["description"].replace(said, before)
     declared = json.dumps(tool, ensure_ascii=False, sort_keys=True)
     assert sha256(declared.encode()).hexdigest() == (
         "b06895c4e808547e56c7b1fe9ad28504227040a3e196ad93318a4ba0e70abfb5")
