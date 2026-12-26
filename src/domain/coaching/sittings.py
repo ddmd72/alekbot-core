@@ -309,7 +309,9 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
                        line_fields=_line_fields(record.line, read) or {}, lines=lines,
                        evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=earlier,
-                       before=_before(earlier, box, act.at, read) if _by_line(box) else (), closer=act.closer)
+                       before=_before(earlier, box, act.at, read) if _by_line(box) else (), closer=act.closer,
+                       closed_by=record.closed_by,
+                       added=(*(a.record for a in record.amendments), act.report) if record.closed_by is not None else ())
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:

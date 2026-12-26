@@ -20,9 +20,11 @@ them. The line is covered when every thing it names is answered, at least one of
 | the coach, `ran: yes`, or a closer that itself says so (`LineRule.run_by`, kept as `ran: yes`); the line covered | `done` |
 | the same, the line covered, and the sitting still owes what the type declares (`LineRule.owes`) | `partial`, not flagged: what is missing is no answer (`owes`); an amendment that brings it is judged again |
 | the same, the line not covered | `partial`, flagged `yes_kept_partial`; `missing_things` names what has no answer |
+| a closer that says nothing of the line (`LineRule.unsaid_by`), a line of a plan, covered | as on the coach's yes, and kept as `ran: yes`: nothing of the line was left |
+| the same, the line not covered | `partial`; an amendment that brings the answers is judged by this row and the one above, until the coach says how the line ran |
 | the coach, `ran: cut_short`, or not saying, with something recorded or reported | `partial` |
 | a pause | `partial` (the kernel's) |
-| the day's end, something recorded or fed | `partial` |
+| the day's end, something recorded or fed, where the type does not name it among `unsaid_by` | `partial` |
 | nothing recorded and nothing reported | `unknown`: whether there was a sitting is asked, never guessed |
 | an amendment | judged as the coach's close, with everything the sitting holds now |
 
@@ -35,7 +37,8 @@ sitting (`NamelessLine.worked`).
 **What the record keeps**, beside the type's own fields: the things of the line answered in this sitting, in the
 fields a line names them in; `ran`, the coach's word; and why a sitting that ended short stopped, when the coach says it:
 `stopped` (too much for once, stuck on something, something from outside) and `stopped_words`. Nobody is there to say it
-when the day's end or a pause closes a sitting, so those give no reason. A line that is done, or lacks only
+when the day's end or a pause closes a sitting, so those give no reason. A closer that says nothing of the line may give one all the
+same, of why the talk stopped: it stands, `ran: cut_short` beside it holds nothing back, and only the coach's own word does. A line that is done, or lacks only
 what its sitting owes, did not end short: a reason given with it is not kept. What a call says in a field of things, the closing one or one that fed the open
 sitting, is not taken: an answer is evidence, and a second list of answered things beside it would drift from it.
 
@@ -129,20 +132,30 @@ class _Line:
     def takes(self, line_fields: Mapping[str, Any], evidence: SittingEvidence) -> bool:
         return set(self.named.told(evidence.fields)) <= set(_ids(_things(self.named, self.declared, line_fields)))
 
+    def _unsaid(self, view: SittingView) -> bool:
+        """Whether nobody has said how the line ran: its closer says nothing of it, and nothing since has."""
+        return (view.closer or view.closed_by) in self.declared.unsaid_by and isinstance(view.line, SittingLine) and not any(
+            fields.get(RAN_FIELD) for fields in view.added)
+
     def judge(self, view: SittingView) -> Verdict:
         things, here = _things(self.named, self.declared, view.line_fields), self.named.here(view)
         answered = {name: [i for i in ids if i in here] for name, ids in things.items()}
         record: Dict[str, Any] = {**{name: None for name in self.named.line_fields if name in view.record}, **answered}
-        said = view.closer in self.declared.run_by
+        said, unsaid = view.closer in self.declared.run_by, self._unsaid(view)
         if said:
             record[RAN_FIELD] = RAN_YES
-        if said or view.record.get(RAN_FIELD) == RAN_YES:
+        if said or unsaid or view.record.get(RAN_FIELD) == RAN_YES:
             covered = (any(answered.values()) and not _unanswered(self.named, view, things) if things
                        else self.declared.nameless.worked(view))
             if covered:
                 outcome = Outcome.PARTIAL if _owes(self.declared, view.record) else Outcome.DONE
+                if unsaid:
+                    return Verdict(outcome, {**record, RAN_FIELD: RAN_YES})     # why the talk stopped stays true
                 return Verdict(outcome, {**record, STOPPED_FIELD: None, STOPPED_WORDS_FIELD: None})        # None: cleared
-            return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
+            if not unsaid:
+                return Verdict(Outcome.PARTIAL, record, (Flag.YES_KEPT_PARTIAL,))
+            if view.record.get(RAN_FIELD) == RAN_YES:           # an answer was taken back since
+                record[RAN_FIELD] = None
         return Verdict(Outcome.PARTIAL if _held(view, self.by_code) else Outcome.UNKNOWN, record)
 
     def advance(self, view: SittingView, verdict: Verdict) -> Optional[str]:

@@ -139,11 +139,11 @@ def _begun(lesson: SittingRecord) -> bool:
 
 def _broke_off(facts: Facts, lesson: SittingRecord) -> bool:
     """Whether it stopped on the line that is still at hand (`Standing.begun`), by the tutor's word or by code: one the
-    day's end or a pause closed had no end of its own, unless every part of its plan was said to be finished: then only
-    the close was forgotten."""
+    day's end or a pause closed had no end of its own, unless every part of its plan was said to be finished, or everything of the line has
+    its answer (`ran` is kept then): then only the close was forgotten."""
     gone_through = lesson.plan is not None and lesson.state is not None and not _unfinished(lesson)
     return facts.standing is not None and lesson in facts.standing.begun and (
-        lesson.record.get(RAN_FIELD) == CUT_SHORT or lesson.closed_by_code and not gone_through)
+        lesson.record.get(RAN_FIELD) == CUT_SHORT or lesson.closed_by_code and not gone_through and not lesson.record.get(RAN_FIELD))
 
 
 def _answered(facts: Facts, lesson: SittingRecord) -> bool:

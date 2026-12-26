@@ -209,6 +209,9 @@ def _line_rule_problems(box: Box, fields_known: bool) -> Iterable[str]:
     for closer in declared.run_by:
         if closer not in box.closers:
             yield f"box {box.id}: line rule: {closer!r} is no closer of the box"
+    for closer in declared.unsaid_by:
+        if closer not in (*box.closers, *_KERNEL_CLOSERS):
+            yield f"box {box.id}: line rule: {closer!r} closes no sitting of the box"
     if declared.owes is not None:
         name, value = declared.owes
         if not any(f.name == name and f.kind is FieldKind.ENUM and value in f.values for f in box.record_fields):
