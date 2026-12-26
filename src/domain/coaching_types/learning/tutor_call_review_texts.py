@@ -121,7 +121,7 @@ class CallKind(str, Enum):
     """What a call of a course opened with, as its kept file says."""
 
     SHEET = "sheet"             # the sheet of a lesson's call
-    TASK = "task"               # a task of no lesson: the intake's, a unit's final task
+    TASK = "task"               # a task of no lesson: the intake's, a unit's final task, a talk or a scene played again
     LINE_TASK = "line_task"     # a task of a plan line, of the time before calls had sheets
     TALK = "talk"               # neither
 
@@ -135,7 +135,8 @@ _OPENED: Final[Dict[CallKind, str]] = {
         "passage they were to understand; the rest set the scene and what Lelik might teach, and gets no result. The call is "
         "judged by this sheet and by nothing else of the plan. A call that broke off and was taken up again within minutes is "
         "one file, so a second greeting in it begins no other call. "),
-    CallKind.TASK: (f"After them the part under {TASK_HEADING} holds the task's words, and under them what it measured when it was a measure. "
+    CallKind.TASK: (f"After them the part under {TASK_HEADING} holds the task's words, marked as of no plan line, and under "
+                    "them what it measured when it was a measure. "
                     + _NO_LESSON),
     CallKind.LINE_TASK: (
         f"After them the part under {TASK_HEADING} holds the task's words, after the plan line they were from. It is a file of "

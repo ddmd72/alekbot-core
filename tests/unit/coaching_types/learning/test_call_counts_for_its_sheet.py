@@ -33,9 +33,8 @@ PAUSE = {"start": (DAY + timedelta(days=1)).isoformat(), "span_kind": "pause", "
          "contact": "unsaid", "resumes_on": (DAY + timedelta(days=5)).isoformat()}
 
 
-@pytest.fixture
-async def world(kit_db, monkeypatch):
-    """A course; the desk of a call's review is built from the run's file with what the file says the call opened with."""
+def desk_by_the_file(monkeypatch):
+    """The desk of a call's review is built from the run's file, with what the file says the call opened with."""
     chat = coaching_setup._lesson_desk
 
     def desk(lessons, words, programme, slug, run):
@@ -51,6 +50,11 @@ async def world(kit_db, monkeypatch):
                         held=held_pieces(file.about.get("recorded")), known=known)
 
     monkeypatch.setattr(coaching_setup, "_lesson_desk", desk)
+
+
+@pytest.fixture
+async def world(kit_db, monkeypatch):
+    desk_by_the_file(monkeypatch)
     return await LessonWorld(kit_db).begin()
 
 
