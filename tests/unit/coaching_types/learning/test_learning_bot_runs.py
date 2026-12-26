@@ -8,6 +8,7 @@ from functools import partial
 
 import pytest
 
+from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
 from src.composition import playbook_pilot_setup
 from src.domain.coaching.day_message import day_event
 from src.domain.coaching.day_plan import DayPlan, DayRow, SittingDay
@@ -18,6 +19,7 @@ from src.domain.coaching_types.learning.learning_signal import SIGNAL_CARDS, Sig
 from src.domain.external_task_entry import REMINDER_RUN_ORIGIN
 from src.domain.llm import ToolCall
 from src.domain.moment_index import MOMENT_EVENT_OVERRIDES
+from src.domain.moment_playbook import load_moment_playbook
 from src.domain.playbook import WORKER_RESULT_RUN_ORIGIN, PlaybookEvent, PlaybookGeneration
 from src.domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from src.infrastructure.delegation_engine import DELEGATE_TOOL_NAME, ToolResult
@@ -150,9 +152,16 @@ async def test_a_certain_hint_stands_alone_while_counted_cards_are_pending(cours
 
 
 async def test_the_unfinished_talk_is_asked_about_in_the_days_message_alone(course, monkeypatch):
+    """On the learner's message every titled card is asked by its title; those of the day's message alone have none."""
     chat = await Run(monkeypatch, "message-lands")((await course.turn()).start, origin="chat", message="Toy words",
                                                    owner=True)
-    assert chat.asked and "message-lands-in-unfinished-talk" not in chat.asked[0] and chat.trace.placed == []
+    titled = {m.name.moment for m in load_moment_playbook(load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)[0]).tables["moments"]
+              if m.title is not None}
+    assert [set(asked) for asked in chat.asked] == [titled] and len(titled) > 200
+    assert not titled & {"message-lands-in-unfinished-talk", *(kind.value for kind in (
+        SignalKind.NUDGE_UNANSWERED, SignalKind.DAILY_WORDS, SignalKind.NOTHING_DUE, SignalKind.LESSON_OFFER))}
+    assert all(item.question for _, _, request in chat.ranker.calls for table in request.tables for item in table.items)
+    assert chat.trace.placed == []
 
 
 async def test_a_calls_report_gets_its_hint_and_a_call_the_learner_said_nothing_in_gets_none(course, monkeypatch):

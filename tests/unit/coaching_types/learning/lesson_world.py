@@ -37,7 +37,7 @@ WITH_CAN_DO = ({**LINES[0], "can_dos": ["CD001"]}, *LINES[1:])          # the sa
 
 
 # What a lesson is opened with when a test is not about its plan: one part that works on nothing with an id.
-ANY_PLAN = {"why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence."}]}
+ANY_PLAN = {"why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}
 
 
 def _planned(args: Mapping[str, Any]) -> Dict[str, Any]:

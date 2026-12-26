@@ -2,8 +2,10 @@
 from datetime import datetime, timedelta, timezone
 
 from src.domain.local_time import local_stamp
+from src.domain.moment_pointer import kept_hints
+from src.domain.turn_hints import keyed_hints
 from src.domain.turn_note import NOTE_PART_MAX_CHARS, TurnNote
-from src.domain.turn_note_render import render_turn_note
+from src.domain.turn_note_render import kept_note, note_kept_in, render_turn_note
 
 ZONE = "Europe/Lisbon"
 T0 = datetime(2026, 11, 2, 10, 0, tzinfo=timezone.utc)
@@ -52,3 +54,12 @@ def test_a_line_too_long_for_its_label_is_cut_between_words():
     _, lines = render_turn_note(long, ZONE)
     assert len(lines[1]) <= NOTE_PART_MAX_CHARS
     assert set(lines[1].removeprefix('expected: "').removesuffix('"').split()) == {"practice"}
+
+
+def test_the_kept_note_is_read_back_out_of_what_the_talk_keeps_beside_a_turn():
+    kept = kept_note(NOTE)
+    read = ("purpose: compared the two options and recommended the first expected: a yes to go ahead; a no means the first "
+            "option does not fit next: go ahead with the first option and log it")
+    line = kept_hints([], ["One line."])
+    assert [note_kept_in(text) for text in (kept, f"{kept}\n\n{line}", keyed_hints(f"{kept}\n\n{line}", "yarn-scout-foal"))] == [read] * 3
+    assert [note_kept_in(text) for text in ("", line, keyed_hints(line, "yarn-scout-foal"))] == [""] * 3

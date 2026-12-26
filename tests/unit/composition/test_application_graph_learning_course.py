@@ -290,7 +290,7 @@ async def test_a_lesson_open_when_the_registration_is_taken_back_goes_on_when_it
             {"op": "plan", "kind": "unit_plan", "for": "u1", "outline": [{"what": "Toy line", "practice": "Toy scene"}],
              "in_force": True, "why": "correction: the plan of the unit"}]})),
         tools(("learner_record", {"records": [{"op": "lesson", "action": "open", "lesson_plan": {
-            "why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence."}]}}]})))
+            "why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}}]})))
     [lesson] = (await chats.programmes.open_sittings(USER_ID, SLUG)).records
     stored = _records(chats)
 

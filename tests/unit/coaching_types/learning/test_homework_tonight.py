@@ -1,12 +1,14 @@
-"""Homework that a lesson's line names (COACHING_PLATFORM_RFC §5.3.4, §5.6.2): while none is set the state of the open lesson
-says so, and it goes on the lesson's record in the turn it is told, before any close. Whole evenings through the course's
-real hooks and its lesson tool, over the store kit. Every value is a marker."""
+"""Homework of a lesson (COACHING_PLATFORM_RFC §5.3.4, §5.6.2): the open lesson shows what its line names as a plain field and
+reminds of nothing, the homework goes on the lesson's record in the turn it is told, before any close, and what is agreed
+of it may be that there is none. Whole evenings through the course's real hooks and its lesson tool, over the store kit.
+Every value is a marker."""
 import pytest
 
 from src.domain.coaching_types.learning import lesson_texts as texts
-from src.domain.coaching_types.learning.homework_tonight import NOT_SET
+from src.domain.coaching_types.learning.homework_tonight import agreed_none
 from src.domain.coaching_types.learning.lesson_ops import names_none, says_none
-from tests.unit.coaching.write_world import item
+from tests.support.coaching_store_kit import value
+from tests.support.learning_kit import facts
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
 
 TASK = "Toy homework: two lines"
@@ -21,86 +23,53 @@ async def world(kit_db):
     return await LessonWorld(kit_db).begin(LINES)
 
 
-def _tonight(note):
-    return [line for line in note.split("\n") if line.startswith("HOMEWORK TONIGHT")]
-
-
 async def _opened(world, **args):
     await world.wrote((await world.turn()).lesson("open", **args))
     return await world.turn()
 
 
-async def _agreed(world, part, text):
-    turn = await world.turn()
-    await world.wrote(turn.coaching("learning:homework_load", item("set", attribute="learning:homework", key=part,
-                                                                   fields={"text": text}, why="Toy reason")))
+# ----------------------------------------------------------------------------- what the open lesson shows
 
 
-# ----------------------------------------------------------------------------- the line of the state
-
-
-async def test_the_state_says_that_the_lines_homework_is_not_set_until_it_is_recorded(world):
-    assert _tonight((await world.turn()).note) == []                                # no lesson is open
+async def test_the_open_lesson_shows_the_lines_homework_as_a_field_and_reminds_of_nothing_until_it_is_recorded(world):
     turn = await _opened(world)
-    assert _tonight(turn.note) == [NOT_SET]
+    assert turn.note.count(f'homework: "{NAMED}"') == 1 and "HOMEWORK" not in turn.note
     told = await world.wrote(turn.lesson("record", homework=TASK))
     assert told.result_str == "Tool note: The homework is on the lesson's record."
     turn = await world.turn()
-    assert _tonight(turn.note) == [] and world.lessons()[-1]["status"] == "open"
-    await world.wrote(turn.lesson("close", line_ran="cut_short"))
-    assert _tonight((await world.turn()).note) == []
+    assert "HOMEWORK" not in turn.note and world.lessons()[-1]["status"] == "open"
+    assert world.lessons()[-1]["record"]["homework"] == TASK
 
 
-async def test_a_lesson_closed_without_homework_is_asked_for_none(world):
+async def test_a_lesson_closed_without_homework_says_so_among_the_last_ones(world):
     turn = await _opened(world)
     await world.wrote(turn.lesson("close", line_ran="cut_short", stopped="too_much"))
-    assert _tonight((await world.turn()).note) == []
+    assert "; no homework on record" in (await world.turn()).note and "homework" not in world.lessons()[-1]["record"]
 
 
-@pytest.mark.parametrize("line", ["u1:l2", "u1:l3"])
-async def test_a_line_that_names_none_says_nothing(world, line):
-    assert _tonight((await _opened(world, line=line)).note) == []
-
-
-async def test_the_trial_names_no_homework(kit_db):
-    world = await LessonWorld(kit_db).begin((), bound_for="intake")
-    assert _tonight((await _opened(world)).note) == []
-
-
-async def test_a_line_taken_up_again_asks_only_for_homework_it_never_set(world):
+async def test_homework_set_when_a_line_is_taken_up_again_waits_and_is_said_once(world):
     turn = await _opened(world)
     await world.wrote(turn.lesson("close", line_ran="cut_short"))
     world.night()
     turn = await _opened(world)
-    assert _tonight(turn.note) == [NOT_SET]                                         # the first evening set none
+    assert TASK not in turn.note
     await world.wrote(turn.lesson("close", line_ran="cut_short", homework=TASK))
     world.night()
-    turn = await _opened(world)
-    assert _tonight(turn.note) == [] and TASK in turn.note                          # it waits, and is said once
+    assert (await _opened(world)).note.count(TASK) == 1
 
 
-async def test_homework_set_on_a_line_that_a_new_version_of_the_plan_words_alike_is_that_lines(world):
-    await world.wrote((await _opened(world)).lesson("close", line_ran="cut_short", homework=TASK))
-    await world.plan(({"what": "Toy line put first", "homework": NAMED}, *LINES))
-    world.night()
-    turn = await _opened(world, line="u1:l2")
-    assert _tonight(turn.note) == []
-    await world.wrote(turn.lesson("close", line_ran="cut_short"))
-    assert _tonight((await _opened(world, line="u1:l1")).note) == [NOT_SET]
+# ----------------------------------------------------------------------------- what is agreed of it
 
 
-async def test_what_is_agreed_for_homework_stands_beside_it(world):
-    await _agreed(world, "load", "one toy message")
-    await _agreed(world, "rules", "none before a lesson on the next day")
-    assert _tonight((await _opened(world)).note) == [
-        f'{NOT_SET}; agreed for homework: "one toy message", "none before a lesson on the next day"']
-
-
-@pytest.mark.parametrize("part, text", [("rules", "No homework; toy reason"), ("load", "none"),
-                                        ("rules", "The learner wants no homework at all")])
-async def test_a_learner_who_wants_no_homework_is_offered_none(world, part, text):
-    await _agreed(world, part, text)
-    assert _tonight((await _opened(world)).note) == []
+@pytest.mark.parametrize("agreed, none", [
+    ({}, False), ({"load": "one toy message"}, False), ({"rules": "none before a lesson on the next day"}, False),
+    ({"rules": "No homework; toy reason"}, True), ({"load": "none"}, True),
+    ({"rules": "The learner wants no homework at all"}, True), ({"load": "one toy message", "rules": "No homework"}, True),
+    ({"rules": "No homework, except on Fridays"}, False), ({"load": "none, except on Fridays"}, False),
+    ({"rules": "none, except on Fridays"}, False), ({"rules": "none"}, False)])       # a bare none among the rules is no rule
+def test_the_learners_homework_is_agreed_to_be_none_only_by_a_text_that_says_so_with_no_exception(agreed, none):
+    held = [value(f"val-{part}", "learning:homework", {"text": text}, key=part) for part, text in agreed.items()]
+    assert agreed_none(facts(*held)) is none
 
 
 @pytest.mark.parametrize("text, none", [
@@ -110,11 +79,6 @@ async def test_a_learner_who_wants_no_homework_is_offered_none(world, part, text
     ("one line about no homework", False), ("two lines - none of them long", False)])
 def test_only_a_text_that_says_none_and_nothing_more_is_none(text, none):
     assert says_none(text) is none
-
-
-async def test_a_rule_with_an_exception_is_shown_and_not_taken_for_none(world):
-    await _agreed(world, "rules", "none, except on Fridays")
-    assert _tonight((await _opened(world)).note) == [f'{NOT_SET}; agreed for homework: "none, except on Fridays"']
 
 
 # ----------------------------------------------------------------------------- the record
@@ -181,7 +145,7 @@ async def test_the_sheet_asks_for_homework_only_when_none_is_on_record(world):
 # ----------------------------------------------------------------------------- none, said of tonight
 
 
-async def test_none_tonight_ends_the_line_and_leaves_no_homework_waiting(world):
+async def test_none_tonight_is_on_the_record_and_leaves_no_homework_waiting(world):
     await world.wrote((await _opened(world)).lesson("close", line_ran="cut_short", homework=TASK))
     world.night()
     turn = await _opened(world, line="u1:l3")
@@ -196,11 +160,11 @@ async def test_none_tonight_ends_the_line_and_leaves_no_homework_waiting(world):
 async def test_none_tonight_holds_for_that_evening_alone(world):
     turn = await _opened(world)
     await world.wrote(turn.lesson("record", homework="none"))
-    turn = await world.turn()
-    assert _tonight(turn.note) == []
-    await world.wrote(turn.lesson("close", line_ran="cut_short"))
+    await world.wrote((await world.turn()).lesson("close", line_ran="cut_short"))
+    assert world.lessons()[-1]["record"]["homework"] == "none"
     world.night()
-    assert _tonight((await _opened(world)).note) == [NOT_SET]
+    turn = await _opened(world)
+    assert "homework" not in world.lessons()[-1]["record"] and f'homework: "{NAMED}"' in turn.note
 
 
 async def test_a_close_that_says_none_leaves_the_homework_already_set(world):
@@ -208,11 +172,6 @@ async def test_a_close_that_says_none_leaves_the_homework_already_set(world):
     await world.wrote(turn.lesson("record", homework=TASK))
     await world.wrote((await world.turn()).lesson("close", line_ran="cut_short", homework="none"))
     assert world.lessons()[-1]["record"]["homework"] == TASK
-
-
-async def test_a_bare_none_among_the_rules_is_no_rule(world):
-    await _agreed(world, "rules", "none")
-    assert _tonight((await _opened(world)).note) == [f'{NOT_SET}; agreed for homework: "none"']
 
 
 @pytest.mark.parametrize("text, none", [("none beside the toy call", True), ("None, or the real toy post", True),

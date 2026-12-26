@@ -9,14 +9,14 @@ import pytest
 from src.domain.coaching.names import FALLBACK
 from src.domain.coaching.standing import Standing
 from src.domain.coaching_hooks import COACHING_PLAN_RUN_ORIGIN
-from src.domain.coaching_types.learning.lesson_size import AGREED, LAST, NONE_YET, OPEN, lesson_size
+from src.domain.coaching_types.learning.lesson_size import AGREED, LAST, NONE_YET, lesson_size
 from src.domain.coaching_types.learning.vocabulary import SENT_CALL_ORIGIN
 from tests.support.coaching_store_kit import sitting
 from tests.support.learning_kit import DAY, LESSON, facts, lesson
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld
 
-PLAN = {"why": "Toy reason", "parts": [{"name": "toy one", "text": "Toy."}, {"name": "toy two", "text": "Toy."}]}
+PLAN = {"why": "Toy reason", "parts": [{"name": "toy one", "text": "Toy.", "turns": 2}, {"name": "toy two", "text": "Toy.", "turns": 3}]}
 MINUTES = AGREED.format(minutes=25)
 
 
@@ -46,11 +46,14 @@ async def test_nothing_is_said_before_there_is_anything_to_say(world):
     assert _size((await world.turn()).note) == [NONE_YET.format(agreed=MINUTES)]
 
 
-async def test_an_open_lesson_says_which_message_of_theirs_this_is_and_a_closed_one_what_it_held(world):
+async def test_a_closed_lesson_says_what_it_held_and_an_open_one_counts_in_the_line_of_its_plans_turns_alone(world):
     await _agreed(world)
     turn = await world.turn()
     await world.wrote(turn.lesson("open", lesson_plan=PLAN))
-    assert _size((await world.turn()).note) == [OPEN.format(count=2) + MINUTES]
+    note = (await world.turn()).note
+    assert _size(note) == []
+    [turns] = [line for line in note.split("\n") if line.startswith("TURNS")]
+    assert "p1 2/0 · p2 3/0" in turns and "5 planned, this is message 1 " in turns       # the message that opened it is none
     turn = await world.turn()
     await world.wrote(world.phrase(turn, "Toy phrase one"))
     await world.wrote(turn.lesson("close", line_ran="cut_short", stopped="too_much", homework="Toy homework"))
@@ -59,7 +62,7 @@ async def test_an_open_lesson_says_which_message_of_theirs_this_is_and_a_closed_
         "the line's end (the line held more than one evening can); homework set")]
     world.night()
     await world.wrote((await world.turn()).lesson("open"))
-    assert _size((await world.turn()).note) == [f"{OPEN.format(count=2)}; in the last ones, newest first: 3{MINUTES}"]
+    assert _size((await world.turn()).note) == []
 
 
 async def test_the_planning_run_reads_it_and_the_days_message_does_not(world):
@@ -102,9 +105,12 @@ def test_a_record_code_alone_kept_is_no_lesson_and_only_the_last_three_are_shown
     assert [line.split(": ")[1].split(" ")[0] for line in _told(kept, *held)] == ["1", "2", "3"]
 
 
-def test_an_open_lesson_nobody_counted_says_nothing():
-    held = replace(sitting(1, DAY, box=LESSON), messages=None)
-    assert lesson_size(replace(facts(sittings=(held,)), standing=Standing(since=DAY, sittings=(held,)))) == ""
+@pytest.mark.parametrize("messages", [None, 4])
+def test_with_a_lesson_open_nothing_is_said_of_the_last_ones_either(messages):
+    held, last = replace(sitting(2, DAY, box=LESSON), messages=messages), lesson(DAY - timedelta(days=1))
+    shown = facts(sittings=(held, last))
+    assert lesson_size(replace(shown, standing=Standing(since=DAY, sittings=(last, held)))) == ""
+    assert _told(last) != []
 
 
 @pytest.mark.parametrize("record, said", [

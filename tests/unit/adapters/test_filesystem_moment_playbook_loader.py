@@ -1,5 +1,6 @@
 """The moment playbook's filesystem loader and the shipped tree (`src/skills/playbook_moments/`)."""
 import os
+from collections import Counter
 from datetime import timezone
 
 import pytest
@@ -87,14 +88,17 @@ SHIPPED_MOMENTS = (
     "form-does-not-come_by_code-signal_for_learning",
     "homework-waits_by_code-signal_for_learning",
     "knows-it-only-there_by_code-signal_for_learning",
+    "homework-not-set_by_lesson-state_for_learning",
     "lesson-begins_by_code-signal_for_learning",
     "lesson-ends_by_code-signal_for_learning",
     "lesson-offer_by_code-signal_for_learning",
     "life-goes-quiet_by_code-signal_for_learning",
     "long-unseen_by_code-signal_for_learning",
     "looking-back-together_by_code-signal_for_learning",
+    "main-thing-untried_by_lesson-state_for_learning",
     "message-lands-in-unfinished-talk_by_day-message_for_learning",
     "mistake-only-in-the-transcript_by_code-signal_for_learning",
+    "more-plan-than-lesson_by_lesson-state_for_learning",
     "needs-less-help-than-before_by_code-signal_for_learning",
     "new-form-begins_by_code-signal_for_learning",
     "new-words-begin_by_code-signal_for_learning",
@@ -102,9 +106,14 @@ SHIPPED_MOMENTS = (
     "nothing-due-today_by_code-signal_for_learning",
     "now-right-now-wrong_by_code-signal_for_learning",
     "nudge-unanswered_by_code-signal_for_learning",
+    "part-over-its-turns_by_lesson-state_for_learning",
+    "plans-question-open_by_lesson-state_for_learning",
+    "put-off-has-its-place_by_lesson-state_for_learning",
     "real-talk-ahead_by_code-signal_for_learning",
     "rhythm-not-agreed_by_code-signal_for_learning",
     "right-on-paper-not-in-speech_by_code-signal_for_learning",
+    "scene-has-given_by_lesson-state_for_learning",
+    "shown-and-not-needed_by_lesson-state_for_learning",
     "sound-stays-wrong_by_code-signal_for_learning",
     "stuck-at-getting-by_by_code-signal_for_learning",
     "time-to-judge_by_code-signal_for_learning",
@@ -118,42 +127,51 @@ SHIPPED_MOMENTS = (
 # Learning's cards on the learner's message (each named `<moment>_by_owner-message_for_learning`), by the list each names.
 LISTED_MOMENTS = {
     "learner": """
-        afraid-of-mistakes announces-break another-course-beside another-language-around-them asks-about-language
-        asks-for-an-area asks-if-right-during-a-check asks-progress asks-something-else asks-their-level
-        asks-what-to-watch asks-what-you-are avoids-people back-after-days back-after-weeks bad-at-languages
-        brings-material call-overtakes-a-question call-went-badly cannot-follow-natives cannot-keep-up
-        comes-for-company compares-with-others curt-or-blunt disputes does-not-follow does-not-want-to-be-tested
-        everything-is-fine exam-asked expects-too-fast explain-first-or-try-first far-above-their-level
-        first-call-after-a-pause first-message glad goal-changed goal-reached goal-too-vague halting-speech
-        heap-of-words heavy-life-event homework-not-done hurt i-knew-that-one irritated just-wants-to-talk
-        leans-on-you leaves-choice-to-you leaving-for-good letter-to-understand little-of-the-language-around
-        little-time lost-the-spark not-understood-by-people old-topic-returns one-skill-lags-behind
-        outside-result-differs papers-ask-for-a-level paperwork-to-do people-here-speak-differently
-        picks-up-after-breaking-off placed-wrong practice-feels-like-failing prepared-words-unused puts-off-speaking
-        refuses-task reminders-annoy run-of-days-broken same-situation-comes-round says-all-is-forgotten
-        says-and-shows-differ says-impossible says-too-much-new situation-ahead situation-eve situation-went-badly
-        situation-went-well some-day-soon spoke-a-lot-meanwhile started-before sure-of-it-tonight teases-or-rude
-        tells-news text-to-send they-switched-language time-changes tired-goes-on turns-down-your-language unsure
-        wants-a-script wants-another-method wants-every-mistake wants-fewer-corrections wants-much-more
-        wants-no-accent wants-to-learn-now wants-to-start-at-once wants-to-stop word-from-life words-piled-up
-        write-it-for-me you-forgot your-voice-is-tiresome
+        afraid-of-mistakes announces-break another-course-beside another-language-around-them answers-shrink
+        asks-about-language asks-for-a-list asks-for-an-area asks-if-right-during-a-check asks-progress
+        asks-something-else asks-their-level asks-what-a-word-means asks-what-to-watch asks-what-you-are
+        avoids-people back-after-days back-after-weeks bad-at-languages brings-material call-overtakes-a-question
+        call-went-badly cannot-follow-natives cannot-keep-up comes-for-company compares-with-others curt-or-blunt
+        disputes does-not-follow does-not-want-to-be-tested everything-is-fine exam-asked expects-too-fast
+        explain-first-or-try-first far-above-their-level first-call-after-a-pause first-message
+        freezes-at-the-samples glad goal-changed goal-reached goal-too-vague halting-speech heap-of-words
+        heavy-life-event homework-not-done hurt i-knew-that-one irritated just-wants-to-talk
+        knows-the-rule-does-not-use-it leans-on-you leaves-choice-to-you leaving-for-good letter-to-understand
+        little-of-the-language-around little-time lost-the-spark not-understood-by-people nothing-of-their-own
+        one-skill-lags-behind outside-result-differs papers-ask-for-a-level paperwork-to-do
+        people-here-speak-differently picks-up-after-breaking-off practice-feels-like-failing prepared-words-unused
+        puts-off-speaking refuses-task reminders-annoy run-of-days-broken same-situation-comes-round
+        says-all-is-forgotten says-and-shows-differ says-impossible says-too-much-new situation-ahead situation-eve
+        situation-went-badly situation-went-well some-day-soon spoke-a-lot-meanwhile started-before sudden-leap
+        sure-of-it-tonight teases-or-rude tells-news text-to-send they-switched-language time-changes tired-goes-on
+        turns-down-your-language unsure wants-a-script wants-another-method wants-every-mistake
+        wants-fewer-corrections wants-much-more wants-no-accent wants-to-learn-now wants-to-start-at-once
+        wants-to-stop word-from-life words-piled-up write-it-for-me you-forgot your-voice-is-tiresome
     """,
     "answer": """
-        already-theirs answers-by-voice answers-shrink broke-down-on-something-harder first-corrections
-        first-lessons-back first-time-on-its-own form-wrong freezes-at-the-samples half-right
-        hole-far-below-their-level hole-in-the-sentence knows-the-rule-does-not-use-it looks-like-their-own-word
-        many-mistakes means-something-else mends-it-alone misread missed-again mistake-in-live-talk mixes-two-words
-        most-new-words-gone new-form-spreads no-way-in nothing-of-their-own reached-too-far ready-made-phrase
-        right-but-nobody-says-it right-elsewhere-not-here right-where-two-answers-were-possible round-answers-in
-        said-by-heart same-mistake-days-later scene-is-over slip slips-of-typing-and-accents stays-in-own-language
-        sudden-leap text-above-their-level thanks-no-retry their-language-shows-through too-easy unclear-meaning
-        went-round wrong-one-of-two wrong-partner-again wrong-tone
+        already-theirs answers-by-voice first-corrections first-lessons-back first-time-on-its-own form-wrong
+        half-right hole-far-below-their-level hole-in-the-sentence looks-like-their-own-word many-mistakes
+        means-something-else mends-it-alone misread missed-again mistake-in-live-talk mixes-two-words
+        new-form-spreads no-way-in part-left-out reached-too-far ready-made-phrase right-but-nobody-says-it
+        right-elsewhere-not-here right-where-two-answers-were-possible round-answers-in said-by-heart
+        same-mistake-days-later scene-is-over slip slips-of-typing-and-accents stays-in-own-language
+        text-above-their-level thanks-no-retry their-language-shows-through unclear-meaning went-round
+        wrong-one-of-two wrong-partner-again wrong-tone
     """,
     "tutor": """
-        dictates gave-it-away one-kind-too-long passed-over praise-on-everything same-help-again talk-has-wandered
-        their-language-helps-here third-try too-much-at-once you-do-the-talking your-own-mistake
+        broke-down-on-something-harder claims-more-than-shown dictates gave-it-away needed-what-was-not-given
+        one-kind-too-long passed-over praise-on-everything same-help-again third-try too-easy too-much-at-once
+        you-do-the-talking your-own-mistake
+    """,
+    "lesson": """
+        most-new-words-gone old-topic-returns placed-wrong talk-has-wandered their-language-helps-here
     """,
 }
+# Learning's cards that only the day's message can make true: no title, so no learner's message asks about them. The
+# first is no fact of code either, so it has no list.
+UNFINISHED_TALK = "message-lands-in-unfinished-talk_by_day-message_for_learning"
+OF_THE_DAY = {UNFINISHED_TALK, *(f"{kind}_by_code-signal_for_learning" for kind in (
+    "nudge-unanswered", "daily-words-in-a-new-dress", "nothing-due-today", "lesson-offer"))}
 SHIPPED_EVENTS = (
     "events/worker-result.md", "events/specialist-answer.md", "events/after-fold.md",
     # the run-start event cards (owner 2026-12-07)
@@ -165,13 +183,13 @@ SHIPPED_EVENTS = (
 
 
 def _shipped_lists():
-    """The list of each listed card the shipped tree must hold: file path -> list. Those of what code counts stand in
-    `SHIPPED_MOMENTS` by name, and each names `counted`."""
+    """The list of each listed card the shipped tree must hold: file path -> list. Learning's cards that no message of the
+    learner's names stand in `SHIPPED_MOMENTS` by name, and each names `lesson`, but for `UNFINISHED_TALK`."""
     said = {f"moments/{name}_by_owner-message_for_learning.md": card_list
             for card_list, names in LISTED_MOMENTS.items() for name in names.split()}
-    counted = {f"moments/{name}.md": "counted" for name in SHIPPED_MOMENTS
-               if name.endswith("_by_code-signal_for_learning")}
-    return {**said, **counted}
+    lesson = {f"moments/{name}.md": "lesson" for name in SHIPPED_MOMENTS if name.endswith("_for_learning")
+              and name != UNFINISHED_TALK}
+    return {**said, **lesson}
 
 
 def _tree(root, files):
@@ -227,13 +245,16 @@ def test_the_shipped_tree_holds_exactly_its_moments_and_events_each_in_the_card_
     for path, text in files.items():
         lines = text.split("\n")
         # Every moment is ranked, a code-signal card included (U3 rework: its card is an ordinary chain of the table).
-        # When, then Rank (moments), then List (the listed cards, each its own), blank.
-        head = 1 + path.startswith("moments/") + (path in lists)
-        assert lines[0].startswith("When: "), path
-        assert head == 1 or lines[1].startswith("Rank: "), path
+        # Title (the listed cards but those of the day), then When, then Rank (moments), then List (the listed cards, each its own), then Added
+        # (the added cards, named in a test of their own), blank. A card that only a ranking by titles reaches may have no Rank.
+        head = lines.index("")
+        by_title_alone = path in lists and path.endswith(("_by_owner-message_for_learning.md", "_by_lesson-state_for_learning.md"))
+        ranked = path.startswith("moments/") and (not by_title_alone or lines[2].startswith("Rank: "))
+        assert [line.split(": ")[0] for line in lines[:head]] == [
+            *(["Title"] if path in lists and path[len("moments/"):-len(".md")] not in OF_THE_DAY else []), "When", *(["Rank"] if ranked else []), *(["List"] if path in lists else []),
+            *(["Added"] if lines[head - 1].startswith("Added: ") else [])], path
         assert [line for line in lines if line.startswith("List:")] == (
             [f"List: {lists[path]}"] if path in lists else []), path
-        assert path not in lists or lines[2].startswith("List: "), path
         assert lines[head] == "" and lines[head + 1].strip(), path
         assert not any(line.startswith("# ") for line in lines), path      # no title line
 
@@ -288,21 +309,23 @@ def test_a_learning_slice_serves_its_own_event_texts_without_a_managers_and_a_go
 
 # --- Learning's cards: the listed ones, and every other project without them ------------------------------------------
 
-def test_every_shipped_learning_card_names_one_list_or_is_judged_on_something_other_than_a_message():
+def test_every_shipped_learning_card_but_the_days_has_a_title_and_names_the_list_of_what_it_is_about():
     from src.domain.moment_playbook import MOMENT_LISTS, load_moment_playbook
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     learning = [m for m in load_moment_playbook(files).tables["moments"] if m.tag.endswith("_for_learning")]
     listed = [m for m in learning if m.card_list is not None]
     assert {m.card_list for m in listed} == set(MOMENT_LISTS)
-    # What the learner's message shows goes to one of the three lists, what code counts to its own, and nothing else is
-    # listed: held both ways, so a card with no list or with the other kind's list fails here.
-    counted = {m.tag for m in listed if m.card_list == "counted"}
-    assert counted == {m.tag for m in learning if m.name.input.values == {"code-signal"}}
-    assert {m.tag for m in listed} - counted == {
-        m.tag for m in learning if m.name.input.values == {"owner-message"}}
-    assert all(m.rank for m in listed)
-    # Neither header line is for the bot: what it is served starts with When and goes straight on to the text.
-    assert not [m.tag for m in listed if any(line.startswith(("List:", "Rank:")) for line in m.text.splitlines())]
+    # Every card has its list, and what is not told by the learner's message is about where the lesson and the course stand.
+    assert {m.tag for m in learning if m.title is None} == OF_THE_DAY
+    assert {m.tag for m in learning if m.card_list is None} == {UNFINISHED_TALK}
+    assert {m.card_list for m in listed if m.name.input.values != {"owner-message"}} == {"lesson"}
+    assert {value for m in learning for value in m.name.input.values} == {
+        "owner-message", "code-signal", "lesson-state", "day-message"}
+    # What a run without the learner's message brings is ranked by its long condition.
+    assert all(m.rank for m in learning if m.name.input.values & {"code-signal", "day-message"})
+    # No header line is for the bot: what it is served starts with When and goes straight on to the text.
+    assert not [m.tag for m in learning if any(line.startswith(("Title:", "List:", "Rank:", "Added:"))
+                                             for line in m.text.splitlines())]
 
 
 def test_no_other_type_of_project_can_meet_a_listed_card():
@@ -321,12 +344,23 @@ def test_no_other_type_of_project_can_meet_a_listed_card():
     assert moment_tree(files, updated, contours).files == moment_tree(without, updated, contours).files
 
 
-def test_the_cards_of_what_code_counts_name_the_list_placed_beside_the_others_and_no_other_card_does():
+def test_the_cards_of_where_the_lesson_and_the_course_stand_name_the_list_placed_beside_the_others():
     from src.composition.playbook_pilot_setup import _FALLBACK_LIST_CUTOFF, _LIST_CUTOFF
     from src.domain.moment_playbook import load_moment_playbook
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = load_moment_playbook(files).tables["moments"]
-    counted = {m.tag for m in moments if m.card_list == "counted"}
-    assert counted == {m.tag for m in moments if m.name.input.values == {"code-signal"}
-                       and m.tag.endswith("_for_learning")} and len(counted) == 35
-    assert _LIST_CUTOFF.beside == _FALLBACK_LIST_CUTOFF.beside == {"counted"}
+    lesson = [m for m in moments if m.card_list == "lesson"]
+    assert all(m.tag.endswith("_for_learning") for m in lesson)
+    assert Counter(value for m in lesson for value in m.name.input.values) == {
+        "code-signal": 35, "lesson-state": 8, "owner-message": len(LISTED_MOMENTS["lesson"].split())}
+    assert {m.tag for m in moments if m.name.input.values == {"code-signal"}} <= {m.tag for m in lesson}
+    assert _LIST_CUTOFF.beside == _FALLBACK_LIST_CUTOFF.beside == {"lesson"}
+
+
+def test_the_shipped_added_cards_and_what_the_bot_is_told_of_each():
+    from src.domain.moment_playbook import load_moment_playbook as parse
+    files, updated = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
+    added = {m.tag: (m.card_list, m.added) for m in parse(files).tables["moments"] if m.added is not None}
+    assert added == {"slips-of-typing-and-accents_by_owner-message_for_learning": ("answer", "There were typing slips.")}
+    assert not [f.path for f in moment_tree(files, updated).files.values()
+                if any(line.startswith(("Title:", "Added:")) for line in f.text.splitlines())]

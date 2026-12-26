@@ -755,6 +755,7 @@ field:sitting closed_turn
 field:sitting kept_text
 field:sitting last_message
 field:sitting line
+field:sitting message_parts
 field:sitting messages
 field:sitting opened_at
 field:sitting origin
@@ -797,6 +798,7 @@ field:sitting.plan.part id
 field:sitting.plan.part ids
 field:sitting.plan.part name
 field:sitting.plan.part text
+field:sitting.plan.part turns
 field:sitting.state at
 field:sitting.state missed
 field:sitting.state parts

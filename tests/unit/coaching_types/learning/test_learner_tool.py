@@ -441,8 +441,10 @@ def test_a_course_takes_the_lessons_plan_and_why_it_stopped_and_has_no_cap_of_ph
                                         "homework", "homework_message", "asked_once", "next_line", "day", "why"} <= set(LESSON_PARAMS) | {"why"}
     assert set(before) - set(props) == {"asked_for_more"} and "asked_for_more" in plain["description"]
     assert course["description"].endswith(LESSON_DESCRIPTION) and "asked_for_more" not in course["description"]
-    # the plan's piece is the kernel's, in the course's own word, with what a language course adds said before it
-    piece = plan_schema("lesson")
+    # the plan's piece is the kernel's, in the course's own word, each part owing its turns, with what a language course
+    # adds said before it
+    piece = plan_schema("lesson", turns=True)
+    assert props["lesson_plan"]["properties"]["parts"]["items"]["required"] == ["name", "text", "turns"]
     assert {k: v for k, v in props["lesson_plan"].items() if k != "description"} == {
         k: v for k, v in piece.items() if k != "description"}
     assert props["lesson_plan"]["description"] == LESSON_PARAMS["lesson_plan"] + piece["description"]

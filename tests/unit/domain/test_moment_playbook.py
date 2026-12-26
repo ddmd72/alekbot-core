@@ -156,14 +156,15 @@ def test_a_list_line_after_the_rank_line_is_the_cards_list_and_never_the_bots():
 
 
 @pytest.mark.parametrize("text, reason", [
-    (_LISTED.replace("List: learner", "List: homework"), "'homework' is not a card list (learner, answer, tutor, counted)"),
+    (_LISTED.replace("List: learner", "List: homework"), "'homework' is not a card list (learner, answer, tutor, lesson)"),
     (_LISTED.replace("List: learner", "List: Learner"), "'Learner' is not a card list"),
+    (_LISTED.replace("List: learner", "List: counted"), "'counted' is not a card list"),     # part of `lesson` now
     ("When: x\nList: tutor\nRank: y\n\nbody", "a moment file starts with"),      # the Rank line comes first
     ("When: x\nRank: y\nList: \n\nbody", "a moment file starts with"),           # an empty List line
     ("When: x\nRank: y\nList: tutor\nbody", "a moment file starts with"),        # no blank line after it
 ])
 def test_an_unknown_or_misplaced_list_line_refuses_the_tree(text, reason):
-    assert MOMENT_LISTS == ("learner", "answer", "tutor", "counted")
+    assert MOMENT_LISTS == ("learner", "answer", "tutor", "lesson")
     with pytest.raises(PlaybookError, match=re.escape("moments/tells-news.md: ")) as refused:
         load_moment_playbook({"moments/tells-news.md": text})
     assert reason in str(refused.value)
@@ -172,3 +173,37 @@ def test_an_unknown_or_misplaced_list_line_refuses_the_tree(text, reason):
 def test_an_event_card_has_no_list_line():
     with pytest.raises(PlaybookError, match=re.escape("the unranked 'events' table has no 'List:' line")):
         load_moment_playbook({"events/worker-result.md": "When: x\nList: tutor\n\nbody"})
+
+
+# -- the `Title:` and `Added:` lines: the ranking's alone ------------------------------------------------------------------
+
+_TITLED = "Title: The answer is short.\nWhen: the answer is short\nList: answer\nAdded: It was short.\n\nAsk for more.\n"
+
+
+def test_an_added_line_is_the_cards_sentence_and_never_the_bots():
+    (moment,) = load_moment_playbook({"moments/short-answer.md": _TITLED}).tables["moments"]
+    assert (moment.title, moment.said_of_subject, moment.card_list, moment.added, moment.text) == (
+        "The answer is short.", "is short", "answer", "It was short.", "Ask for more.\n")
+    assert bot_text(_TITLED) == "When: the answer is short\n\nAsk for more.\n"
+    (plain,) = load_moment_playbook({"moments/short-answer.md": _TITLED.replace("Added: It was short.\n", "")}).tables["moments"]
+    assert plain.added is None and plain.title == moment.title
+
+
+@pytest.mark.parametrize("text, reason", [
+    (_TITLED.replace("Title: The answer is short.\n", ""), "an 'Added:' line is one sentence, in a card with a 'Title:'"),
+    (_TITLED.replace("It was short.", "short"), "an 'Added:' line is one sentence"),
+    (_TITLED.replace("It was short.", ""), "a moment file starts with"),
+    (_TITLED.replace("List: answer\nAdded: It was short.\n", "Added: It was short.\nList: answer\n"), "a moment file starts with"),
+    (_TITLED.replace("List: answer\nAdded: It was short.\n", ""), "a title is one sentence about the subject"),
+    (_TITLED.replace("The answer is", "The tutor is"), "a title is one sentence about the subject of the card's list (The answer)"),
+])
+def test_a_title_or_an_added_line_out_of_its_form_refuses_the_tree(text, reason):
+    with pytest.raises(PlaybookError, match=re.escape("moments/short-answer.md: ")) as refused:
+        load_moment_playbook({"moments/short-answer.md": text})
+    assert reason in str(refused.value)
+
+
+@pytest.mark.parametrize("head", ["Title: x.\nWhen: x\n", "When: x\nAdded: X.\n"])
+def test_an_event_card_has_neither_line(head):
+    with pytest.raises(PlaybookError, match="a card of the unranked 'events' table has no '(Title|Added):' line"):
+        load_moment_playbook({"events/worker-result.md": f"{head}\nbody"})

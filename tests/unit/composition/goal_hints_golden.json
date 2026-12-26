@@ -53,10 +53,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -79,32 +81,38 @@
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "the message says a planned step is done",
           "key": "c0:step-reported_by_owner-message_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -130,10 +138,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -156,12 +166,14 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -187,10 +199,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -213,37 +227,44 @@
          {
           "fits_when": "a check was missed",
           "key": "c0:check-missed_by_checkpoint-due",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "a check was missed",
           "key": "c1:check-missed_by_checkpoint-due",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -274,10 +295,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -300,12 +323,14 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -333,10 +358,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -359,32 +386,38 @@
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "the message says a planned step is done",
           "key": "c0:step-reported_by_owner-message_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -410,10 +443,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -436,12 +471,14 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -467,10 +504,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -493,37 +532,44 @@
          {
           "fits_when": "a check was missed",
           "key": "c0:check-missed_by_checkpoint-due",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "a check was missed",
           "key": "c1:check-missed_by_checkpoint-due",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -554,10 +600,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -580,12 +628,14 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -647,10 +697,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -673,32 +725,38 @@
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · date near"
+          "name": "`House repairs` (goal, dispatcher) · owner message · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · owner message · harm now"
+          "name": "`House repairs` (goal, dispatcher) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · owner message · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "the message says a planned step is done",
           "key": "c0:step-reported_by_owner-message_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · owner message · step reported"
+          "name": "`House repairs` (goal, dispatcher) · owner message · step reported",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · owner message · harm now"
+          "name": "`House repairs → Garden shed` (work) · owner message · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · owner message · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -724,10 +782,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -750,22 +810,26 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -791,10 +855,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -817,37 +883,44 @@
          {
           "fits_when": "a check was missed",
           "key": "c0:check-missed_by_checkpoint-due",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "a date of the goal is near",
           "key": "c0:date-near_for_goal",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · date near",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c0:harm-now",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · reminder fallen due · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "a check was missed",
           "key": "c1:check-missed_by_checkpoint-due",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · check missed",
+          "question": ""
          },
          {
           "fits_when": "something is being damaged now",
           "key": "c1:harm-now",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · harm now",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · reminder fallen due · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",
@@ -878,10 +951,12 @@
       ],
       "history": [
        {
+        "note": "",
         "reply": "Felt.",
         "user": "Felt or shingles?"
        },
        {
+        "note": "",
         "reply": "It is due.",
         "user": ""
        }
@@ -904,22 +979,26 @@
          {
           "fits_when": "a price moved",
           "key": "c0:price-moved_by_web-search",
-          "name": "`House repairs` (goal, dispatcher) · web search result · price moved"
+          "name": "`House repairs` (goal, dispatcher) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c0:quotes-to-compare",
-          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare"
+          "name": "`House repairs` (goal, dispatcher) · web search result · quotes to compare",
+          "question": ""
          },
          {
           "fits_when": "a price moved",
           "key": "c1:price-moved_by_web-search",
-          "name": "`House repairs → Garden shed` (work) · web search result · price moved"
+          "name": "`House repairs → Garden shed` (work) · web search result · price moved",
+          "question": ""
          },
          {
           "fits_when": "two prices lie side by side",
           "key": "c1:quotes-to-compare",
-          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare"
+          "name": "`House repairs → Garden shed` (work) · web search result · quotes to compare",
+          "question": ""
          }
         ],
         "judgement": "Rate how strongly `CURRENT TURN INPUT` calls for chain",

@@ -17,10 +17,12 @@ from src.composition.project_setup import PROJECT_PACKAGES_ROOT
 from src.domain.coaching import coaching_tool_texts
 from src.domain.coaching.kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from src.domain.coaching.names import CONFIRMED, NOT_SHOWN, PROVISIONAL, PartMark, PlanKind
+from src.domain.coaching.sitting_plan import plan_schema
 from src.domain.coaching.switches import resolve
 from src.domain.coaching.write_rules import registered_sets
 from src.domain.coaching_hooks import CLIENT_ROOT
 from src.domain.coaching_types.learning import learner_record_texts as record_tool
+from src.domain.coaching_types.learning.boxes import LESSON_BOX, LESSON_WORD
 from src.domain.coaching_types.learning.descriptor import POLICY_OVERRIDES
 from src.domain.coaching_types.learning.fold_writes import KINDS
 from src.domain.coaching_types.learning.lesson_ops import ACTIONS
@@ -106,6 +108,7 @@ def _names():
              *OUTLINE_FIELDS, *PACK_PARTS, ORDER_PART, *ACTIONS, *LESSON_PARAMS, CUT_SHORT, "<item>:<skill>",
              record_tool.LEARNER_RECORD_TOOL, *record_tool.LEARNER_OPS, *record_tool.LEARNER_PARAMS,
              *record_tool.FIELD_MEANINGS}
+    names |= set(plan_schema(LESSON_WORD, LESSON_BOX.plan.turns)["properties"]["parts"]["items"]["required"])
     names |= {skill.name for skill in load_system_skills(SYSTEM_SKILLS_ROOT) if "learning" in skill.project_types}
     names |= {value for values in registered_sets(LEARNING).values() for value in values}
     for vocabulary in (KERNEL_VOCABULARY, LEARNING.vocabulary):

@@ -434,3 +434,35 @@ def test_only_a_read_of_what_falls_due_goes_by_the_plans_ids():
     said = descriptor_problems(replace(D, views=replace(D.views, state=replace(D.views.state, reads=(read,)))), ASSETS)
     assert said == ("state: reads: 'toy:skill_label': the keys of a plan are for a read of what falls due, and made by the "
                     "kernel",)
+
+
+# ----------------------------------------------------------------------------- the turns of a part
+
+
+def _turned(*turns):
+    return {"why": "toy", "parts": [{**part(f"part {i}"), **({} if n is None else {"turns": n})} for i, n in enumerate(turns, 1)]}
+
+
+def test_a_plan_that_owes_turns_is_refused_without_them_and_names_each_part_that_has_none():
+    owed = first_plan(_turned(2, None, 0, "3", 4.0, "many"), KNOWN, AT, T1, toy.PRACTICE, turns=True)
+    assert [f"part {i} does not say its turns" in owed for i in range(1, 7)] == [False, True, True, False, False, True]
+    kept = first_plan(_turned(2, "3", 4.0), KNOWN, AT, T1, toy.PRACTICE, turns=True)
+    assert [p.turns for p in kept.parts] == [2, 3, 4]
+    assert [p.turns for p in PLAN.parts] == [None] * 4                      # a type that asks for none
+
+
+def test_a_part_added_by_a_change_may_say_its_turns_and_one_sent_again_with_others_is_new():
+    plan = first_plan(_turned(2, 3), KNOWN, AT, T1, toy.PRACTICE, turns=True)
+
+    def sent(number, **turns):
+        return changed_plan(plan, {"why": "more", "parts": [{**part(f"part {number}"), **turns}]}, KNOWN, LATER, T2, toy.PRACTICE,
+                            turns=True)
+    assert [p.turns for p in sent(3).parts_now] == [2, 3, None]
+    assert [p.turns for p in sent(2, turns=5).parts_now] == [2, 3, 5]
+    assert sent(2) == plan                                                  # the part that stands, said again
+
+
+def test_the_schema_asks_for_turns_only_where_the_type_does():
+    asked, plain = (plan_schema("toy", turns=t)["properties"]["parts"]["items"] for t in (True, False))
+    assert "turns" in asked["required"] and "turns" in asked["properties"]
+    assert "turns" not in plain["required"] and "turns" not in plain["properties"]

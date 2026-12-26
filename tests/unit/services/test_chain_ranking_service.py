@@ -345,3 +345,139 @@ async def test_the_fallback_gives_the_best_card_of_each_list_at_a_full_point():
 def test_listed_cards_without_their_own_cutoff_refuse_the_service(kw, reason):
     with pytest.raises(ValueError, match=reason):
         _listed_service(FakeRanker(), **kw)
+
+
+# -- a learner's message ranked by titles: one cut over the classes, and added cards -------------------------------------
+
+import logging  # noqa: E402
+
+from src.composition.playbook_pilot_setup import (  # noqa: E402
+    _FALLBACK_CUTOFF, _FALLBACK_LIST_CUTOFF, _FALLBACK_TITLE_CUTOFF, _LIST_CUTOFF, _TITLE_CUTOFF, _TURN_START_CUTOFF,
+)
+from src.domain.ranking import ConversationTurn  # noqa: E402
+from src.domain.title_ranking_texts import GUIDE_TEXT, GUIDE_TITLE, TITLE_GRADES  # noqa: E402
+
+_OF_CLASS = {"learner": "The learner", "answer": "The answer", "tutor": "The tutor", "lesson": "The lesson"}
+_ADDED_NAMES = {"answer-slip", "answer-mark", "tutor-aside"}
+
+
+def _titled_file(name: str) -> tuple[str, str]:
+    card_list = name.split("-")[0]
+    given = "lesson-state" if card_list == "lesson" else "owner-message"
+    added = f"Added: Noticed {name}.\n" if name in _ADDED_NAMES else ""
+    return (f"moments/{name}_by_{given}_for_learning.md",
+            f"Title: {_OF_CLASS[card_list]} is {name}.\nWhen: {name}\nList: {card_list}\n{added}\nText of {name}.")
+
+
+_TITLED = dict(map(_titled_file, ["learner-one", "learner-two", "answer-one", "answer-two", "answer-slip", "answer-mark",
+                                  "tutor-one", "tutor-aside", "lesson-one"]))
+_KEYS = {path.split("/")[1].split("_")[0]: f"c0:{path.split('/')[1][:-3]}" for path in _TITLED}
+
+
+def _share(mass: float) -> Judgement:
+    return Judgement((1.0 - mass, 0.0, mass, 0.0))
+
+
+async def _by_titles(shares, *, fallback=False, history=(), more=None):
+    """The run's selection over the shipped cutoffs, for these shares by card, and the ranker that was asked. Every other
+    card has none. `more`: whole judgements by card. `fallback`: the primary engine is down, and the second answers."""
+    judged = {**{name: _share(mass) for name, mass in shares.items()}, **(more or {})}
+    presets = {("moments", _KEYS[name]): judgement for name, judgement in judged.items()}
+    ranker = FakeRanker(presets)
+    service = ChainRankingService(
+        FakeRanker(fail=True) if fallback else ranker, load_moment_playbook(_TITLED), _TURN_START_CUTOFF,
+        fallback=ranker if fallback else None, fallback_cutoff=_FALLBACK_CUTOFF, list_cutoff=_LIST_CUTOFF,
+        fallback_list_cutoff=_FALLBACK_LIST_CUTOFF, title_cutoff=_TITLE_CUTOFF,
+        fallback_title_cutoff=_FALLBACK_TITLE_CUTOFF)
+    selection = await service.rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=history,
+        pieces=[owner_text_input("Shall we go on?")])
+    return selection, ranker
+
+
+def _names(selection):
+    return [c.moment.name.moment for c in selection.chains], [m.name.moment for m in selection.added]
+
+
+@pytest.mark.parametrize("shares, kept", [
+    ({"learner-one": 0.69, "answer-one": 0.68}, []),                                   # nothing reaches 0.70
+    ({"lesson-one": 0.70}, ["lesson-one"]),                                            # the bar met exactly
+    ({"answer-one": 0.90, "learner-one": 0.75, "tutor-one": 0.59}, ["answer-one", "learner-one"]),
+    ({"answer-one": 0.70, "learner-one": 0.55, "tutor-one": 0.40, "lesson-one": 0.25},     # three whole steps
+     ["answer-one", "learner-one", "tutor-one", "lesson-one"]),
+    ({"answer-one": 0.95, "learner-one": 0.79, "tutor-one": 0.78, "lesson-one": 0.77}, ["answer-one"]),   # a break stops all
+    ({"answer-one": 0.95, "answer-two": 0.94, "learner-one": 0.85, "learner-two": 0.84}, ["answer-one", "learner-one"]),
+    # the second of a class is no step on the way to another class
+    ({"answer-one": 0.95, "answer-two": 0.82, "learner-one": 0.70}, ["answer-one"]),
+])
+async def test_the_best_card_of_each_class_is_kept_down_the_steps_from_the_first(shares, kept):
+    selection, _ = await _by_titles(shares)
+    assert _names(selection) == (kept, [])
+
+
+@pytest.mark.parametrize("shares, kept, added", [
+    ({"answer-slip": 0.90, "answer-one": 0.80, "learner-one": 0.70}, ["answer-one", "learner-one"], ["answer-slip"]),
+    ({"answer-slip": 0.95, "answer-one": 0.20, "learner-one": 0.70}, ["learner-one"], ["answer-slip"]),    # no step down from it
+    ({"answer-slip": 0.80, "answer-one": 0.85}, ["answer-one"], []),                   # not the first of its class
+    ({"answer-slip": 0.69, "answer-one": 0.60, "learner-one": 0.72}, ["learner-one", "answer-one"], []),   # below the bar
+    ({"answer-slip": 0.70, "answer-one": 0.60}, [], ["answer-slip"]),                  # the line with no card
+    ({"answer-slip": 0.80, "answer-mark": 0.90, "answer-one": 0.75}, ["answer-one"], ["answer-mark", "answer-slip"]),
+    ({"answer-slip": 0.90, "answer-one": 0.85, "answer-mark": 0.80}, ["answer-one"], ["answer-slip"]),
+    ({"answer-slip": 0.80, "tutor-aside": 0.90}, [], ["tutor-aside", "answer-slip"]),
+])
+async def test_an_added_card_gives_its_place_to_the_next_of_its_class_and_is_named_when_it_came_first(shares, kept, added):
+    selection, _ = await _by_titles(shares)
+    assert _names(selection) == (kept, added)
+
+
+async def test_the_second_engine_keeps_the_best_of_each_class_at_its_point_and_names_an_added_card():
+    above = Judgement((0.0, 0.0, 0.0, 1.0))                                             # the point after the bar's
+    selection, _ = await _by_titles({"answer-one": 1.0, "learner-one": 1.0, "tutor-one": 0.9, "lesson-one": 1.0},
+                                    fallback=True, more={"answer-slip": above, "learner-two": above})
+    assert _names(selection) == (["learner-two", "answer-one", "lesson-one"], ["answer-slip"])
+
+
+async def test_an_added_card_is_judged_on_a_learners_message_alone():
+    files = {"moments/any-slip_for_learning.md": "Title: The answer is x.\nWhen: x\nList: answer\nAdded: X.\n\nText.",
+             "moments/any-card_for_learning.md": "Title: The answer is y.\nWhen: y\nList: answer\n\nText."}
+    ranker = FakeRanker()
+    service = ChainRankingService(ranker, load_moment_playbook(files), _TURN_START_CUTOFF, list_cutoff=_LIST_CUTOFF,
+                                  title_cutoff=_TITLE_CUTOFF)
+    await service.rank_run_start(user_id="user-12345678", account_id="acc", contours=(_LEARNING,), purposes={}, history=(),
+                                 pieces=[checkpoint_input("Felt check", "See whether the roofing felt arrived.")])
+    assert [item.key for item in ranker.calls[0][2].tables[0].items] == ["c0:any-card_for_learning"]
+
+
+async def test_every_titled_card_is_asked_by_its_title_over_the_guide_and_the_noted_talk():
+    history = (ConversationTurn("Hello.", "Good evening.", note="purpose: toy"),)
+    _, ranker = await _by_titles({}, history=history)
+    [(_, _, request)] = ranker.calls
+    [table] = request.tables
+    assert {item.key for item in table.items} == set(_KEYS.values()) and table.grades == TITLE_GRADES
+    [asked] = [item.question for item in table.items if item.key == _KEYS["learner-one"]]
+    assert '"The learner is learner-one"' in asked
+    assert request.context[1].title == GUIDE_TITLE and request.context[1].text == GUIDE_TEXT.rstrip("\n")
+    text = ranking_texts.render_ranking_input(request)
+    assert "bot:\n'''\nGood evening.\n'''\nthe bot's own note on this reply: purpose: toy\n" in text
+
+
+async def test_a_ranking_not_by_titles_reads_no_note_of_the_bot():
+    ranker = FakeRanker()
+    service = ChainRankingService(ranker, load_moment_playbook(_FILES), Cutoff(2, 0.5, 5), None)
+    await service.rank_run_start(user_id="user-12345678", account_id="acc", contours=(_PARENT,), purposes={},
+                                 history=(ConversationTurn("Hello.", "Good evening.", note="purpose: toy"),),
+                                 pieces=[owner_text_input("The felt is ordered.")])
+    assert ranker.calls[0][2].history == (ConversationTurn("Hello.", "Good evening."),)
+
+
+@pytest.mark.parametrize("shares, said", [
+    ({"answer-slip": 0.90, "answer-one": 0.80, "learner-one": 0.71},
+     "kept=2 cards=answer-one_by_owner-message_for_learning:0.80, learner-one_by_owner-message_for_learning:0.71 "
+     "added=answer-slip_by_owner-message_for_learning:0.90"),
+    ({}, "kept=0 cards=- added=-"),
+])
+async def test_the_run_line_names_the_kept_cards_with_their_shares_and_the_added_ones(caplog, shares, said):
+    with caplog.at_level(logging.INFO):
+        await _by_titles(shares)
+    [line] = [r.getMessage() for r in caplog.records if "[ChainRanking] run " in r.getMessage()]
+    assert line.endswith(said) and "Shall we go on" not in line
