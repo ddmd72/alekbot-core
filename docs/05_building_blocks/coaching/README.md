@@ -55,14 +55,20 @@ learning module that any project can attach for spaced review: that module stays
 the client's life: it keeps the programme's own records, which are never erased.
 
 A tutor also needs judgement in the moment. For that Learning has short hints, written from what experienced tutors know:
-about the learner, about the answer just given, and about the tutor's own work. On each message a quick pass picks the
-ones that clearly fit, at most one of each kind and often none, and the tutor weighs them against the talk. They are never
-a list of steps to carry out. Each stays in the talk beside the message it came with until the session is folded away, so
+about the learner, about the answer just given, about the tutor's own work, and about where the lesson stands. Each hint
+names its moment in one sentence. On each message a quick pass asks how well each sentence says what is going on, leaving
+out those that cannot be true now, such as one about an open lesson when none is open, and picks the strongest: at most one of each kind, a second only when it lies close behind the first, and often none. The
+tutor weighs them against the talk. They are never a list of steps to carry out. Some moments are worth a word and no
+more, such as slips of typing: they never take the place of a hint, and the tutor is told just that they were there. Each stays in the talk beside the message it came with until the session is folded away, so
 the tutor can come back to one it set aside earlier; the newest ones say that they are for the message at hand.
 What the tutor noted for itself on each reply, why it wrote it and what it expected, stays there in the same way.
 
+A lesson is measured in the client's messages, not in minutes. Each part of its plan says how many it is meant to take,
+code counts how many it has had, and the coach sees both at every message. So one that has gone on too long is
+noticed while there is still room for the rest.
+
 Some moments nobody could read from the message, such as a word that has kept failing for days, or a free day with
-nothing to repeat. There code counts the fact, and the best fitting of these hints comes beside the others, without taking the place of one. In this way a hint can also
+nothing to repeat. There code counts the fact, and only while it stands is its hint among those to pick from. In this way a hint can also
 reach the one message a day that the programme sends first. That message is now written from the same picture of the
 course a conversation has: what comes next and what was left, what is due, the homework, the dates ahead. And between
 sittings the coach sees what the client asked to work on, so that the next plan can take it up. Each such wish stands on
@@ -196,7 +202,7 @@ The safety hold for injuries stays out until a fitness project needs it; its pla
 - Why the hints stay in the talk: [hints_stay_in_the_talk.md](../../04_solution_strategy/decisions/hints_stay_in_the_talk.md).
 - What the fold may write to the records, and why code decides: [fold_writes_type_records.md](../../04_solution_strategy/decisions/fold_writes_type_records.md).
 - Why the fold also has to put wrong records right, and how nothing is lost by it: [fold_puts_the_record_right.md](../../04_solution_strategy/decisions/fold_puts_the_record_right.md).
-- How the hints are chosen, and why so few: [learning_hints_one_per_list.md](../../04_solution_strategy/decisions/learning_hints_one_per_list.md).
+- How the hints are chosen, and why so few: [learning_cards_one_cut_by_title.md](../../04_solution_strategy/decisions/learning_cards_one_cut_by_title.md).
 - The Learning type's code, what lives where: [its engineering map](../coaching_learning/ENGINEERING.md).
 - The wall's tests: `tests/unit/architecture/test_arch_coaching_wall.py`,
   `tests/unit/architecture/test_arch_coaching_no_type_literal.py`, `tests/unit/architecture/test_arch_no_import_cycles.py`;

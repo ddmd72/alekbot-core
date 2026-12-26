@@ -1,3 +1,4 @@
+Title: The answer came by voice, so only a machine's transcript of it is seen.
 When: the learner sends a spoken message instead of a written one.
 Rank: The learner's latest message is a voice message, or marked as spoken, as an answer or a story in the language they learn. A report on a call with the voice partner is not this.
 List: answer

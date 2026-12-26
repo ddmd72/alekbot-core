@@ -1,3 +1,4 @@
+Title: The learner says people talk too fast for them to catch the words.
 When: the learner says that people speak too fast, or that they cannot catch what is said.
 Rank: The learner says people speak too fast, or that they understand you and written texts but not talk, films or the phone. Puzzling over the local way of pronouncing in their region is not this.
 List: learner

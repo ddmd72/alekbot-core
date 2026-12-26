@@ -30,6 +30,7 @@ from ..domain.playbook import Playbook, PlaybookGeneration, PlaybookHistoryTurn
 from ..domain.project import Project, TurnKind, history_order
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_template import TemplateError
+from ..domain.turn_note_render import note_kept_in
 from ..domain.user import PerformanceTier
 from ..infrastructure.agent_config import PLAYBOOK_SELECTOR
 from ..infrastructure.agent_manifest import ALL_DESCRIPTORS
@@ -56,12 +57,21 @@ _IN_RUN_CUTOFF = Cutoff(outcome=2, min_mass=0.5, max_moments=3, top_min=0.70, ga
 # puts at least 0.70 on grade 2 and above, on its own and not against the other lists; never more than 3 hints in all,
 # a card without a list included, and beside them the best card of what code counted, over the same bar: it takes no
 # place of the others and they take none of its. One cutoff for run start and in a run.
-_BESIDE = frozenset({"counted"})
+# These lists cut a run without the learner's message; a learner's message is cut by `_TITLE_CUTOFF`.
+_BESIDE = frozenset({"lesson"})
 _LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3,
                           beside=_BESIDE)
 # Its fallback twin: a point has no share to compare, so the best card of each list at point 2.0 or more.
 _FALLBACK_LIST_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3,
                                    beside=_BESIDE)
+# A learner's message, ranked by the cards' titles (the owner's rule): the best card of each of the four classes, by its
+# share of grade 2 and above; of these the first is kept at 0.70 or more (else nothing is), and each next one while it
+# lies at most 0.15 below the one before it. `min_mass` only leaves out what no such chain can reach: its fourth card
+# has 0.25 at the least.
+_TITLE_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=0.2, max_moments=1), max_moments=4,
+                           across=Cutoff(outcome=2, min_mass=0.2, max_moments=4, top_min=0.70, gaps=(0.15, 0.15, 0.15)))
+# Its fallback twin: a point has no share to compare, so the best card of each class at point 2.0 or more.
+_FALLBACK_TITLE_CUTOFF = ListCutoff(in_list=Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=4)
 _RANKER_TIMEOUT_S = 10.0
 # The fallback engine scores a point per chain, not a distribution: point >= 2.0 ("an applicable secondary effect")
 # is kept, which cuts its 1.0-1.5 mid-table noise (RFC 5). Its kept chains all have mass 1.0, so the owner's rank cut
@@ -87,10 +97,9 @@ def _history_turns(turns: Sequence[Any]) -> List[PlaybookHistoryTurn]:
     """The generation's owner and background turns in history order, as the pilot reads them."""
     out: List[PlaybookHistoryTurn] = []
     for turn in history_order(turns):
-        if turn.kind is TurnKind.OWNER:
-            out.append(PlaybookHistoryTurn(owner_text=turn.text, answer=turn.answer))
-        elif turn.kind is TurnKind.BACKGROUND:
-            out.append(PlaybookHistoryTurn(owner_text="", answer=turn.answer))
+        if turn.kind in (TurnKind.OWNER, TurnKind.BACKGROUND):
+            out.append(PlaybookHistoryTurn(owner_text=turn.text if turn.kind is TurnKind.OWNER else "",
+                                           answer=turn.answer, note=note_kept_in(turn.hints or "")))
     return out
 
 
@@ -176,7 +185,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             logger.warning("[PlaybookPilot] chain ranking has no fallback engine (no Anthropic key): "
                            "a failed ranking places nothing")
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
-                                          signal_cards=signal_cards, list_cutoff=_LIST_CUTOFF)
+                                          signal_cards=signal_cards, list_cutoff=_LIST_CUTOFF,
+                                          title_cutoff=_TITLE_CUTOFF)
         else:
             fallback = LlmRanker(fallback_llm, tier=_FALLBACK_TIER, thinking=_FALLBACK_THINKING,
                                  max_tokens=_FALLBACK_MAX_TOKENS, timeout_s=_FALLBACK_TIMEOUT_S,
@@ -184,7 +194,8 @@ def install_playbook_pilot(container: Any, root: Path = PLAYBOOK_PACKAGE_ROOT, s
             service = ChainRankingService(primary, load_moment_playbook(files), _TURN_START_CUTOFF, _IN_RUN_CUTOFF,
                                           fallback=fallback, fallback_cutoff=_FALLBACK_CUTOFF,
                                           fallback_in_run_cutoff=_FALLBACK_IN_RUN_CUTOFF, signal_cards=signal_cards,
-                                          list_cutoff=_LIST_CUTOFF, fallback_list_cutoff=_FALLBACK_LIST_CUTOFF)
+                                          list_cutoff=_LIST_CUTOFF, fallback_list_cutoff=_FALLBACK_LIST_CUTOFF,
+                                          title_cutoff=_TITLE_CUTOFF, fallback_title_cutoff=_FALLBACK_TITLE_CUTOFF)
         ranked = PlaybookPilot(tree, ranker=service.rank_run_start, result_ranker=service.rank_in_run,
                                result_natures=result_natures_by_intent(ALL_DESCRIPTORS), slicer=functools.partial(moment_tree, files, updated),
                                event_pointers=MOMENT_EVENT_POINTERS, event_overrides=MOMENT_EVENT_OVERRIDES,

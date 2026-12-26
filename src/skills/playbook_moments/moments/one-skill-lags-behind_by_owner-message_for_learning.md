@@ -1,3 +1,4 @@
+Title: The learner is much weaker in one skill, such as speaking or writing, than in others.
 When: the learner understands far more than they can say, or speaks far better than they write or read.
 Rank: The learner says that they understand everything but cannot speak, or speak but cannot write or read, or their messages plainly show such a gap. Speaking haltingly in one talk is not this.
 List: learner

@@ -184,7 +184,7 @@ class SittingService:
             if refused:
                 return CommitWrites(answer=refused)
             meant = None if planned is None else first_plan(plan, _known(spec, versions, reads, known), at, run.turn,
-                                                            planned.word)
+                                                            planned.word, planned.turns)
             if isinstance(meant, str):
                 return CommitWrites(answer=meant)
             record = replace(self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at),
@@ -351,11 +351,12 @@ class SittingService:
         plan another call gave it meanwhile stays."""
         ids = _known(spec, await read_versions(self._store, run.user_id, run.slug, record.line), entries, known)
         at, word = self._clock(), spec.plan.word if spec.plan is not None else ""
+        turns = spec.plan is not None and spec.plan.turns
 
         def changed(held: SittingRecord) -> Union[SittingRecord, str]:
             if held.plan is not None and not onto_a_plan:
                 return held
-            plan = changed_plan(held.plan, sent, ids, at, run.turn, word)
+            plan = changed_plan(held.plan, sent, ids, at, run.turn, word, turns)
             return plan if isinstance(plan, str) else replace(held, plan=plan)
 
         return await self._while_open(run, record, changed)

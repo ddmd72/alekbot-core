@@ -1,3 +1,4 @@
+Title: The learner says, on seeing the right answer after a miss, that they knew it.
 When: the learner sees the answer after a miss and says that they knew it.
 Rank: After a miss the learner sees the right answer and says that they knew it, that it was almost right or only a slip. A reasoned dispute over what is correct is not this.
 List: learner

@@ -1,3 +1,4 @@
+Title: The answer is correct but too blunt, familiar or stiff for the person addressed.
 When: the learner's words are correct but too blunt or too stiff for the person they are meant for.
 Rank: The learner's wording is correct, but too familiar, too blunt or too stiff for the person it is meant for, or they tell that such words were met coolly. A sentence that says something else than meant is not this.
 List: answer

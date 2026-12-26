@@ -1,3 +1,4 @@
+Title: The learner brings a song, series, book or article they like.
 When: the learner brings a song, a series, a book or an article of their own choosing.
 Rank: The learner brings a song, series, book, video or article they like, to look at or talk about. A letter or notice they received, or a wish for a recommendation, is not this.
 List: learner

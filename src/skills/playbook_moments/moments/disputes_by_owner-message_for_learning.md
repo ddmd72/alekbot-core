@@ -1,3 +1,4 @@
+Title: The learner contests a correction or explanation, or shows the tutor a mistake.
 When: the learner holds against a correction or an answer of yours, or points out a mistake you made.
 Rank: The learner says that the bot's correction or explanation is wrong, brings another source against it, or shows the bot a mistake of its own. Asking for the reason without disagreeing is not this.
 List: learner

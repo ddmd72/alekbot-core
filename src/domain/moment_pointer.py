@@ -15,9 +15,14 @@ their own in place of the order line, `TUTOR_HINTS_ORDER`: the standing rules pr
 and these are to be weighed against the talk, not carried out. One such card in the block is enough for it. They are
 ranked on the owner's message alone, so the in-run block has no such line.
 
+**Added lines** (`Moment.added`): the one sentence an added card has for the bot, a thing noticed, with no advice and no
+card to look up. They stand under the block's heading, above the cards. In a block with no card there is no hint, so its
+heading and the rule under it speak of what was noticed (`ADDED_HEADING`, `CURRENT_ADDED_HEADING`, `ADDED_RULE`), and so
+does the heading it is kept under (`KEPT_ADDED_HEADING`).
+
 A card's text is its When line, a blank line and its body, without a leading `# title` line and with any other heading
-line of the body demoted to plain text, so no card opens a heading of the block's own levels (`card_text`); the `Rank:`
-and `List:` lines never reach here (the served tree drops them, `moment_playbook.bot_text`). Values put in a heading or
+line of the body demoted to plain text, so no card opens a heading of the block's own levels (`card_text`); the lines
+only the ranking reads never reach here (the served tree drops them, `moment_playbook.bot_text`). Values put in a heading or
 a line are made single-line (`single_line`).
 
 Code signals (`learning_signal`). A ranked card of a pending signal kind carries the facts code counted, and only such
@@ -41,6 +46,7 @@ Public interface:
     BLOCK_RULE, HEADING, RUN_START_ORDER, TUTOR_HINTS_ORDER, IN_RUN_ORDER, IN_RUN_WHAT, IN_RUN_WHAT_BARE
     ARGUMENT_CHARS, RELEVANCE_LABEL
     CURRENT_HEADING, CURRENT_RULE, KEPT_HEADING       the headings of a type whose hints stay in the talk
+    ADDED_HEADING, CURRENT_ADDED_HEADING, ADDED_RULE, KEPT_ADDED_HEADING   the same for a block of added lines alone
     FOR_EACH                                          the line under the heading when a card names several parts
     FACTS_PREAMBLE                                    the line above a signal card's facts
     RUN_START_INPUT_NOUNS, WORKER_RESULT_NOUN, EVENT_NOUN
@@ -57,10 +63,10 @@ Public interface:
     full_card(path, text, relevance=None, names=None, facts=()) -> str   a card with its text under its `###` heading
     short_card(path, when, relevance=None, names=None, facts=()) -> str  a card as one list line
     ranked_short_cards(chains, part_names=None, facts=None) -> tuple[str, ...]   an in-run call's cards, one line each
-    hints_block(what, events, ranked, order, for_each=False, current=False) -> str   the block; empty for none
+    hints_block(what, events, ranked, order, for_each=False, current=False, added=()) -> str   the block; empty for none
     current_order(order) -> str                       an order line as it stands under `CURRENT_RULE`
     kept_in_run(what, cards) -> str                   an in-run call's cards as they are kept, under what they followed
-    kept_hints(groups) -> str                         a past turn's cards under `KEPT_HEADING`; empty for none
+    kept_hints(groups, added=()) -> str               a past turn's cards and added lines, headed; empty for none
     full_cards_in(text) -> tuple[str, ...]            the paths of the cards whose text a block brought, in its order
 """
 from __future__ import annotations
@@ -92,6 +98,11 @@ IN_RUN_ORDER = ("Sorted by relevance; weigh the top ones first. Read a hint's fi
 CURRENT_HEADING = "## Behaviour hints for the current turn, on {what}"
 CURRENT_RULE = "Hints, not orders: weigh from the talk so far whether each one is valid and fits."
 KEPT_HEADING = "## Behaviour hints that came with the turn above, with the facts as code counted them then"
+# A block of added lines alone: nothing in it says how to act, only what was seen.
+ADDED_HEADING = "## Noticed in {what}"
+CURRENT_ADDED_HEADING = "## Noticed for the current turn, in {what}"
+ADDED_RULE = "What was seen, not an order: weigh from the talk so far whether it holds."
+KEPT_ADDED_HEADING = "## Noticed when the turn above came"
 _CURRENT_ORDERS = {
     RUN_START_ORDER: "Sorted by relevance.",
     TUTOR_HINTS_ORDER: "What experienced tutors know about moments like this one, the closest fit first.",
@@ -288,10 +299,18 @@ def kept_in_run(what: str, cards: Sequence[str]) -> str:
     return "\n\n".join([_KEPT_IN_RUN.format(what=single_line(what)), *_chunks(cards)])
 
 
-def kept_hints(groups: Sequence[str]) -> str:
-    """A past turn's hints as every later request shows them beside it: `KEPT_HEADING`, then the groups in the order the
-    run got them (the run-start cards, then each `kept_in_run`). Empty when there is no group."""
-    return "\n\n".join([KEPT_HEADING, *groups]) if groups else ""
+def kept_hints(groups: Sequence[str], added: Sequence[str] = ()) -> str:
+    """A past turn's hints as every later request shows them beside it: `KEPT_HEADING`, then the added lines and the groups
+    in the order the run got them (the run-start cards, then each `kept_in_run`); the added lines alone stand under
+    `KEPT_ADDED_HEADING`. Empty when there is neither."""
+    if not groups and not added:
+        return ""
+    return "\n\n".join([KEPT_HEADING if groups else KEPT_ADDED_HEADING, *_lines(added), *groups])
+
+
+def _lines(added: Sequence[str]) -> list[str]:
+    """The added lines as one chunk of a block, or none."""
+    return ["\n".join(single_line(line) for line in added)] if added else []
 
 
 def full_cards_in(text: str) -> Tuple[str, ...]:
@@ -300,16 +319,20 @@ def full_cards_in(text: str) -> Tuple[str, ...]:
 
 
 def hints_block(what: str, events: Sequence[str], ranked: Sequence[str], order: Optional[str],
-                for_each: bool = False, current: bool = False) -> str:
+                for_each: bool = False, current: bool = False, added: Sequence[str] = ()) -> str:
     """The block: the rule and the heading for `what` (followed by `FOR_EACH` when `for_each`: some card names several
     parts), the event cards, then the order line directly above the ranked cards (only when there is a ranked card:
     event cards alone have no order to weigh), then the ranked cards; chunks are separated by blank lines, consecutive
     one-line cards form one list. `current`: the heading of a type whose hints stay in the talk (`CURRENT_HEADING`, and
-    `CURRENT_RULE` under it). Empty when there is no card."""
-    if not events and not ranked:
+    `CURRENT_RULE` under it). `added`: the added lines, above the cards; alone they have a heading and a rule of their own.
+    Empty when there is neither."""
+    if not events and not ranked and not added:
         return ""
-    heading = [CURRENT_HEADING.format(what=single_line(what)), CURRENT_RULE] if current else [
-        HEADING.format(what=single_line(what))]
+    if not events and not ranked:
+        heading = [(CURRENT_ADDED_HEADING if current else ADDED_HEADING).format(what=single_line(what)), ADDED_RULE]
+    else:
+        heading = [CURRENT_HEADING.format(what=single_line(what)), CURRENT_RULE] if current else [
+            HEADING.format(what=single_line(what))]
     head = "\n".join([BLOCK_RULE, *heading, *([FOR_EACH] if for_each else [])])
     order_line = [current_order(order) if current else order] if order and ranked else []
-    return "\n\n".join([head, *_chunks(events), *order_line, *_chunks(ranked)])
+    return "\n\n".join([head, *_lines(added), *_chunks(events), *order_line, *_chunks(ranked)])

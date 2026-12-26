@@ -1696,6 +1696,15 @@ class TestLearningStateRead:
         await pilot.result_guidance(trace, _handler(MOMENT_TREE), _delegate_call(), _delegate_result())
         assert [c["learning_state"] for c in start.calls + result.calls] == [("Words: 1 due today.",)] * 2
 
+    @pytest.mark.parametrize("is_open", [True, False])
+    async def test_the_run_start_ranking_is_told_whether_a_sitting_is_open(self, is_open):
+        start = Ranker(ChainSelection())
+        trace = await (pilot := _result_pilot(start)).begin(
+            user_id=USER, slug="vokabeln", project_type="learning", generation=1, run_origin="chat", owner_turn=True,
+            title="Vokabeln", mode="learning-words", sitting_open=is_open)
+        await pilot.rank_run_start(trace, "Shall we go on?", {}, account_id="a")
+        assert [c["sitting_open"] for c in start.calls] == [is_open]
+
 
 class TestListedCardsIntroduced:
     """A card that names a list is what tutors know about a moment, and its block says so (`TUTOR_HINTS_ORDER`)."""
@@ -1758,3 +1767,38 @@ class TestTurnHints:
         pilot, trace, placed, guidance, *_ = await self._run(keeps=False)
         assert pilot.turn_hints(trace, [guidance]) == "" and trace.kept_start == "" and trace.kept_in_run == {}
         assert "current turn" not in placed + guidance
+
+
+class TestAddedLines:
+    """An added card on top of its class gives the bot its sentence and nothing else (`Moment.added`)."""
+
+    @staticmethod
+    async def _run(*chains, **kw):
+        [slips] = [m for m in MOMENTS.tables["moments"] if m.added is not None]
+        pilot = _result_pilot(Ranker(ChainSelection(chains=chains, added=(slips,))), **kw)
+        trace = await pilot.begin(user_id=USER, slug="vokabeln", project_type="learning", generation=1,
+                                  run_origin="chat", owner_turn=True, title="Vokabeln", mode="learning-words",
+                                  keeps_hints=True)
+        await pilot.rank_run_start(trace, OWNER_MESSAGE, {}, account_id="a")
+        placed = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        return pilot, trace, placed, slips
+
+    async def test_the_line_comes_alone_when_no_card_is_kept_and_stays_in_the_talk(self):
+        pilot, trace, placed, slips = await self._run()
+        assert placed.text.endswith(f"\n\n{slips.added}") and placed.placed == () and trace.placed == []
+        assert slips.path not in placed.text and slips.text.strip() not in placed.text and "hint" not in placed.text.lower()
+        kept = pilot.turn_hints(trace, [])
+        assert kept.endswith(f"\n\n{slips.added}") and "hint" not in kept.lower()
+        again = await pilot.place(_handler(MOMENT_TREE), trace.note_pointers, trace)
+        assert again.text == ""                                             # given once in a run
+
+    async def test_the_line_stands_beside_the_cards_that_were_kept(self):
+        first = next(c for c in _learning_chains("owner-message") if c.moment.added is None)
+        pilot, trace, placed, slips = await self._run(first)
+        assert placed.text.count(slips.added) == 1 and trace.placed == [first.moment.path]
+        assert placed.text.index(slips.added) < placed.text.index(f"### 1 of 1 · {first.moment.path}")
+        assert pilot.turn_hints(trace, []).count(slips.added) == 1 and slips.path not in placed.text
+
+    async def test_a_switched_off_card_gives_no_line(self):
+        _, trace, placed, slips = await self._run(pointer_filter=lambda trace, path: False)
+        assert placed.text == "" and trace.filtered == [slips.path]

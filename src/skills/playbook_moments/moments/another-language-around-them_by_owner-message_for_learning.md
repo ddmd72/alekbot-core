@@ -1,3 +1,4 @@
+Title: The learner meets a second local language nearby, or mixes in a word of it.
 When: the learner meets a second local language where they live, or takes a word of it for the one they learn.
 Rank: The learner mentions a second local language around them, on signs, on letters, in shops, or uses a word from it as part of the one they learn. A local way of speaking the language itself is not this.
 List: learner

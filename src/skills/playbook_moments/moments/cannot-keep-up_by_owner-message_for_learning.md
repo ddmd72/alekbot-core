@@ -1,3 +1,4 @@
+Title: The learner cannot keep up with the agreed amount, and days keep going by empty.
 When: the learner says they cannot keep up, or apologises again for agreed days that went by empty.
 Rank: The learner says the lessons, words or homework are more than they manage, or once more promises to do better after missed days. A single short evening is not this, nor a change in their week told ahead.
 List: learner

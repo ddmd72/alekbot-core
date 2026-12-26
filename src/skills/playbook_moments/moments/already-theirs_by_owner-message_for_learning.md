@@ -1,3 +1,4 @@
+Title: The answer is right again in a form so far shown only when asked for.
 When: the learner gives the asked form rightly by themselves, and not for the first time.
 Rank: The answer gives the asked form rightly and without help, and the talk shows the same form right from this learner before. A whole run of effortless answers is not this.
 List: answer

@@ -1,3 +1,4 @@
+Title: The learner writes something that sounds cold or commanding, with nothing before it to explain why.
 When: the learner's message is bare or blunt, and nothing before it explains that.
 Rank: A message that reads as cold, abrupt or commanding, with no quarrel, correction or tiredness before it that would explain it. Someone who was warm and then cooled after a correction is not this.
 List: learner

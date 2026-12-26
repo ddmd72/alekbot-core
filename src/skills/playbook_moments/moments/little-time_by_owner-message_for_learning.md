@@ -1,3 +1,4 @@
+Title: The learner has only little time or strength today, but still wants to learn.
 When: the learner says there is only a little time or strength today, and still wants to learn.
 Rank: The learner says today is short, or that little strength is left, but wants to do something. Weeks of little time ahead are not this, nor a wish to end the evening.
 List: learner

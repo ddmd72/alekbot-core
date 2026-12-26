@@ -1,3 +1,4 @@
+Title: The learner asks for a word or a verdict during a task set to test them unaided.
 When: the learner asks for a word, or whether it was right, during a task that measures.
 Rank: In the middle of a task meant to show what they can do alone, the learner asks for a word or whether it was right. The same question in ordinary practice is not this.
 List: learner

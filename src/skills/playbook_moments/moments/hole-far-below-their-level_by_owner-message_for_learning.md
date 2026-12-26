@@ -1,3 +1,4 @@
+Title: The answer gets a beginner's point wrong again, though much harder things succeed.
 When: a learner who manages much harder things gets something from the very beginning wrong, and not just once.
 Rank: A learner who handles much harder things in the talk gets something from the first weeks of any course wrong, and more than once. A single slip is not this.
 List: answer

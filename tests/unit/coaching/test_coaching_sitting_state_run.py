@@ -233,7 +233,8 @@ async def test_a_run_with_no_reply_or_that_was_not_asked_counts_the_message_and_
     await world.reply(WHOLE)
     before = await world.held()
     await world.reply(outcome, turn="t-2")
-    assert await world.held() == replace(before, messages=before.messages + 1, last_message="t-2") and misses() == []
+    assert await world.held() == replace(before, messages=before.messages + 1, last_message="t-2",
+                                         message_parts=(*before.message_parts, "p2")) and misses() == []
 
 
 async def test_a_sitting_code_opened_owes_nothing_until_it_has_a_plan(world, misses):
@@ -501,5 +502,6 @@ async def test_a_state_is_put_beside_what_the_sitting_holds_and_moves_nothing_bu
     await world.reply(WHOLE)
     after = await world.held()
     assert after.state is not None and before.state is None
-    assert after == replace(before, state=after.state, messages=before.messages + 1, last_message="t-1")
+    # the message came before any state was said, so it is of the plan's first part
+    assert after == replace(before, state=after.state, messages=before.messages + 1, last_message="t-1", message_parts=("p1",))
     assert world.raw("coaching_current").get("_pointer") == pointer

@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-26
 **Status:** Built
+**Changed by:** [learning_cards_one_cut_by_title.md](learning_cards_one_cut_by_title.md) (2026-12-26): a close without homework no longer comes
+back; the cards of the lesson say in time that it is not given
 Human docs: docs/05_building_blocks/coaching/README.md
 User guide: none — the learner does nothing to get it
 **Scope:** `src/domain/coaching/kept_text.py`, `src/services/coaching/kept_texts.py`, `src/services/coaching/kept_text_task.py`,
@@ -22,8 +24,8 @@ on a guess; and an answer to homework given on the evening it was set was record
 ## Decision
 
 - **The end is one call, whoever ends the lesson.** The close brings the last answers, the reason the line stopped, and the homework as a
-  whole message to the learner, or their word that they want none. A close that leaves some of it out comes back once, with what is
-  missing and why it matters; the next is taken as it comes.
+  whole message to the learner, or their word that they want none. A close that leaves out the reason or an answer comes back once, with
+  what is missing and why it matters; the next is taken as it comes.
 - **Homework is owed after every lesson held**, whatever its line names, less of it for a tired learner, and after a lesson held as a call.
   Not after one with no work of theirs, nor where none is agreed.
 - **The goodbye is light, and code gives the homework.** The text stays with the closed lesson, written and not given. Once the learner has

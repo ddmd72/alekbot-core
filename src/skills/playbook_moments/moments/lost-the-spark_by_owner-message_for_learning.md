@@ -1,3 +1,4 @@
+Title: The learner finds the language or the course dull lately, without saying they will quit.
 When: the learner says that the language, or the course, has stopped being interesting.
 Rank: The learner says that the language or the course has become dull, or that they no longer feel like it, without saying they will stop. Turning down one task is not this.
 List: learner

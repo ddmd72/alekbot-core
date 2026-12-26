@@ -1,3 +1,4 @@
+Title: The answer tells or argues something of the learner's own real life, with one or two forms wrong.
 When: the learner makes a mistake while telling or arguing something, and the sense is clear.
 Rank: The learner is telling, asking or arguing something real in the language, the sense is clear, and one or two forms are wrong. An answer to an exercise, or a text full of mistakes, is not this.
 List: answer

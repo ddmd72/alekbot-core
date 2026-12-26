@@ -11,10 +11,10 @@ the kernel sets among its strands:
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
 | `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
-| `learning:lesson` | the chat, a lesson open | the homework the line names while none is set, the words of today, a check due on one of the line's forms |
+| `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
-| `learning:size` | the chat | how much the last lessons held, beside the length agreed; with a lesson open, which message of the learner's this is (`lesson_size.py`) |
-| `learning:ask_once` | the chat | the one-time questions of the plan's lines that still wait to be asked (`ask_once.py`) |
+| `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |
+| `learning:ask_once` | the chat | the one-time questions of the plan's lines that still wait to be asked; with a lesson open those an earlier one left, its own standing in its line (`ask_once.py`) |
 | `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
 | `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
 
@@ -39,12 +39,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Final, Iterable, Tuple
 
-from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, StateView, SummarySection, Views
-from . import strands
-from .ask_once import ask_once
+from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, SittingLine, StateView, SummarySection, Views
+from . import ask_once as questions
+from . import call_unread, strands
 from .call_found import CALL_FOUND
 from .call_scene import scene_text
-from .call_unread import UNREAD_CALL, beside_line
+from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .lesson_size import lesson_size
 from .pack import HALVES
@@ -129,9 +129,13 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:kinds", KINDS_BUDGET, _In(strands.kinds_of_work)),
     SummarySection("learning:homework", HOMEWORK_BUDGET, _In(strands.homework, (_CHAT, _PLANNING, _DAY)), inside=True),
     SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
-    SummarySection("learning:size", SIZE_BUDGET, _In(lesson_size), inside=True),
-    SummarySection("learning:ask_once", ASK_BUDGET, _In(ask_once), inside=True),
+    SummarySection("learning:size", SIZE_BUDGET, _In(lesson_size)),
+    SummarySection("learning:ask_once", ASK_BUDGET, _In(questions.ask_once), inside=True),
 )
+
+
+def _beside_line(facts: Facts, line: SittingLine) -> str:
+    return "; ".join(said for said in (questions.beside_line(facts, line), call_unread.beside_line(facts, line)) if said)
 
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
@@ -139,4 +143,4 @@ def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThi
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
     return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL),
-                 page_by="skill", state=StateView(reads=strands.READS), beside_line=beside_line)
+                 page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)

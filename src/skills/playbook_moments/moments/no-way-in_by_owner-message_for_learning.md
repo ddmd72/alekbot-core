@@ -1,3 +1,4 @@
+Title: The answer is only that they do not know, cannot begin, or want the solution.
 When: the learner says they do not know, or asks for the answer.
 Rank: In place of an answer the learner says they do not know, do not remember or cannot begin, or asks to be shown it. A wrong try is not this.
 List: answer

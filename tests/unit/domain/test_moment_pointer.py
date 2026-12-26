@@ -296,3 +296,36 @@ def test_the_line_above_the_facts_stays_true_when_it_is_read_again_on_a_later_tu
     assert kept.startswith(KEPT_HEADING) and FACTS_PREAMBLE in kept
     assert "this run" not in FACTS_PREAMBLE + KEPT_HEADING and "current" not in kept
     assert '"today" in them is the day of that run' in FACTS_PREAMBLE
+
+
+# -- added lines: what an added card has for the bot -----------------------------------------------------------------------
+
+from src.domain.moment_pointer import (  # noqa: E402
+    ADDED_HEADING, ADDED_RULE, CURRENT_ADDED_HEADING, KEPT_ADDED_HEADING, full_cards_in,
+)
+
+_WHAT = "the owner's message that opened this turn"
+_CARDS = ["### 1 of 1 · playbook/moments/x.md\nWhen: x\n\nText."]
+
+
+@pytest.mark.parametrize("cards, added, current, head", [
+    (_CARDS, [], True, [CURRENT_HEADING.format(what=_WHAT), CURRENT_RULE]),
+    (_CARDS, ["One.", "Two."], True, [CURRENT_HEADING.format(what=_WHAT), CURRENT_RULE, "", "One.", "Two."]),
+    ([], ["One."], True, [CURRENT_ADDED_HEADING.format(what=_WHAT), ADDED_RULE, "", "One."]),
+    ([], ["One."], False, [ADDED_HEADING.format(what=_WHAT), ADDED_RULE, "", "One."]),
+])
+def test_added_lines_stand_above_the_cards_and_alone_under_a_heading_that_promises_no_hint(cards, added, current, head):
+    block = hints_block(_WHAT, [], cards, TUTOR_HINTS_ORDER, current=current, added=added)
+    order = [current_order(TUTOR_HINTS_ORDER)] if cards else []
+    assert block == "\n\n".join(["\n".join(["---", *head]), *order, *cards])
+    assert "hint" not in block.lower() or cards
+
+
+@pytest.mark.parametrize("groups, added, kept", [
+    (_CARDS, ["One."], "\n\n".join([KEPT_HEADING, "One.", *_CARDS])),
+    ([], ["One.", "Two."], f"{KEPT_ADDED_HEADING}\n\nOne.\nTwo."),
+    ([], [], ""),
+])
+def test_added_lines_are_kept_beside_the_turn_and_are_no_card_of_it(groups, added, kept):
+    assert kept_hints(groups, added) == kept
+    assert full_cards_in(kept) == (("playbook/moments/x.md",) if groups else ())

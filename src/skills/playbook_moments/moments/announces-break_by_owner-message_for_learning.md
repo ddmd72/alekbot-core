@@ -1,3 +1,4 @@
+Title: The learner says ahead of time that they will be away or need a pause.
 When: the learner says ahead of time that they will be away or wants a break.
 Rank: The learner says ahead of time that they will be away, or asks for a pause: a journey, holidays, exams. Ending the course for good is not this, nor simply fewer hours.
 List: learner

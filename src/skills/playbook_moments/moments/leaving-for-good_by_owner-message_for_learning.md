@@ -1,3 +1,4 @@
+Title: The learner is ending the course for good, or its agreed last lessons are here.
 When: the learner says they are giving up the lessons, or the course is coming to its agreed end.
 Rank: The learner says they are ending the course, or want almost nothing left of it, or the agreed last lessons are here. Ending only tonight is not this, nor lost interest without a decision.
 List: learner

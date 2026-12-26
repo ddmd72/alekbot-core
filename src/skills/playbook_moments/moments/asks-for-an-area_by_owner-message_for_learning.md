@@ -1,3 +1,4 @@
+Title: The learner asks to be taught a whole area of life, naming no particular occasion.
 When: the learner asks to be taught an area such as health, housing or work.
 Rank: The learner asks to be taught a whole field of life, such as health, housing, the bank or work, without telling of a particular appointment or day.
 List: learner

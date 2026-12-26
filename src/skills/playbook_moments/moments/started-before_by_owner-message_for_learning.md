@@ -1,3 +1,4 @@
+Title: The learner is new and tells of earlier lessons or of learning by ear.
 When: a new learner tells of earlier lessons, or of having picked the language up by ear.
 Rank: A new learner tells of earlier learning: school, an app, a course given up, or years of picking it up by ear among people.
 List: learner

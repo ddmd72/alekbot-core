@@ -1,3 +1,4 @@
+Title: The learner wants, or brings, a complete text for something to be said aloud.
 When: the learner asks for, or brings, a full text for something they will say aloud.
 Rank: The learner asks for a full speech to be written, or sends or reads out a complete text they mean to say aloud in a real talk. A text that goes out in writing is not this.
 List: learner

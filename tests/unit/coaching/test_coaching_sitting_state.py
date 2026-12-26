@@ -10,8 +10,8 @@ import pytest
 from src.domain.coaching.names import Outcome, PartMark, PartStands, SittingStatus
 from src.domain.coaching.pages import sittings_page
 from src.domain.coaching.sitting_plan import MAX_PARTS
-from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, _stretch, next_state, state_field,
-                                               state_line, stated_sitting)
+from src.domain.coaching.sitting_state import (PartState, SittingState, StateOutcome, _stretch, next_state, part_in_work,
+                                               state_field, state_line, stated_sitting, turns_line)
 from src.domain.coaching.store_calls import sitting_change_problem
 from src.domain.coaching.summary import SUMMARY_MAX, RunKind, render_summary
 from tests.fixtures.coaching_types import toy
@@ -569,3 +569,62 @@ def test_a_part_left_out_on_the_way_is_named_after_the_close_so_a_short_sitting_
     assert state_line(MORE, SittingState(whole, AT, AT), cap=6).endswith(" · left out: left…")
     assert state_line(MORE, None) == "how its 4 parts stood was not said · left out: left first"
     assert "left out" not in state_line(PLAN, STATE)
+
+
+# ----------------------------------------------------------------------------- the turns
+
+
+def _with_turns(*turns):
+    return replace(PLAN, parts=tuple(replace(p, turns=n) for p, n in zip(PLAN.parts, turns)))
+
+
+@pytest.mark.parametrize("said, heard_in, shown", [
+    ("p1 in work; p2 not reached; p3 not reached; p4 not reached", ("p1",),
+     "p1 2/0 · p2 3/0 · p3 1/0 · p4 4/0 · the whole lesson 10 planned, this is message 1 · turns left with this one: 10; "
+     "the parts not finished still need: 10"),
+    ("p1 finished alone; p2 in work; p3 not reached; p4 not reached", ("p1", "p1", "p2"),          # nothing over its number
+     "p1 2/2 · p2 3/0 · p3 1/0 · p4 4/0 · the whole lesson 10 planned, this is message 3 · turns left with this one: 8; "
+     "the parts not finished still need: 8"),
+    ("p1 in work; p2 not reached; p3 not reached; p4 not reached", ("p1",) * 12,                  # over it, one is still needed
+     "p1 2/11 · p2 3/0 · p3 1/0 · p4 4/0 · the whole lesson 10 planned, this is message 12 · turns left with this one: 0; "
+     "the parts not finished still need: 9"),
+])
+def test_the_turns_line_sets_what_each_part_had_beside_its_number(said, heard_in, shown):
+    line = turns_line(_with_turns(2, 3, 1, 4), _step(said).state, heard_in)
+    assert line == f"TURNS · planned / had so far, this message not counted: {shown}"
+
+
+def test_a_plan_without_turns_or_a_sitting_no_message_came_to_yet_has_no_turns_line():
+    assert turns_line(PLAN, STATE, ("p1", "p1")) == "" and turns_line(_with_turns(2, 3, 1, 4), STATE, ()) == ""
+    assert "p2 no number/0" in turns_line(_with_turns(2, None, 1, 4), STATE, ("p1",))
+
+
+def test_a_message_is_of_the_latest_part_in_work():
+    both = _step("p1 in work; p2 finished alone; p3 in work; p4 not reached").state
+    assert (part_in_work(PLAN, both), part_in_work(None, None)) == ("p3", "")
+
+
+@pytest.mark.parametrize("state, credited", [
+    (None, "p1"),                                                                                    # nothing said yet
+    (next_state(PLAN, None, "it goes well", LATER, LATER).state, "p1"),                              # said, and not readable
+    (_step("p1 finished alone; p2 not reached; p3 not reached; p4 not reached").state, "p2"),        # between two parts
+    (_step("p1 finished alone").state, "p2"),                                                        # and nothing said of the rest
+    (_step("p1 finished alone; p2 finished not_done; p3 not reached; p4 not reached").state, "p3"),  # tried and given up
+    (_step("p1 not reached; p2 finished alone; p3 finished alone; p4 not reached").state, "p1"),     # the plan's order
+    (_step("p1 finished alone; p2 finished alone; p3 finished alone; p4 finished alone").state, ""),
+])
+def test_with_no_part_in_work_a_message_is_of_the_next_open_part(state, credited):
+    assert part_in_work(PLAN, state) == credited
+
+
+def test_a_part_the_plan_left_out_takes_no_message():
+    assert part_in_work(MORE, _step("p1 finished alone", plan=MORE).state) == "p3"
+
+
+def test_turns_left_and_turns_needed_fall_together_when_no_part_is_in_work():
+    plan = replace(PLAN, parts=tuple(replace(p, turns=n) for p, n in zip(PLAN.parts[:2], (4, 5))))
+    had = []
+    for state, left in ((None, 9), (None, 8), (_step("p1 not reached; p2 not reached", plan=plan).state, 7)):
+        had.append(part_in_work(plan, state))
+        assert turns_line(plan, state, had).endswith(
+            f"turns left with this one: {left}; the parts not finished still need: {left}")

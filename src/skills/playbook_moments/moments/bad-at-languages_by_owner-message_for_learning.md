@@ -1,3 +1,4 @@
+Title: The learner blames their talent, age, memory or failed courses for their learning.
 When: the learner blames their talent, age or memory, or tells of courses that failed.
 Rank: The learner passes a verdict on themselves, not on a sentence: no gift for languages, too old, a bad memory, courses that failed. Doubt about one sentence tonight is not this.
 List: learner

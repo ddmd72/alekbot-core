@@ -52,8 +52,8 @@ except for their import paths, but for the first group (P16a):
   again) and `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it). The service half is `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
   next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due,
-  due some days ago, new, failing, answered on the last day any was), `homework_tonight.py` (that the open lesson's
-  line names homework and none is set, and whether none is agreed for good), `homework_kept.py` (whose homework an answer is about; homework
+  due some days ago, new, failing, answered on the last day any was), `homework_tonight.py` (whether
+  homework is agreed to be none for good), `homework_kept.py` (whose homework an answer is about; homework
   written at a close and not given), `lesson_size.py` (how much the last lessons held, beside the length agreed),
   `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
   daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
@@ -152,12 +152,12 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
-- **The end is one call, and it owes homework.** The close of today's lesson (the tutor's, the call review's, or a report that
+- **The end is one call.** The close of today's lesson (the tutor's, the call review's, or a report that
   writes one whole) brings the last answers, why the line stopped, and `homework_message`: the homework as a message to the
-  learner, or their word that they want none. The first in a run that leaves some of it out comes back with what is missing
-  and why; the next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew and no
-  lesson can hang on it; the sheet of the same reply closes with the words of a close that came back. No homework is owed when it is
-  on the record, agreed to be none (`agreed_none`), or the lesson holds no work of the learner's.
+  learner, or their word that they want none. The first in a run that leaves out the reason or an answer comes back with what
+  is missing and why; the next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew and no
+  lesson can hang on it; the sheet of the same reply closes with the words of a close that came back. Homework left out
+  sends nothing back: the cards of the lesson speak of it in time (below, "The hints").
 - **A homework message is written, not given.** The closed lesson keeps it (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`,
   "The text a closed sitting keeps") and code posts it after five quiet minutes. Only then is it in the record's `homework`, so
   `lesson_ops.homework_set` stays true to its name. Until then the state of the course says which of three it is: it goes out by
@@ -165,19 +165,23 @@ desk per run; its docstring is the table of every action in every state of the e
   longer said to go out by itself.
 - **An answer to homework is about the last lesson whose homework has none** (`homework_kept.answered_of`), today's
   included, and in an open lesson that set its own already, the one before first.
-- **Homework set inside the lesson is on its record at once.** While a lesson is open, its line names homework and none is
-  recorded, the lesson's state says so in one line, with what is agreed for homework (`homework_tonight.py`, whose table
-  says when it is silent). `record` with `homework` puts it on the open lesson in the turn the learner is told it, or on
+- **Homework set inside the lesson is on its record at once.** The open lesson's line shows its homework as a plain
+  field and nothing reminds of it. `record` with `homework` puts it on the open lesson in the turn the learner is told it, or on
   the day's last one once that is closed; the close writes the same field, so a second mention replaces it (a
   close that says none leaves it), and the homework waits from the lesson's day, whoever closed the lesson. A learner who
-  wants none tonight is recorded with `homework` none: the line is gone, and nothing waits (`lesson_ops.homework_set`). Told of on a later day, it goes there by `report`.
+  wants none tonight is recorded with `homework` none, and nothing waits (`lesson_ops.homework_set`). Told of on a later day, it goes there by `report`.
 - **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
   three, the learner's messages, the parts finished of those planned, the new phrases, who ended it and whether homework
-  was set, beside `learning:lesson_length`; with one open, how many messages it has had (`lesson_size.py`; the count is the
-  kernel's `SittingRecord.messages`). Facts alone: no pace is computed from them and nothing is refused by them. The texts say
+  was set, beside `learning:lesson_length` (`lesson_size.py`; the count is the
+  kernel's `SittingRecord.messages`, the opening message included). Facts alone: no pace is computed from them and nothing is refused by them. The texts say
   what follows: every scene, mending and extra costs messages, and what stands last falls out.
+- **A lesson's plan is counted in turns.** `LESSON_BOX` asks for them (`Planned.turns`): each part of a new plan says how
+  many of the learner's messages it is meant to take, and an opening without that is refused. The open lesson's state then
+  shows planned and had, part by part, and what is left ([coaching](../coaching/ENGINEERING.md), "The turns of a plan").
+  A generation whose tools predate the field learns of it from the refusal.
 - **A line's one-time question waits until it is marked asked.** `ask_once` is a field of the line (`vocabulary.yaml`).
-  The lesson's state shows that it is not asked yet; a lesson that ends without it hands it, quoted, to the planning of the
+  The open lesson's line shows it with
+  whether it is recorded as asked, and one an earlier lesson left stays in sight there; a lesson that ends without it hands it, quoted, to the planning of the
   next, unless a line still to come holds the same words. The mark is `asked_once` of the op `lesson`, with any action,
   and goes on the open lesson's record, else on the last one's, as the question's words: they outlive the line's id
   when the unit is planned again (`ask_once.py`). A name that tells no question marks none, and the rest of the call is done.
@@ -211,6 +215,8 @@ desk per run; its docstring is the table of every action in every state of the e
   before (one that a correction replaces is none). Told, never refused. Which item a mistake belongs to is asked of the
   pack of the course's own language (`CourseThings.mistaken_items`), for this and for the hint `new-form-begins`: two
   packs may give one id to two mistakes.
+- **A card of a code fact is ranked only while its fact is handed over**, on a learner's message as in the day's own run:
+  what the next two points say of a kind's beginning and end decides when its card is asked at all.
 - **`lesson-begins` and `picks-up-after-breaking-off` do not stand together where a record tells them apart.** Only the
   first is counted by code; the other is ranked on the learner's message. So the first is over once the open lesson has
   an answer or a finished part, and never stands on a line whose last lesson broke off, by the tutor's word or because
@@ -596,12 +602,13 @@ code). The kernel's common text is held by `tests/unit/coaching/test_coaching_co
 through the kernel's page service in `test_learning_pages.py`. A call's review is run whole, from the kept file to the
 store, in `test_call_desk.py` and at the end of `test_tutor_call_review_task.py`.
 
-**The hints, `src/skills/playbook_moments/moments/*_by_owner-message_for_learning.md`.** 162 short texts on what tutors
-know about a moment of a course, in three lists (`List: learner | answer | tutor`), chosen by the ranker on the learner's
-message, and kept in the talk beside that message until the fold (`hints_stay` in the type's descriptor). They are files of the host's moment tree, not of this package: the name's
+**The hints, `src/skills/playbook_moments/moments/*_for_learning.md`.** Short texts on what tutors
+know about a moment of a course, in four lists (`List: learner | answer | tutor | lesson`), chosen by the ranker on the
+learner's message by their titles, and kept in the talk beside that message until the fold (`hints_stay` in the type's descriptor). They are files of the host's moment tree, not of this package: the name's
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
-[project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". The type's other cards are
-those whose moment code counts (`*_by_code-signal_for_learning.md`, `List: counted`, whose best comes beside the other three): 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
+[project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". Among those of the list
+`lesson` are the ones whose moment code counts (`*_by_code-signal_for_learning.md`): they are ranked
+only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact

@@ -1,3 +1,4 @@
+Title: The learner hands every choice about the lessons back to the tutor.
 When: the learner hands each choice about the lessons back to you.
 Rank: Asked what next, which scene or which subject, the learner hands it back: as you like, you know better. Or they have followed for weeks without choosing anything about the course.
 List: learner

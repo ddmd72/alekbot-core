@@ -1,3 +1,4 @@
+Title: The tutor asked or explained several things in one message, and only part was taken up.
 When: your last reply held several things, and the learner took up only a part or is lost.
 Rank: The bot's last message held several questions, tasks or explanations, and the learner answered one of them or seems lost. A complaint about too many new things in the lesson is not this.
 List: tutor

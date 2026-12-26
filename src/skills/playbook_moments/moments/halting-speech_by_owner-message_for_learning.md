@@ -1,3 +1,4 @@
+Title: The learner complains of speaking slowly and in pieces, searching for each word.
 When: the learner complains that their speech comes slowly and in pieces.
 Rank: The learner complains that they speak slowly, search for each word, or know it all and cannot get it out; or a call report shows long stops inside sentences. Fear of speaking at all is not this.
 List: learner

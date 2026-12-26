@@ -1,3 +1,4 @@
+Title: The learner brings a long list of new words, or wants every unknown word.
 When: the learner sends a long list of words, or wants to learn every unknown word of a text.
 Rank: The learner sends a long list of words they met, or wants to learn every unknown word of a text. Too many old words waiting for review is not this.
 List: learner

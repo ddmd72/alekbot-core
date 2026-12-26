@@ -20,7 +20,7 @@ instruction, and names the page that holds more: opening one costs a round the c
 
 **A sitting open: only what touches its line.** What the coach planned for it, whole, when its record holds a plan
 (`sitting_plan.py`), or that it has none though its type keeps one; the line whole; where the sitting stands, part by
-part as the coach last said it, with "no answer recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`); how each thing the line
+part as the coach last said it, with "no answer recorded" at a finished part none of whose ids was answered in the sitting (`sitting_state.py`), and, of a plan whose parts say their turns, how many each had and how many are left; how each thing the line
 names, or a part of the plan works on, was answered today or before, but for the client's own goals, requests, situations and
 events, which no answer is of, and what the type answers in a ledger of its own (`NamedThings.own_ledger`); the open points its plan works on, each there and not among the answers until it is answered in this sitting; the key and the parts due in the coach's answer; the
 type's sections that ask to stand there (`SummarySection.inside`); how the client wants to be coached. The rest is one
@@ -97,7 +97,7 @@ from .pages import plan_page_name
 from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
 from .sitting_day import SITTINGS_PART, agreed_a_week, agreed_day_after, agreed_days
 from .sitting_plan import plan_words
-from .sitting_state import state_line, state_rows, stated_sitting
+from .sitting_state import state_line, state_rows, stated_sitting, turns_line
 from .standing import Standing
 from .unit_end import entry_at
 from .value_words import clock_words, quoted, whole_words
@@ -721,7 +721,9 @@ def sitting(d: TypeDescriptor, facts: Facts, held: SittingRecord, next_line: Opt
     left_behind = _untaken(d, facts, standing, [i for i in ids if i in named.ids(fields)])[1] if asked else ""
     stated = (_plan(d, held, uncut, zone), _stands(d, held, _lacks(d, facts, held, uncut), uncut, zone),
               _due(held, uncut)) if plan else ((), (), ())
-    return (*stated[0], Strand((first,)), *stated[1],
+    turns = (turns_line(held.plan, held.state, held.message_parts)
+             if plan and held.plan is not None and not uncut else "")
+    return (*stated[0], Strand((first,)), *stated[1], *((Strand((turns,)),) if turns else ()),
             *_strand("this sitting", LINE_MAX, [answers, f"  {left_behind}" if left_behind else ""]), *taken_up, *stated[2])
 
 

@@ -1,5 +1,6 @@
+Title: A real spoken talk mentioned earlier is days away and not yet rehearsed.
 When: a talk the learner told you of earlier is some days or a week or two away.
 Rank: `CODE SIGNALS` has a real-talk-ahead line, and the matter it names will be spoken, not written. The talk leaves room to prepare it, or a lesson is just beginning. Already rehearsing it is not this.
-List: counted
+List: lesson
 
 Here there is always time to look a word up; there, somebody is waiting. So what holds in the real talk is mostly what has been said aloud before, on more than one day, to someone who answers. Lelik can be that someone first: once friendly, once in a hurry, once with a question nobody expected. Where such a call breaks off, the next lesson has its subject.

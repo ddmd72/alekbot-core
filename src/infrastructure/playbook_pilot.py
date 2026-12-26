@@ -202,7 +202,8 @@ class PlaybookPilot:
                     context: Optional[Mapping[str, Any]] = None,
                     subprojects: Sequence[Subproject] = (), signals: Sequence[CodeSignal] = (),
                     learning_state: Sequence[str] = (), return_gap_days: Optional[int] = None,
-                    events: Sequence[PlaybookEvent] = (), keeps_hints: bool = False) -> PlaybookTrace:
+                    events: Sequence[PlaybookEvent] = (), keeps_hints: bool = False,
+                    sitting_open: bool = False) -> PlaybookTrace:
         """The turn's trace, with the code events it sees and their pointers (U8); `title` and `description` are the
         project's owner-saved names, which name and describe its contour to the ranker; `mode` is the mode in force now
         (the record's current one), which the contour carries so `_for_<mode>` moments reach the run; `context` is the
@@ -213,12 +214,14 @@ class PlaybookPilot:
         course stands (hook 1's summary, rendered by the caller): every ranker call of the run reads it. `return_gap_days` is the
         owner's return gap the project's type gives (hook 1, `RunStart.return_gap_days`); None: the host's. `events` are
         those the run's start names itself (hook 1, `RunStart.events`), beside the ones decided here. `keeps_hints`: the
-        project's type keeps a run's hints in the talk (`ProjectRunHooks.hints_stay`)."""
+        project's type keeps a run's hints in the talk (`ProjectRunHooks.hints_stay`). `sitting_open`: a sitting of
+        the course stood open at the run's start (hook 1, `RunStart.sitting_open`), which the run-start ranking is told."""
         trace = PlaybookTrace(at=self._clock(), user_id=user_id, slug=slug, project_type=project_type,
                               generation=generation, run_origin=run_origin, owner_turn=owner_turn,
                               title=title, description=description, mode=mode,
                               subprojects=tuple(subprojects), code_signals=tuple(signals),
-                              learning_state=tuple(learning_state), keeps_hints=keeps_hints)
+                              learning_state=tuple(learning_state), keeps_hints=keeps_hints,
+                              sitting_open=sitting_open)
         trace.signals.extend(dict.fromkeys(signal.kind_name() for signal in signals))
         async with self._shared.lock:
             seen = self._shared.seen_generation.get((user_id, slug))
@@ -293,9 +296,12 @@ class PlaybookPilot:
         (owner, 2026-12-07, Markdown): the event cards first, then the ranked ones (`trace.relevance`) with their
         relevance, under the heading for the run's input (`run_start_what`); a ranked code-signal card carries its kind's
         facts under its heading, and cards that name a list have their own introduction (`TUTOR_HINTS_ORDER`). The
+        sentences of the added cards that came out on top (`trace.added_lines`) stand in the block once, with or without a
+        card. The
         selector mode renders `render_placed_entries` as before."""
         entries = await self._take(handler, paths, trace)
-        if not entries:
+        added = list(trace.added_lines) if trace is not None else []
+        if not entries and not added:
             return PlaybookPlacement()
         placed = tuple((f.path, f.sha256) for f, _ in entries)
         if not self.ranked:
@@ -314,9 +320,12 @@ class PlaybookPilot:
         listed = trace is not None and any(f.path in trace.card_lists for f, _ in entries if f.path in relevance)
         keeps = trace is not None and trace.keeps_hints
         text = hints_block(what, events, ranked, TUTOR_HINTS_ORDER if listed else RUN_START_ORDER, for_each=several,
-                           current=keeps)
-        if trace is not None and keeps:
-            trace.kept_start = "\n\n".join([*events, *ranked])
+                           current=keeps, added=added)
+        if trace is not None:
+            trace.added_lines.clear()
+            if keeps:
+                trace.kept_start = "\n\n".join([*events, *ranked])
+                trace.kept_added.extend(added)
         return PlaybookPlacement(text=text, placed=placed)
 
     async def _take(self, handler: Optional[LocalToolHandler], paths: Sequence[str],
@@ -395,12 +404,12 @@ class PlaybookPilot:
 
     def turn_hints(self, trace: PlaybookTrace, carried: Sequence[str]) -> str:
         """Every hint this run's request carried, as the talk keeps it beside the turn (`moment_pointer.kept_hints`): the
-        cards placed at its start, then those of the guidance fields `carried`, the ones that did reach a result of the
+        added lines and the cards placed at its start, then those of the guidance fields `carried`, the ones that did reach a result of the
         run (one cut at the turn's budget did not). "" for a run without a hint, or of a type that keeps none."""
         if not trace.keeps_hints:
             return ""
         in_run = [trace.kept_in_run[text] for text in dict.fromkeys(carried) if text in trace.kept_in_run]
-        return kept_hints([*([trace.kept_start] if trace.kept_start else []), *in_run])
+        return kept_hints([*([trace.kept_start] if trace.kept_start else []), *in_run], trace.kept_added)
 
     async def rank_run_start(self, trace: PlaybookTrace, message_text: str, context: Mapping[str, Any], *,
                              account_id: Optional[str]) -> List[str]:
@@ -422,7 +431,8 @@ class PlaybookPilot:
             selection = await ranker(user_id=trace.user_id, account_id=account_id or "", contours=contours,
                                      purposes=purposes, history=history, pieces=pieces,
                                      states=self._states(trace), kept_lead=trace.kept_lead,
-                                     signals=trace.code_signals, learning_state=trace.learning_state)
+                                     signals=trace.code_signals, learning_state=trace.learning_state,
+                                     sitting_open=trace.sitting_open)
         except Exception as e:
             logger.warning("[PlaybookPilot] ranking failed; nothing chosen: %s: %s", type(e).__name__, e)
             trace.selector_failures.append("ranking")
@@ -434,6 +444,8 @@ class PlaybookPilot:
         paths = list(dict.fromkeys(c.moment.path for c, _ in kept))
         trace.note_pointers.extend(paths)
         trace.selected[PLAYBOOK_ROOT + "moments/"] = list(paths)
+        added = {m.path: m.added for m in selection.added if m.added is not None}
+        trace.added_lines.extend(added[path] for path in self._kept(trace, list(added)))
         trace.pointed_chains.update(chain_identity(c) for c, _ in kept)
         self._record_parts(trace, [c for c, _ in kept])
         trace.card_lists.update({c.moment.path: c.moment.card_list for c, _ in kept if c.moment.card_list is not None})
@@ -558,7 +570,8 @@ class PlaybookPilot:
         purposes.update({c.path: by_path[c.path] for c in contours[1:] if c.path in by_path})
         async with self._shared.lock:
             last_reply = self._shared.last_reply.get((trace.user_id, trace.slug), "")
-        history = [ConversationTurn(user=t.owner_text, reply=t.answer) for t in await self._history(trace)]
+        history = [ConversationTurn(user=t.owner_text, reply=t.answer, note=t.note)
+                   for t in await self._history(trace)]
         if not history and last_reply:
             history = [ConversationTurn("", last_reply)]
         return purposes, history

@@ -21,12 +21,14 @@ be stored.
 Public interface:
     KEPT_NOTE_HEADING
     kept_note(note) -> str
+    note_kept_in(text) -> str                   the kept note's three parts on one line, "" when the text holds none
     note_stands_in(messages, note) -> bool
     render_turn_note(note, zone) -> (header, lines)
     render_silent_note(note, zone) -> (header, lines)
 """
 from __future__ import annotations
 
+import json
 from typing import Final, Iterable, List, Tuple
 
 from .code_signal import cut_at_word, signal_value
@@ -48,6 +50,18 @@ def kept_note(note: ReplyNote) -> str:
     (`turn_note.NOTE_PART_MAX_CHARS`), so the note as the reply gave it and as the record holds it are the same text."""
     lines = [_line(label, cut_at_word(getattr(note, key), NOTE_PART_MAX_CHARS)) for label, key in _LABELS]
     return "\n".join([KEPT_NOTE_HEADING, *lines])
+
+
+def note_kept_in(text: str) -> str:
+    """`purpose: … expected: … next: …`: the note `kept_note` wrote into the text the talk keeps beside a turn, for a
+    reader of the turns that is not the bot itself."""
+    lines = text.partition(KEPT_NOTE_HEADING)[2].strip().splitlines()[:len(_LABELS)]
+    parts = []
+    for (label, _), line in zip(_LABELS, lines):
+        if not line.startswith(f"{label}: "):
+            return ""
+        parts.append(f"{label}: {json.loads(line[len(label) + 2:])}")
+    return " ".join(parts)
 
 
 def note_stands_in(messages: Iterable[Message], note: ReplyNote) -> bool:

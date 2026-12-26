@@ -290,7 +290,7 @@ class KernelRunHooks:
 
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write, inp.facts),
-                        events=events_of(kind, inp.facts, bool(coaching.file_text)))
+                        events=events_of(kind, inp.facts, bool(coaching.file_text)), sitting_open=bool(inp.open_sittings))
 
     def _plan_waits(self, due: PlanDue, mark: Optional[PlanRunMark]) -> bool:
         """Whether a run stands ready to do what is due once the sitting that is open has ended (module docstring)."""

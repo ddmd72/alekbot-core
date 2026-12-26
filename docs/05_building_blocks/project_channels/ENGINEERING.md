@@ -340,7 +340,8 @@ its `prompt_text` is not what its run sent, so the next turn's cache stopped at 
 **The hints that stay in the talk** (`src/domain/turn_hints.py`; decision:
 `decisions/hints_stay_in_the_talk.md`). Only for a project type that declares it (`TypeDescriptor.hints_stay`, § 17;
 Learning does); any other project's requests, documents and reads are byte for byte as without it.
-- *What.* All hints the run's request carried: the block's cards with their counted facts (`PlaybookTrace.kept_start`)
+- *What.* All hints the run's request carried: the block's cards with their counted facts (`PlaybookTrace.kept_start`),
+  the added lines (`kept_added`; alone they stand under `KEPT_ADDED_HEADING`)
   and the cards of every `guidance` field that did reach a result of the run (`kept_in_run`, matched by
   `project_tool_activity.guidance_fields`; one cut at the turn's budget reached none). `PlaybookPilot.turn_hints` writes
   them once, word for word, under `KEPT_HEADING`; Smart returns the text under `TURN_HINTS_METADATA_KEY`, and the
@@ -1311,8 +1312,8 @@ under it (no per-project switch). Off, every pilot object is `None` and every pa
   no selector agent is built). The tree: `moments/` entries are ranked, `events/` entries are placed by code on the same
   events as above; a file is named `<moment>_by_<input>_for_<mode>.md` and its first line is `When:` (what the bot reads), optionally followed by `Rank:` (a moment card only: the longer
   condition the ranker reads in its place, `Moment.ranked_when`; the served tree drops it, `bot_text`, so the bot never
-  sees it) and by `List:` (Learning's own cards, § 16: `learner`, `answer` or `tutor`, `Moment.card_list`; dropped the
-  same way, and any other word refuses the tree); `index.md` is
+  sees it) and by `List:` (Learning's own cards, § 16: one of `moment_playbook.MOMENT_LISTS`, `Moment.card_list`; dropped the
+  same way, as are its `Title:` and `Added:` lines, and any other word refuses the tree); `index.md` is
   generated (`src/domain/moment_index.py`), the loader is `src/adapters/filesystem_moment_playbook_loader.py`.
   Content: 64 moments for goal and area projects (the owner's research-backed set, rewritten and approved 2026-12); a `When:` line is the
   condition alone. Inputs: `owner-message`, `file-read`, `web-search`, `specialist-answer`, `worker-result` and
@@ -1849,7 +1850,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
   (an `only` mode list naming a Learning stage), a text of the type's package or a Learning skill gives must be a system
   skill scoped to `learning` (`test_every_skill_a_learning_text_names_is_a_system_skill_scoped_to_learning`).
 - **Learning's hints.** What experienced tutors know about a moment of a course, as ranked cards on the learner's
-  message (`_by_owner-message_for_learning`, 162 of them). They use
+  message. They use
   the channel of § 13 as it is: one ranking call, full text. What is their own:
   - **They stay in the talk** beside their turn until the fold (§ 2). So the block of the current turn is told from the
     earlier ones by its heading: `CURRENT_HEADING` names the current turn, `CURRENT_RULE` under it says that these are
@@ -1857,14 +1858,29 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     earlier ones stand under `KEPT_HEADING`, which says that they came with the turn above and that their facts are as code
     counted them then.
   - **Four lists.** A card's `List:` line says what it is about: `learner` (their life, mood, wishes), `answer` (what
-    they have just written in the language), `tutor` (what the tutor itself did or is about to do) or `counted` (a fact code
-    counted: every `_by_code-signal_for_learning` card). The lists are a rule of
+    they have just written in the language), `tutor` (what the tutor itself did or is about to do) or `lesson` (where the
+    lesson and the course stand: every `_by_code-signal_for_learning` card among them). The lists are a rule of
     selection, never of the request: the ranker sees one table and no list.
-  - **One card of each at most, and the counted one beside the other three.** `_LIST_CUTOFF` (`playbook_pilot_setup.py`) keeps the best card of each list at a mass
+  - **On the learner's message the titles are ranked** (`title_ranking_texts.py`). Each card's `Title:` is one sentence, and the
+    call asks of every title, inside the question of its list, how well it says what is going on. Asked are
+    the cards whose input is at hand (`ChainRankingService._at_hand`, from the name's `by_` part): `owner-message` always,
+    `code-signal` for the kinds among the signals handed over, `lesson-state` while a sitting is open
+    (`RunStart.sitting_open`). A card of the day's message alone has no title. With no sitting open the role, the guide
+    and the lesson's question speak of where the course stands, not of a plan and its turns. The context opens with how to judge; the talk carries the bot's own note under each reply that has one
+    (`note_kept_in`; a reply from before the fold has none). The facts handed over stand in the context too.
+  - **One cut over the four lists** (`_TITLE_CUTOFF`, the owner's rule). The best card of each list, ordered by share: the
+    first is kept at 0.70 or more, else none is; each next one while it lies at most 0.15 below the one before it
+    (`ListCutoff.across`). The second engine gives points and no shares: the best of each list at point 2.0 or more.
+  - **Added cards** (`Added:` in the file, `Moment.added`): a moment worth a word and never the place of its list. Such a
+    card is ranked by its title like the others; when it stands first in its list, over the same bar, the next card
+    takes the list's place in the cut and the bot gets the card's one sentence above the cards, or alone under a heading
+    that promises no hint (`moment_pointer`, "Added lines"). It takes part in no other ranking.
+  - **What the log shows.** The `[ChainRanking] run` line names the kept cards and the added ones, each with its share.
+  - **Without a learner's message: one card of each at most, and that of `lesson` beside the others.** `_LIST_CUTOFF` (`playbook_pilot_setup.py`) keeps the best card of each list at a mass
     of 0.70 or more, on that card's own judgement: the three answer different questions, so the gaps of the ordinary rank
     cut mean nothing between them. `_FALLBACK_LIST_CUTOFF` keeps the best of each list at point 2.0 or more. A card
     without a list ranked beside them is cut by the ordinary rule and then competes for the same three
-    places (`ListCutoff.max_moments`). A list of `ListCutoff.beside` (`counted`) takes none of those places: its best card
+    places (`ListCutoff.max_moments`). A list of `ListCutoff.beside` (`lesson`) takes none of those places: its best card
     over the same bar is placed besides, so a run has at most four. `ChainRankingService` refuses at startup a tree with listed cards when it was given
     no list cutoff.
   - **Their introduction.** The standing rules present a behaviour hint as this project's guidance for the moment. A
@@ -1886,12 +1902,12 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     the day's counted cards. A reminder gets no hint and costs no ranking. The general texts of a new project, an owner's
     return, a worker's result and the first turn after a fold are silenced in a course (they speak to the manager of a
     project); on a specialist's answer and on many items the general ones come as everywhere.
-  - **The form of a card.** `When:`, `Rank:`, `List:`, a blank line, one paragraph. Neither the text nor the When line
+  - **The form of a card.** `Title:`, `When:`, `Rank:`, `List:`, for an added card `Added:`, a blank line, one paragraph. Neither the text nor the When line
     names a file, a tool or a skill, or leans on one language; what a sentence holds is a possibility, never an order.
   Other projects are not touched: no goal, area, work or case project can meet a listed card
   (`test_no_other_type_of_project_can_meet_a_listed_card`), and what a goal's run sends, keeps and places is pinned byte
   for byte (`tests/unit/composition/test_goal_hints_golden.py`). Why this shape:
-  `decisions/learning_hints_one_per_list.md`.
+  `decisions/learning_cards_one_cut_by_title.md`.
 - **The lesson card and Learning's own event texts are deleted** (COACHING_PLATFORM_RFC §6.3 P5b1, with the session
   they read): `PlaybookEvent.LESSON_OPEN`, its card `events/lesson-open_for_learning.md`, and the type's variants
   `events/project-opened_for_learning.md`, `events/after-fold_for_learning.md` and

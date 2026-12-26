@@ -1,3 +1,4 @@
+Title: The tutor has opened several replies in a row with praise or comfort nobody needed.
 When: your last replies each began with praise or comfort, and the learner had not asked for any.
 Rank: The bot's last several replies each open with praise, applause or comfort, whatever the answer was. The learner has not said that they doubt themselves.
 List: tutor

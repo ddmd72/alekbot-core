@@ -1,10 +1,10 @@
-"""The one-time question of a plan's line (`ask_once`, COACHING_PLATFORM_RFC §5.3.4, §5.6.2): it stands in the lesson's state
-until it is marked asked, and a lesson that ends without it hands it to the planning of the next. Whole evenings through
+"""The one-time question of a plan's line (`ask_once`, COACHING_PLATFORM_RFC §5.3.4, §5.6.2): it stands in the open lesson as
+a plain field of its line, and a lesson that ends without it hands it to the planning of the next. Whole evenings through
 the course's real hooks and its lesson tool, over the store kit. Every value is a marker."""
 import pytest
 
 from src.domain.coaching_types.learning import lesson_texts as texts
-from src.domain.coaching_types.learning.ask_once import ASKED, LEFT, NOT_ASKED, ask_once, marked, question_of, waiting
+from src.domain.coaching_types.learning.ask_once import ASKED, LEFT, ask_once, marked, question_of, waiting
 from tests.support.learning_kit import facts
 from tests.unit.coaching.write_world import DAY
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld
@@ -41,13 +41,16 @@ async def _ended(world, **args):
 # ----------------------------------------------------------------------------- the state
 
 
-async def test_the_question_stands_in_the_lesson_until_it_is_marked(world):
+async def test_the_question_stands_in_the_open_lesson_as_a_field_of_its_line_alone_and_can_be_marked(world):
     assert await _state(world) == []                                    # it stands in the next line itself
     turn = await _opened(world)
-    assert _said(turn.note) == [NOT_ASKED.format(name="u1:l1")]
+    assert _said(turn.note) == [] and turn.note.count(f'ask_once: "{ASK}"') == 1
     told = await world.wrote(turn.lesson("record", asked_once="u1:l1"))
     assert told.result_str == f"Tool note: {texts.QUESTION_MARKED}".rstrip()
     assert world.lessons()[-1]["record"]["asked_once"] == ASK
+    turn = await world.turn()
+    assert _said(turn.note) == []
+    await world.wrote(turn.lesson("close", line_ran="cut_short"))
     assert await _state(world) == [ASKED.format(name="u1:l1", day=DAY.isoformat())]
 
 
@@ -56,7 +59,8 @@ async def test_a_lesson_that_ends_without_it_hands_it_to_the_next(world):
     assert await _state(world) == [LEFT_ONE]
     world.night()
     turn = await _opened(world)
-    assert _said(turn.note) == [LEFT_ONE]
+    # a plain line in place of the reminder, and the mark finds it
+    assert _said(turn.note) == [] and turn.note.count(LEFT_BY_AN_EARLIER) == 1
     await world.wrote(turn.lesson("close", line_ran="cut_short", asked_once="u1:l1"))
     assert world.lessons()[-1]["record"]["asked_once"] == ASK
     assert await _state(world) == []
@@ -99,6 +103,44 @@ async def test_a_run_that_decides_nothing_about_a_lesson_is_not_told(world):
 async def test_the_trial_has_no_question(kit_db):
     world = await LessonWorld(kit_db).begin((), bound_for="intake")
     assert _said((await _opened(world)).note) == []
+
+
+# ----------------------------------------------------------------------------- the question in an open lesson
+
+
+LEFT_BY_AN_EARLIER = f'question of u1:l1, left from the lesson of {DAY.isoformat()}, not asked yet: "{ASK}"'
+
+
+async def _next_lesson(world, line, **left):
+    """The note of a later evening's lesson on `line`, the first line's having ended as `left` says."""
+    await world.wrote((await _opened(world)).lesson("close", line_ran="cut_short", next_line="u1:l2", **left))
+    world.night()
+    return (await _opened(world, line=line)).note
+
+
+@pytest.mark.parametrize("line, left, own, before", [
+    ("u1:l2", {"asked_once": "u1:l1"}, None, False),                    # no question of tonight's, none left
+    ("u1:l2", {}, None, True),                                          # none of tonight's, an older one open
+    ("u1:l3", {"asked_once": "u1:l1"}, "not asked yet", False),
+    ("u1:l3", {}, "not asked yet", True),                               # both
+    ("u1:l1", {"asked_once": "u1:l1"}, "asked", False),                 # tonight's was asked in the lesson before
+    ("u1:l1", {}, "not asked yet", False),                              # tonight's is the one that was left: said once
+])
+async def test_an_open_lesson_shows_whether_its_question_was_asked_and_one_left_from_before(world, line, left, own, before):
+    note = await _next_lesson(world, line, **left)
+    [opened] = [said for said in note.split("\n") if "opened " in said and f"line {line}" in said]
+    assert [how for how in ("asked", "not asked yet") if opened.endswith(f" · its ask_once question: {how}")] == ([own] if own else [])
+    assert (own is not None) == ('ask_once: "' in opened)
+    assert note.split("\n").count(LEFT_BY_AN_EARLIER) == int(before)
+    assert _said(note) == []
+
+
+async def test_a_question_marked_in_the_open_lesson_is_asked_from_the_next_turn_on(world):
+    turn = await _opened(world)
+    assert " · its ask_once question: not asked yet" in turn.note
+    await world.wrote(turn.lesson("record", asked_once="u1:l1"))
+    note = (await world.turn()).note
+    assert " · its ask_once question: asked" in note and "not asked yet" not in note
 
 
 # ----------------------------------------------------------------------------- the mark

@@ -1,3 +1,4 @@
+Title: The learner regrets that their unbroken row of practice days has ended.
 When: the learner is sorry that their unbroken row of practice days has ended.
 Rank: The learner is sorry or cross with themselves that an unbroken row of practice days has ended, or asks about their count. Many missed days are not this.
 List: learner

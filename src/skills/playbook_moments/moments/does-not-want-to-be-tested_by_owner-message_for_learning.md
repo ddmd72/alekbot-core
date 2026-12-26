@@ -1,3 +1,4 @@
+Title: The learner refuses or dreads being tested, or was upset by a test.
 When: the learner turns down a check, or is upset by one.
 Rank: The learner turns down a check, tenses up at anything that looks like a test, or was upset by the last one. Turning down an ordinary task is not this.
 List: learner

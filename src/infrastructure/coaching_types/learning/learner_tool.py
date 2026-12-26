@@ -58,7 +58,7 @@ from ....domain.coaching_types.learning.learner_record_texts import (
 )
 from ....domain.coaching.api import (NEXT_LINE_FIELD, PACK_VERSION, STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, EvidenceKind,
                                      FieldKind, plan_schema)
-from ....domain.coaching_types.learning.boxes import LESSON_WORD
+from ....domain.coaching_types.learning.boxes import LESSON_BOX, LESSON_WORD
 from ....domain.coaching_types.learning.lesson_ops import (
     ACTION_PARAM,
     ACTIONS,
@@ -136,7 +136,7 @@ def _bare(schema: Dict[str, Any]) -> Dict[str, Any]:
 
 def _with_lesson(props: Dict[str, Any], kinds: Sequence[EvidenceKind]) -> Dict[str, Any]:
     """The parameters `props` with the op `lesson` and its own."""
-    kind, op, plan = props["kind"], props["op"], plan_schema(LESSON_WORD)
+    kind, op, plan = props["kind"], props["op"], plan_schema(LESSON_WORD, LESSON_BOX.plan is not None and LESSON_BOX.plan.turns)
     return {
         **props,
         "kind": {**kind, "description": kind["description"] + KIND_WITH_LESSON},

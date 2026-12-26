@@ -760,7 +760,8 @@ class SmartResponseAgent(BaseAgent):
                     keeps_hints=project.project_type in self._project_run_hooks.hints_stay,
                     # Where the course stands, for the ranker too; a run with no programme has no such state. Not
                     # `summary_beside`: what that adds is about the block of this request, which the ranker never sees.
-                    learning_state=run_start.summary if run_start.programme is not None else ())
+                    learning_state=run_start.summary if run_start.programme is not None else (),
+                    sitting_open=run_start.sitting_open)
 
             # Biographical and skills are two independent reads — fetch concurrently.
             # Each keeps its own failure handling: biographical warns and degrades to [],

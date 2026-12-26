@@ -77,3 +77,16 @@ def test_every_code_signal_card_has_a_rank_line_that_reads_the_code_signals_bloc
         assert rank is not None, card
         assert f"`{CODE_SIGNALS_TITLE}`" in rank and kind.value in rank, card
         assert "card" not in moments[card].when, card       # the moment alone: the facts have their own introduction
+
+
+def test_the_cards_of_the_days_message_alone_have_no_title_and_every_other_has_one():
+    """A title is what a learner's message is ranked by, and there a card of the day's message cannot be true."""
+    from src.adapters.filesystem_moment_playbook_loader import MOMENT_PLAYBOOK_PACKAGE_ROOT, load_moment_files
+    from src.domain.coaching.run_kind import RunKind
+    from src.domain.coaching_types.learning.cards import CARDS
+    from src.domain.moment_playbook import load_moment_playbook
+    moments = load_moment_playbook(load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)[0]).tables["moments"]
+    learning = [m for m in moments if m.tag.endswith("_for_learning")]
+    of_the_day = {kind.card_file for kind in CARDS if set(kind.runs) == {RunKind.DAY_MESSAGE}} | {
+        m.path for m in learning if m.name.input.values == {"day-message"}}
+    assert len(of_the_day) == 5 and {m.path for m in learning if m.title is None} == of_the_day

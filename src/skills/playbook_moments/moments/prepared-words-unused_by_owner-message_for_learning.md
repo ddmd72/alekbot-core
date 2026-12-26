@@ -1,3 +1,4 @@
+Title: The learner tells that in a real talk outside the lessons they used hardly any prepared phrase.
 When: the learner prepared phrases for a real situation, and hardly any of them was said there.
 Rank: The learner tells about a real talk in which hardly any of the phrases prepared here were said, or says that it all flew out of their head. A story of how the talk went, with no word of the preparation, is not this.
 List: learner

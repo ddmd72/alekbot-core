@@ -226,11 +226,17 @@ def test_the_ranking_knob_is_off_unless_set_to_a_true_word(monkeypatch, value, e
     ("_FALLBACK_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
     ("_FALLBACK_IN_RUN_CUTOFF", Cutoff(outcome=2, min_mass=1.0, max_moments=5)),
     # The cards that name a list: the best of each list at 0.70 (a point of 2.0 on the fallback), three hints in all; the best of
-    # what code counted comes beside those three, over the same bar.
+    # what code counted (the lesson's list) comes beside those three, over the same bar.
     ("_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=0.5, max_moments=1, top_min=0.70), max_moments=3,
-                                 beside=frozenset({"counted"}))),
+                                 beside=frozenset({"lesson"}))),
     ("_FALLBACK_LIST_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=3,
-                                          beside=frozenset({"counted"}))),
+                                          beside=frozenset({"lesson"}))),
+    # A learner's message, by titles: the best card of each of the four classes, the first at 0.70, each next at most 0.15
+    # below the one before it; on the fallback, whose point has no share to compare, the best of each at point 2.0.
+    ("_TITLE_CUTOFF", ListCutoff(
+        Cutoff(outcome=2, min_mass=0.2, max_moments=1), max_moments=4,
+        across=Cutoff(outcome=2, min_mass=0.2, max_moments=4, top_min=0.70, gaps=(0.15, 0.15, 0.15)))),
+    ("_FALLBACK_TITLE_CUTOFF", ListCutoff(Cutoff(outcome=2, min_mass=1.0, max_moments=1), max_moments=4)),
 ])
 def test_the_ranking_cutoffs(name, cutoff):
     from src.composition import playbook_pilot_setup

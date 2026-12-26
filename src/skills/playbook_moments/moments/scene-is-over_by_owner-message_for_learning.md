@@ -1,3 +1,4 @@
+Title: The answer brings a scene, story or task to its end, with the evening still open.
 When: the learner has just played, told or explained something through to its end.
 Rank: The learner's message ends a scene, a story or a task: the matter is settled, goodbye is said, the tale is told. The whole evening ending is not this.
 List: answer

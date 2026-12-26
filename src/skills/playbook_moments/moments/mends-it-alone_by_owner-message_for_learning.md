@@ -1,3 +1,4 @@
+Title: The answer was changed by the learner before anyone pointed at anything.
 When: the learner changes their own sentence before you have said anything about it.
 Rank: The learner corrects their own sentence, in the same message or the next one, before the tutor has pointed at anything. A new try after a correction is not this.
 List: answer

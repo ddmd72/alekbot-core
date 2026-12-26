@@ -1,3 +1,4 @@
+Title: The learner asks for every mistake to be corrected, or minds that some pass.
 When: the learner asks you to correct everything, or minds that you let things pass.
 Rank: The learner asks you to correct everything, or complains that you let mistakes pass.
 List: learner

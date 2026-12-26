@@ -1,3 +1,4 @@
+Title: The learner also learns the language elsewhere, or is thinking of joining a course.
 When: the learner also learns elsewhere, or thinks of it.
 Rank: The learner attends a class, has another teacher or uses an app beside this course, brings homework or a question from there, or thinks of joining a course.
 List: learner

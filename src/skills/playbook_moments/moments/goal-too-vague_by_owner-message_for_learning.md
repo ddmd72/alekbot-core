@@ -1,3 +1,4 @@
+Title: The learner gives only a general wish as their reason for learning.
 When: the learner says what they want from the language only in general words.
 Rank: Asked what they want the language for, or telling it unasked, the learner stays general: to speak better, to improve grammar, to feel free, just for themselves. No place, person or date is named.
 List: learner

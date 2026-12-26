@@ -2,6 +2,8 @@
 
 **Status:** Accepted (owner); built, not reachable until a Learning project can be created (COACHING_PLATFORM_RFC §13, P18)
 **Date:** 2026-12-23
+**Changed by:** [learning_cards_one_cut_by_title.md](learning_cards_one_cut_by_title.md) (2026-12-26): what code counts has no list of its own
+on the learner's message; its cards are of the list `lesson` and are cut with the others
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 2, "The hints that stay in the talk"; § 16, "Learning's hints")
 User guide: none — no user can have a Learning project yet, and the guide does not describe how the assistant picks its hints

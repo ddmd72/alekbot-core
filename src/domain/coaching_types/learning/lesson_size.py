@@ -1,4 +1,4 @@
-"""How large the last lessons were, beside the length agreed on, and how far the open one is (COACHING_PLATFORM_RFC
+"""How large the last lessons were, beside the length agreed on (COACHING_PLATFORM_RFC
 §5.3.4). Pure.
 
 A plan is made before anybody knows how the evening goes, and one that holds too much loses whatever stands last. So the
@@ -15,8 +15,8 @@ to plan by: no pace is worked out of them, and nothing is refused or capped by t
 | the new phrases, how it ended, homework | its record; the tutor writes a close whoever stopped the lesson, so one that stopped before the line's end says why and not who, unless the record's own words do |
 
 With no lesson open the last `SHOWN` closed lessons stand there, newest first, and not one that code alone opened and
-closed, which nobody held. With a lesson open the text says how many messages it has had, and of the last ones their
-messages alone.
+closed, which nobody held. With a lesson open nothing is said here: its plan was made by then, and the state of the plan
+says how many messages it has had (`coaching/sitting_state.turns_line`).
 
 Public interface:
     lesson_size(facts) -> str           the section's text, "" when there is nothing to say
@@ -37,8 +37,6 @@ LAST_UNCOUNTED: Final[str] = ("SIZE OF THE LAST LESSONS{agreed} · what an eveni
                               "hold")
 LAST: Final[str] = LAST_UNCOUNTED + ("; messages are counted, not minutes, since a pause between two of them is no lesson time")
 NONE_YET: Final[str] = "LESSON LENGTH{agreed} · no lesson held lately to weigh the next by"
-OPEN: Final[str] = "SIZE OF THIS LESSON · messages of theirs in it so far: {count}"
-OPEN_LAST: Final[str] = "; in the last ones, newest first: {counts}"
 AGREED: Final[str] = " · agreed length: {minutes} minutes"
 _READ: Final[int] = 20                                  # past the ones nobody held
 # What the record says of a lesson that ended before its line: the tutor wrote the close, and need not be who stopped it.
@@ -98,13 +96,9 @@ def _agreed(facts: Facts) -> str:
 
 
 def lesson_size(facts: Facts) -> str:
-    held = facts.standing.open_sitting if facts.standing is not None else None
+    if facts.standing is not None and facts.standing.open_sitting is not None:
+        return ""
     lessons, agreed = _lessons(facts), _agreed(facts)
-    if held is not None:
-        if held.messages is None:
-            return ""
-        counts = ", ".join(str(s.messages) for s in lessons if s.messages is not None and s.origin != SENT_CALL_ORIGIN)
-        return OPEN.format(count=held.messages) + (OPEN_LAST.format(counts=counts) if counts else "") + agreed
     if not lessons:
         return NONE_YET.format(agreed=agreed) if agreed else ""
     counted = any(s.messages is not None and s.origin != SENT_CALL_ORIGIN for s in lessons)

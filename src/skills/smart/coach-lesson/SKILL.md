@@ -33,9 +33,9 @@ change it. Plan less, and little that is new, when much from before is due or ke
 while `learning:return_pace` is on. Name the part to leave out first, never the one the others lead to. A part names
 an item only if its task needs it.
 
-**What fits.** Scenes, mending and extras cost messages of theirs; what stands last falls out when they stop. Plan by
-what the last lessons held, as the summary shows. Homework and a waiting `ask_once` have a place in the middle; a
-scene you let grow takes the next part's room.
+**What fits.** A turn is a message of theirs with your reply. Each part says in `turns` how many it is to take; the sum
+is what the last lessons held, as the summary shows. What stands last falls out when they stop. Homework and a waiting
+`ask_once` have a place in the middle.
 
 Open the lesson in the turn of its first task, a small one. In the first lesson with the map in force
 and no check of it awaited, say first what they will be able to do by about when at this pace, and that understanding

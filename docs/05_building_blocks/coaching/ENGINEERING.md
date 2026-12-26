@@ -276,6 +276,15 @@ where nothing is due. `KernelRunHooks` reads it when the run ends
 | call review, else | none: a closed sitting's plan and state are shown, and a value said all the same changes nothing | nothing |
 | the day's message, a reminder, another background run; a run with no reply; a prefix that predates the key | never read | nothing |
 
+**The turns of a plan** (`sitting_state.turns_line`). A box that declares `Planned(turns=True)` has each part of a new plan
+say how many of the client's messages it is meant to take (`PlanPart.turns`; a change may say it). `sittings.heard` keeps,
+with each message counted after the opening one, the part it came to (`SittingRecord.message_parts`): the one in work, the latest
+of several; with none in work, as between two parts or before a state was said, the first in the plan's order that is not
+finished; none once all are. So what is left and what is still needed are counted over the same messages. While the
+sitting is open its state shows one line: planned and had by part, the sitting's sum as first planned, which message this
+is, how many are left and how many the unfinished parts still need. A plan with no numbers, one stored before them included,
+has no such line.
+
 **The size of a sitting.** `SittingRecord.messages` is how many messages of the client's it holds: the one that opened it,
 then one for each chat run while it is open (`SittingService.heard`, called by hook 1 beside the contact, before the
 record is read). The count stands on the open sitting itself, so no closer and no fold can lose it, and `last_message`,

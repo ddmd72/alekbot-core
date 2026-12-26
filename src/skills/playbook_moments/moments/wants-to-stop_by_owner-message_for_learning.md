@@ -1,3 +1,4 @@
+Title: The learner wants to end the lesson now, or move it to another day.
 When: the learner wants to end or put off the lesson.
 Rank: The learner says goodbye, wants to end now, or asks to do it another day. Speaking of tiredness while still answering the task is not this.
 List: learner

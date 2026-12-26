@@ -33,22 +33,25 @@ OPEN_TURN_HEADING = "OWNER MESSAGE OF THIS TURN"
 ALONGSIDE_HEADING = "OTHER NEW INPUT OF THIS RUN"
 INPUT_HEADING = "CURRENT TURN INPUT"
 NONE_YET = "(none yet)"
+NOTE_LEAD = "the bot's own note on this reply: "
 ANSWER_TITLE = "ANSWER"
 
 _FENCE = "'''"
 
 
 def item_question(table: RankingTable, item: RankingItem) -> str:
-    """The one sentence an engine answers per item: the table's judgement, then the item's name in double quotes."""
-    return f'{table.judgement} "{item.name}".'
+    """The one sentence an engine answers per item: the table's judgement, then the item's name in double quotes; an
+    item with a question of its own is asked that."""
+    return item.question or f'{table.judgement} "{item.name}".'
 
 
 def render_ranking_input(request: RankingRequest) -> str:
     """The shared input both engines read, sections in this order, separated by one blank line: the context sections,
     ITEMS, CONVERSATION HISTORY, LAST BOT REPLY, OWNER MESSAGE OF THIS TURN (only when non-empty), OTHER NEW INPUT OF THIS RUN
-    (only when the request has any), CURRENT TURN INPUT."""
+    (only when the request has any), CURRENT TURN INPUT. ITEMS is left out when every item has a question of its own."""
     sections = [f"{section.title}\n{section.text}" for section in request.context]
-    sections.append(f"{ITEMS_HEADING}\n{_items(request)}")
+    if _listed(request):
+        sections.append(f"{ITEMS_HEADING}\n{_items(request)}")
     sections.append(f"{HISTORY_HEADING}\n{_history(request)}")
     last = _fenced(request.history[-1].reply) if request.history else NONE_YET
     sections.append(f"{LAST_REPLY_HEADING}\n{last}")
@@ -61,10 +64,14 @@ def render_ranking_input(request: RankingRequest) -> str:
     return "\n\n".join(sections)
 
 
+def _listed(request: RankingRequest) -> bool:
+    return any(not item.question for table in request.tables for item in table.items)
+
+
 def _items(request: RankingRequest) -> str:
     seen: dict[tuple[str, str], None] = {}
     for table in request.tables:
-        for item in table.items:
+        for item in (i for i in table.items if not i.question):
             seen.setdefault((item.name, item.fits_when), None)
     return "\n".join(f'- "{name}" — {fits_when}' for name, fits_when in seen)
 
@@ -77,6 +84,8 @@ def _history(request: RankingRequest) -> str:
         if turn.user != "":
             lines.append(f"owner:\n{_fenced(turn.user)}")
         lines.append(f"bot:\n{_fenced(turn.reply)}")
+        if turn.note:
+            lines.append(f"{NOTE_LEAD}{own_text(turn.note)}")
     return "\n".join(lines)
 
 
@@ -95,6 +104,18 @@ _ANSWER_INTRO = (
     "the number of the grade that answers its question; a number between two whole numbers says the input lies between "
     "those two grades, nearer the closer one. Judge every item on its own: several may be high, and every one may be 0."
 )
+# The same for a request whose items each have a question of their own, and so stand in no list.
+_ANSWER_INTRO_ASKED = (
+    "{title}\n"
+    "Your answer is read by code, not by a person. For every id listed below code takes one number, keeps the ids "
+    "whose number is high enough, and passes those on for the purpose the sections above describe. Only the numbers "
+    "are used.\n"
+    "\n"
+    "Each id carries one question. Each table below gives its scale: what each whole number means, from the lowest. "
+    "Answer each id with the number of the grade that answers its question; a number between two whole numbers lies "
+    "between those two grades, nearer the closer one. Judge every id on its own: several may be high, and every one may "
+    "be 0."
+)
 
 
 def answer_instruction(request: RankingRequest, wire_ids: Mapping[tuple[str, str], str]) -> str:
@@ -102,7 +123,8 @@ def answer_instruction(request: RankingRequest, wire_ids: Mapping[tuple[str, str
     is for, how to grade, then per table its scale and the ids to answer, each with `item_question(table, item)`.
     `wire_ids`: (table key, item key) -> the id the answer uses. Every item of every table must have an id.
     Raises ValueError for an item without an id or a table that does not grade each item."""
-    blocks = [_ANSWER_INTRO.format(title=ANSWER_TITLE, items=ITEMS_HEADING, input=INPUT_HEADING)]
+    intro = _ANSWER_INTRO if _listed(request) else _ANSWER_INTRO_ASKED
+    blocks = [intro.format(title=ANSWER_TITLE, items=ITEMS_HEADING, input=INPUT_HEADING)]
     for position, table in enumerate(request.tables, start=1):
         if table.decision is not Decision.GRADE_EACH:
             raise ValueError(f"table {table.key!r} does not grade each item; it has no scale to answer on")

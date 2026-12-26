@@ -1,3 +1,4 @@
+Title: The learner says people mishear them or keep asking them to repeat.
 When: the learner says people do not understand them or keep asking them to repeat.
 Rank: The learner says that people ask them to repeat, mishear them or look puzzled. Being ashamed of an accent that nobody stumbles over is not this, nor is failing to understand others.
 List: learner

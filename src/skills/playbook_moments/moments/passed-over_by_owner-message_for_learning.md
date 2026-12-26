@@ -1,3 +1,4 @@
+Title: The tutor went on with the task past something personal the learner had just told.
 When: the learner told you something of their own, and your last reply went past it.
 Rank: One or two messages back the learner mentioned something of their own, a person, a worry, an event, and the bot's reply went on with the task as if it had not been said.
 List: tutor

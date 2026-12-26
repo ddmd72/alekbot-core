@@ -386,3 +386,19 @@ async def test_a_run_of_a_programme_hands_the_types_own_hook_what_it_is_bound_to
     answer = await start.programme.write({"step": "sitting", "records": [
         {"op": "observe", "kind": "toy:drill", "fields": {"reps": 3}, "why": "shown in this turn"}]})
     assert not answer.failed and len(kit.raw("coaching_evidence")) == 1
+
+
+async def test_a_runs_start_says_whether_a_sitting_is_open(kit):
+    from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+    from tests.support.coaching_store_kit import sitting
+    await kit.store.create_root(USER, SLUG, ROOT)
+    hooks = coaching_run_hooks(REGISTRY, kit.store, {})
+    before = await hooks.run_start(VIEW, _run())
+    await kit.open(sitting(1, on=datetime.now(timezone.utc).date()))
+    during = await hooks.run_start(VIEW, _run())
+    assert (before.sitting_open, during.sitting_open) == (False, True)
+
+    async def type_part(project, run):
+        return RunStart()
+    joined = joined_run_hooks(hooks, ProjectRunHooks(run_start=type_part))
+    assert (await joined.run_start(VIEW, _run())).sitting_open is True

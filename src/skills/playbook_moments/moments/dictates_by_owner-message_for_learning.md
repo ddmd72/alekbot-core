@@ -1,3 +1,4 @@
+Title: The tutor has fixed the content of every recent answer, leaving the learner nothing to decide.
 When: your last tasks each fixed what the learner was to say.
 Rank: The bot's last tasks each prescribed the content: translate this, say that you were there and wanted that. The learner's sentences hold nothing they decided themselves. Repeating a form just shown is not this.
 List: tutor

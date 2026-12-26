@@ -1,3 +1,4 @@
+Title: The tutor has set the same kind of task many times running.
 When: you have been giving the learner one kind of task again and again.
 Rank: The bot has set the same kind of task many times running this evening, such as translate after translate or question after question. The same mistake asked for again is not this.
 List: tutor

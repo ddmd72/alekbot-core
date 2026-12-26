@@ -138,14 +138,14 @@ def test_a_ranking_without_a_listed_card_is_the_ordinary_cut(masses):
 
 # -- a list placed beside the others ------------------------------------------------------------------------------------
 
-_BESIDE = {**_LISTED, "seen-long-ago": "counted", "keeps-failing": "counted"}
+_BESIDE = {**_LISTED, "seen-long-ago": "lesson", "keeps-failing": "lesson"}
 BESIDE_CHAINS = {c.moment.name.moment: c for c in cut(load_moment_playbook({
     f"moments/{name}_for_learning.md": f"When: {name}\n" + (f"List: {card_list}\n" if card_list else "") + "\nText."
     for name, card_list in _BESIDE.items()}), "moments", (LESSONS,), "owner-message")}
 
 
 @pytest.mark.parametrize("masses, kept", [
-    # The three lists are full: the counted card comes beside them, wherever it ranks, and takes nobody's place.
+    # The three lists are full: the card of the lesson's state comes beside them, wherever it ranks, and takes nobody's place.
     ({"news": 0.95, "half-right": 0.80, "talks-much": 0.75, "seen-long-ago": 0.71},
      ["news", "half-right", "talks-much", "seen-long-ago"]),
     ({"seen-long-ago": 0.99, "news": 0.95, "half-right": 0.80, "talks-much": 0.75, "plain": 0.74},
@@ -156,5 +156,5 @@ BESIDE_CHAINS = {c.moment.name.moment: c for c in cut(load_moment_playbook({
 ])
 def test_a_list_beside_the_others_takes_none_of_their_places(masses, kept):
     ranked = [RankedChain(BESIDE_CHAINS[name], 2.0, "k", mass) for name, mass in masses.items()]
-    lists = ListCutoff(in_list=LISTS.in_list, max_moments=3, beside=frozenset({"counted"}))
+    lists = ListCutoff(in_list=LISTS.in_list, max_moments=3, beside=frozenset({"lesson"}))
     assert [c.moment.name.moment for c in merge_ranked([ranked], RANK_CUT, lists).chains] == kept

@@ -1,3 +1,4 @@
+Title: The learner will soon face again, in real life, a kind of talk they have had before.
 When: the learner is about to go into a kind of talk they have already been through.
 Rank: The learner is about to go into a kind of talk that they have already been through and spoken of here: the same doctor, school gate, shop or weekly meeting. A first time of its kind is not this.
 List: learner

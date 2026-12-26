@@ -114,6 +114,7 @@ from .line_versions import fields_of, id_in, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
 from .records import Amendment, EvidenceRecord, PlanRecord, SittingLine, SittingRecord
+from .sitting_state import part_in_work
 from .store_calls import PointerMark
 from .switches import Switches
 from .write_rules import line_ids
@@ -336,7 +337,8 @@ def heard(record: SittingRecord, turn: str) -> SittingRecord:
     """The same record for a sitting that is closed or keeps no count, and for the turn counted last: it was run again."""
     if record.status is not SittingStatus.OPEN or record.messages is None or not turn or turn == record.last_message:
         return record
-    return replace(record, messages=record.messages + 1, last_message=turn)
+    return replace(record, messages=record.messages + 1, last_message=turn,
+                   message_parts=(*record.message_parts, part_in_work(record.plan, record.state)))
 
 
 def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> SittingView:

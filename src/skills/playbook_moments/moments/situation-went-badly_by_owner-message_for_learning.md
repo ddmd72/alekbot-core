@@ -1,3 +1,4 @@
+Title: The learner tells that a real situation or exam in the language failed.
 When: the learner tells that a real situation or an exam in the language failed.
 Rank: The learner tells that a real talk, errand or exam in the language failed: they froze, were not understood, were sent away, did not pass. If the only trouble was that people answered in another language, it is not this.
 List: learner

@@ -30,7 +30,7 @@ async def world(kit_db):
 
 
 def part(name, *ids):
-    return {"name": name, "text": f"Toy sentence of {name}.", "ids": list(ids)}
+    return {"name": name, "text": f"Toy sentence of {name}.", "ids": list(ids), "turns": 5}
 
 
 def plan(*parts, why="Toy reason", **more):
@@ -481,3 +481,39 @@ async def test_the_learners_words_are_read_for_a_plan_and_only_when_one_was_sent
     await world.wrote((await world.turn()).lesson("record", evidence=[verdict("G01")]))
     await world.wrote((await world.turn()).lesson("close", **CUT))
     assert len(read) == 1
+
+
+# ----------------------------------------------------------------------------- the turns
+
+
+TURNED = plan({**part("toy first", "G01"), "turns": 2}, {**part("toy task", "CD001"), "turns": 3})
+
+
+async def test_each_message_after_the_opening_is_a_turn_of_the_part_in_work_or_of_the_next_open_one(world):
+    await world.wrote((await world.turn()).lesson("open", lesson_plan=TURNED))
+    turn = await world.turn()
+    assert "p1 2/0 · p2 3/0 · the whole lesson 5 planned, this is message 1 · turns left with this one: 5;" in turn.note
+    await stands(turn, "p1 in work; p2 not reached")
+    await world.turn()
+    note = (await world.turn()).note
+    assert "p1 2/2 · p2 3/0 · the whole lesson 5 planned, this is message 3" in note and note.count("TURNS ·") == 1
+    assert world.lessons()[0]["message_parts"] == ["p1", "p1", "p1"]            # the first before any state was said
+    await stands(await world.turn(), "p1 finished alone; p2 not reached")
+    assert "p1 2/4 · p2 3/0 · the whole lesson 5 planned, this is message 5" in (await world.turn()).note
+    assert world.lessons()[0]["message_parts"][-1] == "p2"
+
+
+async def test_a_lesson_opened_before_turns_were_counted_goes_on_and_is_closed(world):
+    await world.wrote((await world.turn()).lesson("open", lesson_plan=TURNED))
+    [(key, stored)] = world.kit.raw("coaching_sittings").items()
+    del stored["message_parts"]                                 # as the version before wrote it
+    stored["plan"] = {**stored["plan"], "parts": [{k: v for k, v in p.items() if k != "turns"} for p in stored["plan"]["parts"]]}
+    turn = await world.turn()
+    assert "THE PLAN OF THIS LESSON" in turn.note and "TURNS ·" not in turn.note
+    await stands(turn, "p1 in work; p2 not reached")
+    turn = await world.turn()
+    await world.wrote(turn.lesson("record", lesson_plan=plan({"name": "toy more", "text": "Toy sentence."})))     # a change owes no number
+    assert "TURNS ·" not in (await world.turn()).note
+    await world.wrote((await world.turn()).lesson("close", evidence=[verdict("G01")], **CUT, stopped="outside",
+                                                  homework_message="Toy task."))
+    assert world.lessons()[0]["status"] == "closed" and world.lessons()[0]["messages"] == 5
