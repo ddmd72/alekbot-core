@@ -489,15 +489,18 @@ async def test_the_learners_words_are_read_for_a_plan_and_only_when_one_was_sent
 TURNED = plan({**part("toy first", "G01"), "turns": 2}, {**part("toy task", "CD001"), "turns": 3})
 
 
-async def test_each_message_after_the_opening_is_a_turn_of_the_part_in_work(world):
+async def test_each_message_after_the_opening_is_a_turn_of_the_part_in_work_or_of_the_next_open_one(world):
     await world.wrote((await world.turn()).lesson("open", lesson_plan=TURNED))
     turn = await world.turn()
     assert "p1 2/0 · p2 3/0 · the whole lesson 5 planned, this is message 1 · turns left with this one: 5;" in turn.note
     await stands(turn, "p1 in work; p2 not reached")
     await world.turn()
     note = (await world.turn()).note
-    assert "p1 2/1 · p2 3/0 · the whole lesson 5 planned, this is message 3" in note and note.count("TURNS ·") == 1
-    assert world.lessons()[0]["message_parts"] == ["", "p1", "p1"]
+    assert "p1 2/2 · p2 3/0 · the whole lesson 5 planned, this is message 3" in note and note.count("TURNS ·") == 1
+    assert world.lessons()[0]["message_parts"] == ["p1", "p1", "p1"]            # the first before any state was said
+    await stands(await world.turn(), "p1 finished alone; p2 not reached")
+    assert "p1 2/4 · p2 3/0 · the whole lesson 5 planned, this is message 5" in (await world.turn()).note
+    assert world.lessons()[0]["message_parts"][-1] == "p2"
 
 
 async def test_a_lesson_opened_before_turns_were_counted_goes_on_and_is_closed(world):

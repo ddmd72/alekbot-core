@@ -502,6 +502,6 @@ async def test_a_state_is_put_beside_what_the_sitting_holds_and_moves_nothing_bu
     await world.reply(WHOLE)
     after = await world.held()
     assert after.state is not None and before.state is None
-    # the message came before any state was said, so it is of no part
-    assert after == replace(before, state=after.state, messages=before.messages + 1, last_message="t-1", message_parts=("",))
+    # the message came before any state was said, so it is of the plan's first part
+    assert after == replace(before, state=after.state, messages=before.messages + 1, last_message="t-1", message_parts=("p1",))
     assert world.raw("coaching_current").get("_pointer") == pointer

@@ -601,7 +601,7 @@ def test_a_plan_without_turns_or_a_sitting_no_message_came_to_yet_has_no_turns_l
 
 def test_a_message_is_of_the_latest_part_in_work():
     both = _step("p1 in work; p2 finished alone; p3 in work; p4 not reached").state
-    assert (part_in_work(PLAN, both), part_in_work(PLAN, None), part_in_work(None, None)) == ("p3", "", "")
+    assert (part_in_work(PLAN, both), part_in_work(None, None)) == ("p3", "")
 
 
 @pytest.mark.parametrize("state, credited", [
