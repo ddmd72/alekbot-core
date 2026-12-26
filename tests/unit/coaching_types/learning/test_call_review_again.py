@@ -14,7 +14,7 @@ from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
 from src.domain.coaching_types.learning.call_evidence import HeldPiece, already_held, held_pieces
 from src.domain.coaching_types.learning.call_tries import REVIEW_EXECUTION
-from src.domain.coaching_types.learning.kept_call import CallTask, with_task
+from src.domain.coaching_types.learning.kept_call import CallTask, with_sheet, with_task
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN, with_must_say
 from src.domain.notify_result import TURN_CAP_ERROR, NotifyResult
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY
@@ -26,6 +26,7 @@ from src.services.coaching_types.learning.tutor_call_service import queue_review
 from src.services.task_dispatch_service import TaskDispatchService
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld, verdict
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import evening, went
 from tests.unit.services.workspace_fakes import InMemoryWorkspaceStore
 
 NAME = "call-2027-03-08-1800-0a1b2c3d.md"
@@ -78,11 +79,14 @@ async def _nothing(turn, run):
     return None
 
 
-async def _world(kit_db, play=_nothing, results=(), said=SAID, queued=True):
+async def _world(kit_db, play=_nothing, results=(), said=SAID, queued=True, chat=None):
+    """`chat`: the call is of a lesson held in the chat before it, with these answers, and opened with its sheet; without it
+    the kept file is one from before there were sheets, with the task of a line."""
     world = await LessonWorld(kit_db).begin()
     text = render_call_text_file("Toy call", EVENING, 60, "", [CallTextEntry(line, "Partner marker") for line in said])
+    kept = with_must_say(with_task(text, TASK), ()) if chat is None else with_sheet(text, await evening(world, *chat))
     store = InMemoryWorkspaceStore()
-    store.seed(USER, PATH, with_must_say(with_task(text, TASK), ()), origin="tutor_call")
+    store.seed(USER, PATH, kept, origin="tutor_call")
     profile = SimpleNamespace(user_id=USER, is_active=True, account_id="acc-9", config=SimpleNamespace(timezone="UTC"))
 
     async def get_user(user_id):
@@ -156,18 +160,19 @@ async def test_the_next_reading_writes_what_is_missing_and_no_judgement_a_second
     assert "was started before" in header and "5 pieces of evidence" in header and "started before" not in first_header
 
 
-async def test_a_reading_with_nothing_new_still_closes_the_lesson_the_first_one_did_not(kit_db):
+async def test_a_reading_with_nothing_new_still_brings_in_the_call_the_first_one_did_not(kit_db):
     async def play(turn, run):
         done = await turn.lesson("record" if run == 1 else "close", evidence=[VERDICT, SAMPLE],
                                  **({"line_ran": "yes"} if run == 2 else {}))
         assert not done.failed, done.result_str
 
-    w = await _world(kit_db, play, [FAILED, DONE])
+    w = await _world(kit_db, play, [FAILED, DONE], chat=("G02", "G03"))
     await w.deliver()
-    assert w.course.lessons() == []
+    assert went(w.course) == [("partial", "owed")] and w.course.next_line() == "u1:l1"
     await w.deliver()
     [lesson] = w.course.lessons()
-    assert lesson["record"]["items"] == ["G01"] and kinds(w) == ["verdict", "sample", "call_result", "call_task"]
+    assert lesson["record"]["items"] == ["G01", "G02", "G03"] and went(w.course) == [("done", "in")]
+    assert kinds(w)[2:] == ["verdict", "sample", "call_result", "call_task"] and w.course.next_line() == "u1:l2"
 
 
 async def test_the_last_failure_marks_the_call_and_the_coach_reads_one_line_of_it(kit_db):
@@ -305,52 +310,55 @@ async def _close(turn, run):
 
 
 async def _course_at(w):
-    """Everything the chat's lessons left: the lessons but the call's own, and the line that comes next."""
-    return [lesson for lesson in w.course.lessons() if lesson["origin"] != "learning:sent_call"], w.course.next_line()
+    """Everything the chat left since: the lessons but the one the call is of, and the line that comes next."""
+    return w.course.lessons()[1:], w.course.next_line()
 
 
 async def test_a_late_review_leaves_a_lesson_taught_and_the_course_moved_on_meanwhile(kit_db):
-    """The chat takes the next line while the review waits: the call's line gets its lesson, the course is not set back."""
-    w = await _world(kit_db, _close, [FAILED, DONE])
+    """The chat takes the next line while the review waits: the call's lesson gets its call, the course is not set back."""
+    w = await _world(kit_db, _close, [FAILED, DONE], chat=())
     await w.deliver()
     chat = await w.course.turn()
     answers = [verdict("G04"), verdict("G05")]
     await w.course.wrote(chat.lesson("open", line="u1:l2", evidence=answers))
     await w.course.wrote(chat.lesson("close", line_ran="yes", next_line="u1:l3"))
     before = await _course_at(w)
-    assert before[1] == "u1:l3"
+    assert before[1] == "u1:l3" and len(before[0]) == 1
     await w.deliver()
     assert await _course_at(w) == before
-    [call] = [lesson for lesson in w.course.lessons() if lesson["origin"] == "learning:sent_call"]
+    call = w.course.lessons()[0]
     assert (call["line"]["line"], call["performed_on"]) == ("u1:l1", "2027-03-08")
+    assert went(w.course) == [("done", "in"), ("partial", "owed")]
 
 
 async def test_a_late_review_leaves_a_lesson_open_in_the_chat_open(kit_db):
-    w = await _world(kit_db, _close, [FAILED, DONE])
+    w = await _world(kit_db, _close, [FAILED, DONE], chat=())
     await w.deliver()
     await w.course.wrote((await w.course.turn()).lesson("open", evidence=[verdict("G01")]))
+    before = w.course.lessons()[1]
     await w.deliver()
-    [lesson] = w.course.lessons()
-    assert lesson["outcome"] is None and w.course.next_line() == "u1:l1" and w.course.evidence()[-1]["on"] == "2027-03-08"
+    assert went(w.course) == [("done", "in"), (None, "owed")] and w.course.lessons()[1] == before
+    assert w.course.evidence()[-1]["on"] == "2027-03-08"
 
 
 async def test_a_review_after_the_days_end_belongs_to_the_day_of_the_call(kit_db):
-    w = await _world(kit_db, _close, [FAILED, DONE])
+    w = await _world(kit_db, _close, [FAILED, DONE], chat=())
     await w.deliver()
     w.course.clock.now += timedelta(hours=13)                           # the next morning, a lesson of that day open
     await w.course.wrote((await w.course.turn()).lesson("open", line="u1:l2", evidence=[verdict("G04")]))
     await w.deliver()
     found = {lesson["line"]["line"]: (lesson["performed_on"], lesson["outcome"] is None) for lesson in w.course.lessons()}
     assert found == {"u1:l1": ("2027-03-08", False), "u1:l2": ("2027-03-09", True)}
+    assert went(w.course) == [("done", "in"), (None, "owed")] and {e["on"] for e in w.course.evidence()[-4:]} == {"2027-03-08"}
 
 
 async def test_a_unit_planned_anew_meanwhile_keeps_its_place(kit_db):
-    w = await _world(kit_db, _close, [FAILED, DONE])
+    w = await _world(kit_db, _close, [FAILED, DONE], chat=())
     await w.deliver()
     await w.course.plan(({"items": ["G04"]}, {"items": ["G05"]}))
     await w.deliver()
     [call] = w.course.lessons()
-    assert call["line"]["version"] == 1 and w.course.next_line() == "u1:l1"
+    assert call["line"]["version"] == 1 and w.course.next_line() == "u1:l1" and went(w.course) == [("done", "in")]
 
 
 @pytest.mark.parametrize("result", [
