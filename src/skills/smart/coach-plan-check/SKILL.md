@@ -25,17 +25,16 @@ or how the units are led makes the checked version pointless: then write a new p
 
 Read them on the version's page in `client/plans/`, each with the evidence it names, and answer each on its own:
 - **Accept** when it is right about this plan, also when it is uncomfortable or means work. A required point with no
-  place, a unit after the date it serves, something to be said aloud that is only typed until the last lines, a final
+  place, a unit after the date it serves, something to be said aloud whose words come only in the last lines, a final
   task that can be passed without the forms it should show: these are nearly always right.
 - **Reject** when the record holds something the reader did not weigh, or the plan already does it elsewhere, or it
   asks for a course by the book against what this learner is here for. `why` names that fact. "I prefer it so" is not
   one.
-- Right about the fault and wrong about the cure: accept it and mend it your own way; say so in `why`.
-A finding on the first unit's plan is mended in that unit: its lines still to run, through `coach-unit-plan`. The map
-cites it all the same.
-Accepting all of them to be done with it, or rejecting all to keep the plan, both waste the check. A finding with two
-parts, one right, is accepted, with the part taken named. That a call is hard to arrange is no reason to drop one: only
-the learner's own word on calls is, or that the chat would give the same.
+- Right about the fault and wrong about the cure: accept it and mend it your own way; say so in `why`. A finding on the
+  first unit's plan is mended in that unit: its lines still to run, through `coach-unit-plan`. The map cites it all the
+  same. Accepting all of them to be done with it, or rejecting all to keep the plan, both waste the check. A finding
+  with two parts, one right, is accepted, with the part taken named. A line without a scene for Lelik is no hole: every
+  lesson has its call, and its sheet is written on its evening.
 
 ## The answer
 
@@ -45,11 +44,10 @@ review, in the second call too, when a reason of theirs has gone meanwhile; then
 
 - **Something accepted**: a second call, by the step that makes such a plan, plan for the map (`coach-unit-map`) or
   unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the base, mended only where an accepted finding or
-  its consequences reach, with each accepted finding in `cites` and `in_force` true. Its outline lists every unit or line
-  it is to have, of a unit already running only the lines still to run; one that stays is named by its number in the base
-  (`line`) and not written again, one you mend has the changed fields beside it. Every line of a unit
-  keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks in it, `talk` and `pace`
-  (`coach-call-brief`). By plan_check it would leave this step open.
+  its consequences reach, with each accepted finding in `cites` and `in_force` true. Its outline lists every unit or
+  line it is to have, of a unit already running only the lines still to run; one that stays is named by its number in
+  the base (`line`) and not written again, one you mend has the changed fields beside it. By plan_check it would leave
+  this step open.
 - **Nothing accepted**: a map comes into force by `set` `programme_plan` to the base's id, the last item of the same
   call; a unit plan by unit_plan, as a version derived from the base, with `in_force`, every line still to run by its
   number alone. If it is running already marked unchecked, the answers alone settle it.

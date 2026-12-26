@@ -28,12 +28,12 @@ out the excused. The kinds of task and their size are on `client/programme-items
 lesson used.
 - *Reading*, two or three texts: questions with a key, at least two for each can-do. *Listening* is left for later,
   since a call shows its words on the screen: it is `not_shown`, with no invitation.
-- *Speaking*, three tasks in a call: a conversation, a role play of something they really need, a short talk. Lelik
-  may repeat and rephrase, not help.
+- *Speaking*, three tasks, in calls: a conversation, a role play of something they really need, a short talk. Lelik may
+  repeat and rephrase, not help.
 - *Writing*, two tasks, first drafts. Texts under about a hundred words say little alone; let them count when a second
-  check agrees.
-Spread them over the lessons of a week or two, on lines with `check_tasks`, what needs a call on a line of its own,
-since a line waits for all its tasks; teach nothing they test in between.
+  check agrees. Spread them over the lessons of a week or two, on lines with `check_tasks`; what is spoken has lines of
+  its own, whose chat part is one message and whose call measures. The call after a check of reading or writing waits
+  for its answers. Teach nothing they test in between.
 
 **What they show.** Score each with `learning:check_task`, its `task`, and `score` out of `max`: a key by its share
 right, talk and writing in bands: 0 far from the level, 1 near, 2 reached, 3 above. At A1 and A2 the bands are for the
@@ -53,7 +53,7 @@ Read `client/evidence/` for the months since the last check.
   are at least eight unaided samples, six of the latest eight at the new level. Otherwise keep the level, write it
   `measured`, and say in `why` what is on the way.
 - *Not shown*: too few samples, usually speaking with no call sent. Standing `not_shown`, which leaves a level already
-  in force as it was, and one plain invitation to a call; never "no gain". A `not_done` is not this: the skill was
+  in force as it was; never "no gain". The call its lesson owes is still wanted. A `not_done` is not this: the skill was
   tried.
 - `learning:can_do`, for the current half-level and the next, goes by its last five `learning:can_do_attempt` records
   and nothing else, or a final task would count twice: `alone` when four of the five were, those four over at least
@@ -108,7 +108,7 @@ at both checks first.
   little. `option` more evidence, `bound_for` unit_plan, with lines that gather it before anything is rebuilt.
 - Levels or gaps placed wrong, errors in the ground below: a second intake. `option` intake, `bound_for` intake.
 - Placed right but not growing: replan. `option` replan, `bound_for` plan: change what the lessons are made of, fewer
-  new points and more use, another way of leading units, more calls, less explaining.
-Choose; do not ask them which method they would like. Tell them one honest sentence: that this stretch gave less than
-it should, and what will be different. `phase` plateau, `bound_for`, and last `last_replan` with `mode` triggered,
-what is `changed` and the `option`. A map made after this is checked before it binds.
+  new points and more use, another way of leading units, more of what is said aloud, less explaining. Choose; do not ask
+  them which method they would like. Tell them one honest sentence: that this stretch gave less than it should, and what
+  will be different. `phase` plateau, `bound_for`, and last `last_replan` with `mode` triggered, what is `changed` and
+  the `option`. A map made after this is checked before it binds.

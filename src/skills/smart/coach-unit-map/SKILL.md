@@ -74,8 +74,8 @@ fills three or four weeks alongside everything else, so heavy ones do not start 
   running, or writing alone more than once in three units, leaves talk untrained.
 - **What has to be said aloud** is seen here first. The chat shows what they know when they have time; whether it comes
   at once, to somebody who answers back, only a call trains and shows. So name for each unit, in a field of its own,
-  what of its task will be said to somebody who waits, and what the course has only seen typed so far. The unit's plan
-  draws its calls from that, from the first lessons on and not at the end.
+  what of its task will be said to somebody who waits, and what the course has only seen typed so far. Every lesson has
+  a call, so the unit's plan brings the words for that early, not last.
 - `setting` says how units are led: a task unit is built backwards from one of the learner's own situations, a book
   unit follows the pack and still ends in a real task. No situation of theirs, no task unit: a made-up need is a
   theme.

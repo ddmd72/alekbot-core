@@ -46,10 +46,11 @@ sentence, and `exit`, the step the course goes to.
 ## The first two lessons back
 
 Lessons begin with things from before the break, in use and not in questions about them; new material comes in the
-second lesson, if at all. After two months or more, or sooner when things they knew well fail at once, the second
-lesson holds a short look at what the next lines are built on: a handful of points, unaided, inside a task. What they
-missed and then found again with a hint is `shaky`, not `unknown`. Record what you see as in any lesson; it is all
-there will be to decide by.
+second lesson, if at all. Each has its call, as any lesson, small and of what they know well. One still owed from before
+the break is not asked for: the new lesson's takes its place. After two months or more, or sooner when things they knew
+well fail at once, the second lesson holds a short look at what the next lines are built on: a handful of points,
+unaided, inside a task. What they missed and then found again with a hint is `shaky`, not `unknown`. Record what you see
+as in any lesson; it is all there will be to decide by.
 
 ## The conclusion (`return_end`)
 
