@@ -631,8 +631,9 @@ went by what the coach remembered of it. So a box may declare that its sittings 
   puts the piece into its own tool; the kernel's tool still opens nothing. An opening is refused without a plan, with nine
   parts, with more than can stand under every message (one bound on the whole, none on a single text), or with an id
   nobody knows, and the refusal says everything to put right at once: by how much it is too long, and the known ids
-  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, the entries of the goals, situations,
-  events and requests, and what the type vouches for of its own ledgers (`known`). A repeated opening changes nothing; one
+  closest to an unknown one first. An id that differs only by case is stored as the known one. Known ids are what the unit plan names in any version, every entry of the
+  kernel's lists (`nameable.py`), and what the type vouches for of its own ledgers and packs (`known`); what a type writes
+  beside the plan, as a lesson's sheet, takes the same (`SittingInterface.nameable`). A repeated opening changes nothing; one
   that meets an open sitting with no plan gives it the plan it brings, when it names that sitting's own line (else it is
   refused with the line that is open);
 - **a change comes the same way**, in the same piece beside any later call while the sitting is open (`change_plan`):
@@ -1479,7 +1480,8 @@ subscribes to known attributes.
   words the lesson added (read after the close commits), the task as given, the call's sheet and whether the call is in.
   **The end (as built):** a close, or a report that writes today's lesson whole, comes back once in a run when it lacks
   the reason the line stopped, answers of what was worked on, the task for the call (`homework`, as the goodbye gives
-  it) or the call's sheet written anew; the next is taken as it comes. A lesson the learner left without a goodbye is
+  it) or the call's sheet written anew; the next is taken as it comes. Its answer says whether the lesson counts with the
+  call alone, and the goodbye promises no more; the fold is told the same before it writes the task. A lesson the learner left without a goodbye is
   ended by the fold that comes once they are quiet, as cut short and in the same way (`fold_end.py`).
 - **A lesson on the kernel's rule, plan, state and open points (as built).** Learning declares all four and reckons none:
   - *The line is done* on the tutor's word and an answer to everything it names, can-dos and check tasks as well as

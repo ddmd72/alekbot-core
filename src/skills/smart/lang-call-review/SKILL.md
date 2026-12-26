@@ -14,8 +14,8 @@ first language from a slip and has the id each goes by; and the plan of the unit
 needs. `client/now.md` names its page.
 
 **What it was for.** The call is one half of a lesson, and its sheet says in `call_gives` what it was for. Look for
-that first, and let a `note` of its own, on a sample or error, say how it went. When it never came up, the lesson does
-not count yet, and only that is made up in a short call. When it did, the call counts, weak or not.
+that first, and let a `note` of its own, on a sample or error, say how it went. When it never came up, only that
+is made up in a short call; when it did, the call counts, weak or not.
 
 **What was to be heard.** Each id in `look_for` whose moment came is judged: `alone`, `with_help` or `not_done`. A
 word passes only when the learner produced it without being given it, and in a call given means said by Lelik in any
@@ -30,9 +30,9 @@ empty one: no results.
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
 with the right form in its `note` and, when the page of typical mistakes has it, its id there as `mistake`. Lelik
 hears what this text does not show, so where he asked for a word again or mended a sound, the `note` names the word
-and the sound: his remark, never a result. What they understood by ear stands there too, with no level. The next
-lesson knows the call's story from you alone: let the `note` of one sample also say who Lelik was, by name, what the
-two settled, and what the learner told of their life.
+and the sound: his remark, never a result. What they understood by ear stands there too, with no level. You alone
+tell the next lesson the call's story: the `note` of one sample also says who Lelik was, by name, what was settled,
+and what the learner told of their life.
 
 **What they reached for and lacked**, so that Lelik gave it or mended their attempt into it, is what the call found
 out. What the unit under way needs goes to `client/words.md` first, then what their life will soon ask for again; the
@@ -44,8 +44,9 @@ passed over a wish, clearly helped or put them off, leave a note.
 
 **The answer** opens with one thing they managed on their own, in their words, and ends with one to try next time.
 Between them stands what they asked for in the call and did not get, or were given wrong: a question to
-Lelik, words they wanted, an explanation. Nobody after you reads the call to notice. Give it here, right and short:
-the one or two that matter most, each in a situation of their own. The others are entries in `requests`, and the
-answer says in a line that a lesson takes them up. A word whose meaning they asked in passing and were told is no such
+Lelik, words they wanted, an explanation. Nobody after you will notice. Give it here, short:
+the one or two that matter most, each in a situation of their own. The others go to `requests`, and a line
+says that a lesson takes them up. A word whose meaning they asked in passing and were told is no such
 request, and a call they found too full of new words is not answered with more of them. Name the phrases you added and
 say that any can be removed. No count, no list of what passed, and no day on which a word comes back.
+The answer says whether the lesson counts now, or what it lacks, as your close's answer has it.

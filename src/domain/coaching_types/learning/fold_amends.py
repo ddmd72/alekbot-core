@@ -31,7 +31,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Callable, Collection, Dict, Final, List, Mapping, Optional, Tuple, Union
 
-from ...coaching.api import EvidenceRecord, FoldItem
+from ...coaching.api import EvidenceRecord, FoldItem, nameable
+from .boxes import LESSON_BOX
 from .fold_gaps import Shelf, failed, lacks
 from .fold_end import LESSON_END, End, lesson_end
 from .fold_writes import ALREADY, Already, Observation, Refusal
@@ -197,9 +198,17 @@ _JUDGES: Final[Mapping[str, Callable[[FoldItem, CourseThings, Shelf], Amended]]]
     CORRECT: _correct, SPLIT: _split, WITHDRAW: _withdraw, LABEL: _label, LEAVE: _leave, FACT: _fact}
 
 
+def _nameable(item: FoldItem, things: CourseThings, words: Collection[str]) -> Tuple[str, ...]:
+    """What the sheet of the lesson's call may name: the reading the lesson's plan and the tutor's own sheet have."""
+    facts = item.talk.facts
+    return nameable(LESSON_BOX, facts.standing.versions if facts.standing is not None else (),
+                    lambda name: facts.values.get(name, ()),
+                    (*things.ids, *things.items_of(facts), *things.tasks(facts), *things.mistakes, *words))
+
+
 def amended(item: FoldItem, things: CourseThings, shelf: Shelf, words: Collection[str] = ()) -> Amended:
     if item.write.kind == LESSON_END and item.write.record:
-        return lesson_end(item, (*things.items_of(item.talk.facts), *things.tasks(item.talk.facts), *words))
+        return lesson_end(item, _nameable(item, things, words))
     judge = _JUDGES.get(item.write.kind)
     if judge is None or (item.write.kind == FACT) == bool(item.write.record):
         return Refusal.KIND

@@ -27,8 +27,9 @@ A lesson left open since an earlier day is no state of the evening: the kernel c
 starts, and again before anything opens.
 
 **The lesson's plan** (`lesson_plan`) is the kernel's to check and keep (`sitting_plan.py`), and the summary's to show. The
-desk hands it on, with the ids Learning vouches for (`known`: the learner's words, and what the packs teach), which are
-read only when a plan was sent. A lesson that code opened, by a phrase or a sheet, has none until the tutor sends one, and
+desk hands it on, with the ids Learning vouches for: what an answer may be of (`known`: the learner's words, and what the
+packs teach) and what is only named (`named_beside`: the typical mistakes). The sheet of the call takes the same ids
+(`SittingInterface.nameable`). They are read only when a plan or a sheet was sent. A lesson that code opened, by a phrase or a sheet, has none until the tutor sends one, and
 one reported whole or held in a call has none at all: a plan sent there is said not to be kept, and nothing else of the
 call waits for it. One sent with a close is put on the lesson first; refused, it is said so and the lesson closes; kept
 while the close itself is refused or fails, both are said.
@@ -46,8 +47,9 @@ while the close itself is refused or fails, both are said.
   (`homework`) and the call's sheet written anew, from what was really met. The first in a run that leaves one of these out is
   refused once with all that it lacks and why; the next is taken as it comes, so no lesson hangs open. A one-time question
   that still waits (`ask_once.py`) is none of these: the state carries it into the next lesson, and `asked_once` with the
-  close marks it. That it was asked is kept on the desk, so a turn run again is asked anew. The phrase sheet of the same
-  reply, sent after a close that came back, closes with that close's words and its call's sheet.
+  close marks it. That it was asked is kept on the desk, so a turn run again is asked anew. The phrase sheet
+  sent after a close that came back goes out and ends nothing: the lesson is open, as that close said, until the close
+  sent again, or, when none is, until the fold once they are quiet.
 - **The sheet of the call** (`lesson_sheet.py`) is refused by itself when it does not hold, but for the opening's: the
   lesson closes all the same. The end's is written after the close, as an addition to the lesson: by that the fold knows
   that it is no longer the one the lesson was planned with (`fold_end.py`). A lesson that owes no call, the trial or one
@@ -65,7 +67,7 @@ whoever closes it.
 
 Public interface:
     LessonAnswer(text, failed)
-    LessonDesk(sittings, programme, learner_present, known=…)
+    LessonDesk(sittings, programme, learner_present, known=…, named_beside=())
         .op(args) -> LessonAnswer               the op `lesson`; never raises
         .phrase_added(word_id, phrase, of_block=True) -> str   what the answer of the add says of the lesson; never raises
         .words_held() -> tuple[str, ...]        the words on the record of today's lessons, for their sheet; never raises
@@ -139,9 +141,10 @@ class LessonDesk:
     """See the module docstring; one per run."""
 
     def __init__(self, sittings: SittingInterface, programme: BoundProgramme, learner_present: bool,
-                 known: Known = _none_known) -> None:
+                 known: Known = _none_known, named_beside: Collection[str] = ()) -> None:
         self._sittings = sittings
         self._known = known
+        self._named_beside = named_beside
         self._came_back: Optional[Mapping[str, Any]] = None     # what the close said that was asked for more
         self._came_sheet: Sent = None           # and the call's sheet it brought
         self._homework_answered: Set[str] = set()               # the lessons whose homework this run recorded an answer to
@@ -260,7 +263,7 @@ class LessonDesk:
         if not standing.active:
             raise _Refused(texts.reason_not_active(standing.status))
         of_plan = isinstance(line, SittingLine)
-        known = await self._known() if call.plan is not None or call.sheet is not None else ()
+        known = await self._ids(line) if call.plan is not None or call.sheet is not None else ()
         sheet = parse_sheet(call.sheet, known) if of_plan and call.sheet is not None else None
         if of_plan and not isinstance(sheet, Sheet):
             raise _Refused(texts.reason_opens_with(not (call.plan or {}).get("parts"), sheet or ""))
@@ -274,7 +277,7 @@ class LessonDesk:
         sheet when one was sent."""
         plan, open_now = "", held is standing.open_now
         if held is standing.open_now and call.plan is not None:
-            record = await self._new(standing, held.line, plan=call.plan, known=await self._known())
+            record = await self._new(standing, held.line, plan=call.plan, known=await self._vouched())
             plan = texts.PLAN_STAYS if held.plan is not None else self._plan_now(record, held)
             held = record
         elif held is standing.open_now and held.plan is None:
@@ -284,6 +287,13 @@ class LessonDesk:
         elif open_now and owes(LESSON_BOX, held.record) and not held.record.get(SHEET_FIELD):
             plan += texts.NO_SHEET_YET
         return await self._opened(held, True, written, standing) + plan
+
+    async def _vouched(self) -> Tuple[str, ...]:
+        return (*await self._known(), *self._named_beside)
+
+    async def _ids(self, line: Line) -> Tuple[str, ...]:
+        """What the plan of a lesson on `line` and the sheet of its call may name: one reading for both."""
+        return await self._sittings.nameable(self._run, LESSON, line, await self._vouched())
 
     async def _sheet_put(self, sent: Sent, held: Optional[SittingRecord]) -> Tuple[str, bool]:
         """What became of the sheet sent for the lesson `held` ("": none was sent), and whether it was not kept. It never
@@ -295,7 +305,7 @@ class LessonDesk:
         if not held.record.get(CALL_FIELD):
             return texts.SHEET_NOT_OWED, True
         try:
-            sheet = parse_sheet(sent, await self._known())
+            sheet = parse_sheet(sent, await self._ids(held.line))
             if not isinstance(sheet, Sheet):
                 return texts.sheet_refused(str(sheet)), True
             fields = {SHEET_FIELD: sheet_text(sheet)}
@@ -314,7 +324,7 @@ class LessonDesk:
             return "", False
         if held is None or call.line not in ("", _name(held.line)):
             return texts.PLAN_NEEDS_OPEN, True
-        done = await self._sittings.change_plan(self._run, LESSON, call.plan, await self._known())
+        done = await self._sittings.change_plan(self._run, LESSON, call.plan, await self._vouched())
         return (texts.plan_refused(done), True) if isinstance(done, str) else (self._plan_now(done.record, held), False)
 
     async def _homework(self, call: LessonCall, standing: SittingStanding) -> str:
@@ -572,16 +582,15 @@ class LessonDesk:
                 return texts.SHEET_OF_ANOTHER_DAY
             if standing.open_now is None and standing.last is not None and standing.last.performed_on == standing.today:
                 return texts.SHEET_CLOSED_ALREADY
+            if standing.open_now is None and self._came_back is not None:
+                return texts.CLOSE_STILL_OWED
             if standing.open_now is None:
                 await self._fallback(standing)
             # A day may hold two lessons, and its sheet the phrases of both: each stays on the record it is on.
             known = {word for s in standing.sittings for word in s.record.get("words") or ()}
             await self._feed(tuple(p for p in held if p[0] not in known))
-            if self._came_back is not None:     # the close before it, asked for more: the sheet does not say another end
-                done = self._took(await self._sittings.close(self._run, LESSON, TUTOR, self._came_back))
-                self._came_back = None
-                sheet = (await self._sheet_put(self._came_sheet, done.record))[0]
-                return self._closed(done, standing) + sheet + texts.CLOSED_AS_SAID
+            if self._came_back is not None:
+                return texts.CLOSE_STILL_OWED
             done = self._took(await self._sittings.close(self._run, LESSON, SHEET, {}))
             return self._closed(done, standing) + self._sheet_owes(done)
 

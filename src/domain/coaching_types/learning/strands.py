@@ -141,6 +141,7 @@ _READ: Final[str] = ("held on {on}, sent and read, but the lesson was not judged
                      "and read")
 _STANDS: Final[Mapping[CallStands, str]] = {CallStands.UNSENT: _UNSENT, CallStands.SENT: _SENT, CallStands.UNREAD: _UNREAD,
                                             CallStands.GIVEN_UP: _GIVEN_UP, CallStands.NOT_UP: _NOT_UP, CallStands.READ: _READ}
+_MORE_LACKS: Final[str] = (", but the call alone does not make it count: its line was not run to its end or still lacks an answer")
 _DROPPED: Final[str] = (". One they held and did not send within its week is dropped and leaves no trace, so take their word "
                         "for it if they say so")
 _NO_TRACE: Final[str] = ("owed still, and nothing of the last two weeks shows a call of it: the lesson counts once they ring, send the "
@@ -339,9 +340,13 @@ def _rung_now(facts: Facts, calls: Sequence[HeldCall]) -> str:
 
 def _call_stands(lesson: SittingRecord, call: Optional[HeldCall], today: date) -> str:
     since = today - lesson.performed_on
-    said = _STANDS[call.stands].format(on=_day(call.on), until=_day(call.until) if call.until is not None else "") if (
-        call is not None) else _NO_TRACE if since > timedelta(days=RECENT_DAYS) else (
-        _NOT_RUNG + (_DROPPED if since >= LESSON_CALL_KEEP else ""))
+    more = "" if lesson.closed_at is None or owes_alone(LESSON_BOX, lesson) else _MORE_LACKS
+    if call is not None:
+        said = _STANDS[call.stands].format(on=_day(call.on), until=_day(call.until) if call.until is not None else "") + more
+    elif since > timedelta(days=RECENT_DAYS):
+        said = _NO_TRACE + more
+    else:
+        said = _NOT_RUNG + more + (_DROPPED if since >= LESSON_CALL_KEEP else "")
     return f"the call of the lesson of {_day(lesson.performed_on)}: {said}"
 
 

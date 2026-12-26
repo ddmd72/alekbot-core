@@ -648,6 +648,7 @@ class LessonParts(NamedTuple):
     sittings: SittingInterface
     evidence_kinds: Tuple[EvidenceKind, ...]
     course_ids: Tuple[str, ...] = ()
+    mistakes: Tuple[str, ...] = ()              # named in a plan or a sheet, and answered by nothing
 
 
 def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> Optional[LessonParts]:
@@ -657,7 +658,7 @@ def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> 
     d = registry.entry(ProjectType.LEARNING.value).descriptor
     box = d.box(LESSON)
     return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in box.evidence_kinds),
-                       _course_things(d).ids)
+                       _course_things(d).ids, _course_things(d).mistakes)
 
 
 def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,
@@ -670,13 +671,13 @@ def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: Bou
         return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
 
     if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
-        return LessonDesk(lessons.sittings, programme, run.owner_present, known)
+        return LessonDesk(lessons.sittings, programme, run.owner_present, known, lessons.mistakes)
     file = run_file_of(run.context.get(RUN_FILE_KEY))
     if file is None:
-        return CallDesk(lessons.sittings, programme, "", known=known)
+        return CallDesk(lessons.sittings, programme, "", known=known, named_beside=lessons.mistakes)
     return CallDesk(lessons.sittings, programme, file.text, opened=opened_from(file.about.get(SHEET_OPENED)),
                     task=CallTask.from_record(file.about.get(TASK_FIELD)), held=held_pieces(file.about.get(RECORDED_FIELD)),
-                    known=known)
+                    known=known, named_beside=lessons.mistakes)
 
 
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],

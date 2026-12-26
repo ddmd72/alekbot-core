@@ -18,6 +18,9 @@ to write. A fold that comes in the middle of a talk (its size, a fresh start) is
 trace, and Lelik would play what was never reached. The message goes out only with a sheet that holds: a learner who rings
 must find the scene they were told of. One that does not hold is refused with the whole item, and the next fold asks again.
 
+**What the task may promise.** Code posts the message as it stands, so the fold is told beforehand whether the lesson counts
+with its call or lacks more, by the judge of its close (`Standing.ended`, `owes_alone`); its own answers may only add to that.
+
 **Held** is a lesson with something of the learner's in it: work on record of its day, or a message of theirs in the talk while it was
 open. One that code alone opened and closed is none. Only the last lesson is asked about: a text is not given once a later one was held.
 
@@ -43,7 +46,9 @@ from datetime import date
 from typing import Any, Collection, Dict, Final, List, Mapping, Optional, Union
 
 from ...code_signal import cut_at_word, signal_value
-from ...coaching.api import RAN_FIELD, STOPPED_WORDS_FIELD, FoldItem, FoldTalk, SittingLine, SittingRecord
+from ...coaching.api import RAN_FIELD, STOPPED_WORDS_FIELD, FoldItem, FoldTalk, SittingLine, SittingRecord, missing_things, owes_alone
+from .boxes import LESSON_BOX
+from .call_task_texts import CALL_TASK_SAYS
 from .fold_writes import ALREADY, Already, Refusal
 from .homework_kept import homework_is_in, kept_homework, owes_its_call
 from .lesson_ops import HOMEWORK_PARAM, MESSAGE_PARAM, SHEET_PARAM, homework_set, names_none, wants_none
@@ -73,10 +78,10 @@ _MESSAGE: Final[str] = (
     "lesson first, and only then puts it on record. So it is no errand, and what you write elsewhere says at most that it is on "
     "its way, never that they have it. When they said that they want none: none, a colon and their own words, copied from the "
     "talk; nothing is posted then")
-_CALL_OPEN: Final[str] = "Its homework is its call with Lelik, and the lesson counts once that is in"
+_CALL_OPEN: Final[str] = "Its homework is its call with Lelik, without which the lesson does not count"
 _CALL_CLOSED: Final[str] = (
-    "the lesson of {day} is over, and its homework, its call with Lelik, was not prepared to the end; the lesson counts only once "
-    "that call is in \u00b7 {id} \u00b7 answer with `lesson_end`")
+    "the lesson of {day} is over, and its homework, its call with Lelik, was not prepared to the end; the lesson does not count "
+    "without that call \u00b7 {id} \u00b7 answer with `lesson_end`")
 _SHEET: Final[str] = (
     "`call_sheet` is what Lelik plays from and what the call is judged by. {stands}Write it from what was really met in this "
     "talk, whole, since nothing of an older one is kept. It is an object. {fields} A sheet that breaks a limit, or names an "
@@ -87,13 +92,15 @@ _NO_SHEET: Final[str] = "None is on record, so he knows nothing of this lesson. 
 _TASK_GIVEN: Final[str] = ("The learner was given this task for it, and what the sheet says of the scene agrees with it in every fact: "
                            "{task}")
 _TASK_MESSAGE: Final[str] = (
-    "`homework_message` is the task of that call, as a message to the learner in the language you two talk in. They see neither "
-    "the sheet nor the plan, so it says whom they get and what they want from that person; two or three phrases to have ready and "
-    "then put away; how long it takes; when it is done; what Lelik works on with them after; and that they send the call, with "
-    "which the lesson counts. The surprise and what is listened for stay out of it, since what somebody is warned of, they "
-    "prepare. It agrees with the sheet{on_record} in every fact. Code posts it as it stands, in the hours of the daily message, unless "
+    "`homework_message` is the task of that call, as a message to the learner in the language you two talk in. "
+    + CALL_TASK_SAYS + ". {counts}It agrees with the sheet{on_record} in every fact. Code posts it as it stands, in the hours of the daily message, unless "
     "they begin another lesson first, and only then puts it on record. So it is no errand, and what you write elsewhere says at "
     "most that it is on its way, never that they have it")
+_COUNTS: Final[str] = "The call is all that the lesson still lacks, so the message may promise that the lesson counts with it. "
+_COUNTS_NOT: Final[str] = (
+    "The call alone does not make this lesson count{lacks}, so the message does not promise it: it says what the call brings "
+    "them, and that the rest follows in the next lesson. ")
+_LACKS: Final[str] = ", since {ids} of its line {have} no answer yet"
 _LINE: Final[str] = "The plan proposed {words}; what the evening showed comes first. "
 
 
@@ -162,14 +169,26 @@ def _fields() -> str:
     return " ".join(said(name, piece, name in schema["required"]) for name, piece in schema["properties"].items())
 
 
-def _of_the_call(found: Left) -> str:
+def _counts(talk: FoldTalk, lesson: SittingRecord) -> str:
+    """Whether the lesson counts with its call, told by what judges its close: an open one as the fold would leave it now."""
+    standing = talk.facts.standing
+    if standing is None:
+        return _COUNTS_NOT.format(lacks="")
+    record, view = standing.ended(lesson, LESSON_BOX, FOLD, talk.evidence)
+    if owes_alone(LESSON_BOX, record):
+        return _COUNTS
+    missing = missing_things(LESSON_BOX, view)
+    return _COUNTS_NOT.format(lacks=_LACKS.format(ids=", ".join(missing), have="have" if len(missing) > 1 else "has") if missing else "")
+
+
+def _of_the_call(talk: FoldTalk, found: Left) -> str:
     """What is asked for the call the lesson owes."""
     record = found.lesson.record
     said: List[str] = []
     if found.sheet:
         said.append(_SHEET.format(stands=_STANDS if record.get(SHEET_FIELD) else _NO_SHEET, fields=_fields()))
     if found.owed:
-        said.append(_TASK_MESSAGE.format(on_record="" if found.sheet else " on record"))
+        said.append(_TASK_MESSAGE.format(counts=_counts(talk, found.lesson), on_record="" if found.sheet else " on record"))
     elif found.sheet:
         kept = kept_homework(found.lesson)
         task = homework_set(record) or (kept.text if kept is not None else "")
@@ -182,7 +201,7 @@ def left_text(talk: FoldTalk, found: Left) -> str:
     owes = owes_its_call(lesson)
     said = (_OPEN if found.open else _CALL_CLOSED if owes else _CLOSED).format(day=_day(lesson.performed_on), id=lesson.envelope.id)
     if owes:
-        asked = _of_the_call(found)
+        asked = _of_the_call(talk, found)
         return ". ".join(part for part in (said, _CALL_OPEN if found.open and asked else "", asked) if part)
     if not found.owed:
         return said

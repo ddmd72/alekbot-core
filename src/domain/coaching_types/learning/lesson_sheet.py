@@ -190,8 +190,8 @@ def _taught(raw: Any, problems: List[str]) -> Tuple[Teach, ...]:
 
 
 def parse_sheet(raw: Any, known: Collection[str]) -> Union[Sheet, str]:
-    """`known`: the ids a sheet may look for, of the course and of the learner's words, taken in any case and kept as they
-    are known."""
+    """`known`: the ids a sheet may name, those the lesson's plan may (`SittingInterface.nameable`), taken in any case and
+    kept as they are known."""
     if not isinstance(raw, Mapping):
         return f"a call's sheet is an object with {', '.join(_NEEDED)} and {LOOK_FOR}"
     problems: List[str] = []

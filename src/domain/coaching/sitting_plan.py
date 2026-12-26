@@ -31,9 +31,9 @@ after it. A closed sitting keeps its plan and takes no change. The whole is boun
 (`PLAN_MAX`, with its changes `CHANGED_MAX`); a single text has no bound of its own. A refusal says everything that does
 not hold at once, so that one more call sends it right.
 
-**An id** is one the records know: what a line of the unit plan names in any of its versions, what every line that names
-nothing works on, an entry of the client's goals, situations, events or requests, a thing the plan has already; and what the type
-vouches for, since a type's own ledgers are not the kernel's to read (`known`). One that differs only by case is
+**An id** is one the records know (`nameable.py`): what a line of the unit plan names in any of its versions, what every line
+that names nothing works on, an entry of any of the kernel's lists, and what the type vouches for (`known`); and a thing the
+plan has already. One that differs only by case is
 stored as the known one, and a refusal names the known ones closest to what was sent first. A part may work on nothing
 that has an id.
 

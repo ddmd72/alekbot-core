@@ -89,6 +89,7 @@ Public interface:
     closed(record, box, act, read) -> Judged
     heard(record, turn) -> SittingRecord              an open sitting with the client's message of `turn` counted on it
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
+    as_ended(record, box, closer, at, read) -> (SittingRecord, SittingView)   how it stands once over, nothing written
     toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
     loose(box, day, read) -> the day's evidence no sitting holds yet, while none is open
     left_behind(line, box, day, read) -> the evidence of earlier days no sitting holds and a report would still bring to a line
@@ -123,7 +124,7 @@ from .write_rules import line_ids
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
 _KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
-_LATEST = datetime.max.replace(tzinfo=timezone.utc)       # no evidence is written later
+LATEST = datetime.max.replace(tzinfo=timezone.utc)       # no evidence is written later
 
 
 @dataclass(frozen=True)
@@ -350,6 +351,16 @@ def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> Si
     return _view(record, box, Act(None, at), read, record.record)
 
 
+def as_ended(record: SittingRecord, box: Box, closer: str, at: datetime,
+             read: SittingRead) -> Tuple[SittingRecord, SittingView]:
+    """`record` and what its rule sees, as they stand once it is over: a closed one as it is, an open one as `closer` would
+    leave it at `at`, judged as its close judges it, with nothing written."""
+    if record.status is SittingStatus.CLOSED:
+        return record, look(record, box, at, read)
+    judged = closed(record, box, Act(closer, at), read)
+    return judged.record, judged.view
+
+
 def _open_of(sittings: Iterable[SittingRecord], box: Box) -> Optional[SittingRecord]:
     return next((s for s in sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
 
@@ -361,8 +372,8 @@ def toward(line: Union[SittingLine, str], box: Box, day: date, earlier: Tuple[Si
     now = _open_of(read.sittings, box)
     return SittingView(box=box.id, origin=now.origin if now else "", performed_on=now.performed_on if now else day,
                        line=now.line if now else line, line_fields=_line_fields(line, read) or {},
-                       evidence=_evidence(now, box, Act(None, _LATEST), read) if now else (),
-                       record=now.record if now else {}, earlier=earlier, before=_before(earlier, box, _LATEST, read))
+                       evidence=_evidence(now, box, Act(None, LATEST), read) if now else (),
+                       record=now.record if now else {}, earlier=earlier, before=_before(earlier, box, LATEST, read))
 
 
 def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]:
@@ -371,14 +382,14 @@ def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]
     a closed sitting does not reach it."""
     if _open_of(read.sittings, box) is not None:
         return ()
-    return _evidence(_written_now(box, TRIAL_LINE, day, read), box, Act(None, _LATEST), read)
+    return _evidence(_written_now(box, TRIAL_LINE, day, read), box, Act(None, LATEST), read)
 
 
 def _written_now(box: Box, line: Union[SittingLine, str], day: date, read: SittingRead) -> SittingRecord:
     """A sitting of `day` that nobody wrote, as one opened or reported now would be: the last of its day."""
     new = _new(read.sittings, box.id, day)
-    envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value)
-    return SittingRecord(envelope, box.id, new.seq, line, "", day, day, _LATEST)
+    envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, LATEST, SITTING, Actor.CODE.value)
+    return SittingRecord(envelope, box.id, new.seq, line, "", day, day, LATEST)
 
 
 def left_behind(line: Union[SittingLine, str], box: Box, day: date, read: SittingRead) -> Tuple[Tuple[date, SittingEvidence], ...]:
@@ -392,12 +403,12 @@ def left_behind(line: Union[SittingLine, str], box: Box, day: date, read: Sittin
         return ()
     days = {e.envelope.on for e in read.evidence if e.evidence_kind in box.evidence_kinds and first <= e.envelope.on < day}
     ours = tuple(s for s in read.sittings if s.box == box.id)
-    held = {e.id for s in ours for e in _evidence(s, box, Act(None, _LATEST), read)} if days else set()
+    held = {e.id for s in ours for e in _evidence(s, box, Act(None, LATEST), read)} if days else set()
     found: List[Tuple[date, SittingEvidence]] = []
     for on in sorted(days - {s.performed_on for s in ours if s.line == line}):
         told = replace(_written_now(box, line, on, read), status=SittingStatus.CLOSED, outcome=Outcome.PARTIAL)
         if told in counted((*ours, told), box.id, line, day, read.line_only_below, plan_versions(box.rule, versions)):
-            found.extend((on, e) for e in _evidence(told, box, Act(None, _LATEST), read) if e.id not in held)
+            found.extend((on, e) for e in _evidence(told, box, Act(None, LATEST), read) if e.id not in held)
     return tuple(found)
 
 

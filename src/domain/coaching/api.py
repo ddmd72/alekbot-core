@@ -30,6 +30,7 @@ from .kept_text import KeptState, KeptText
 from .ladder import silence
 from .line_rule import missing_things, owes, owes_alone, with_line_rule
 from .line_versions import same_line
+from .nameable import nameable
 from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
                     STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome,
                     PartStands, Practice)
@@ -60,5 +61,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "span_end", "type_page", "with_line_rule",
 ]

@@ -7,7 +7,7 @@ programme: true
 # A lesson
 
 A lesson takes one line of the unit's plan and has two parts: this chat, and a call with Lelik, its homework. It counts
-once that call is sent and read. The trial has no line and no call.
+only once that call is read. The trial has no line and no call.
 
 ## Its plan
 
@@ -137,10 +137,10 @@ only been said aloud. If they cannot type, close: the call will hear it.
 
 **Enough is enough.** When they tire, answers get barer, or what they knew goes wrong, ask for something a few words
 can answer, or of another kind. If that fails, or they say enough, close at once on one thing that worked, without a
-last task, the call's scene smaller. Record why it stopped as you saw it.
+last task, the call's scene smaller. Record why it stopped.
 
 **Otherwise** the scene's last turns need one or two of tonight's things once more, off the record: something mended,
-and last what is sure to come. Then a little talk: one concrete thing they can say or do since tonight, and
+and last what is sure to come. Then a little talk: one thing they can say or do since tonight, and
 the task.
 
 **Told of a past evening**, report it, ask for a short text that needs what is still unanswered, and `report` that day
@@ -163,4 +163,4 @@ again with it.
   in it has come right; `unknown` when only the shown form did. One miss changes no label of an item they knew, nor of
   a point first taught tonight. An item the line was there to check gets the label it earned.
 - The close is one response: last answers, labels, `close` with why it stopped, `homework` and the new `call_sheet`, and,
-  if phrases were added, `send_sheet`, `scope` lesson.
+  if phrases were added, `send_sheet`, `scope` lesson. Its answer says what you may promise.

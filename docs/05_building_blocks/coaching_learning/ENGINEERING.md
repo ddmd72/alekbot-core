@@ -108,7 +108,8 @@ except for their import paths, but for the first group (P16a):
   is answered is counted, so such a lesson too is done once its call is in; of a line that names no ids the review's word
   that the call showed what it was for decides (`LineRule.unsaid_by`: this fold, the day's
   end, the phrase sheet). A lesson whose call is in already is asked for no homework. The task goes out only together with a sheet that holds; one that does not is refused by
-  itself and the next fold is asked again. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of
+  itself and the next fold is asked again. The gap says whether the lesson counts with the call or what it still lacks, by
+  the judge of its close (`Standing.ended`, `owes_alone`), and the message promises no more. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of
   such a lesson that they fell silent. The way from the fold to the message the learner gets is `test_fold_end.py`.
 - **A typical mistake counts under its item** on the cards that follow one thing (`cards.ByItem`, `card_facts.by_item`).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
@@ -170,11 +171,14 @@ desk per run; its docstring is the table of every action in every state of the e
 - **The end is one call.** The close of today's lesson (the tutor's, or a report that writes one whole) brings the last
   answers, why the line stopped, `homework`, the learner's task as the goodbye gives it, and `call_sheet`, written anew
   from what was really met. The first in a run that leaves one of them out comes back with what is missing and why; the
-  next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew and no
-  lesson can hang on it. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
+  next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew. The phrase
+  sheet sent after a close that came back goes out and closes nothing: one answer says one thing of the lesson. When no
+  second close comes, the fold ends the lesson once they are quiet. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
   whose call is in already owes neither, and an old lesson and the trial never do.
 - **The task stands in the goodbye.** The learner may ring the moment the talk is over, so nothing of it waits five
-  minutes any more. Only the task the fold writes for a lesson nobody ended is given by code, in the programme's hours
+  minutes any more. What it says is one text for the tutor and the fold (`call_task_texts.py`): how to ring and to send as
+  fact, and no phrase to have ready that the sheet looks for. Whether the lesson counts with the call is not in it: the
+  answer to the close says it, and the goodbye repeats that. Only the task the fold writes for a lesson nobody ended is given by code, in the programme's hours
   (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`, "The text a closed sitting keeps").
 - **The homework is the call, and only the call answers it.** `homework` holds the task as it was given, `call` whether
   it is done. A lesson with the field `call` is left out of what a typed answer to homework may be about
@@ -420,6 +424,7 @@ the project has a programme; before that a call, its file and its review are wha
   lesson goes on owing it, and the review may write a smaller sheet for what is missing, or the same one waits again.
   That smaller sheet replaces only the one the call opened with: a sheet written since, at the goodbye, stands, for the
   learner has its task. What the lesson holds is read in the write itself, so a call that is in is never owed again.
+  The answer to the review's close says each time how the lesson stands, and the review tells the learner so.
   How well it went is no part of that: weak answers count. A call of no lesson, and an old file, leave evidence only. A
   call that was never sent starts no review and is no failure.
 - **A word missed in a call on a day it was answered right** gets the miss (`item_clock.missed_in_call`): its clock as

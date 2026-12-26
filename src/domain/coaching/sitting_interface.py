@@ -135,6 +135,11 @@ class SittingInterface(Protocol):
     async def look(self, run: CoachingRun, record: SittingRecord) -> SittingView:
         """What the open sitting `record` holds now, as its rule would see it."""
 
+    async def nameable(self, run: CoachingRun, box: str, line: Union[SittingLine, str],
+                       known: Collection[str] = ()) -> Tuple[str, ...]:
+        """The ids the plan of a sitting on `line` may name (`nameable.py`), with those the type vouches for (`known`): for
+        what a type writes beside the plan, so that both take the same."""
+
     async def feed(self, run: CoachingRun, box: str,
                    add: Callable[[Mapping[str, Any]], Mapping[str, Any]]) -> Union[SittingAnswer, str]:
         """The box's open record with the fields `add` gives for what it holds (merged onto it, in one transaction);

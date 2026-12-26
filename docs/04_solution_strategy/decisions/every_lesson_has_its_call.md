@@ -28,6 +28,8 @@ beside the call.
 - **A lesson is done only when its own call is in** and everything its line names has an answer. Until then it is held,
   and only its call is missing. "In" means that what the call was for came up. Whether it went well is a second fact:
   weak answers count, and what was weak comes back.
+- **The learner is promised only what holds.** That the lesson counts with the call is said when nothing else is missing;
+  otherwise they hear what the call brings and that the rest follows, and after the call how the lesson stands.
 - **A debt blocks nothing.** Ring now, a short evening on the same line, or go on: that is the coach's judgement. The
   next lesson's sheet comes first; once its call is in, or on its way, the older one still owed is played, as homework
   not done. Only a later lesson on the same line takes an older one's place for good.

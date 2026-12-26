@@ -29,9 +29,9 @@ which only a call sets free; then what is new. Take as few as one scene truly ne
 the sheet that makes up for it holds that alone, in a small scene. A plan's line may still have a `call` or a `practice`
 written for it: that is material, to be used as far as it fits what was met.
 
-**The learner's task is the same decision seen from their side.** It says whom they get, what they want there, what to
-have ready, when it is done and what Lelik will work on. It must agree with the sheet in every fact, and it never tells
-the surprise or what is listened for: what they know to be watched they prepare, and it shows nothing.
+**The learner's task is the same decision seen from their side.** It says whom they get, what they want there, when it
+is done and what Lelik will work on. It agrees with the sheet in every fact and never tells the surprise, nor gives or
+hints at what is looked for, least of all as a phrase to have ready: read a minute before, it is repeated, not recalled.
 
 ## The situation
 

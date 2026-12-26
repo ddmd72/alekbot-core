@@ -17,6 +17,7 @@ import json
 from typing import Dict, Final, Mapping, Optional, Sequence
 
 from ...coaching.api import MAX_EVIDENCE_NOTE
+from .call_task_texts import CALL_TASK_SAYS
 
 LESSON_DESCRIPTION: Final[str] = (
     " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the "
@@ -99,11 +100,9 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     "homework": (
         "lesson with record, close or report: what the learner has been given to do, as you told it to them, whole. "
         "For a lesson of the unit's plan it is the task of its call with Lelik, and your goodbye gives it, since they "
-        "may ring at once. They see neither the sheet nor your plan, so it says whom they get and what they want from "
-        "that person; two or three phrases to have ready and then put away; how long it takes; when it is done; what "
-        "Lelik works on with them after; and that they send the call, with which the lesson counts. The surprise and "
-        "what is listened for stay out: what somebody is warned of, they prepare, and then it shows nothing. It agrees "
-        "with the sheet of the same close in every fact. The trial lesson has no call: there it is one small task out "
+        f"may ring at once. {CALL_TASK_SAYS}. It agrees "
+        "with the sheet of the same close in every fact, and says nothing of whether the lesson counts with the call: that is "
+        "judged as it closes, so the answer to your close says it, and your goodbye promises that and no more. The trial lesson has no call: there it is one small task out "
         "of the evening, or none, when they want none."
     ),
     "asked_once": (
@@ -317,8 +316,8 @@ def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, shee
             "it comes, so nothing is made up to fill it, and the learner is asked nothing more")
 
 
-CLOSED_AS_SAID: Final[str] = (
-    " It was closed with what your close had said, which came back: what you have still to add goes into another close.")
+CLOSE_STILL_OWED: Final[str] = (
+    "The lesson is not closed: your close came back, and the lesson ends with the one you send again.")
 
 HOMEWORK_IS_IN: Final[str] = (" The homework was not kept: the lesson's call was its homework, and that is in, so nothing more is set "
                               "for it.")
@@ -426,9 +425,10 @@ _CALL_ALONE: Final[str] = (
     " That is no failure: the line was run and everything it names has its answer. What is still to come is the "
     "lesson's own call with Lelik, its homework. Once the learner has sent it and it is read, the lesson counts, and "
     "the course goes on from this "
-    "line by itself.")
+    "line by itself. Your goodbye may promise that.")
 _CALL_TOO: Final[str] = (" Its own call with Lelik is still to come as well: that is the homework they have now, and no "
-                         "failure.")
+                         "failure. But the call alone does not make this lesson count, so your goodbye does not promise it: it "
+                         "says what the call brings them, and that the rest follows in the next lesson.")
 _CALL_IN: Final[str] = " Its own call is in already."
 
 

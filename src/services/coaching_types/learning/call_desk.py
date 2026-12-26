@@ -33,12 +33,13 @@ owed none) is evidence, and no lesson is written or judged by it.
   by it a call is known to have been read (`kept_calls.py`). One an earlier review of this call left stands.
 
 Public interface:
-    CallDesk(sittings, programme, call_lines, *, opened, task, held, known)
+    CallDesk(sittings, programme, call_lines, *, opened, task, held, known, named_beside)
         opened: the sheet the call opened with and its lesson; task: what an older file, or a call with no sheet, says it
-        was for; held: what stood of the call when the run began; known: the ids a sheet may look for
+        was for; held: what stood of the call when the run began; known, named_beside: the ids a
+        sheet may name beside the course's own (`LessonDesk`)
         .op(args) -> LessonAnswer        never raises; phrases and phrase sheets keep no lesson here
 """
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Collection, List, Mapping, Optional, Tuple
 
 from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingAnswer, SittingInterface,
                                          SittingRecord, SittingStanding, WriteAnswer, missing_things)
@@ -65,8 +66,9 @@ class CallDesk(LessonDesk):
 
     def __init__(self, sittings: SittingInterface, programme: BoundProgramme, call_lines: str, *,
                  opened: Optional[OpenedSheet] = None, task: Optional[CallTask] = None,
-                 held: Tuple[HeldPiece, ...] = (), known: Known = _none_known) -> None:
-        super().__init__(sittings, programme, learner_present=False, known=known)
+                 held: Tuple[HeldPiece, ...] = (), known: Known = _none_known,
+                 named_beside: Collection[str] = ()) -> None:
+        super().__init__(sittings, programme, learner_present=False, known=known, named_beside=named_beside)
         self._lines = call_lines
         self._opened_with = opened
         self._for = opened.sheet.call_gives if opened is not None else task.text if task is not None else ""
@@ -152,12 +154,14 @@ class CallDesk(LessonDesk):
         if lesson is not None:
             counted(lesson.record)
         if call.sheet is not None and not (came_up or was_in or later):
-            sheet = parse_sheet(call.sheet, {*await self._known(), *opened.sheet.ids})
+            sheet = parse_sheet(call.sheet, {*await self._ids(opened.line), *opened.sheet.ids})
             if isinstance(sheet, str):
                 raise _Refused(call_texts.sheet_not_taken(sheet))
             small = self._small = sheet_text(sheet)
         if lesson is not None and was_in and not self._brings(lesson):
-            return call_texts.call_in_already(opened.line.line, lesson.performed_on.isoformat()) + (
+            stands = "" if lesson is standing.open_now else self._stands(
+                SittingAnswer(lesson, view=await self._sittings.look(self._run, lesson)), True)
+            return call_texts.call_in_already(opened.line.line, lesson.performed_on.isoformat()) + stands + (
                 call_texts.CALL_SHEET_NOT_KEPT if call.sheet is not None else "")
         done: Optional[SittingAnswer] = None
         if lesson is not None and lesson is standing.open_now:

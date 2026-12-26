@@ -159,7 +159,9 @@ _CLOSED = (
     "Once everything of the call is recorded, action close says one thing in line_ran: yes when what call_gives names came up "
     "in the call, however well it went, and the lesson's call is in; cut_short when it never came up, and then the lesson does "
     "not count yet, and only that is made up in a short call, for which the close may bring a small call_sheet with what is "
-    "missing, else the same sheet waits. Always send it: until then the course goes on waiting for this call. ")
+    "missing, else the same sheet waits. Always send it: until then the course goes on waiting for this call. The answer to it says how the "
+    "lesson stands now, and yours tells the learner so: that it counts, or what it still lacks, in words and not by ids, and that "
+    "the next lesson brings it. They rang so that it would count, and a call that is in is not yet a lesson that does. ")
 _COME_BACK = (
     "In a course that list also holds phrases the learner once said wrongly and was given right: the course brings "
     "them back until they are said right in a call. ")
