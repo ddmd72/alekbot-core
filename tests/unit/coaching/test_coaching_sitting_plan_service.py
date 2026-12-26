@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.composition.coaching_setup import coaching_run_hooks
-from src.domain.coaching.names import TRIAL_LINE, SittingStatus
+from src.domain.coaching.names import LIST_PREFIXES, TRIAL_LINE, SittingStatus
 from src.domain.coaching.registry import CoachingRegistry, TypeRegistration
 from src.domain.coaching.summary import RunKind, render_summary
 from src.domain.coaching.validation import TypeAssets
@@ -138,7 +138,8 @@ async def test_only_an_opening_that_plans_reads_the_clients_entries(world, monke
     monkeypatch.setattr(world.store, "commit", noted)
     await world.begin(None, origin="toy:phone")
     await world.begin()
-    assert read == [{"pauses"}, {"pauses", "goals", "situations", "events", "requests"}]
+    assert read[0] == {"pauses"} and read[1] == set(LIST_PREFIXES)          # every list that shows its entries by an id
+    assert {"pauses", "goals", "situations", "events", "requests", "interests", "material"} < read[1]
 
 
 async def test_a_trial_plans_what_every_line_that_names_nothing_works_on(world):

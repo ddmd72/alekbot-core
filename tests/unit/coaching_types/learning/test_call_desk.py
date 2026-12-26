@@ -405,6 +405,7 @@ async def test_the_line_on_the_voice_partner_says_what_is_known_of_calls_and_the
     await world.wrote(turn.lesson("close", line_ran="cut_short"))
     ahead = "the nearest dated situation is on Fri 2027-03-12, in"
     owed = "the call of the lesson of Mon 2027-03-08: nobody has rung for it yet, and the lesson counts once it is held, sent and read"
+    owed += ", but the call alone does not make it count: its line was not run to its end or still lacks an answer"
     assert await said_of_him() == f"not bound to this project; {owed}; no call reviewed yet, 1 lesson held; {ahead} 4 days"
     world.night(3)
     binds(SLUG)

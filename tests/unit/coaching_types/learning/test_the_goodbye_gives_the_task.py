@@ -148,13 +148,15 @@ async def test_the_phrase_sheet_asks_for_the_sheet_alone_when_the_task_was_given
     assert texts.sheet_owes(False).strip() in said
 
 
-async def test_the_phrase_sheet_after_a_close_that_came_back_closes_with_its_words_and_its_sheet(world):
+async def test_the_phrase_sheet_after_a_close_that_came_back_ends_nothing_and_loses_nothing_of_that_close(world):
     turn = await _open(world)
     await world.phrase(turn, "Toy phrase one")
     assert (await _close(turn, call_sheet=NEW, **ENDED)).failed
     said = (await world.wrote(turn.tool(op="send_sheet", scope="lesson"))).result_str
+    assert texts.CLOSE_STILL_OWED in said and world.lessons()[0]["status"] == "open" and _sheet(world).ids == ("G01",)
+    await world.wrote(_close(turn, homework=TASK, **ENDED))                     # and what it had is not asked for again
     [held] = world.lessons()
-    assert texts.CLOSED_AS_SAID.strip() in said and _sheet(world).ids == ("G02",)
+    assert _sheet(world).ids == ("G02",) and held["record"]["homework"] == TASK
     assert (held["closed_by"], held["record"]["ran"], held["record"]["stopped"]) == ("tutor", "cut_short", "outside")
 
 
