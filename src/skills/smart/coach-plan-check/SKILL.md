@@ -47,16 +47,16 @@ review, in the second call too, when a reason of theirs has gone meanwhile; then
   unit_plan for a unit (`coach-unit-plan`): a version `derived_from` the base, mended only where an accepted finding or
   its consequences reach, with each accepted finding in `cites` and `in_force` true. Its outline lists every unit or line
   it is to have, of a unit already running only the lines still to run; one that stays is named by its number in the base
-  (`line`) and not written again, one you mend has only the changed fields beside it. Every line of a unit
+  (`line`) and not written again, one you mend has the changed fields beside it. Every line of a unit
   keeps its scene for Lelik, `call` with `call_gives` or else `practice`, and how he talks in it, `talk` and `pace`
-  (`coach-call-brief`). Written by plan_check, it would leave this step open.
+  (`coach-call-brief`). By plan_check it would leave this step open.
 - **Nothing accepted**: a map comes into force by `set` `programme_plan` to the base's id, the last item of the same
-  call; a unit plan by unit_plan, as a version derived from the base, with `in_force`, every line by its number alone. If
-  it is running already marked unchecked, the answers alone settle it.
+  call; a unit plan by unit_plan, as a version derived from the base, with `in_force`, every line still to run by its
+  number alone. If it is running already marked unchecked, the answers alone settle it.
 
 The unit now running goes on: what you accepted reaches the learner from the next unit. If the answer to the write
 opens a re-plan trigger, or an accepted finding makes the running unit teach something wrong, change that unit's
 remaining lines through `coach-unit-plan`, not the evening in progress. If the plan is still kept out of force, the
 answer says what is missing. That given, a map that cites every accepted finding comes in by `set` `programme_plan` to
-its id; any other plan by one more version, derived from the one kept back: its lines by number, all accepted findings
-in `cites`, `in_force` true.
+its id; any other plan by one more version, derived from the one kept back: its lines still to run by number, all accepted
+findings in `cites`, `in_force` true.
