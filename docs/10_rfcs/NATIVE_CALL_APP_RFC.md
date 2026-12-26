@@ -279,13 +279,13 @@ Only tutor calls follow it; the binding is not moved by it.
 **The list.** `GET /api/voice/tutor-courses`, behind the Cabinet session:
 
 ```json
-{"courses": [{"project": "palabras", "name": "Spanish", "language": "es", "level": "A2", "last": true},
+{"courses": [{"project": "vokabeln", "name": "German", "language": "de", "level": "B1", "last": true},
              {"project": "toy-course", "name": "Toylang", "language": null, "level": null, "last": false}]}
 ```
 
 - `project`: the slug the start names the course by. `name`: the language in the owner's UI language; for a language no
   course pack covers, the name the learner gave it; the project's title while no language is recorded; the title after the
-  language (`Spanish · Title`) when two open courses share one.
+  language (`German · Title`) when two open courses share one.
 - `language`: the language's code, `null` when no code stands for it. `level`: `A1` to `C2`, the course's `frame`; `null`
   before the course has one.
 - `last`: a start that names no course goes to this one, by the rule above and the same code
