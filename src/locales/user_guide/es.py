@@ -251,8 +251,10 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Llamadas con Lelik", blocks=(
         "**Desde el navegador**: el botón de llamada en la primera pantalla del Cabinet. Sin marcar ni llamada de "
         "vuelta, y el sonido es más claro. Cómo se abre la pantalla de la llamada se ajusta en Cabinet → Ajustes → "
         "Voz → Modos de llamada.",
-        "**Varios cursos**: un solo botón, «Tutor», para todos los idiomas. Si tienes dos cursos o más, primero pregunta "
-        "qué lección; toca la que quieras, luego otra vez, y la llamada empieza.",
+        "**Cursos de idiomas**: una lección tiene dos partes, una en el chat y después una llamada con Lelik, de unos diez "
+        "minutos, esa misma tarde o cuando te venga bien. Al colgar, envía la llamada al curso con un solo toque; la "
+        "lección cuenta cuando el bot la ha leído. Un solo botón, «Tutor», sirve para todos los idiomas. Si tienes dos "
+        "cursos o más, primero pregunta qué lección; toca la que quieras, luego otra vez, y la llamada empieza.",
         "Durante la llamada Lelik consulta él mismo tu memoria y datos rápidos en internet. Un encargo («recuérdame…», "
         "«mándame los enlaces») se lo pasa al bot y sigue hablando; el bot te da el resultado en el chat.",
         "Cuando cuelgas, llega al chat una nota breve si le contaste a Lelik algo que vale la pena recordar: sobre tu "
@@ -856,7 +858,8 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Tipos de proyecto", blocks=
              "tema, las ideas, los objetivos que han salido de ella",
              "El huerto comunitario con Kim y Jordan: el plan de la temporada, el bancal norte, las rosas en marzo"),
             ("**Curso de idioma** (`learning`)", "Un idioma que quieres aprender a hablar",
-             "Lo que ya sabes decir, tus palabras y sus repasos, el plan de las lecciones; el bot guía y enseña",
+             "Lo que ya sabes decir, tus palabras y sus repasos, el plan de las lecciones; el bot guía y enseña. Cada "
+             "lección tiene una parte en el chat y una llamada con Lelik",
              "Pedir un café y preguntar el camino en el próximo viaje"),
         ),
     ),

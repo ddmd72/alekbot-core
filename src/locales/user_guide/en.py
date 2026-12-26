@@ -287,8 +287,10 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "you, so there is no PIN.",
         "**From the browser**: the call button on the Cabinet's first screen. No dialing and no callback, and the "
         "sound is clearer. How the call screen opens is set in Cabinet → Settings → Voice → Call modes.",
-        "**Several courses**: one button, “Tutor”, is for every language. If you have two courses or more, it first asks "
-        "which lesson; tap the one you want, then tap it again, and the call starts.",
+        "**Language courses**: a lesson has two parts, one in the chat and then a call with Lelik, about ten minutes, "
+        "that evening or when it suits you. When you hang up, send the call to the course with one press; the lesson "
+        "counts once the bot has read it. One button, “Tutor”, is for every language. If you have two courses or more, "
+        "it first asks which lesson; tap the one you want, then tap it again, and the call starts.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
         "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "
@@ -705,7 +707,8 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Types of project", blocks=(
              "that grew out of it",
              "The community garden with Kim and Jordan: the season plan, the north bed, roses in March"),
             ("**Language course** (`learning`)", "A language you want to learn to speak",
-             "What you can already say, your words and their reviews, the plan of the lessons; the bot leads and teaches",
+             "What you can already say, your words and their reviews, the plan of the lessons; the bot leads and teaches. "
+             "Each lesson has a part in the chat and a call with Lelik",
              "Order a coffee and ask the way on the next trip"),
         ),
     ),

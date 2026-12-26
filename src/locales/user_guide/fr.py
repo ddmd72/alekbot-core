@@ -257,8 +257,11 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "**Depuis le navigateur** : le bouton d'appel sur le premier écran du Cabinet. Pas de numéro à composer ni de "
         "rappel, et le son est plus net. La façon dont l'écran d'appel s'ouvre se règle dans Cabinet → Paramètres → "
         "Voix → Modes d'appel.",
-        "**Plusieurs cours** : un seul bouton, « Tuteur », pour toutes les langues. Si tu as deux cours ou plus, il demande "
-        "d'abord quelle leçon ; touche celle que tu veux, puis encore une fois, et l'appel commence.",
+        "**Cours de langue** : une leçon a deux parties, une dans le chat, puis un appel avec Lelik, d'une dizaine de "
+        "minutes, le soir même ou quand cela te convient. Quand tu raccroches, envoie l'appel au cours d'une seule "
+        "touche ; la leçon compte une fois que le bot l'a lu. Un seul bouton, « Tuteur », sert pour toutes les "
+        "langues. Si tu as deux cours ou plus, il demande d'abord quelle leçon ; touche celle que tu veux, puis encore "
+        "une fois, et l'appel commence.",
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",
@@ -885,7 +888,8 @@ _PROJECTS_TYPES = GuideSubsection(id="types", title="Les types de projet", block
              "sujet, les idées, les objectifs qui en sont nés",
              "Le jardin partagé avec Kim et Jordan : le plan de la saison, la plate-bande nord, les roses en mars"),
             ("**Cours de langue** (`learning`)", "Une langue que tu veux apprendre à parler",
-             "Ce que tu sais déjà dire, tes mots et leurs révisions, le plan des leçons ; le bot guide et enseigne",
+             "Ce que tu sais déjà dire, tes mots et leurs révisions, le plan des leçons ; le bot guide et enseigne. Chaque "
+             "leçon a une partie dans le chat et un appel avec Lelik",
              "Commander un café et demander son chemin au prochain voyage"),
         ),
     ),
