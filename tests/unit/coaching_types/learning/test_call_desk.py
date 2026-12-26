@@ -7,6 +7,7 @@ import pytest
 
 from src.composition.coaching_setup import learning_call_course, learning_lessons, learning_run_hooks
 from src.domain.coaching.api import SittingLine
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
 from src.domain.coaching_types.learning.learner_record_texts import tutor_binding_line
@@ -101,9 +102,9 @@ async def test_a_close_must_say_how_the_line_ran(world):
 async def test_a_call_without_a_task_is_practice_and_no_lesson(world):
     turn = await review(world, task=None)
     kept = await turn.lesson("record", evidence=[said("G01")])
-    assert not kept.failed and texts.CALL_RECORDED_ALONE in kept.result_str
+    assert not kept.failed and call_texts.CALL_RECORDED_ALONE in kept.result_str
     refused = await turn.lesson("close", line_ran="yes")
-    assert refused.failed and texts.CALL_HAS_NO_TASK in refused.result_str
+    assert refused.failed and call_texts.CALL_HAS_NO_TASK in refused.result_str
     assert world.lessons() == [] and kinds(world) == ["verdict"] and world.next_line() == "u1:l1"
 
 
@@ -116,7 +117,7 @@ async def test_a_record_before_the_close_rests_the_calls_lesson_on_its_evidence(
 
 
 @pytest.mark.parametrize("action, given, reason", [
-    ("open", {}, texts.CALL_OPENS_NONE),
+    ("open", {}, call_texts.CALL_OPENS_NONE),
     ("close", {"line": "u1:l2", "line_ran": "yes"}, "the task of u1:l1"),
     ("report", {"day": "2027-03-07", "line_ran": "yes"}, "the call of 2027-03-08 alone"),
     ("close", {"day": "2027-03-07", "line_ran": "yes"}, texts.REASON_DAY),
@@ -138,7 +139,7 @@ async def test_a_record_with_no_evidence_is_refused(world):
 async def test_a_lesson_open_in_the_chat_takes_the_calls_evidence_and_is_closed_there(world):
     await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
     fed = await (await review(world)).lesson("close", line_ran="yes", evidence=[said("G02"), said("G03")])
-    assert not fed.failed and texts.call_fed_open("u1:l1") in fed.result_str
+    assert not fed.failed and call_texts.call_fed_open("u1:l1") in fed.result_str
     [held] = world.lessons()
     assert held["outcome"] is None and world.next_line() == "u1:l1"
     done = await (await world.turn()).lesson("close", line_ran="yes")
@@ -174,7 +175,7 @@ async def test_a_lesson_open_on_another_line_stays_open_beside_the_calls(world):
     await world.wrote((await world.turn()).lesson("open", line="u1:l2", evidence=[verdict("G04")]))
     done = await (await review(world)).lesson("close", line_ran="yes", evidence=ALL)
     assert "is closed: done" in done.result_str
-    assert texts.call_beside_open("u1:l2") in done.result_str and texts.still_open("u1:l2") not in done.result_str
+    assert call_texts.call_beside_open("u1:l2") in done.result_str and texts.still_open("u1:l2") not in done.result_str
     found = {lesson["line"]["line"]: lesson["outcome"] and outcome(lesson) for lesson in world.lessons()}
     assert found == {"u1:l1": "done", "u1:l2": None}
 

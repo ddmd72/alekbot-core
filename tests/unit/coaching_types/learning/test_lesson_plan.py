@@ -7,6 +7,7 @@ from src.domain.answer_field import AnswerOutcome, FieldAnswer
 from src.domain.code_signal import signal_value
 from src.domain.coaching import summary_texts
 from src.domain.coaching_hooks import RunEnd
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.lesson_texts import LESSON_PARAMS
 from src.domain.coaching_types.learning.strands import TASK_CAP
@@ -389,7 +390,7 @@ async def test_a_lesson_code_opened_has_no_plan_until_the_tutor_gives_it_one(wor
 async def test_the_lesson_of_a_call_and_one_told_of_later_have_no_plan_and_say_a_plan_sent_was_not_kept(world):
     turn = await review(world)
     said = await turn.lesson("close", line_ran="yes", evidence=CALL_ANSWERS[:1], lesson_plan=ANY_PLAN)
-    assert not said.failed and texts.CALL_KEEPS_NO_PLAN.strip() in said.result_str
+    assert not said.failed and call_texts.CALL_KEEPS_NO_PLAN.strip() in said.result_str
     world.night(2)
     told = await world.wrote((await world.turn()).lesson("report", day="2027-03-09", line="u1:l1", lesson_plan=ANY_PLAN, **CUT))
     assert texts.PLAN_NEEDS_OPEN.strip() in told.result_str

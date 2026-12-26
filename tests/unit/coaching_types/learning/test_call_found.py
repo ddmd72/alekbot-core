@@ -9,6 +9,7 @@ import pytest
 
 from src.composition.coaching_setup import learning_lessons, learning_run_hooks
 from src.domain.coaching_hooks import joined_run_hooks
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.call_found import CALL_FOUND
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
@@ -100,7 +101,7 @@ async def test_how_the_task_went_is_kept_whatever_lesson_the_day_had(world, ran,
     await world.wrote(turn.lesson("close", line_ran="yes"))
     before = world.lessons()
     answer = await (await review(world)).lesson("close", line_ran=ran)
-    assert not answer.failed and texts.NOTHING_TO_ADD + texts.CALL_TASK_KEPT in answer.result_str
+    assert not answer.failed and texts.NOTHING_TO_ADD + call_texts.CALL_TASK_KEPT in answer.result_str
     [task] = world.evidence()[3:]
     assert (task["evidence_kind"], task["fields"], task["answer_text"]) == (CALL_TASK, {"outcome": outcome}, "Line marker number two")
     assert world.lessons() == before and says in await shown(world)
@@ -109,7 +110,7 @@ async def test_how_the_task_went_is_kept_whatever_lesson_the_day_had(world, ran,
 async def test_a_lesson_open_while_the_call_was_reviewed_has_not_taken_it_up_and_shows_it(world):
     await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
     fed = await (await review(world)).lesson("close", line_ran="yes", evidence=[error()])
-    assert texts.call_fed_open("u1:l1") + texts.CALL_TASK_KEPT in fed.result_str
+    assert call_texts.call_fed_open("u1:l1") + call_texts.CALL_TASK_KEPT in fed.result_str
     assert "THIS SITTING" in (await world.turn()).note and "G29 (XL016)" in await shown(world)
     await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
     world.night()

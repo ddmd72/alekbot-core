@@ -11,6 +11,7 @@ from src.composition.coaching_setup import learning_lessons, learning_run_hooks
 from src.domain.coaching.api import FoldTalk, KeptState, KeptText
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching_hooks import joined_run_hooks
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning import lesson_texts as texts
 from src.domain.coaching_types.learning.fold_end import left, left_text
 from src.domain.coaching_types.learning.fold_places import fold_places
@@ -376,7 +377,7 @@ async def test_a_call_that_fed_a_closed_lesson_gives_it_homework_only_when_it_ha
     run = await review(world)
     world.dispatch.fail = True
     lost = await world.wrote(run.lesson("close", line_ran="cut_short", homework_message=MESSAGE, evidence=[said("G02")]))
-    assert texts.CALL_MESSAGE_NOT_KEPT in lost.result_str and "judged again" in lost.result_str
+    assert call_texts.CALL_MESSAGE_NOT_KEPT in lost.result_str and "judged again" in lost.result_str
     await world.wrote(run.lesson("close", line_ran="cut_short", homework="Toy task one"))
     assert world.record()["homework"] == "Toy task one"
     again = await world.wrote(run.lesson("close", line_ran="cut_short", homework="Toy task two", homework_message=MESSAGE))

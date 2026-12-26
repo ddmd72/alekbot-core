@@ -12,7 +12,7 @@ from src.composition.coaching_setup import learning_call_course
 from src.domain.call_text_file import CallTextEntry
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching.api import SittingLine
-from src.domain.coaching_types.learning import lesson_texts as texts
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning.call_course import INTAKE_TASK, UNIT_TASK, call_course
 from src.domain.coaching_types.learning.call_measure import HEARD_ALONE, MEASURE_FRAMING, Measure, review_of_measure
 from src.domain.coaching_types.learning.kept_call import TASK_FIELD, TASK_MAX, CallTask, task_of, with_task
@@ -187,7 +187,7 @@ async def test_a_measure_of_no_line_is_evidence_and_never_a_lesson(kit_db):
     turn = await _review(world, UNIT)
     sample = {"kind": "sample", "fields": {"skill": "speaking", "help": "alone"}, "quote": "marker number two"}
     kept = await turn.lesson("record", evidence=[sample])
-    assert not kept.failed and texts.CALL_RECORDED_ALONE in kept.result_str
+    assert not kept.failed and call_texts.CALL_RECORDED_ALONE in kept.result_str
     refused = await turn.lesson("close", line_ran="yes")
-    assert refused.failed and texts.CALL_HAS_NO_TASK in refused.result_str and world.lessons() == []
+    assert refused.failed and call_texts.CALL_HAS_NO_TASK in refused.result_str and world.lessons() == []
     assert [e["fields"].get("task") for e in world.evidence()] == [None, "Toy task two"]     # the call's own result
