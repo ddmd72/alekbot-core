@@ -12,7 +12,8 @@ Public interface:
     TutorCallRecord(evidence_since, write, clock)
         .held(user_id, slug, path, day) -> Tuple[HeldPiece, ...]          the evidence quoted from the call's file
         .on_record(user_id, slug, path, day) -> (the same, the call's newest mark or None), over one read
-        .mark(user_id, slug, zone, path, lines, day, line=None, until=None, outcome="") -> bool
+        .mark(user_id, slug, zone, path, lines, day, line=None, until=None, outcome="", lesson="") -> bool
+                                                                          `lesson`: the key of the lesson the call is of.
                                                                           False: nothing to mark. Raises when not written
         .keep_pace(user_id, slug, zone, path, lines, day, told) -> bool   the same, of the pace (`call_pace.py`)
 """
@@ -75,11 +76,12 @@ class TutorCallRecord:
                       if e.source.file == path and e.evidence_kind != CALL_UNREAD), newest_mark(found, path))
 
     async def mark(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
-                   line: Optional[SittingLine] = None, until: Optional[date] = None, outcome: str = "") -> bool:
+                   line: Optional[SittingLine] = None, until: Optional[date] = None, outcome: str = "",
+                   lesson: str = "") -> bool:
         fields = {**({"line": line_words(line)} if line is not None else {}),
                   **({"until": until.isoformat()} if until is not None else {}), **({"outcome": outcome} if outcome else {})}
         return await self._written(user_id, slug, zone, path, lines, day, {
-            "kind": CALL_UNREAD, "fields": fields, "why": _WHY_READ if outcome == READ else _WHY})
+            "kind": CALL_UNREAD, "fields": fields, **({"about": [lesson]} if lesson else {}), "why": _WHY_READ if outcome == READ else _WHY})
 
     async def keep_pace(self, user_id: str, slug: str, zone: str, path: str, lines: str, day: Optional[date],
                         told: PaceTold) -> bool:
