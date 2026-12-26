@@ -287,6 +287,8 @@ def test_the_last_lesson_that_was_held_is_asked_about_and_no_other():
     assert left(_talk(closed=[lesson(DAY, words=("W1",), homework="none: toy")])) is None
     alone = replace(done, origin="fallback", closed_by="day_end")
     assert left(_talk(closed=[alone])) is None
+    kept = _open(opened_at=at(DAY, 1), origin="fallback", record={"words": ("W1",)})
+    assert left(_talk(held=kept)) is None                                                # code opened it to keep a phrase
 
 
 def test_what_is_asked_says_whether_homework_is_owed():

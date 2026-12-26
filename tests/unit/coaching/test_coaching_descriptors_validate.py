@@ -85,6 +85,7 @@ NEGATIVE = [
      "exit write names undeclared attribute 'toy:mood'"),
     ("kernel exit", _plus("uses", StepUse("goals", "common", exit_write=ExitWrite("goals")), of="steps"),
      "a kernel step's exit write is the kernel's"),
+    ("fold sets", replace(CLEAN, fold_sets=("toy:mood",)), "fold_sets: undeclared attribute 'toy:mood'"),
     # The refusals validation adds beside §5.5.10's list, each with its fixture (review).
     ("within", _steps(type_steps=(replace(CLEAN.steps.type_steps[0], within="toy:shift"),)),
      "within 'toy:shift' is no kernel step"),
