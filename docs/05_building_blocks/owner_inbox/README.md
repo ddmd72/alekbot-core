@@ -151,6 +151,11 @@ Inbox tab. All three take the same path, so a call is sent once whatever is pres
   (try again in a moment), the project is closed or has no channel, or it was not sent (try again).
 - **The box's row** says how many calls are new and that they go only on the owner's press; it has no Process now and
   no schedule to set.
+- **A call that broke off.** When the line drops and the learner rings again within 25 minutes, the voice partner goes
+  on where they were, and the inbox keeps one call: the second part joins the first while that still waits to be sent.
+  If the first part had been sent already, the second is a call of its own.
+- **What it counts for.** In a course a lesson has a talk and its own call, and it counts once the call was sent and
+  read. The call keeps what it was held for, so it counts for the right lesson also when it is sent days later.
 - **A week.** A call never sent is dropped a week after it happened, silently, whatever state it is in. The project
   it goes to is the one the call opened with; if that project has been closed since, the call cannot be sent.
 

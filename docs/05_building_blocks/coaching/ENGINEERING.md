@@ -43,9 +43,9 @@ the engine (P13) and the plan checker (P15) follow.
 | Module | Holds |
 |---|---|
 | `api.py` | the types' one door (wall rules 2 and 5): a literal `__all__` of the shapes a type builds its descriptor from, and `parse_vocabulary` |
-| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
+| `extension/` | the other seven points' shapes: `steps` (per-step skill, exit write, checklist), `dues`, `boxes` (`held`, record fields, those of them that say nothing of the client, `by_code`, the type's own `closers`; the things a line names, `NamedThings`; what a type declares of the kernel's rule of a line, `LineRule`), `views` (a page, and what it reads beside the facts: `PageRead`, `PageExtra`; the table is its docstring), `pack` (which pack, what a copy of it holds and in which `parts`, and what a plan must cover), `services` (the fact provider with its `fact_names`, the `after_write` protocol and the ledgers a page may read, each told the programme it is asked about, `ProgrammeRef`); `policies` is a mapping on the descriptor |
 | `vocabulary_parse.py` | `parse_vocabulary`: a type's `coaching/vocabulary.yaml`, read by the caller, into its `Vocabulary` |
-| `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`), and `value_sets`: the sets of ids only the type's data knows, by the name a field's `values_from` gives; and `unit_plan_rule`, by which a type refuses a unit plan as a whole; and `value_rule`, by which it refuses a value for what only its data knows (the attributes it judges and the values it reads for that, one document each) |
+| `descriptor.py` | `TypeDescriptor`, with `predicates`: the functions data names (a milestone's `when`), and `value_sets`: the sets of ids only the type's data knows, by the name a field's `values_from` gives; and `value_rule`, by which it refuses a value for what only its data knows (the attributes it judges and the values it reads for that, one document each) |
 | `type_data.py` | `TypeData`, the one argument of a type's descriptor factory: its package's `coaching/` text, its packs (`StoredPack`s read from the store, or the text of its `packs/` folder) and the host's YAML loader |
 | `registry.py`, `validation.py` | `CoachingRegistry.build`: descriptor and resolved switches per package id, and every problem of §5.5.10; `services_problems`, a type's services against its descriptor |
 | `evidence_sources.py` | where a piece of evidence may come from: the kind's sources, the modalities of the client's turns, `sources_by`; read by `observe` and by the progress of a checklist |
@@ -54,13 +54,13 @@ the engine (P13) and the plan checker (P15) follow.
 | `breaks.py`, `status.py` | pause spans parsed and refused; the computed status and the span that gives it (`status_span`), an end span's `resumes_on` read as a pause's |
 | `ladder.py`, `day_plan.py` | the silence ladder (Learning's PoC ladder moved here); the day plan's one row |
 | `sittings.py` | the sitting rule applied: sequence numbers, feed, close, settle, a pause's close, a late report, an amendment, the pointer. Its docstring is the table of what each step does to the open sitting, the pointer and the line, and the five invariants; `advance` is the one place a sitting moves the pointer |
-| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). The toy and Learning (`lesson_rule.py`) run on it |
+| `line_rule.py` | the rule by which a sitting ends as done, one for every type: the coach's word that the line was run, and an answer to everything it names. Its docstring is the table; `with_line_rule` builds it into a box from the type's declarations, with the record fields it needs (`ran`, `stopped`, `stopped_words`, `next_line` and the fields of the things). With `LineRule.owes` a type names a record field and the value that says a sitting of a line still owes something: the kernel stamps it at the record's first write, and what is covered but owed is `partial` with no flag. The toy and Learning (`lesson_rule.py`) run on it |
 | `sitting_plan.py` | a sitting's plan, for every type: the stored shapes, the piece of schema a type's opener puts into its own tool (`plan_schema`), the checks of an opening and of a change with what each refusal says, the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table. `Planned` on a box (`Box.plan`) turns it on; Learning's lesson declares it, and the toy |
 | `sitting_state.py` | how each part of that plan stands, as the coach says it with every answer: the answer key `sitting_state` and its description, the stored shapes, which sitting a run's value is of (`stated_sitting`), what is read of it and what is a miss (`next_state`), the store's invariant, and its lines for the summary and the sitting's page. Its docstring is the table of runs |
 | `open_points.py` | what the plans named and no sitting reached, for a type that declares `OpenPoints` on its `NamedThings`: `open_points(d, facts, next_line)` (the point, its mark, how often carried, what a line ahead needs, what settles it) and `letting_go_problem`. Its docstring is the whole rule. Built on `NamedThings.toward`, `line_rule.works_on` and `line_versions`; no reckoning of its own |
 | `known_marks.py` | what the record says against a thing the coach calls known, for a type that declares `KnownMark` on its `NamedThings` (`known`): told in the answer to that write, never a refusal. Its docstring is the whole rule; `write_reads.py` reads for it, `write_ops.py` says it |
 | `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
-| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f; `change_plan`) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
+| `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f; `change_plan`; `amend`) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
 | `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
 
@@ -129,13 +129,13 @@ Rules the store keeps:
 | `src/domain/coaching/quote.py` | a quote matched folded (case, spaces, punctuation, diacritics), exactly once, its span stored as written; the same match in a turn and in a file |
 | `src/domain/coaching/coaching_tool_texts.py` | the tool's description, its fields' descriptions and every answer (`Tool note:` / `Tool error:`) |
 | `src/services/coaching/write_service.py` | `CoachingWriteService.write(run, args)`: each item its own commit, in order; the re-run ledger; `after_write` awaited after each commit |
-| `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open` (with the sitting's plan when the box declares one), `change_plan`, `close`, `report` (P16c), `keep_state` (what a run's reply said of the plan's parts; for the hooks alone, a type never calls it) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
+| `src/services/coaching/sitting_service.py` | `SittingService`, the `SittingInterface`: `open` (with the sitting's plan when the box declares one), `change_plan`, `close`, `report` (P16c), `amend` (record fields for a closed sitting of any day), `keep_state` (what a run's reply said of the plan's parts; for the hooks alone, a type never calls it) and `settle(run)`: the ended days' open sittings closed by their box's rule over `sitting_conditional`, the pointer by `sittings.advance`, then the mirrors' replay |
 | `src/services/coaching/sitting_read.py` | `read_sittings`: what sittings are judged over (their evidence, and under the kernel's rule of a line that of the earlier sittings that count; the unit plan, the look-back's sittings, the type's `return.line_only_below`), read before the transaction; shared by the sitting service and a pause's write |
 | `src/services/coaching/mode_mirror.py` | `ModeMirror.mirror(user, slug, attribute)` (P16e), for a type that decides its project's mode: the value that was in force when the running unit opened becomes the project's mode, written under the mode it read, once however often it is replayed; nothing on a closed project, nothing when the mode moved meanwhile, no event; the mark is `coaching_current/_mirror` |
 | `src/services/coaching/after_write.py` | `AfterWriteDispatch`: a type's `after_write` for its subscribed attributes, and the replay over their values in force |
 | `src/services/coaching/programme_lifecycle.py` | `ProgrammeLifecycle`, hook 5's kernel part: at a create the programme's root, create-only and dated in the owner's client day; at a reopen or a new channel the refusal of a project that has none; at a reopen also the value of `project_closed` that keeps the days of the close and of the opening on the programme's record (`src/domain/coaching/project_closing.py`; a close writes nothing, a failed write leaves the project closed), shown on `client/programme.md` and, for two weeks after the opening, in the programme strand of a chat's summary, never of the day's message. At creation and not at the first run: the tick and every run read the root and write nothing without one, and creation has one writer and a retry that completes it. Joined before the type's own part (`joined_lifecycle`) in `project_setup.build_project_commands` |
 | `src/services/coaching/kernel_hooks.py` | `KernelRunHooks`: hook 2 declares `coaching` for a registered type's project; hook 1 reads the root, runs `settle`, counts the turn's attempt and binds the handler through the host's `serial`; for a type whose box keeps a plan it declares the answer key `sitting_state` and at the run's end hands its value to `keep_state` |
-| `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type; an outline's line names a unit's fields and the type's own, a text one with its length, one of a few words with them, and one another field needs (`PlanFields.line_needs`) with that field), and the handler; `records` is a text argument (`decisions/claude_list_arguments_as_text.md`), and text that does not read as JSON is refused as such |
+| `src/infrastructure/coaching/coaching_tool.py` | the declaration, built from the descriptor (one per type; an outline's line names a unit's fields and the type's own, a text one with its length, one of a few words with them, and none of `PlanFields.kept`), and the handler; `records` is a text argument (`decisions/claude_list_arguments_as_text.md`), and text that does not read as JSON is refused as such |
 
 Composition: `coaching_setup.coaching_run_hooks(registry, store, services)` builds the three services and the hooks,
 joined before Learning's part at Smart's carrier (`coaching_hooks.joined_run_hooks`, `application_graph.py`).
@@ -164,19 +164,20 @@ Rules the write path keeps:
 - **A refusal tells every reason that needs no read**, with the words or fields that are taken, so that one more try is
   enough; what only the commit sees (I2, a span that overlaps, an entry that is gone) comes when these hold. The tool's
   own declaration names the words of a field whose owners all take the same few.
-- **A plan is stored whole and need not be written whole** (`outline.py`). An entry of `outline` with `line`, the number a
-  line has in the version `derived_from` names, is that line, with the fields sent beside it in place of its own (null takes
-  one out); an entry without `line` is new. `read_outline` expands them over the base, which is among the versions read
-  before the commit (`CheckLog.plans`), before any rule runs, so what is stored and every reader know nothing of it; the
-  base's prose and cites come with every version made from it, pointing or not, but for the cite of a list entry ended since
-  (`PreRead.ended`). Units of a programme plan that moved to another number with no lineage named are said (`Outline.moved`).
-  Refused, each time with what to send: no base (but for a first plan, whose `line` is a number of its own and is dropped), a base of another kind or `for`, a
-  line it has not, and a base a newer version was made from, or the second of two changes would lose the first. All of these,
-  and what the type's rule of a unit's lines refuses, rest on what is saved, so they are told inside `apply`, after the re-run
-  keys: a turn run again sends the same plan over what its first attempt saved. A pointing
+- **A plan is stored whole and need not be written whole** (`outline.py`). An entry of `outline` with `line`, the number
+  a line has in the version `derived_from` names, is that line, with the fields sent beside it in place of its own (null
+  takes one out); an entry without `line` is new. `read_outline` expands them over the base, which is among the versions
+  read before the commit (`CheckLog.plans`), before any rule runs, so what is stored and every reader know nothing of
+  it; the base's prose and cites come with every version made from it, pointing or not, but for the cite of a list entry
+  ended since (`PreRead.ended`). Units of a programme plan that moved to another number with no lineage named are said
+  (`Outline.moved`). Refused, each time with what to send: no base (but for a first plan, whose `line` is a number of
+  its own and is dropped), a base of another kind or `for`, a line it has not, and a base a newer version was made from,
+  or the second of two changes would lose the first. All of these rest on what is saved, so they are told inside
+  `apply`, after the re-run keys: a turn run again sends the same plan over what its first attempt saved. A pointing
   write's loose key holds its base too, so a change of the plan an earlier attempt wrote is no repeat of that plan; with
-  no base named only the identical write is one, and a reworded one is refused. A type's
-  rule of a unit's lines is given the numbers of those that stand unchanged in the plan in force. A line sent with a text
+  no base named only the identical write is one, and a reworded one is refused. A field a type no longer has written,
+  but which older plans hold, is `PlanFields.kept`: declared, so it stays readable and goes on with the line that is
+  taken over; not offered by the tool, left out with a word when it is sent, taken out by null. A line sent with a text
   over its field's length keeps it to the last whole word, or the last whole part of a field that declares what parts it
   (`FieldSpec.parted`, `write_rules.within_limits`), and the answer says how much of how much.
 - **Ids are taken last:** the envelope is checked before the commit and `apply` makes every check before it
@@ -219,15 +220,28 @@ entries a part may name (`change_plan`: these four, the open sittings and the un
 the open sittings, and the rest only when one of today is open. A run's path is as it was unless an ended day left a
 sitting open.
 
-**What a type's own tool gets of the kernel (P16f).** Hook 1's kernel part hands the type's part, which runs after it, the
-programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun`, the same counted write
-the `coaching` tool uses, and the facts the run's start read, so that a type's own line costs no second read), None when the project has none. Composition gives the type the `SittingInterface`
-(`CoachingKernel.sittings`). `standing` says where a box stands (status, `bound_for`, the last weeks' sittings, the
-pointer and the unit plan's lines with their fields and the day the plan was saved, stamped by the kernel, so a type
-never makes a stamp); a `report` with `of_line` is of its line alone, beside the day's sittings of other lines; `look` is the view an open
-sitting would be judged by now; `feed` merges record fields onto the open sitting and judges nothing. None of the three
-moves the pointer. A sitting opened with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads
-about 40 documents over a full window, at the call and never at a run's start.
+**What a type's own tool gets of the kernel (P16f).** Hook 1's kernel part hands the type's part, which runs after it,
+the programme it bound to the run (`ProjectRun.programme`, a `BoundProgramme`: the `CoachingRun`, the same counted write
+the `coaching` tool uses, and the facts the run's start read, so that a type's own line costs no second read), None when
+the project has none. Composition gives the type the `SittingInterface` (`CoachingKernel.sittings`). `standing` says
+where a box stands (status, `bound_for`, the last weeks' sittings, the pointer and the unit plan's lines with their
+fields and the day the plan was saved, stamped by the kernel, so a type never makes a stamp); a `report` with `of_line`
+is of its line alone, beside the day's sittings of other lines; `look` is the view an open sitting would be judged by
+now; `feed` merges record fields onto the open sitting and judges nothing. None of the three moves the pointer.
+`open(..., record=)` gives a new sitting record fields with its first write; one that is open already keeps its own.
+`amend(run, box, key, record_fields, why)` adds record fields to a closed sitting, whatever its day, and has it judged
+again with the evidence of this turn: for what comes in after the evening, as Learning's call does. It refuses an open
+sitting, one that is not there, and an amendment with no field.
+
+**What a sitting of a line may still owe** (`LineRule.owes`;
+[`every_lesson_has_its_call.md`](../../04_solution_strategy/decisions/every_lesson_has_its_call.md)). The need looks at
+the sitting's own record and never at the line over several sittings. The kernel writes the debt itself, however the
+sitting was opened (by the coach, by code's fallback, reported whole), so no way of opening goes round it, and a trial
+gets none. Whoever settles it is the type's own code. A record without the field owes nothing, which is how sittings of
+before the rule stay as they were judged. The fields of `Box.by_code` say nothing of the client: they are no sign that a
+sitting was held, the kernel's summary leaves them out, and the pages show only the one still owed. A sitting opened
+with origin `fallback` carries the flag `fallback_open`. A lesson op of Learning reads about 40 documents over a full
+window, at the call and never at a run's start.
 
 **A sitting's plan** (`sitting_plan.py`; RFC §5.3.2). A box that declares `Planned(word, unplanned)` is opened with a
 plan: `why` and one to eight parts, each a name, a sentence and the ids it works on; code gives the numbers. The type's
@@ -776,7 +790,8 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/services/coaching/kept_texts.py` | `KeptTexts`: `keep`, the one way in for whoever writes such a text (`CoachingEngine.kept_texts`), and the moves of its state |
 | `src/services/coaching/kept_text_task.py` | `KeptTextTask` (`coaching_kept_text`): whether and when it goes out, the post, what came of it |
 
-- **The kernel knows a text and a field name,** never what the text is about. A type writes it; Learning's is the homework.
+- **The kernel knows a text and a field name,** never what the text is about. A type writes it; Learning's is the task
+  for a lesson's call, written at a quiet fold when nobody ended the lesson.
 - **The look is queued before the text is stored.** A text without a look would wait for ever; a look without a text ends.
 - **A lost look comes again.** The hourly day tick queues one for an overdue text code still sees to (`KeptTexts.look_again`,
   `KeptText.looked_after`), in the hours of the day. A look due within `AGAIN` is put off by it, so none is queued under the running one's name.
