@@ -31,16 +31,17 @@ ends it. A correction of a dropped phrase is refused.
 **The clock of before a pass** is not stored, so it is worked out from what the line keeps (`missed_in_call`). Of all the
 clocks that the day's pass could have turned into this one, most often every one leads to the same clock after a miss. Where
 they do not, since a pass at the last step, or at the one a hold stops at, looks the same from two steps, it is the one that
-the days on the line lead to: its results, its last correction, its last call. Three cases cannot be told, and there the pass
-stands and nothing is guessed:
-- a phrase corrected on an earlier day whose last call is that very day's: an earlier call, which would have ended the hold,
-  would have left its day in the same place;
+the days on the line lead to: its results, its last correction, its last call.
+
+**Where that cannot be told, the miss counts all the same, from the lower of the possible steps.** A miss where the phrase was
+needed is the stronger evidence, and one repetition too many is the cheaper mistake. So it is with
+- a phrase corrected on an earlier day, answered right since and said in a call on that very day: an earlier call, which
+  would have ended the hold, would have left its day in the same place. The phrase is then on hold;
 - a phrase corrected on that very day that now stands at the 25-day step: a correction brings every higher step to it;
-- a phrase at the last step said right in two calls or more since its correction: the days do not say which ended the hold.
-A phrase once put back to the first step, or corrected before its last correction, has no day on the line for that. Where
-the clock itself does not tell, its days then mostly lead to another clock than the one there is, and the pass stands too;
-should they lead to the same one, the miss is counted from a step beside the right one, and the phrase is asked again the
-next day all the same.
+- a phrase at the last step said right in two calls or more since its correction: the days do not say which ended the hold;
+- a phrase once put back to the first step, or corrected before its last correction: it has no day on the line for that, and
+  its days mostly lead to another clock than the one there is. Should they lead to the same one, the miss is counted from a
+  step beside the right one; the phrase is asked again the next day in any case.
 
 *Held* means learnt elsewhere (`topic_map.is_held`); here a phrase is *on hold*. The two are independent: a phrase on
 hold at the 25-day step is learnt.
@@ -52,8 +53,7 @@ Public interface:
     said_after_the_round(clock, day) -> Optional[WordClock]        a call's pass on a day already answered; None: nothing
                                                                   to keep
     missed_in_call(clock, day) -> Optional[WordClock]             a call's miss on a day already answered right; None: the
-                                                                  day's answer was no pass, the word is dropped, or the
-                                                                  clock of before the pass cannot be told
+                                                                  day's answer was no pass, or the word is dropped
     corrected(clock, day) -> WordClock                            raises ValueError for a dropped phrase
 """
 from __future__ import annotations
@@ -122,18 +122,23 @@ def _led_to(clock: WordClock, before: date) -> List[WordClock]:
     return found
 
 
-def _passed(was: WordClock, clock: WordClock, day: date) -> bool:
-    """Whether the pass of `day`, and what else that day brought, turns `was` into `clock`."""
+def _passed(was: WordClock, clock: WordClock, day: date, in_call: bool = False) -> bool:
+    """Whether the pass of `day`, and what else that day brought, turns `was` into `clock`. `in_call`: the pass may have been
+    a call's, which ends the hold before it counts."""
+    if in_call and _passed(replace(was, corrected=None), clock, day):
+        return True
     after = answered(was, WordResult.PASS, day)
     after = corrected(after, day) if clock.corrected == day else after
     return (after.step, after.recheck) == (clock.step, clock.recheck) and (
         after.due == clock.due or clock.parked_until is not None)
 
 
-def _before_the_pass(clock: WordClock, day: date) -> List[WordClock]:
+def _before_the_pass(clock: WordClock, day: date, in_call: bool, hidden: bool) -> List[WordClock]:
     """The clocks that the pass of `day` turns into `clock`. The day such a clock was due on tells no more than whether the
     pass came early, so one of each is tried. Its step is one its results allow: a pass takes a phrase one step up at most, a
-    miss two down, and only a phrase put back to the first step lost its recheck."""
+    miss two down, and only a phrase put back to the first step lost its recheck. `hidden`: an earlier call may have ended
+    the hold, so a step past the hold's is possible too. A line whose
+    days cannot have led to it gives the one a step below."""
     earlier = clock.history[:-1]
     passes = sum(e.result is WordResult.PASS for e in earlier)
     missed_last = bool(earlier) and earlier[-1].result is WordResult.FAIL
@@ -143,24 +148,23 @@ def _before_the_pass(clock: WordClock, day: date) -> List[WordClock]:
     if missed_last:
         found += [replace(base, step=step, due=day, recheck=day)
                   for step in range(NEW_STEP, min(max(passes - 1, 1), LAST_STEP) + 1)]
-    return [was for was in found if not (was.step > HOLD_STEP and on_hold(was)) and _passed(was, clock, day)]
+    return [was for was in found if (hidden or not (was.step > HOLD_STEP and on_hold(was)))
+            and _passed(was, clock, day, in_call)] or [replace(base, step=max(clock.step - 1, NEW_STEP), due=day, recheck=None)]
 
 
 def missed_in_call(clock: WordClock, day: date) -> Optional[WordClock]:
     """The clock after a call's miss on a `day` whose first answer was a pass (module docstring)."""
     if clock.dropped is not None or not clock.history or clock.history[-1] != HistoryEntry(day, WordResult.PASS):
         return None
-    if clock.said_in_call == day:
-        if clock.corrected is not None and clock.corrected < day:
-            return None                         # an earlier call that ended the hold would have left its day here
-        clock = replace(clock, said_in_call=None)
-    could = {max(answered(was, WordResult.FAIL, day).step, FIRST_STEP): was for was in _before_the_pass(clock, day)}
-    if len(could) > 1:                          # a step of 0 and one of 1 are the same to a phrase just missed
-        led = [] if clock.corrected == day and clock.step == HOLD_STEP else _led_to(clock, day)
-        could = {was.step: was for was in led if _passed(was, clock, day)}
-    if len(could) != 1:
-        return None
-    missed = answered(next(iter(could.values())), WordResult.FAIL, day)
+    given, in_call = clock.corrected, clock.said_in_call == day
+    clock = replace(clock, said_in_call=None) if in_call else clock
+    hidden = in_call and given is not None and any(e.result is WordResult.PASS and given < e.day < day for e in clock.history)
+    could = {answered(was, WordResult.FAIL, day).step: was for was in _before_the_pass(clock, day, in_call, hidden)}
+    if len({max(step, FIRST_STEP) for step in could}) > 1:      # 0 and 1 are the same to a phrase just missed
+        told = [] if hidden or given == day and clock.step == HOLD_STEP else _led_to(clock, day)
+        led = {was.step: was for was in told if _passed(was, clock, day, in_call)}
+        could = led if len(led) == 1 else could
+    missed = answered(could[min(could)], WordResult.FAIL, day)
     return corrected(missed, day) if clock.corrected == day else missed
 
 
