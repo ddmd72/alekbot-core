@@ -422,7 +422,7 @@ async def test_where_the_relay_owns_the_turns_it_waits_itself_and_a_caller_who_g
 # The rule: every Lelik has both tools (owner, 2026-12-23). A mode, profile or provider that is new comes in here by itself;
 # one that cannot have it is named below with the reason, or the test fails.
 _WITHOUT_THE_TOOL: Dict[tuple, str] = {}     # (tool, provider, mode, lesson) -> why
-# How a turn ends when a call opens: the owner is content with it, so only a wish in the call changes it.
+# How a turn ends when a call opens; only a wish in the call changes it.
 _TURN_DETECTION_AT_OPENING = {
     "xai": {"type": "server_vad", "silence_duration_ms": 800, "create_response": True, "interrupt_response": True},
     "openai": {"type": "semantic_vad", "eagerness": "low", "create_response": False, "interrupt_response": False},

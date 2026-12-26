@@ -64,10 +64,10 @@ async def _service(records, *, pointer=None, others=(), closed=()):
 
 async def test_the_open_courses_are_listed_with_their_language_level_and_the_last_called():
     service, _ = await _service(
-        {"palabras": CourseSummary("es", level="A2"), "vokabeln": CourseSummary("de"), "alt": CourseSummary("fr")},
+        {"palabras": CourseSummary("es", level="B1"), "vokabeln": CourseSummary("de"), "alt": CourseSummary("fr")},
         pointer="vokabeln", others=[("u1", "garden-shed", "goal"), ("u2", "parole", "learning")], closed=["alt"])
     assert set(await service.open_courses("u1", UK)) == {
-        VoiceCourse("palabras", "Іспанська", "es", "A2", last=False),
+        VoiceCourse("palabras", "Іспанська", "es", "B1", last=False),
         VoiceCourse("vokabeln", "Німецька", "de", None, last=True)}
 
 
@@ -144,8 +144,8 @@ async def test_a_stored_course_says_its_language_and_the_level_it_works_towards(
     assert await read(USER, SLUG) == CourseSummary()
     turn = await world.turn()
     await world.wrote(turn.coaching("start", item("set", attribute="learning:language", fields={"value": "es"})))
-    await world.wrote(turn.coaching("goals", item("set", attribute="frame", fields={"value": "A2"})))
-    assert await read(USER, SLUG) == CourseSummary(language="es", level="A2")
+    await world.wrote(turn.coaching("goals", item("set", attribute="frame", fields={"value": "B1"})))
+    assert await read(USER, SLUG) == CourseSummary(language="es", level="B1")
     assert await read(USER, "no-programme") is None
 
 
