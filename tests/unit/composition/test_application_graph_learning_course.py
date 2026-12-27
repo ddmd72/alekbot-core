@@ -280,6 +280,8 @@ async def test_a_lesson_open_when_the_registration_is_taken_back_goes_on_when_it
     """RFC §8.2, there and back: the lesson stays as it was while the channel works without it, and is closed later."""
     files = InMemoryWorkspaceStore()
     monkeypatch.setattr("src.composition.service_container.GcsWorkspaceAdapter", lambda bucket: files)
+    sheet = {"call_gives": "Toy aim", "situation": "Toy scene", "settled": "Toy end",
+             "look_for": [{"id": "G01", "moment": "Toy moment"}]}
     chats = await open_chats()
     await _by_command(chats)
     await chats.say(
@@ -287,10 +289,10 @@ async def test_a_lesson_open_when_the_registration_is_taken_back_goes_on_when_it
         tools(("coaching", {"step": "learning:level_change", "records": [
             {"op": "set", "attribute": "bound_for", "value": "unit_plan", "why": "The next step"}]})),
         tools(("coaching", {"step": "unit_plan", "records": [
-            {"op": "plan", "kind": "unit_plan", "for": "u1", "outline": [{"what": "Toy line", "practice": "Toy scene"}],
+            {"op": "plan", "kind": "unit_plan", "for": "u1", "outline": [{"what": "Toy line"}],
              "in_force": True, "why": "correction: the plan of the unit"}]})),
         tools(("learner_record", {"records": [{"op": "lesson", "action": "open", "lesson_plan": {
-            "why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}}]})))
+            "why": "Toy reason", "parts": [{"name": "toy part", "text": "Toy sentence.", "turns": 5}]}, "call_sheet": sheet}]})))
     [lesson] = (await chats.programmes.open_sittings(USER_ID, SLUG)).records
     stored = _records(chats)
 
@@ -307,7 +309,8 @@ async def test_a_lesson_open_when_the_registration_is_taken_back_goes_on_when_it
     for name, collection in back.db.cols.items():
         again.db.collection(name).docs.update(collection.docs)
     first, closed = await again.say("Let us go on", tools(("learner_record", {"records": [
-        {"op": "lesson", "action": "close", "line_ran": "yes", "why": "The line was run"}]})))
+        {"op": "lesson", "action": "close", "line_ran": "yes", "why": "The line was run", "homework": "Ring for the toy scene",
+         "call_sheet": sheet}]})))
     assert "coaching" in _names(first) and lesson.envelope.id in _said(first) and '"Toy sentence."' in _said(first)
     assert b"toy phrase" in (await files.read(USER_ID, f"projects/{SLUG}/words.md")).data
     [result] = [p.tool_response["response"]["result"] for p in closed.messages[-1].parts]

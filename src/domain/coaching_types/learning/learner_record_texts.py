@@ -12,6 +12,7 @@ Public interface:
     due_today_text(...), topic_map_text(...), block_line(...), lesson_line(...), measure_taken(...), tutor_bound(...), tutor_binding_line(bound),
     sheet_sent(...), sheet_refused(reason), SHEET_EMPTY, SHEET_NOT_IN_CHAT,
     records_outcome(outcomes), argument_not_json(name), the REASON_* texts and the reason builders
+    PASS_SAID_IN_CALL, MISS_TAKES_PLACE: what follows a written line when a call's answer came beside the day's pass
     SPOKEN_TURN_NOTE: the turn note of a run whose owner message came as a voice note, and its two halves
         (SPOKEN_TURN_FACTS, SPOKEN_TURN_ASK)
 """
@@ -60,8 +61,9 @@ _DESCRIPTION_AFTER_CAP: Final[str] = (
     "result, code computes when the word comes back, whether it needs a check the next day and which way it is asked, "
     "and it builds every line, its id and its dates. You give only what you observed and what you decided. A result is "
     "the learner's first answer to a word in a contact, recorded in the turn it came; code keeps one result per word a "
-    "day and refuses a later one, except a pass in a call's review, which it keeps as the day the word was said right in "
-    "a call and which moves no schedule. due_today returns the words due now, computed at the moment you ask, each with the "
+    "day and refuses a later one. In a call's review two answers count beside a pass of that day: another pass is kept as "
+    "the day the word was said right in a call and moves no schedule, and a miss takes the pass's place, because a word "
+    "missed where it was needed is not known yet. due_today returns the words due now, computed at the moment you ask, each with the "
     "way it is asked. park, drop and reset move the schedule of a word named by id - one that keeps failing, and for "
     "drop also one the learner no longer wants; each carries the measure you took and the signal or the wish that "
     "called for it, which code keeps on the word's line so the next signal shows what was tried. bind_tutor connects the voice tutor's calls to this project, on the learner's own request; a learner has "
@@ -327,6 +329,15 @@ SPOKEN_TURN_ASK: Final[str] = (
     "to practise it aloud in a call with the voice tutor, which hears them speak."
 )
 SPOKEN_TURN_NOTE: Final[str] = SPOKEN_TURN_FACTS + SPOKEN_TURN_ASK
+
+
+# What is said after the line when a call's answer came beside a pass of the same day.
+PASS_SAID_IN_CALL: Final[str] = (
+    ". The word had its pass of the day already; it is kept that it was also said right in a call, and its schedule did "
+    "not move.")
+MISS_TAKES_PLACE: Final[str] = (
+    ". The word was answered right earlier that day and missed in the call, where it was needed: the miss takes the pass's "
+    "place, and the word is asked again the next day.")
 
 
 def reason_answered_today(record_id: str, word: str, result: str) -> str:

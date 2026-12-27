@@ -38,50 +38,61 @@ except for their import paths, but for the first group (P16a):
   waits) and `boxes.py` (lesson, sent call, daily practice).
   Registered in `COACHING_TYPES` (`src/composition/coaching_setup.py`) since the switch (P18). Not filled yet: the
   dues (P19–P22).
-- **The lesson** (P16f): `lesson_rule.py` (declarations only: what a line names and what answers it, a success, the
-  phrase sheet as a closer, a line that names nothing, the words' own ledger, what a can-do rests on; what a close decides
-  and the line after it are the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s op `lesson`, parsed, and its answers made evidence) and
-  `lesson_texts.py` (everything the tutor's model reads of it). The service half is `lesson_desk.py`, below.
-- **The call** (P16g): `call_course.py` (what a call takes from its course), `plan_scenes.py` (what a unit's plan is refused for:
-  every line has a scene), `call_scene.py` (which scene waits, and what is known of it: an agreed call's line, whether it was
-  played before, its phrases, what the call is told of itself), `scene_handed.py` (the same scene, for the coach at a lesson's close), `call_word_lists.py` (the words a call is
-  judged on, and the three lists the learner can ask for), `kept_call.py` (the kept file: the learner's own lines, and
-  the part with the call's task), `call_measure.py` (a call that measures), `call_talk.py` (how Lelik talks in it: words and a
-  pace, the coach's or code's), `call_pace.py` (how fast he spoke in the end, told to the coach), `call_evidence.py` (what is on record of a
-  call read again), `call_found.py` (what the last reviewed call left for the next lesson, and what happened in it), `call_tries.py` (when a failed review is tried
-  again) and `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it). The service half is `call_desk.py`, below.
+- **The lesson** (P16f): `lesson_rule.py` (declarations only: what a line names and what answers it, a success, what a
+  lesson still owes when everything is answered, a line that names nothing, the words' own ledger, what a can-do rests
+  on; what a close decides and the line after it are the kernel's `line_rule.py`), `lesson_ops.py` (`learner_record`'s
+  op `lesson`, parsed, and its answers made evidence) and `lesson_texts.py` (everything the tutor's model reads of it).
+  The service half is `lesson_desk.py`, below.
+- **The lesson's call** (P16g;
+  [`every_lesson_has_its_call.md`](../../04_solution_strategy/decisions/every_lesson_has_its_call.md)):
+  `lesson_sheet.py` (the sheet: its parts and limits, how it is read, stored and shown, and `sheet_waiting`, the only
+  place that decides which one waits), `call_course.py` (what a call takes from its course), `tutor_call_block.py` (the
+  block and what it says of each part), `call_word_lists.py` (the three lists the learner can ask for), `kept_call.py`
+  (the kept file: the learner's own lines, the sheet the call opened with, the task of a call with no sheet),
+  `call_desk_texts.py` (what its review is answered), `call_measure.py` (a call that measures), `call_talk.py` (how
+  Lelik talks in it: words and a pace, the coach's or code's), `call_pace.py` (how fast he spoke in the end, told to the
+  coach), `call_evidence.py` (what is on record of a call read again), `call_found.py` (what the last reviewed call left
+  for the next lesson, and what happened in it), `call_tries.py` (when a failed review is tried again) and
+  `call_unread.py` (code's marks of a call nobody has read, and what the coach is told of it). The service half is
+  `call_desk.py`, below.
 - **What a course computes and shows** (P16e): `word_lists.py` (the learner's three lists, learnt, under review and
-  next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due,
-  due some days ago, new, failing, answered on the last day any was), `homework_tonight.py` (whether
-  homework is agreed to be none for good), `homework_kept.py` (whose homework an answer is about; homework
-  written at a close and not given), `lesson_size.py` (how much the last lessons held, beside the length agreed),
-  `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
-  daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings, and on an ordinary day how
-  they go), `views.py` (the summary's sections and the runs each stands in; the plan run has the chat's), `strands.py` (what they
-  say: the words, the checks of forms (those due, and all of the nearest day to come), the kinds of work, the homework set last, in the chat and in the day's message, and with a lesson open whether that homework still waits and what of them touches its line or its
-  plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not reached, the last
-  lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`, `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a part that only another held pack has a line that this copy lacks it; a course item has its labels there, a shaky one with the reason its last write gave, cut to 160 characters).
-  `typical_mistakes.py` renders one page more, `typical-mistakes.md`: the mistakes usual for the learner's first language up
-  to their level (A1 while none is placed, so the first evenings have it), from the course's pack copy, grouped by how to
-  correct them (its docstring says which records and why). The tutor reads it before a lesson and before it mends or
-  records sentences of the learner's own, as the type's page and the step texts say; it gives the id an error is recorded
-  by. With no first language on record, or one no pack covers, it says so in one line. The fold opens no page, so
-  `LearningFold.places` puts the page's text before the places.
-- **What the fold may write** (the kernel's `TypeFold`, `extension/fold.py`): `fold_writes.py` says for each kind of item
-  (`result`, `heard`, `verdict`, `sample`, `error`) what it means, what must hold and why it is refused. Nobody sees these
-  writes, so where code cannot tell, it refuses: what the learner had been sent that day, or in the answer they replied to,
-  proves nothing; a miss counts only when the phrase is named afterwards; what an earlier fold took away, or was said in a call earlier that day, is not known, and after a phrase sheet any kept phrase may
-  have been read; a phrase the tutor took out of the rounds takes no result, which would put it back; at most
-  three phrases of the other side are added a day. `said_words.py` finds words in what was said: exactly where a pass rests
-  on the find, widely where the find forbids one, and in both without the marks of italics and bold. `fold_places.py` lists for the fold's request the places where the record
-  may lack something, by the numbers of the turns: due phrases in the learner's own words, messages with no evidence, the phrases added and how many are to recognise, the phrases of `to_understand` not kept, the
-  homework a lesson's line names and its record lacks, however the lesson ended, and homework written at a close and not given yet: whether
-  code still gives it or it is an errand. `to_understand` is a declared field of a plan's
-  line (`vocabulary.yaml`); a line may lack it. The service half is `services/coaching_types/learning/fold_writes.py`
-  (`LearningFold`): a phrase goes by `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins
-  no lesson, sheet or call; evidence by the run of its message. words.md is read anew for each item, so a fold applied again
-  writes nothing twice. The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold`
-  of its `TypeEntry`. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
+  next, each defined once; the words of a day: the round, the one easy word of a quiet day, another each day (with none
+  due, `practice.py` gives one phrase of a recent lesson), the stuck ones; how the words go: due, due some days ago,
+  new, failing, answered on the last day any was), `homework_kept.py` (whose homework an answer is about, for a lesson
+  from before every one had its call and for the trial), `lesson_size.py` (how much the last lessons held, beside the
+  length agreed), `ask_once.py` (the one-time question of a line, until it is marked asked), `practice.py` (what the
+  daily message practises, by the day plan's row: the words with the way each is asked and the page of their meanings,
+  and on an ordinary day how they go), `views.py` (the summary's sections and the runs each stands in; the plan run has
+  the chat's), `strands.py` (what they say: the words, the checks of forms (those due, and all of the nearest day to
+  come), the kinds of work, the voice partner's line with how the last lesson's call stands, its sheet, and what of them touches
+  its line or its plan; how the course goes, the lesson's plan and how its parts stand, what was planned and not
+  reached, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
+  `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a
+  part that only another held pack has a line that this copy lacks it; a course item has its labels there, a shaky one
+  with the reason its last write gave, cut to 160 characters). `typical_mistakes.py` renders one page more,
+  `typical-mistakes.md`: the mistakes usual for the learner's first language up to their level (A1 while none is placed,
+  so the first evenings have it), from the course's pack copy, grouped by how to correct them (its docstring says which
+  records and why). The tutor reads it before a lesson and before it mends or records sentences of the learner's own, as
+  the type's page and the step texts say; it gives the id an error is recorded by. With no first language on record, or
+  one no pack covers, it says so in one line. The fold opens no page, so `LearningFold.places` puts the page's text
+  before the places.
+- **What the fold may write** (the kernel's `TypeFold`, `extension/fold.py`): `fold_writes.py` says for each kind of
+  item (`result`, `heard`, `verdict`, `sample`, `error`) what it means, what must hold and why it is refused. Nobody
+  sees these writes, so where code cannot tell, it refuses: what the learner had been sent that day, or in the answer
+  they replied to, proves nothing; a miss counts only when the phrase is named afterwards; what an earlier fold took
+  away, or was said in a call earlier that day, is not known, and after a phrase sheet any kept phrase may have been
+  read; a phrase the tutor took out of the rounds takes no result, which would put it back; at most three phrases of the
+  other side are added a day. `said_words.py` finds words in what was said: exactly where a pass rests on the find,
+  widely where the find forbids one, and in both without the marks of italics and bold. `fold_places.py` lists for the
+  fold's request the places where the record may lack something, by the numbers of the turns: due phrases in the
+  learner's own words, messages with no evidence, the phrases added and how many are to recognise, the phrases of
+  `to_understand` not kept, and a task written at a close and not given yet: whether code still gives it or it is an
+  errand. `to_understand` is a declared field of a plan's line (`vocabulary.yaml`); a line may lack it. The service half
+  is `services/coaching_types/learning/fold_writes.py` (`LearningFold`): a phrase goes by
+  `WordsLedgerService.learner_record`, dated its message's day and of no block, so it joins no lesson, sheet or call;
+  evidence by the run of its message. words.md is read anew for each item, so a fold applied again writes nothing twice.
+  The descriptor says `writes_at_fold`; the half is built by `coaching_setup.learning_fold`, the `fold` of its
+  `TypeEntry`. The whole way from a fold's answer to the record is `test_fold_writes_whole_path.py`, and
   `test_fold_text_type_writes.py` holds the table in `FOLD.md` to the kinds and keys the code takes.
 - **What the fold must put right** (`decisions/fold_puts_the_record_right.md`). `fold_gaps.py` counts what is wrong or unfinished
   (mistakes without an id of any day, a known label with a miss that was recorded or got its id since, items of a finished part with no answer of that day) and
@@ -90,11 +101,16 @@ except for their import paths, but for the first group (P16a):
   reason for leaving a gap is a value of `learning:gap_answer` under the gap's key; a label's key holds its newest miss, so another miss
   asks anew. Both read `Shelf`, which `coaching_setup._shelf` reads for each item. A new kind is a function in `_JUDGES` and a line of
   the block's text; one that sets a value also needs its attribute in `FOLD_SETS`.
-- **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last lesson, held and still open or owing homework,
-  is the first gap, answered by `lesson_end`: `why` is what stopped it, `homework_message` the homework or their word that they want none, which must
-  stand in a message of the talk. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of such a lesson that they fell
-  silent. Where the gap is asked, `fold_places` names no homework to leave as an errand, so it is offered once. The way from the fold
-  to the message the learner gets is `test_fold_end.py`.
+- **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last
+  lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
+  answered by `lesson_end`: `why` is what stopped it, `homework_message` the learner's task for the call, and
+  `call_sheet` the sheet. A silence judges nothing: that the learner stopped is kept as the reason, and what of the line
+  is answered is counted, so such a lesson too is done once its call is in; of a line that names no ids the review's word
+  that the call showed what it was for decides (`LineRule.unsaid_by`: this fold, the day's
+  end, the phrase sheet). A lesson whose call is in already is asked for no homework. The task goes out only together with a sheet that holds; one that does not is refused by
+  itself and the next fold is asked again. The gap says whether the lesson counts with the call or what it still lacks, by
+  the judge of its close (`Standing.ended`, `owes_alone`), and the message promises no more. The half calls `FoldItem.end` with the closer `fold`; `lesson_size` says of
+  such a lesson that they fell silent. The way from the fold to the message the learner gets is `test_fold_end.py`.
 - **A typical mistake counts under its item** on the cards that follow one thing (`cards.ByItem`, `card_facts.by_item`).
 - The words ledger: `ledger_rules.py` (the format of a words line, named by `template.yaml`'s `rules: words`),
   `word_schedule.py` (the word clock, which reads that format), `item_clock.py` (the clock's whole table, and the hold: a
@@ -152,29 +168,29 @@ desk per run; its docstring is the table of every action in every state of the e
   the pack version in force), and the answer says so: no refusal asks for an answer the learner already gave. Every
   action takes evidence, and the op goes into the same `records` call as the evening's phrases and sheet, so a turn
   needs one call.
-- **The end is one call.** The close of today's lesson (the tutor's, the call review's, or a report that
-  writes one whole) brings the last answers, why the line stopped, and `homework_message`: the homework as a message to the
-  learner, or their word that they want none. The first in a run that leaves out the reason or an answer comes back with what
-  is missing and why; the next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew and no
-  lesson can hang on it; the sheet of the same reply closes with the words of a close that came back. Homework left out
-  sends nothing back: the cards of the lesson speak of it in time (below, "The hints").
-- **A homework message is written, not given.** The closed lesson keeps it (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`,
-  "The text a closed sitting keeps") and code posts it after five quiet minutes. Only then is it in the record's `homework`, so
-  `lesson_ops.homework_set` stays true to its name. Until then the state of the course says which of three it is: it goes out by
-  itself, it is the tutor's to give, or nobody knows whether they have it (`strands.py`). A text still waiting two days on (three for one kept `by_day`) is no
-  longer said to go out by itself.
-- **An answer to homework is about the last lesson whose homework has none** (`homework_kept.answered_of`), today's
-  included, and in an open lesson that set its own already, the one before first.
-- **Homework set inside the lesson is on its record at once.** The open lesson's line shows its homework as a plain
-  field and nothing reminds of it. `record` with `homework` puts it on the open lesson in the turn the learner is told it, or on
-  the day's last one once that is closed; the close writes the same field, so a second mention replaces it (a
-  close that says none leaves it), and the homework waits from the lesson's day, whoever closed the lesson. A learner who
-  wants none tonight is recorded with `homework` none, and nothing waits (`lesson_ops.homework_set`). Told of on a later day, it goes there by `report`.
+- **The end is one call.** The close of today's lesson (the tutor's, or a report that writes one whole) brings the last
+  answers, why the line stopped, `homework`, the learner's task as the goodbye gives it, and `call_sheet`, written anew
+  from what was really met. The first in a run that leaves one of them out comes back with what is missing and why; the
+  next is taken as it comes. That it was asked lives on the desk, one a run, so a turn run again is asked anew. The phrase
+  sheet sent after a close that came back goes out and closes nothing: one answer says one thing of the lesson. When no
+  second close comes, the fold ends the lesson once they are quiet. A sheet that does not hold is refused by itself and the lesson closes all the same. A lesson
+  whose call is in already owes neither, and an old lesson and the trial never do.
+- **The task stands in the goodbye.** The learner may ring the moment the talk is over, so nothing of it waits five
+  minutes any more. What it says is one text for the tutor and the fold (`call_task_texts.py`): how to ring and to send as
+  fact, and no phrase to have ready that the sheet looks for. Whether the lesson counts with the call is not in it: the
+  answer to the close says it, and the goodbye repeats that. Only the task the fold writes for a lesson nobody ended is given by code, in the programme's hours
+  (`SittingRecord.kept_text`; `coaching/ENGINEERING.md`, "The text a closed sitting keeps").
+- **The homework is the call, and only the call answers it.** `homework` holds the task as it was given, `call` whether
+  it is done. A lesson with the field `call` is left out of what a typed answer to homework may be about
+  (`homework_kept.answered_of`): "I did it" settles nothing. Once the call is in the homework is done
+  (`homework_kept.homework_is_in`): a task still kept for the morning is not posted, and none is asked for or taken,
+  whoever ends the lesson. A lesson from before, and the trial, go on as they were.
 - **A lesson is planned by what the last ones held.** While none is open the chat and the plan run show, for the last
-  three, the learner's messages, the parts finished of those planned, the new phrases, who ended it and whether homework
-  was set, beside `learning:lesson_length` (`lesson_size.py`; the count is the
-  kernel's `SittingRecord.messages`, the opening message included). Facts alone: no pace is computed from them and nothing is refused by them. The texts say
-  what follows: every scene, mending and extra costs messages, and what stands last falls out.
+  three, the learner's messages, the parts finished of those planned, the new phrases and who ended it, beside
+  `learning:lesson_length` (`lesson_size.py`; the count is the kernel's `SittingRecord.messages`, the opening message
+  included). Facts alone: no pace is computed from them and nothing is refused by them. The texts say what follows: the
+  call is taken out of the evening and not added to it, so the chat part gets about two thirds of those messages, with
+  three or four new phrases; every scene, mending and extra costs messages, and what stands last falls out.
 - **A lesson's plan is counted in turns.** `LESSON_BOX` asks for them (`Planned.turns`): each part of a new plan says how
   many of the learner's messages it is meant to take, and an opening without that is refused. The open lesson's state then
   shows planned and had, part by part, and what is left ([coaching](../coaching/ENGINEERING.md), "The turns of a plan").
@@ -187,20 +203,29 @@ desk per run; its docstring is the table of every action in every state of the e
   when the unit is planned again (`ask_once.py`). A name that tells no question marks none, and the rest of the call is done.
 - **The close says the next line with its `what`**, whole and quoted, when the plan gives one: the lesson's text has the
   tutor tell the learner what comes next, and the run's summary was written before the close moved the course.
-- **A line is taught when** the tutor says it was run to its end and everything it names, items, can-dos and check tasks,
+- **A line is taught when** the tutor says it was run to its end, everything it names, items, can-dos and check tasks,
   has an answer, right or wrong, in this lesson or an earlier partial one of the same line, also one held under an
-  earlier version of the unit's plan (the kernel's rule, `line_rule.py`). Sending the lesson's phrase sheet is that word
-  too, and nothing more: with a thing unanswered the line stays the next one, and the answer names it. A line that names
+  earlier version of the unit's plan (the kernel's rule, `line_rule.py`), and **this lesson's own call is in**. Answers
+  add up over the lessons of a line; a call does not, since a line could else close on an evening that was never said
+  aloud. Until then the lesson is `partial` with no flag: held, and only its call missing. Sending the lesson's phrase
+  sheet closes the lesson and says nothing of the line, since code may send it into a silence: the answers and the call
+  decide, as after any end nobody spoke. The coach's own `cut_short` is a judgement, and holds the line. A line that names
   nothing, and the trial, are covered by any answer or phrase of the lesson.
-- **A lesson is opened with the tutor's plan** (`lesson_plan`, the kernel's piece; `coaching/ENGINEERING.md`, "A sitting's
-  plan"): refused without one. A lesson code opened, by a phrase or a sheet, takes the plan sent with a later action; the
-  same field changes a plan. One reported whole or held in a call keeps none, and the answer says so. The desk checks
-  nothing of it: it hands it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan
-  came, and what the packs teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is
-  kept also when the close is refused, and the answer says both.
-- **The lists of `learner_record` are text arguments** (`records`, `evidence`, `lesson_plan`;
+- **`call` is written by code alone.** The kernel writes `owed` with the first write of every new lesson of a plan line,
+  whoever opens or reports it (`LineRule.owes`), so a lesson opened for one saved phrase is no way round the need; the
+  call's desk writes `in`. A record without the field is of before there was one and owes nothing: that is the only
+  switch between old and new.
+- **A lesson of a line is opened with the tutor's plan and the sheet of its call** (`lesson_plan`, the kernel's piece;
+  `coaching/ENGINEERING.md`, "A sitting's plan"; `call_sheet`, `lesson_sheet.sheet_schema`): refused without either, in
+  one sentence for both. So a call rung in the middle of the evening has its matter already. The trial takes no sheet. A
+  lesson code opened, by a phrase or a sheet, takes both with a later action; the same fields change them, and the sheet
+  before is not kept. One reported whole keeps no plan, and the answer says so. The desk checks nothing of it: it hands
+  it on with the ids Learning vouches for (`known`: the learner's words, read only when a plan came, and what the packs
+  teach: items, spelling rules, can-dos, check tasks). A change of the plan sent with a close is kept also when the
+  close is refused, and the answer says both.
+- **The lists of `learner_record` are text arguments** (`records`, `evidence`, `lesson_plan`, `call_sheet`;
   `decisions/claude_list_arguments_as_text.md`). One that does not read as JSON is refused (`records`) or named beside
-  the desk's answer (`evidence`, `lesson_plan`), and the call is failed.
+  the desk's answer (the others), and the call is failed.
 - **An answer does not repeat the summary**: the plan, what is answered and what is not, and the days a line was begun on
   stand in the next turn's summary. Only a close names what is missing, since that is why the line stays.
 - **A line one of whose things nobody reached is left by `next_line`** at a close, naming the line that follows too; what was
@@ -267,128 +292,103 @@ The tests run whole evenings over the real hooks, kernel and ledger: `test_lesso
 **How a call of a course goes** (P16g). Everything here is reached only once Learning is a registered coaching type and
 the project has a programme; before that a call, its file and its review are what
 [project channels](../project_channels/ENGINEERING.md) § 16 says. What to know before changing it:
-- **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course` over
-  the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages (the lesson role is one
-  text for all of them and takes the one it teaches from the block's `language`), the learner's wishes
-  (the newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them)
-  and the task: in the intake a first sample of their speech, in code's words; else the scene that waits (below); after the
-  unit's last line, until its result is written, the unit's final task as the course's map words
-  it; and none in a pause (`call_course.py`'s table). The block is then
-  `render_course_block`, and the call has three lists to ask for: `learnt_phrases`, `phrases_under_review`
-  and `next_phrases`, each `word_lists.py`'s. A course that cannot be read is logged; the call runs without a task, and
-  `next_phrases` says that it does not know.
-- **Every line of a unit has a scene for him, and a plan without one is refused** (`plan_scenes.py`, the type's
-  `unit_plan_rule`): `call` where the lesson itself is held as a call, with `call_gives`, what this call gives that the chat
-  cannot; else `practice`, a short call beside the lesson at the learner's will. No three lines running go without a `call`,
-  unless the plan cites the learner's own word on calls, an entry of `how_coached`: code sees that one is cited, not what it
-  says. Only a plan being saved is judged; the lines of one from before give a call what they gave, and when one of them is
-  changed alone the others, taken over unchanged from the plan in force, are not judged for what they lack either (`standing`); one with a
-  `practice` still counts in a run without a `call`.
-- **A call always has the scene that waits** (`call_scene.waiting`, `last_lessons`): the `call` of today's lesson, an agreed
-  call's, or the last `call` the course has reached and nobody held; else the scene of the lesson held last, as a
-  **practice**. The coming line's `call` is due once an agreed lesson day has come since the last lesson. One left behind waits
-  until the next `call` is reached, or `LET_GO_AFTER` lines after it had their lessons, so it hides no newer scene for ever. A `call`
-  with check tasks is never played again, since a check is run once: the lesson before it is, or the `practice` of its line.
-  With no such lesson, as before the first, on the trial's evening or after a unit that opened with a check, the coming
-  line's scene waits. Between the intake and the first unit's plan it is a talk in code's words about a situation of
-  theirs, or about what they like when none is there to be named (`call_course.WAITING_TALK`), a practice too. In a pause
-  there is none.
-- **A practice is no lesson** (`CallTask.practice`): it names no plan line, so its review keeps what it shows as evidence and
-  can close nothing. The block says that the call is their own and short. An older revision reads it as a call without
-  a task, which is why the opening keeps it under a key of its own.
-- **A call nobody has read yet was held all the same** (`UnitPlan.unread`): while the bot still tries it, its line's `call` is not
-  asked for again and a call has the last lesson's practice; given up, the `call` waits again, told as a repeat, and the lesson's
-  close says that the one they sent was never read, not that none was held. The mark names the line of the plan version the call
-  was held by, so a version made while it is tried asks for the `call` again.
-- **Whether a scene was played before is told only when a record says so** (`call_scene.played`): the line's own held call, one
-  sent and not read, the last call reviewed, or a call kept unsent, for the week the owner inbox keeps it (`KeptCallScenes`). An older one is not
-  known, and nothing is said of it.
-- **A lesson's close hands the coach the scene that waits** (`scene_handed.py`), whole the first time and by its line alone after
-  that. Code knows that it was handed over, not that the coach told the learner. The summary shows a line's scene until the
-  day's lesson was held (`plan_fields.line_at_hand`), so the lines shown each turn do not grow.
-- **An agreed call has its own line's scene, whatever became of the lessons before it** (`call_scene.py`). No line has a day,
-  so the day comes from an open entry of `events` that names the voice partner by his name (an agreement worded without it is no
-  call to code), today's or one gone by with no call on record
-  since. Its line is the first one ahead whose `call` was not held, when the plan cites the event, or when no more lines stand
-  before it than lesson days were agreed from the plan's day on. A lesson of the day with a `call` of its own goes first. Held,
-  such a call counts for its own line; the pointer moves only from the line it stands on, so a missed lesson stays next. Once
-  that one is held, the pointer passes the line whose call was held already (the kernel's `sittings.advance`).
-- **The scene's phrases come first in what a call asks** (`Scene`): those its lessons brought since the last held call, those
-  the lines word in `to_say`, those quoted in the items the call's line names; by exact names alone, never by a likeness. The
-  longest waiting fill the room that is left, since only a call ends a hold: a call of the scene alone would keep the holds of
-  every scene gone by. When the scene's own fill it, the last place goes to the oldest hold that stood before the last call
-  already, so no hold is passed over for ever. `to_say` is a field the coach's text asks for in words and no declaration names, so its phrases reach a
-  call as the coach wrote them, a note among them too, which `next_phrases` says is no phrase to be said. A gap in one (`…`) is
-  filled by any words.
-- **A phrase the learner only has to understand is Lelik's to say** (`use` recognise): it takes no place among the three phrases
-  to say, and up to `TO_HEAR_CAP` of the latest lesson's stand in the block as `to_hear`, with their own sentence, except in a measure.
-- **What is known of the call is told only when it is known** (`KNOWN_OF_THE_CALL`): that the records hold no call before it
-  (one never sent is on none, so he is told not to call it the first), what was agreed in the event's own words (a length has no field of its own), and the dated
-  situation the plan names, once it is near, and on its own day that it may be over. Each value brings its own sentence into the framing. Of the lists the framing
-  says what they are, since the lesson role says how to run them; the lists, the results and the review are named to the
-  learner only when they ask.
-- **How Lelik talks is always given** (`call_talk.py`): the block's `talk` (sentence length, new words, their own language,
-  how hard to press) and `pace` (`VoicePace`: `very_slow`, `slow`, `unhurried`, `natural`). The coach writes both beside the line's `call`,
-  from the learner as heard so far and not from the stage. Code fills in whichever is missing, the words by the stage, with
-  the learner's wishes named first, the pace by the table below: a call of no line, a plan older than the fields, a plan saved with the gap its answer named
-  (`line_needs`). After the unit's last line the two are those of its last line with a `call`, else with a `practice`. `Feed.pace` hands the same
-  pace to the call setup, and the opening keeps it. The block's framing gives the order: what the learner asks for in the
-  call, to its end; for the speed then `pace` alone, which the coach chose with the wishes in mind; for the rest `how_to_talk`,
-  `talk`, and what the stage or the role would have him do. A call that measures is run once. It says too that a mood
-  in the task is the played person's, and that he steps out of the part when it hurts or they are lost. It is written as
-  directions and says once that he speaks of how he talks and plays only when they do, since a voice model tends to
-  tell people what it was told.
-- **What the coach changes in today's line reaches tonight's call**: a lesson keeps the version of the plan it was opened by,
-  and the call takes the fields the plan in force gives a line of the same words (`call_reader.py`). The task keeps the lesson's stamp.
+- **At the call's start** `TutorCallService` asks its optional `course` reader (`coaching_setup.learning_call_course`
+  over the kernel's `call_reader.py`) beside the reads of the word files. A course gives the languages (the lesson role
+  is one text for all of them and takes the one it teaches from the block's `language`), the learner's wishes (the
+  newest first, whole ones up to `COURSE_WISHES_MAX`, the room the chat's summary has for them) and what the call plays.
+  The block is `render_course_block`, and the call has three lists to ask for: `learnt_phrases`, `phrases_under_review`
+  and `next_phrases`, each `word_lists.py`'s, without the words of the sheet that waits, which he must not say first. A
+  course that cannot be read is logged; the call runs without a task, and `next_phrases` says that it does not know. A
+  Learning project that is no course gets no block: none can exist (`coaching_platform_no_dual_mode.md`).
+- **What a call plays** is the first of these that holds (`call_course.py`):
+
+  | The course | The call |
+  |---|---|
+  | in the intake | a first sample of their speech, in code's words |
+  | a lesson owes its call, or a call broke off within the last 25 minutes | that lesson's sheet, in a pause too |
+  | the unit's lines are run and its last lesson owes no call | the unit's final task, as the course's map words it; of no lesson |
+  | the call of the last sheet is in, or on its way | the same situation once more with one thing changed; practice, of no lesson |
+  | no lesson has a sheet yet | a talk of their own |
+
+- **Which sheet waits is decided in one place** (`lesson_sheet.sheet_waiting`), for the voice block, the chat and the
+  review, and exactly one does. First the sheet a call opened with that broke off, sent or not, while a redial resumes
+  it, nobody has read it and its lesson still has that very sheet; then the latest lesson's, while it owes its call; then the latest
+  earlier lesson's that owes one, as homework not done; else the last situation once more, of no lesson. A later lesson
+  that did the same line, or has a sheet for it, takes the older one's place for good, so no line is judged by two debts; the
+  line is told by its words over the plan's versions (`line_versions.same_line`), as everywhere. A call sent
+  and being read, or tried again after a failed review, is on its way, so that lesson's sheet does not wait; one given
+  up unread is owed again. A line that is all answered and stays for its call alone says so wherever the summary names
+  it (`strands.beside_line`).
+- **What a sheet holds** is the table of `lesson_sheet.py`'s docstring: what the call is for (`call_gives`), the
+  situation, when it is settled, what to look for by id with the moment that needs it, what may be taught, one passage
+  to understand by ear, and how he talks. A sheet over a limit is refused with everything that is wrong in it, and
+  nothing is cut: half a text would send him into half a scene. How to write one is `coach-call-brief`, the one text for
+  all who do: the coach planning an evening or ending it, the quiet fold, and the review writing a smaller sheet for
+  what is missing.
+- **In the block the sheet is the `task`**, the name the role text has always gone by. Of what is looked for he gets the
+  words and not the ids. An empty part is left out whole. One principle keeps teaching and measuring apart: the first
+  try is the learner's, and what comes after it may be taught, from the sheet's words and from no rule of his own.
+- **A sheet that names check tasks makes its call a measure**: nothing is taught in it, and `teach` beside a check task
+  is refused.
+- **How Lelik talks is always given** (`call_talk.py`): the block's `talk` (sentence length, new words, their own
+  language, how hard to press) and `pace` (`VoicePace`: `very_slow`, `slow`, `unhurried`, `natural`), from the sheet's
+  `manner` and `pace`, written from the learner as heard so far and not from the stage. Code fills in whichever is
+  missing, the words by the stage, with the learner's wishes named first, the pace by the table below; so it does for a
+  call with no sheet. `Feed.pace` hands the same pace to the call setup, and the opening keeps it. The block's framing
+  gives the order: what the learner asks for in the call, to its end; for the speed then `pace` alone, which the coach
+  chose with the wishes in mind; for the rest `how_to_talk`, `talk`, and what the stage or the role would have him do. A
+  call that measures is run once. It says too that a mood in the task is the played person's, and that he steps out of
+  the part when it hurts or they are lost. It is written as directions and says once that he speaks of how he talks and
+  plays only when they do, since a voice model tends to tell people what it was told.
 - **Where the pace starts** (`LEVEL_PACE`; the coach's text has the same table, a test compares them), by the lower of the
   levels in listening and speaking: `very_slow` up to A1 (`A0` too), `slow` from A1+ to A2+, `unhurried` at B1 and B1+, `natural` from
   B2. The coach moves from it for the learner's wishes, for what earlier calls told, for the load asked for and for the
   scene. Where the coach named none, code takes the first of these it knows: the pace the learner last asked for in a call
   themselves; the level's; the stage's, which spans several levels and takes the slowest (`learning-words` and
   `learning-sentences` `very_slow`, `learning-grammar` `slow`, `learning-independent` `unhurried`); `very_slow`.
-- **How fast he spoke comes back to the coach** (`call_pace.py`). The pace may change in the call, for that call alone. What
-  the voice side reported is put into words once, when the call is sent (`LessonCall.request`), against the pace the block
-  named, a wish that was not met included; it stands in the kept file above the task; and once the review is over code writes
-  it as `learning:call_pace`, whatever the review recorded, so the summary's line on the last call tells it even when the
-  call brought nothing else. It is no mark against the learner. Nothing reported is nothing told, never "as asked". A pace known to be the learner's own
-  wish is kept by its name too (`value`), and the summary shows it ("pace in calls") until they ask for another, so that one
-  wish is enough. The review itself is given the paces as values (`CallPaces`): the one the call began at (the one the block
-  named, when nothing was reported) and each one asked for, with its minute, in a part of the kept file of their own, and its
-  header names the paces from the slowest up, since "slower" means a pace only against the one it was said at. It never overrules a line already planned. So where the plan in force was saved before the wish, the same
-  line of the summary names the lines still to come whose scene would begin at another pace; with none left, the last line with a `call`, by
-  which the unit's final task goes. A version saved since is the coach's own word and silences it.
+- **How fast he spoke comes back to the coach** (`call_pace.py`). The pace may change in the call, for that call alone.
+  What the voice side reported is put into words once, when the call is sent (`LessonCall.request`), against the pace
+  the block named, a wish that was not met included; it stands in the kept file above the task; and once the review is
+  over code writes it as `learning:call_pace`, whatever the review recorded, so the summary's line on the last call
+  tells it even when the call brought nothing else. It is no mark against the learner. Nothing reported is nothing told,
+  never "as asked". A pace known to be the learner's own wish is kept by its name too (`value`), and the summary shows
+  it ("pace in calls") until they ask for another, so that one wish is enough. The review itself is given the paces as
+  values (`CallPaces`): the one the call began at (the one the block named, when nothing was reported) and each one
+  asked for, with its minute, in a part of the kept file of their own, and its header names the paces from the slowest
+  up, since "slower" means a pace only against the one it was said at. It never overrules a pace the coach wrote on a
+  sheet since.
 - **The stage a call is told** (the block's `mode`, `CallCourse.mode`) is the learner's as soon as the course has it, in the
   intake first of all, when the project has no mode yet. While a unit runs it is the project's mode, which a new stage
   reaches with the next unit, unless a later intake broke into that unit: what it found holds at once.
 - **`next_phrases` holds only what can be said in the course's language, and nothing the learner was given before**: the
-  phrases the line words itself (`to_say`), else those that stand in double quotes in the
-  text of the pack's phrase items the line names. The rest of an item's text describes it in English, and nothing marks a
-  text without quotes as a phrase, so an item with none gives nothing. When no item gives any, the tool says
-  what the line is about. A phrase the learner's list holds, a dropped one too, is left out. A call that plays the coming
-  line's own scene is that line, so the list is of the one after it. A new phrase in a pack goes in double quotes, or no call names it.
+  phrases the line words itself (`to_say`), else those that stand in double quotes in the text of the pack's phrase
+  items the line names. The rest of an item's text describes it in English, and nothing marks a text without quotes as a
+  phrase, so an item with none gives nothing. When no item gives any, the tool says what the line is about. A phrase the
+  learner's list holds, a dropped one too, is left out. A new phrase in a pack goes in double quotes, or no call names
+  it.
 - **A value too long for its place is cut between words** (`code_signal.cut_at_word`): in the three lists, in a course's
   block, in the call's task and on the day's message.
-- **What the call is judged on** takes in the phrases on hold, also one a round has answered today, since only a call
-  ends a hold: `call_word_lists.py`'s docstring is the table.
-- **The task travels with the call**: on its opening record (`task`, absent without one), then in the kept file under
-  `**The call's task**`, before the must-say part (the copy posted in the channel has neither it nor the pace's part: the learner
-  never reads the scene, and one broken off is played again), with the plan line it belongs to (plan, version, unit, attempt).
-- **A call may measure** (`call_measure.py`'s table): the intake's, one whose line names `check_tasks`, and the one after
-  the last line. The mark (`CallTask.measure`, with the ids of the check tasks) travels with the task. In the block it is a
-  field `measure` beside `task`, the task opens with the words that this call is to hear how the learner speaks, and the
-  framing says why no help is given and that the lists wait for another call; the block of any other call is as it was.
-  The review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
+- **What the call is judged on is its sheet**, and nothing beside it. A phrase on hold, which only a call sets free,
+  comes up when the writer of the sheet takes it; they are shown the phrases on hold for that.
+- **The sheet travels with the call**: on its opening record beside the key of the lesson and its plan line (`sheet`; an
+  older revision drops a key it does not know and still sends the call), then in the kept file under a heading of its
+  own. The copy posted in the channel has neither it nor the pace's part: the learner never reads the scene, and may
+  play it again. A call with no sheet keeps its `task` there. A file from before may hold a list of phrases
+  (`must_say`); it is still read by it.
+- **A call may measure** (`call_measure.py`'s table): the intake's, one whose sheet names check tasks, and the unit's
+  final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
+  hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. The
+  review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
   `coach-unit-end`), for its scale alone: the step's decision stays with the coach.
 - **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
-  (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the
-  call's day and belongs to the line, plan version and attempt the kept file names; a lesson open in the chat stays open,
-  and `call_desk.py` leaves out a next line it names when the course does not stand on the call's line. The kernel
-  drops a quote it holds word for word; `call_evidence.py` drops what a second model run judged or quoted otherwise, and
-  only against what stood when the run began. It guards `learner_record`'s op `lesson`; evidence sent through the
-  `coaching` tool in a review has the kernel's rule alone. When all three failed, the bot **goes on by itself**: three
-  late tries, at the next of 08:00, 13:00 and 18:00 on the learner's clock that is an hour away or more, so for about a day.
-  They are the same `tutor_call_review` task with its number and a schedule time, no scheduler and no task type of their own;
-  the hours are waking ones, since a review that comes through answers in the channel. Its header says that it is late, for
+  (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the call's day and
+  belongs to the lesson the kept file names; a lesson open in the chat stays open. The kernel drops a quote it holds
+  word for word; `call_evidence.py` drops what a second model run judged or quoted otherwise, and only against what
+  stood when the run began. It guards `learner_record`'s op `lesson`; evidence sent through the `coaching` tool in a
+  review has the kernel's rule alone. When all three failed, the bot **goes on by itself**: three late tries, at the
+  next of 08:00, 13:00 and 18:00 on the learner's clock that is an hour away or more, so for about a day. They are the
+  same `tutor_call_review` task with its number and a schedule time, no scheduler and no task type of their own; the
+  hours are waking ones, since a review that comes through answers in the channel. Its header says that it is late, for
   the learner to be told so, and its records are of the call's day like those of a first review.
 - **The first run of the first try goes on OpenAI** (`call_tries.REVIEW_EXECUTION`: tier `PERFORMANCE`, thinking
   `high`), not on the project's setting; a redelivery, every later try and a call sent again run on the project's. The
@@ -396,16 +396,17 @@ the project has a programme; before that a call, its file and its review are wha
   ([`decisions/course_call_review_on_openai.md`](../../04_solution_strategy/decisions/course_call_review_on_openai.md)).
   The call's text is outside material, so its event says so (`TurnEvent.outside`) and stays a user item there.
 - **How a call stands whose review failed is `learning:call_unread`**, written by code through `tutor_call_record.py`
-  (`Actor.CODE`, so no step counts as at work) and by code alone (`EvidenceKind.by_code`: the coach's tool neither declares its
-  fields nor takes it, so no review can call its own call read). The log is never changed, so the newest mark of a file counts: `until`, the
-  day of the last late try; `outcome` `given_up` or `read`; `line`, the plan line it was held for. A mark without them, from
-  an older revision, is an unread call that is not tried again by itself. A try of a call marked `read` runs nothing.
-- **While it is unread every run that speaks to the learner knows it** (`call_unread.py`): the chat, the day's message, a small one
-  too, a reminder, another call's review and the planning run read that the call was not read, how much of it is on
-  record, and that nothing may be said or planned as if something was not said there. Beside its plan line the summary says
-  "not judged yet", also when a lesson in the chat has finished that line (`Views.beside_line`). Only the chat is told what to
-  tell the learner, once, and that the call was not read in part. This stands for 14 days; once a call of a later day was read after the
-  mark, a short line for the coach alone is left (one read before it does not count, since a call may be sent days after it was held).
+  (`Actor.CODE`, so no step counts as at work) and by code alone (`EvidenceKind.by_code`: the coach's tool neither
+  declares its fields nor takes it, so no review can call its own call read). The log is never changed, so the newest
+  mark of a file counts: `until`, the day of the last late try; `outcome` `given_up` or `read`; `line`, the plan line it
+  was held for; the lesson's key in `about`. A mark without them, from an older revision, is an unread call that is not
+  tried again by itself. A try of a call marked `read` runs nothing.
+- **While it is unread every run that speaks to the learner knows it** (`call_unread.py`): the chat, the day's message,
+  a small one too, a reminder, another call's review and the planning run read that the call was not read, how much of
+  it is on record, and that nothing may be said or planned as if something was not said there. Beside its plan line the
+  summary says "not judged yet" (`Views.beside_line`). Only the chat is told what to tell the learner, once, and that
+  the call was not read in part. This stands for 14 days; once a call of a later day was read after the mark, a short
+  line for the coach alone is left (one read before it does not count, since a call may be sent days after it was held).
 - **A call sent again while it is unread gets a new try at once** (`TutorCallService.send_call_again`), from the call page and
   from an inbox item that was sent already: one for all the presses of five minutes, posted no second time. If it fails while the
   late tries are still to come, those stand; else they begin anew. A try that meets a run of the same call reads nothing beside it
@@ -416,15 +417,42 @@ the project has a programme; before that a call, its file and its review are wha
   The run's model reads the whole file inside the wrapper of outside text, under a header that says it is no request,
   and that the form asked for, repeated after the partner said it, is no recall: no right verdict, no sample, an attempt
   with help.
-- **What the review writes** is `call_desk.py`'s table: evidence always; a lesson (origin `learning:sent_call`) only for a
-  call that was given a line's task, and only when the review says how the line ran. It never closes a lesson that is
-  open in the chat, and never lowers one that is closed. A call that was never sent starts no review, so nothing can
-  count it as missed.
+- **What the review writes** is `call_desk.py`'s table: evidence always, and first, whatever becomes of the rest. The
+  lesson is found by the key the call opened with, whatever the day: open in the chat it is fed, closed it is judged
+  again (`SittingInterface.amend`) with the evidence of this run. In that run `line_ran` answers one question, whether
+  what the call was for came up: `yes` brings the call `in`, and with everything answered the lesson is done; else the
+  lesson goes on owing it, and the review may write a smaller sheet for what is missing, or the same one waits again.
+  That smaller sheet replaces only the one the call opened with: a sheet written since, at the goodbye, stands, for the
+  learner has its task. What the lesson holds is read in the write itself, so a call that is in is never owed again.
+  The answer to the review's close says each time how the lesson stands, and the review tells the learner so.
+  How well it went is no part of that: weak answers count. A call of no lesson, and an old file, leave evidence only. A
+  call that was never sent starts no review and is no failure.
+- **A word missed in a call on a day it was answered right** gets the miss (`item_clock.missed_in_call`): its clock as
+  if the pass had not been, then missed, so it is asked again the next day. A phrase that comes back in a round is not
+  yet one they have when they need it. The miss always wins: where the clock of before the pass cannot be told from the
+  line, it counts from the lower of the possible steps (`item_clock.py` names the cases).
+- **A call resumed is one call.** Dialled again within the 25 minutes in which Lelik still remembers it, a call with the
+  same lesson and sheet joins the item still unsent (`OwnerInboxService.extend`). Sent in between, or past the size a
+  call may have, it is one of its own, opened with the same sheet and judged by it for the same lesson; the first of
+  the two to bring the call in moves the course, and the other adds what was heard.
+- **How a lesson's call stands** is decided by `kept_calls.py` alone (`HeldCall`), from the inbox, code's marks and what
+  the reviews said: unsent until a day; sent and being read; unread and tried again until a day; given up, which a
+  review that could not even be queued is from the start (`TutorCallService`, `unread`); read, and what it was for did
+  not come up; read, and not judged. A lesson with none of these was not rung for as far as anything shows, and after a
+  week the note allows for a call that was held and dropped unsent. The chat says it (`strands.py` only words it), so
+  that no call made looks like one not made; while one is being read no lesson is opened, which is a sentence
+  of the texts and not a refusal of code.
+- **Under each message a sheet stands short** (`strands.call_sheet`): the open lesson's, else the one `sheet_waiting` gives, a debt
+  of an earlier lesson named as that. The sections do not know the calls, so where a call on its way or broken off makes Lelik play
+  another one, the line on the voice tutor says which (`strands.voice_tutor`). The sheet says what the call is for, the ids it looks for, and, once
+  its lesson is over, which of them have nothing on record since. The whole one is as long as the rest of the summary and
+  whoever is in the talk wrote it, so it stands where nothing is cut: on `client/now.md` and in the fold's record
+  (`strands.whole_call_sheet`, given as `SummarySection.whole`).
 - **`learning:call_result` is written once a call**, by code, beside the first sample of speech; the client wait for a
   sample of speech ends by it, so a call without one leaves the wait standing.
-- **How the task went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review
-  says it (`outcome`: `done` to its end, `partly` when broken off). The lesson of that day may be open in the chat or closed before, and then takes
-  little or nothing of it, so the lesson's record is no place to look for it. The first word stands when a call is read again.
+- **How the call went is `learning:call_task`**, the call's own record, written by code as soon as a close of the review
+  says it (`outcome`: `done`, what it was for came up; `partly`, it did not or the call was broken off), with the
+  lesson's key in `about`. The first word stands when a call is read again.
 - **What the call found reaches the next lesson** by one line of the chat's summary, `learning:call_found`
   (`call_found.py`'s table): whether the task was held, how fast Lelik spoke when it was not as asked, what went wrong
   with the learner's words, and the phrases missed that day, by their ids, four of each at most. It stands until a lesson is opened after the review, the next call is
@@ -450,8 +478,9 @@ due, the round, the stuck ones and whether the intake is complete, over one read
 rows the page `words.md` shows). The rest moved here in P7 unchanged in content, except for their import
 paths (a host service they name is imported under `TYPE_CHECKING` only, as before):
 - The voice tutor: `tutor_binding_service.py` (the one binding on the user's record), `tutor_call_service.py` (a call's
-  block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the
-  `tutor_call_review` worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call kept in the owner inbox).
+  block from the bound project, and the call sent to that project), `tutor_call_review_task.py` (the `tutor_call_review`
+  worker task), `call_desk.py` (P16g: what that run's op `lesson` does), `tutor_call_handoff_service.py` (a bound call
+  kept in the owner inbox), `kept_calls.py` (how the lessons' calls stand).
 - `course_choice_service.py` (`CourseChoiceService`, the type's `VoiceCourses`, `domain/voice_course.py`): the open courses a
   tutor call can name (the list, the check of a named one, the choice moving the binding, and `course_of_call`, where a call that names none goes) and a kept call's course name. What
   a course's records say of it comes from `coaching_setup.learning_course_summary` (`learning:language` and `frame` over the
@@ -493,82 +522,85 @@ build Learning's services (`project_setup`, `tutor_call_setup`, `companion_setup
 `voice_call_end_setup`, `playbook_pilot_setup`) keep that wiring: composition may import the package (wall rule 3).
 
 **Data and texts:** `src/skills/projects/types/learning/` (`template.yaml`, the packs, `SKILL.md`, `FOLD.md`, the
-skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`.
-**The type's own page and fold rules say only what no other text a course reads says.** `SKILL.md` stands before the
-kernel's common text in every run's prompt: who is who (the owner, the client and the learner are one person), what the
-tutor has in front of it and where the rest is (the step texts, the unit's plan, the typical mistakes, the other pages,
-the assistant's memory), what is never shown to the learner, who decides what, how a matter is carried through and what
-goes before what, what a learner hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md`
-makes the fold the evening's analyst first and its clerk second. It starts from what only the fold can do (read the
-evening whole, with the hints and the kept notes beside their turns, against `type_records`) and from its reader, the
-tutor who comes in from nothing at the next message or at the next daily message, acts on Handoff and cannot check it.
-Then come the questions to sort the talk by, of the lesson's place and of what the answers mean together, and how a
-finding (it quotes the learner; "in common" needs two different messages) is kept apart from a guess (it says what would
-settle it; what the learner went round is always one). Handoff then holds where the talk stopped, three findings and
-guesses at most, the errands and what else it takes to go on, and nothing else; in a lesson cut in the middle the open
-scene comes before the analysis. **An errand** is what the learner has still to be told or asked; homework is one only
-where no gap asks the fold to write it. Nothing carries it but Handoff: the daily message's run has `state.md` in its prompt as every
-run of the project does (`ProjectPromptService.load`), and its event does not mention errands, so the errand's own sentence
-says when it is due. Its last part says what the fold may write to the
-records, by the key `type_writes` of its one answer: the text explains when an answer proves something and when to leave it
-alone, code checks each entry and drops what does not hold. The text stands in the fold's request alone, so its length is paid for
-once a fold; it holds no example. How `thread` and Handoff share the last exchange is said there too. The two box skills left are `lang-word-review` (how a first answer to a word is
-judged) and `lang-call-review` (how a call is, beside its event header). `lang-local-contacts` belongs to no box: it
-says what a talk with a real person is worth and how it is noted (`situations`, `events`, `requests`). The older ones are
-deleted: `lang-lesson` and `lang-writing-feedback` gave way to `coach-lesson`, `lang-comeback` to the day plan's comeback
-row, the hints and `coach-pause-return`, `lang-word-leech` to the card `word-keeps-failing` and the measures of
-`learner_record`. The type's page names the three texts no step or box names in the summary: the round's, the one on such
-talks, and `coach-lesson` for a text sent outside a lesson. Whether Lelik is bound to the project stands in the summary
-of the learner's own turn (`tutor_binding_line`, one read of the user's record): the page asks the tutor to offer it
-early, since every lesson has a scene for him. Once a lesson was held the same line says what the course's records know beside that, each part only
-while it is true (`strands.voice_tutor`, over the facts the run's start read, `BoundProgramme.facts`): the day of the last
-call reviewed, or that none was and how many lessons were held; and the day of the nearest situation. It gives facts and
-offers nothing. The kinds of work do not repeat the call. **None of them sets a tone**: how
-the tutor sounds comes from the owner's persona tokens, and what they want different in a course is a `how_coached`
+skeleton, `coaching/vocabulary.yaml`) and the box skills `src/skills/smart/lang-*`. **The type's own page and fold rules
+say only what no other text a course reads says.** `SKILL.md` stands before the kernel's common text in every run's
+prompt: who is who (the owner, the client and the learner are one person), what the tutor has in front of it and where
+the rest is (the step texts, the unit's plan, the typical mistakes, the other pages, the assistant's memory), what is
+never shown to the learner, who decides what, how a matter is carried through and what goes before what, what a learner
+hears who asks what they have learnt and what comes next, and what Lelik is. `FOLD.md` makes the fold the evening's
+analyst first and its clerk second. It starts from what only the fold can do (read the evening whole, with the hints and
+the kept notes beside their turns, against `type_records`) and from its reader, the tutor who comes in from nothing at
+the next message or at the next daily message, acts on Handoff and cannot check it. Then come the questions to sort the
+talk by, of the lesson's place and of what the answers mean together, and how a finding (it quotes the learner; "in
+common" needs two different messages) is kept apart from a guess (it says what would settle it; what the learner went
+round is always one). Handoff then holds where the talk stopped, three findings and guesses at most, the errands and
+what else it takes to go on, and nothing else; in a lesson cut in the middle the open scene comes before the analysis.
+**An errand** is what the learner has still to be told or asked; the task for the call is one only where no gap asks the
+fold to write it. Nothing carries it but Handoff: the daily message's run has `state.md` in its prompt as every run of
+the project does (`ProjectPromptService.load`), and its event does not mention errands, so the errand's own sentence
+says when it is due. Its last part says what the fold may write to the records, by the key `type_writes` of its one
+answer: the text explains when an answer proves something and when to leave it alone, code checks each entry and drops
+what does not hold. The text stands in the fold's request alone, so its length is paid for once a fold; it holds no
+example. How `thread` and Handoff share the last exchange is said there too. The two box skills left are
+`lang-word-review` (how a first answer to a word is judged) and `lang-call-review` (how a call is, beside its event
+header). `lang-local-contacts` belongs to no box: it says what a talk with a real person is worth and how it is noted
+(`situations`, `events`, `requests`). The older ones are deleted: `lang-lesson` and `lang-writing-feedback` gave way to
+`coach-lesson`, `lang-comeback` to the day plan's comeback row, the hints and `coach-pause-return`, `lang-word-leech` to
+the card `word-keeps-failing` and the measures of `learner_record`. The type's page names the three texts no step or box
+names in the summary: the round's, the one on such talks, and `coach-lesson` for a text sent outside a lesson. Whether
+Lelik is bound to the project stands in the summary of the learner's own turn (`tutor_binding_line`, one read of the
+user's record): the page asks the tutor to offer it early, since every lesson has a call with him. Once a lesson was
+held the same line says what the course's records know beside that, each part only while it is true
+(`strands.voice_tutor`, over the facts the run's start read, `BoundProgramme.facts`): how the last lesson's call stands;
+the day of the last call reviewed, or that none was and how many lessons were held; and the day of the nearest
+situation. It gives facts and offers nothing. The kinds of work do not repeat the call. **None of them sets a tone**:
+how the tutor sounds comes from the owner's persona tokens, and what they want different in a course is a `how_coached`
 wish, which the summary shows in the chat, in the day's message and in a call's review, and `call_course.py` gives to
-the call.
-The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learning`: `coach-intake` (`start`, `intake`,
-`goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the homework
-load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`), `coach-review`
-(`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for, what a good
-result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
-`coach-lesson`, is the lesson box's text (`boxes.py`). The tenth, `coach-call-brief`, is the same box's second text, named by no
-anchor: it says what a brief for Lelik is for and who reads it, whom he plays, in what mood and why, how he talks to this
-learner, and that what became of the last pace is read before the next is chosen; `coach-unit-plan` and `coach-lesson`
-point to it. When a lesson has to be a call, and what a live talk gives that the chat cannot, stands in `coach-unit-plan`;
-`coach-unit-map` has each unit name what of its task is said aloud. `coach-lesson` has each evening begin with a plan of the lesson's own
+the call. The eight step texts are the skills `src/skills/smart/coach-*`, scoped to `learning`: `coach-intake` (`start`,
+`intake`, `goals`, the early check), `coach-unit-map` (`plan`), `coach-plan-check`, `coach-unit-plan` (`unit_plan`, the
+homework load), `coach-unit-end`, `coach-block-check` (the skill and level checks, the level change, `plateau`),
+`coach-review` (`review`, `finish`) and `coach-pause-return` (both ends of a return). Each says what its step is for,
+what a good result looks like and which writes end it; what code computes, refuses or shows is left to code. The ninth,
+`coach-lesson`, is the lesson box's text (`boxes.py`). The tenth, `coach-call-brief`, is the same box's second text,
+named by no anchor: how the sheet of a lesson's call is written, for whoever writes one. It says what Lelik knows and
+what the review judges by, whom he plays, in what mood and why, what may be looked for and taught by kind of thing, how
+he talks to this learner, and that the learner's task and the sheet are one decision; `coach-unit-plan`, `coach-lesson`,
+`FOLD.md` and `lang-call-review` point to it. A unit's plan writes no scene: `coach-unit-plan` says what the lessons
+bring to their calls and in what order, and a line may say in `call_gives` what its call is to show; `coach-unit-map`
+has each unit name what of its task is said aloud. `coach-lesson` has each evening begin with a plan of the lesson's own
 (`lesson_plan`): the unit's plan does not know who came, so the text says what to weigh (how the learner comes, the
 line, how the last lessons ended, what waits), what makes a plan good and that an answer may change it. It fixes when a
 line is done (everything it names has had its try, over as many evenings as that takes) and says what the three marks of
 a part mean; the way there is the coach's, who reads each answer and picks the next move. The road for new things is the
 usual one, less what the answers make needless. It asks for what only the learner can tell, since a sentence handed over
 to be put into the language shows the form alone; so a line of the unit's plan says what is to be reached, who needs
-what from whom and which phrases it brings, and never the learner's answers. It has a way out for a call that never
-comes, an evening of voice messages and a learner who has had enough. What the summary, a parameter's description or a
-tool's answer already says is not said again: the reasons a lesson stopped, `next_line`, `mistake`, a lesson without a
-plan. What the coach does with the learner stands before what is written down. Before its final task the unit's plan
-pictures how the talk goes in life, both sides of it, and draws from it what the learner says and what they understand,
-so a theme wider than the pack is worked out there; the map only gives it lessons enough. People go on through a unit's
-lines where life would have it so, and the lesson goes on with whoever was there. A longer text of the learner's comes
-back whole, the changed words in bold, when it will be sent, and else once it is finished; below A2 one full of mistakes,
-and at any level one to be done again, gets a few points first (the lesson's text; the cards `many-mistakes` and `text-to-send` offer the same as options). Homework is set while the lesson
-runs or goes with its close as a message of its own, and a goodbye takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are proposals and stand
-in fields of the line in free words, since no declared line field holds them. Step `sitting` has no text of its own: an
-open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next line does (in the
-intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and what they are
-never told, where the record is silent, a refused write, what goes first, a request, a pause) is not repeated in the
-nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered coaching type's
-procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered, no list of
-skills would hold them, since they name a tool no run would have. **Can-dos of listening are left for later**: the texts were
-written when the call page printed every word Lelik says, so nothing showed that a learner understood by ear. A tutor
-call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that is switched off and no step
-text uses it yet: the map, the unit plan, the intake and the checks each still say in one sentence that listening stays
-`not_shown`, its can-dos stay open, and no level is certified whole; the learner hears it once, with the length of the
-course, in the first lesson after the map is in force (nothing records that it was said). The code says the same in one
-place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left out, and the intake's
-checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is still shown. The day a
-text asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the two together). Five
-rules the texts share:
+what from whom and which phrases it brings, and never the learner's answers. It says what may become of a call still
+owed, and has a way out for an evening of voice messages and a learner who has had enough. What the summary, a
+parameter's description or a tool's answer already says is not said again: the reasons a lesson stopped, `next_line`,
+`mistake`, a lesson without a plan. What the coach does with the learner stands before what is written down. Before its
+final task the unit's plan pictures how the talk goes in life, both sides of it, and draws from it what the learner says
+and what they understand, so a theme wider than the pack is worked out there; the map only gives it lessons enough.
+People go on through a unit's lines where life would have it so, and the lesson goes on with whoever was there. A longer
+text of the learner's comes back whole, the changed words in bold, when it will be sent, and else once it is finished;
+below A2 one full of mistakes, and at any level one to be done again, gets a few points first (the lesson's text; the
+cards `many-mistakes` and `text-to-send` offer the same as options). The task for the call stands in the goodbye, which
+takes no question, offer or news. The plan gives each line a shape and says which items are thought known; both are
+proposals and stand in fields of the line in free words, since no declared line field holds them. Step `sitting` has no
+text of its own: an open lesson's anchor names `coach-lesson`, and before one opens the summary's line after the next
+line does (in the intake, for the trial, `coach-intake` does). What every step shares (how the learner is spoken to and
+what they are never told, where the record is silent, a refused write, what goes first, a request, a pause) is not
+repeated in the nine: it is the kernel's common text, `src/skills/projects/coaching/SKILL.md`, which a registered
+coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered,
+no list of skills would hold them, since they name a tool no run would have. **Can-dos of listening are left for
+later**: the texts were written when the call page printed every word Lelik says, so nothing showed that a learner
+understood by ear. A tutor call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that
+is switched off and no step text uses it yet: the map, the unit plan, the intake and the checks each still say in one
+sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole; the learner hears it
+once, with the length of the course, in the first lesson after the map is in force (nothing records that it was said).
+The code says the same in one place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left
+out, and the intake's checklist waits for a level or `not_shown` of it but for no sample; what is recorded of it is
+still shown. The day a text asks for listening, the skill leaves that tuple (`test_skills_left_for_later.py` holds the
+two together). Five rules the texts share:
 
 - **The exit write is the call's last item**, since a step is over once its exit is its latest write (RFC §5.3.7). So a
   plan revised on a check's findings is written by `plan` or `unit_plan` in a second call: written by `plan_check` after
@@ -680,12 +712,13 @@ ladder and in `word_leech.py`.
 - **One thing shows one pattern.** An item's answers may fit several cards; `answer_cards.py` takes the first that fits
   (right on paper and not in speech, does not come, now right and now wrong, only in the transcript).
 - **A plan's line keeps what holds and says what it lost** (P16h). `items`, `can_dos` and `check_tasks` hold bare ids:
-  an object, or words beside an id, is left out and named in the answer, with the ids beside it kept. A `call` or a `practice`
-  over 2,000 characters, a `talk` or a `call_gives` over 300, is cut at its last whole word, a `to_understand` over 600 after its
-  last whole phrase, and the answer says how much stayed; lengths the tool's declaration states from `vocabulary.yaml` (`call_talk.py` holds
-  the same numbers, a test compares them). A line with a scene and without `talk` or `pace` is kept, and the answer names
-  what is missing (`line_needs`). What is said about an id goes in
-  a field of the line's own; a course with no pack writes its short names without spaces.
+  an object, or words beside an id, is left out and named in the answer, with the ids beside it kept. A `call_gives`
+  over 300 characters is cut at its last whole word, a `to_understand` over 600 after its last whole phrase, and the
+  answer says how much stayed; lengths the tool's declaration states from `vocabulary.yaml`. What is said about an id
+  goes in a field of the line's own; a course with no pack writes its short names without spaces.
+- **A line of an older plan may hold a scene** in `call`, `practice`, `talk` and `pace`. The four are `kept`
+  (`PlanFields.kept`): readable, shown with the line at hand as material for its call's sheet, carried into a new
+  version with the line, offered to none and left out with a word when sent.
 - **A new course's first turn names `coach-intake`** and shows the checklist of `start`: before any write the kernel
   takes `start` as the step at work.
 - **The acquaintance has an end code holds** (`steps.py`, `_START`, `_INTAKE`): `start` ends with the language, the week in

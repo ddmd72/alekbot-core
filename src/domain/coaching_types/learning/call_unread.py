@@ -12,7 +12,9 @@ changed, so what becomes of the call is another mark of the same file, and the n
 | `outcome` `given_up` | the same: the last try failed too |
 | `outcome` `read` | read after all; nothing is said of it |
 
-`line` names the plan line the call was held for, as the kept file does (`kept_call.line_words`).
+`line` names the plan line the call was held for, as the kept file does (`kept_call.line_words`). A call that opened with a
+lesson's sheet also has that lesson's key in the evidence's `about`, and the lesson does not count before the call is read;
+a mark older than that names no lesson.
 
 **Who is told.** Every run that speaks to the learner or decides what comes next: the chat, the day's message, however small,
 a reminder, the review of another call, the planning run and, by the chat's own form, the fold. What the learner said in that
@@ -32,7 +34,9 @@ so each of several calls is named. Any other run has the newest mark alone.
 
 Public interface:
     GIVEN_UP, READ                                  a mark's `outcome`
-    CallMark(file, on, at, until, outcome, line)    .is_read, .tried_on(day)
+    CallMark(file, on, at, until, outcome, line, lesson)    .is_read, .tried_on(day)
+    lesson_in(about) -> str                         the lesson's key among what evidence is about; "" for none
+    lesson_day(key) -> str                          the day of the lesson `key` names
     mark_of(record) -> CallMark
     newest_mark(evidence, file) -> Optional[CallMark]
     unread_calls(facts) -> Tuple[CallMark, ...]     the calls not read, the oldest first
@@ -49,6 +53,7 @@ from datetime import date, datetime, timedelta
 from typing import Dict, Final, Iterable, List, Optional, Tuple
 
 from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, RunKind, SittingLine, SummarySection
+from .boxes import LESSON
 from .kept_call import line_from
 from .vocabulary import CALL_PACE, CALL_RESULT, CALL_UNREAD
 
@@ -70,6 +75,7 @@ class CallMark:
     until: Optional[date] = None
     outcome: str = ""
     line: Optional[SittingLine] = None
+    lesson: str = ""
 
     @property
     def is_read(self) -> bool:
@@ -80,11 +86,19 @@ class CallMark:
         return not self.outcome and self.until is not None and self.until >= day
 
 
+def lesson_in(about: Iterable[str]) -> str:
+    return next((key for key in about if f":{LESSON}:" in key), "")
+
+
+def lesson_day(key: str) -> str:
+    return key.partition(":")[0]
+
+
 def mark_of(record: EvidenceRecord) -> CallMark:
     until = record.fields.get("until")
     return CallMark(record.source.file or "", record.envelope.on, record.envelope.at,
                     until if isinstance(until, date) else None, str(record.fields.get("outcome") or ""),
-                    line_from(str(record.fields.get("line") or "")))
+                    line_from(str(record.fields.get("line") or "")), lesson_in(record.about))
 
 
 def newest_mark(evidence: Iterable[EvidenceRecord], file: str) -> Optional[CallMark]:
@@ -117,7 +131,9 @@ def _later_read(facts: Facts, call: CallMark) -> bool:
 
 
 def _held_for(facts: Facts, call: CallMark) -> str:
-    """The plan line, by the id it has now."""
+    """The lesson the call is of, else the plan line, by the id it has now."""
+    if call.lesson:
+        return f" (the call of the lesson of {lesson_day(call.lesson)})"
     if call.line is None:
         return ""
     now = facts.standing.id_now(call.line) if facts.standing is not None else call.line.line
@@ -165,7 +181,10 @@ def unread_call(facts: Facts, run_kind: str) -> str:
         rows.append(f"- {len(calls) - len(shown)} earlier calls were not read either.")
     rows.append("  What was said in it you do not know: do not say, or plan, as if something was not said, asked, found out or "
                 "done because neither the chat nor the record shows it.")
-    if any(call.line is not None for call in shown):
+    if any(call.lesson for call in shown):
+        rows.append("  The lesson it is of does not count before its call is read: while the call is tried again nothing more is "
+                    "owed by the learner, and once it no longer is, the lesson owes a call again.")
+    if any(call.line is not None and not call.lesson for call in shown):
         rows.append("  The line it was held for has no judgement of its call yet, however that line stands in the plan.")
     if run_kind == _REVIEW:
         rows.append("  If it is the call this run reviews, all this is of the tries before this one.")

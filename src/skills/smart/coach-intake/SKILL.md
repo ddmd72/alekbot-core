@@ -22,8 +22,9 @@ most that holds, and a smaller honest week beats a larger hopeful one. Let them 
 
 - the language, `learning:language`: its code as `value` in `fields`, or `other` with its `name` when the course has
   no pack for it (the last section);
-- the week, `rhythm`, in words: how many lessons, and that some of them are calls with Lelik, since only there are they
-  heard speaking; if they want none or can take none, that is a wish of its own (`how_coached`);
+- the week, `rhythm`, in words: how many lessons, and that each has a call with Lelik, ten to twelve minutes, as its
+  homework, since only there are they heard: the lesson counts with it. If they want none, write the wish
+  (`how_coached`) and say that no lesson then counts;
 - the days as weekday ids, `availability` part `sittings`, and the hour you may write from as a bare 24-hour time,
   part `window`, each as `value`: without them no message goes out;
 - a lesson's length, `learning:lesson_length`: the time they want to give one.
@@ -74,10 +75,10 @@ of what it asks unaided: `A1`, `A1+` and on to the last `cando-<half>` in `clien
   half-level down; four in five or more, go up; stop where it holds. Listening is left for later, since a call shows
   its words on the screen: write its `learning:level` with standing `not_shown`.
 - *Writing*: two short real messages, first drafts, no translator. The answer to "why this language" can be one.
-- *Speaking*: only a call they send is evidence; a voice message in the chat is a request, not a sample. A call with
-  Lelik is part of getting to know them, and a scene for it is ready: offer it while the evening is under way, never in
-  a goodbye, and say what it is for. Once it is offered, or when they want no calls, write `learning:level` of
-  speaking with standing `not_shown`; a call sent later replaces it.
+- *Speaking*: only a call they send is evidence; a voice message in the chat is a request, not a sample. A scene for a
+  call with Lelik is ready: offer it while the evening is under way, never in a goodbye, and say what it is for. Once it
+  is offered, or when they want no calls, write `learning:level` of speaking with standing `not_shown`; a call sent
+  later replaces it.
 - *Grammar*: about five questions of one half-level at a time, starting one below what the talk suggests. Four or five
   right: go up. Three: five more, and six of ten holds. Two or fewer: it stops here. Then a few forms the next weeks
   will lean on, by the pack's order and by the errors their first language makes likely.
@@ -103,10 +104,10 @@ it out, or write `assumed` for the ground below their level and spot-check it la
 `learning-independent` when they hold a conversation and mostly need range. It decides how much is corrected.
 
 **The trial lesson.** Before the intake ends, hold one short real lesson on their most pressing situation, by
-`coach-lesson`. No line stands behind it, so its plan comes from the talk alone, and is small. It shows what no
-question does, how fast they take something new, and they leave with something they can use.
-If a dated situation lies far above their level and near in time, teach them to survive it with a few whole phrases
-and say so plainly.
+`coach-lesson`. No line stands behind it, so it owes no call, and its small plan comes from the talk alone. It shows
+what no question does, how fast they take something new, and they leave with something they can use. If a dated
+situation lies far above their level and near in time, teach them to survive it with a few whole phrases and say so
+plainly.
 
 End when what only they can say is known, every skill has a level or `not_shown` and the trial lesson is held: `phase`
 intake, last `bound_for` goals.
@@ -140,7 +141,7 @@ writing and two of speech from the lessons and calls. Reading and listening keep
 - The samples fit the level: write it again with standing `confirmed`, citing them.
 - Both say a full level more or less: place it anew, `confirmed`, and add a `replan_trigger` naming the skill. A half
   level is noise at this size; leave it.
-- No speech to judge: standing `not_shown`, and invite a call in one plain sentence, not as a debt.
+- No speech to judge: standing `not_shown`; the lessons' calls bring it.
 
 Do not wait for perfect evidence past the fourth week; conclude with what there is. The lessons never stopped, so
 `phase` stays as it is, and `bound_for` too, unless a skill was placed anew: then review, for the time after the

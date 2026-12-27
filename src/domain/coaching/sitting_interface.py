@@ -11,7 +11,8 @@ passes on to the coach. What each call does to the open sitting, the pointer and
 Beside the four that change something, `standing` tells a type's opener where the course stands (the line that comes
 next, stamped with the plan it is of, which the type cannot do itself), `look` what an open sitting holds so far, and
 `feed` adds record fields to it while it is open: what a type's own ledger did in it is then on the record whoever
-closes it, a pause and the day's end too.
+closes it, a pause and the day's end too. `amend` adds to the one closed sitting its caller names by key: what belongs to
+that sitting may come days later, when another of the same line, or of the same day, has been held.
 
 **A sitting's plan** (`sitting_plan.py`) comes with its opening when the box declares one, and `change_plan` adds parts to
 it or leaves some out while the sitting is open. The type's tool carries the piece of schema the kernel gives and hands
@@ -22,7 +23,7 @@ This module holds one protocol and its answers' shapes, waiving the one-public-c
 Public interface:
     SittingAnswer(record, opened, view, pointer)
     SittingStanding(today, status, bound_for, sittings, pointer, lines) with .active, .open_now, .last, .next, .at(line)
-    SittingInterface.open, .close, .report, .settle, .standing, .look, .feed, .change_plan
+    SittingInterface.open, .close, .report, .amend, .settle, .standing, .look, .feed, .change_plan
 """
 from __future__ import annotations
 
@@ -51,6 +52,10 @@ class SittingAnswer:
     opened: bool = False
     view: Optional[SittingView] = None
     pointer: Optional[PointerMark] = None
+
+
+# What is added to a record: its fields, or what gives them from those it holds.
+Added = Union[Mapping[str, Any], Callable[[Mapping[str, Any]], Mapping[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -99,8 +104,10 @@ class SittingStanding:
 class SittingInterface(Protocol):
     async def open(self, run: CoachingRun, box: str, origin: str, line: Union[SittingLine, str],
                    performed_on: date, plan: Optional[Mapping[str, Any]] = None,
-                   known: Collection[str] = ()) -> Union[SittingAnswer, str]:
-        """The box's open record, fed or new, or why none opens. `plan`: what the coach sent as the sitting's plan."""
+                   known: Collection[str] = (),
+                   record: Optional[Mapping[str, Any]] = None) -> Union[SittingAnswer, str]:
+        """The box's open record, fed or new, or why none opens. `plan`: what the coach sent as the sitting's plan; `record`:
+        the fields a new record has from its first write (one that was open keeps its own: `feed` adds to it)."""
 
     async def close(self, run: CoachingRun, box: str, closer: str,
                     record_fields: Mapping[str, Any],
@@ -115,6 +122,10 @@ class SittingInterface(Protocol):
         there is none; or why it is refused. `of_line`: the report names its line, so only a record of `line` is
         its own, and a day that has none of it gets a new one."""
 
+    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Added, why: str) -> Union[SittingAnswer, str]:
+        """The closed record `key` of the box with `record_fields` added (a function gives them from what the record holds), judged again with the evidence of this turn; or
+        why it is refused: there is no such record, or it is open."""
+
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:
         """The sittings closed because their client day ended."""
 
@@ -123,6 +134,11 @@ class SittingInterface(Protocol):
 
     async def look(self, run: CoachingRun, record: SittingRecord) -> SittingView:
         """What the open sitting `record` holds now, as its rule would see it."""
+
+    async def nameable(self, run: CoachingRun, box: str, line: Union[SittingLine, str],
+                       known: Collection[str] = ()) -> Tuple[str, ...]:
+        """The ids the plan of a sitting on `line` may name (`nameable.py`), with those the type vouches for (`known`): for
+        what a type writes beside the plan, so that both take the same."""
 
     async def feed(self, run: CoachingRun, box: str,
                    add: Callable[[Mapping[str, Any]], Mapping[str, Any]]) -> Union[SittingAnswer, str]:

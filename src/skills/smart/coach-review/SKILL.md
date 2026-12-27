@@ -37,10 +37,10 @@ them are in `client/plans/`.
   not faster lessons.
 - **The week**: lessons held against days agreed. When a day keeps failing for weeks, offer another day or fewer
   lessons, once, as help and with no count of what was missed. Write what they agree to.
-- **Calls**: what they showed, against the `call_gives` of their lines. What was not heard is still not known, and is
-  what the next one is for. If they do not come, ask what makes them hard and change that: the hour, the length, the
-  pace, the scene. That they want none, or can take none, is theirs to say and is written (`how_coached`). A `practice`
-  that was not made says nothing.
+- **Calls**: what they showed, against what they were for. What was not heard is still not known, and is what the next
+  ones are for. If they do not come, the lessons stay uncounted and the course seems to stand still: ask what makes them
+  hard and change that, the hour, the length, the pace, the person. That they want none is theirs to say and is written
+  (`how_coached`); the need stays, so tell them what follows from it.
 - **Life**: situations and events that have passed. Ask how it went if you do not know, and write the `outcome`:
   something managed in the real world outweighs any check. A goal takes the `outcome` `reached`, `past` when its day
   has gone by without it, `dropped` only when they say so. What is new and dated goes first.

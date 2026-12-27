@@ -365,6 +365,8 @@ value:learning:item_label.value too_early
 value:learning:item_label.value unknown
 value:learning:language.value es
 value:learning:language.value other
+value:learning:lesson.call in
+value:learning:lesson.call owed
 value:learning:lesson.ran cut_short
 value:learning:lesson.ran yes
 value:learning:lesson.stopped outside
@@ -644,6 +646,8 @@ field:learning:item_label value
 field:learning:language name
 field:learning:language value
 field:learning:lesson asked_once
+field:learning:lesson call
+field:learning:lesson call_sheet
 field:learning:lesson can_dos
 field:learning:lesson check_tasks
 field:learning:lesson homework

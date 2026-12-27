@@ -85,15 +85,16 @@ from ..domain.coaching_hooks import (
 )
 from ..domain.coaching_types.learning.boxes import LESSON
 from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
-from ..domain.coaching_types.learning.call_scene import UnitPlan
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.descriptor import descriptor as learning_descriptor
-from ..domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from ..domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_from
 from ..domain.coaching_types.learning.learner_record_texts import (LEARNER_RECORD_TOOL, SPOKEN_TURN_FACTS,
                                                                      SPOKEN_TURN_NOTE, tutor_binding_line)
 from ..domain.coaching_types.learning.course_name import CourseSummary
 from ..domain.coaching_types.learning.fold_gaps import Shelf
 from ..domain.coaching_types.learning.lesson_rule import CourseThings
+from ..domain.coaching_types.learning.lesson_sheet import CallsOf
+from ..domain.coaching_types.learning.pack import LEVELS
 from ..domain.coaching_types.learning.lesson_texts import SPOKEN_LESSON_NOTE
 from ..domain.coaching_types.learning.course_pack import AnyPack, parse_packs
 from ..domain.coaching_types.learning.strands import voice_tutor
@@ -141,8 +142,7 @@ from ..services.coaching_types.learning.call_desk import CallDesk
 from ..services.coaching_types.learning.course_choice_service import SummaryOf
 from ..services.coaching_types.learning.fact_provider import LearningFacts
 from ..services.coaching_types.learning.fold_writes import LearningFold, Mistakes, ReadShelf
-from ..services.coaching_types.learning.kept_call_scenes import KeptCallScenes
-from ..services.coaching_types.learning.lesson_desk import Keep, LessonDesk
+from ..services.coaching_types.learning.lesson_desk import LessonDesk
 from ..services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from ..services.coaching_types.learning.tutor_call_record import call_mark
 from ..services.coaching_types.learning.tutor_call_service import CourseOf, MarkOf, none_marked, TutorCallService
@@ -561,28 +561,32 @@ def learning_feed(tutor_calls: Optional[TutorCallService]) -> FeedHook:
     return feed
 
 
+async def _nothing() -> Tuple[Any, ...]:
+    return ()
+
+
 def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
-                         kept: Optional[KeptCallScenes] = None) -> Optional[CourseOf]:
+                         calls: Optional[CallsOf] = None) -> Optional[CourseOf]:
     """What a tutor call takes from its course, once Learning is a registered coaching type; None before (a call then
-    reads nothing of the kernel's). A project with no programme record answers None after one read. `kept`: the scenes the
-    calls not sent opened with; None without an owner inbox."""
+    reads nothing of the kernel's). A project with no programme record answers None after one read. `calls`: how the calls
+    stand that no review has brought in (`KeptCalls`)."""
     package = ProjectType.LEARNING.value
     if not registry.is_coaching(package):
         return None
     reader = CallReader(store, registry)
+    things = _course_things(registry.entry(package).descriptor)
 
     async def course(user_id: str, slug: str, zone: str) -> Optional[CallCourse]:
         now = await reader.read(user_id, slug, package, zone, LESSON, CALL_ATTRIBUTES)
         if now is None:
             return None
-        named = any(line is not None and line.fields.get("items") for line in (now.today, now.coming, *now.unit.lines))
-        phrases = await reader.part(user_id, slug, now.facts, PHRASES_PART) if named else ()
-        today, coming = ((line.at, line.fields) if line is not None else None for line in (now.today, now.coming))
-        spent = (now.spent.entry, now.spent.outline) if now.spent is not None else None
-        last = ((now.unit.last[0].at, now.unit.last[0].fields), now.unit.last[1]) if now.unit.last is not None else None
-        unit = UnitPlan(now.unit.on, tuple((line.at, line.fields) for line in now.unit.lines), now.unit.ran, now.unit.cites, last)
-        return call_course(now.facts, now.active, today, coming, now.had_today, phrases, spent, now.running, unit,
-                           await kept.of(user_id, slug) if kept is not None else ())
+        coming = (now.coming.at, now.coming.fields) if now.coming is not None else None
+        phrases, held = await asyncio.gather(
+            reader.part(user_id, slug, now.facts, PHRASES_PART) if coming is not None and coming[1].get("items") else _nothing(),
+            calls(user_id, slug) if calls is not None else _nothing())
+        return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
+                           spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
+                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions)
 
     return course
 
@@ -639,45 +643,45 @@ def build_words_ledger(store: Optional[WorkspaceStorePort],
 
 class LessonParts(NamedTuple):
     """What `learner_record` keeps a course's lesson with: the kernel's sittings, the evidence a lesson takes, and the ids
-    of what the packs teach, which a lesson's plan may work on beside the unit's own. `keep` takes the homework message of a
-    closed lesson, for code to give (`KeptTexts.keep`); None: nothing gives one, and the desk asks for none."""
+    of what the packs teach, which a lesson's plan may work on beside the unit's own and its call may look for."""
 
     sittings: SittingInterface
     evidence_kinds: Tuple[EvidenceKind, ...]
     course_ids: Tuple[str, ...] = ()
-    keep: Optional[Keep] = None
+    mistakes: Tuple[str, ...] = ()              # named in a plan or a sheet, and answered by nothing
 
 
-def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface,
-                     keep: Optional[Keep] = None) -> Optional[LessonParts]:
+def learning_lessons(registry: CoachingRegistry, sittings: SittingInterface) -> Optional[LessonParts]:
     """The lesson's parts, once Learning is a registered coaching type; None before (the tool then has no lesson)."""
     if not registry.is_coaching(ProjectType.LEARNING.value):
         return None
     d = registry.entry(ProjectType.LEARNING.value).descriptor
     box = d.box(LESSON)
     return LessonParts(sittings, tuple(k for k in d.vocabulary.evidence_kinds if k.id in box.evidence_kinds),
-                       _course_things(d).ids, keep)
+                       _course_things(d).ids, _course_things(d).mistakes)
 
 
 def _lesson_desk(lessons: LessonParts, words: WordsLedgerService, programme: BoundProgramme, slug: str,
                  run: ProjectRun) -> LessonDesk:
-    """The run's lesson desk: a sent call's review keeps the call's own lesson (`CallDesk`), with the lines, the task and
-    what an earlier review left, as the review task gave them to the run; any other run keeps the chat's, whose plan may
-    work on what the packs teach and on the learner's words."""
-    if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
-        async def known() -> Tuple[str, ...]:
-            return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
+    """The run's lesson desk: a sent call's review judges the lesson the call is of (`CallDesk`), with the lines, the sheet
+    the call opened with, an older file's task and what an earlier review left, as the review task gave them to the run; any
+    other run keeps the chat's. A lesson's plan and the sheet of its call may work on what the packs teach and on the
+    learner's words, in both."""
+    async def known() -> Tuple[str, ...]:
+        return (*lessons.course_ids, *await words.word_ids(run.user_id, slug))
 
-        return LessonDesk(lessons.sittings, programme, run.owner_present, known, lessons.keep)
+    if run.run_origin != TUTOR_CALL_RUN_ORIGIN:
+        return LessonDesk(lessons.sittings, programme, run.owner_present, known, lessons.mistakes)
     file = run_file_of(run.context.get(RUN_FILE_KEY))
     if file is None:
-        return CallDesk(lessons.sittings, programme, "", None, keep=lessons.keep)
-    return CallDesk(lessons.sittings, programme, file.text, CallTask.from_record(file.about.get(TASK_FIELD)),
-                    held_pieces(file.about.get(RECORDED_FIELD)), lessons.keep)
+        return CallDesk(lessons.sittings, programme, "", known=known, named_beside=lessons.mistakes)
+    return CallDesk(lessons.sittings, programme, file.text, opened=opened_from(file.about.get(SHEET_OPENED)),
+                    task=CallTask.from_record(file.about.get(TASK_FIELD)), held=held_pieces(file.about.get(RECORDED_FIELD)),
+                    known=known, named_beside=lessons.mistakes)
 
 
 def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[TutorBindingService],
-                       lessons: Optional[LessonParts] = None) -> ProjectRunHooks:
+                       lessons: Optional[LessonParts] = None, calls: Optional[CallsOf] = None) -> ProjectRunHooks:
     """Hooks 1 and 2's Learning part (COACHING_PLATFORM_RFC §5.7, §6.2 row 4).
 
     Hook 2 declares `learner_record` for a project whose composed template has Learning's words or blocks registries
@@ -691,7 +695,7 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
     `lesson`, and in a run the kernel bound to a course (`ProjectRun.programme`) the run's lesson desk writes it (a sent
     call's review by the call's own rules, `CallDesk`), and a
     spoken turn's note says what a spoken answer of a lesson is worth; the learner's turn is told whether the voice tutor is
-    bound to the project, with what the records say of calls (`strands.voice_tutor`); and the cap of three new phrases of a block a day is
+    bound to the project, with what the records and `calls` say of its calls (`strands.voice_tutor`); and the cap of three new phrases of a block a day is
     lifted, since each lesson's plan says how much it holds. Without it nothing of this is there."""
 
     def project_tools(project: ProjectView) -> Tuple[Dict[str, Any], ...]:
@@ -717,8 +721,10 @@ def learning_run_hooks(words: Optional[WordsLedgerService], binding: Optional[Tu
                 run.record(partial(words.learner_record, desk=desk, capped=lessons is None)), bind, spoken=results_refused)
         bound = (await binding.holds(run.user_id, project.slug)
                  if desk is not None and run.owner_present and binding is not None else None)
-        tutor = ((tutor_binding_line(bound, *voice_tutor(programme.facts)),)
-                 if bound is not None and programme is not None else ())
+        tutor: Tuple[str, ...] = ()
+        if bound is not None and programme is not None:
+            held = await calls(run.user_id, project.slug) if calls is not None else ()
+            tutor = (tutor_binding_line(bound, *voice_tutor(programme.facts, held)),)
         lines = (*((note,) if spoken else ()), *tutor)
         return RunStart(summary=lines, handlers=handlers)
 

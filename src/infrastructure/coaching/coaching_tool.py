@@ -74,13 +74,11 @@ def _typed_fields(descriptor: TypeDescriptor) -> Dict[str, Dict[str, Any]]:
     return {name: shape(specs) for name, specs in sorted(owners.items())}
 
 
-def _line_field(spec: FieldSpec, needs: Iterable[Tuple[str, Tuple[str, ...]]]) -> Dict[str, Any]:
+def _line_field(spec: FieldSpec) -> Dict[str, Any]:
     """A line field of the type's. It says what a line keeps of it, a text's greatest length or the words it takes, since
-    anything else is left out of the plan; and the field that needs it beside it (`needs`), since a plan without it is
-    saved with a gap."""
+    anything else is left out of the plan."""
     said = [texts.at_most(spec.maximum)] if spec.kind is FieldKind.TEXT and spec.maximum is not None else []
     said += [texts.one_of(spec.values)] if 0 < len(spec.values) <= _WORDS_SAID else []
-    said += [texts.needed_with(name) for name, needed in needs if spec.name in needed]
     return {**_schema([spec.kind]), **({"description": "; ".join(said)} if said else {})}
 
 
@@ -90,7 +88,8 @@ def _outline_line(descriptor: TypeDescriptor) -> Dict[str, Any]:
     props: Dict[str, Dict[str, Any]] = {LINE: {**_schema([FieldKind.INTEGER]), "description": texts.LINE_OF_BASE}}
     props.update({name: _schema([kind]) for name, kind in _LINE_NAMES})
     plan = descriptor.vocabulary.plan_fields
-    props.update({spec.name: _line_field(spec, plan.line_needs) for spec in plan.line_fields})
+    props.update({spec.name: _line_field(spec) for spec in plan.line_fields
+                  if spec.name not in plan.kept})
     return {"type": "object", "properties": props}
 
 

@@ -88,6 +88,16 @@ def _fields(values: Mapping[str, Any]) -> str:
                       for k, v in values.items() if v is not None)
 
 
+def _shown(values: Mapping[str, Any], box: str, descriptor: TypeDescriptor) -> Mapping[str, Any]:
+    """The fields of a sitting's record without those its box keeps for its own use (`Box.by_code`): of these, only what the
+    sitting still owes is shown, since its outcome rests on it."""
+    spec = next((b for b in descriptor.boxes if b.id == box), None)
+    if spec is None:
+        return values
+    owed = spec.rule.by_line.owes if spec.rule is not None and spec.rule.by_line is not None else None
+    return {name: value for name, value in values.items() if name not in spec.by_code or (name, value) == owed}
+
+
 def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False, zone: str = "UTC") -> List[str]:
     """A record's physical lines (module docstring); `gate` renders evidence from what a gate reads alone, `zone` is the
     client's, for the times of a sitting's plan."""
@@ -120,8 +130,9 @@ def record_lines(record: Record, descriptor: TypeDescriptor, gate: bool = False,
             parts += [f"plan of {clock_words(record.plan.at, zone)}",
                       *plan_words(record.plan, str, lambda at: clock_words(at, zone)),
                       state_line(record.plan, record.state)]
-        parts += [f"record: {_fields(record.record)}"] if record.record else []
-        parts += [f"amended {a.on.isoformat()}: {_fields(a.record)}" for a in record.amendments]
+        held = _shown(record.record, record.box, descriptor)
+        parts += [f"record: {_fields(held)}"] if held else []
+        parts += [f"amended {a.on.isoformat()}: {_fields(_shown(a.record, record.box, descriptor))}" for a in record.amendments]
         kept = record.to_be_given
         parts += [f"{kept.field} written to be given ({kept.state.value}): {kept.text}"] if kept is not None else []
     elif isinstance(record, PlanRecord):

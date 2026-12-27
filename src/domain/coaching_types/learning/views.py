@@ -7,10 +7,12 @@ the kernel sets among its strands:
 
 | Section | Runs | What it says |
 |---|---|---|
-| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, with the lines planned before that whose calls would begin at another, and the slower pace after a break, the two paces alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
+| `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open; in a call's review how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
-| `learning:homework` | the chat, and an ordinary day's message | what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
+| `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
+| `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
+| `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold |
 | `learning:lesson` | the chat, a lesson open | the words of today, a check due on one of the line's forms |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |
@@ -39,11 +41,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Final, Iterable, Tuple
 
-from ...coaching.api import DayRow, EvidenceRecord, Facts, RunKind, SittingLine, StateView, SummarySection, Views
+from ...coaching.api import DayRow, Facts, RunKind, SittingLine, StateView, SummarySection, Views
 from . import ask_once as questions
 from . import call_unread, strands
 from .call_found import CALL_FOUND
-from .call_scene import scene_text
 from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .lesson_size import lesson_size
@@ -59,7 +60,9 @@ LESSON_BUDGET: Final[int] = 1200
 TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 1500      # a message still to be given stands whole
 NOW_BUDGET: Final[int] = 800
-SIZE_BUDGET: Final[int] = 900
+SIZE_BUDGET: Final[int] = 1200
+HOLD_BUDGET: Final[int] = 900
+SHEET_BUDGET: Final[int] = 2000             # what a call is for and six things, in an alphabet of two bytes
 ASK_BUDGET: Final[int] = 900
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
@@ -80,24 +83,6 @@ class _In:
         return self.render(facts)
 
 
-def _planned_before(facts: Facts, asked: EvidenceRecord) -> str:
-    """The lines with a scene whose `pace` was planned before the learner asked for another, those still to come; with none
-    left, the one the unit's final task takes its way of talking from (`call_course`), the last with a `call` before the last with a
-    `practice`. A call goes by its
-    line, so nothing but a new version of the plan brings the wish into it. A version saved since is the coach's own word."""
-    standing = facts.standing
-    plan = standing.plan if standing is not None and standing.unit else None
-    if standing is None or plan is None or plan.envelope.at >= asked.envelope.at:
-        return ""
-    scenes = [(f"{plan.for_}:l{n}", line) for n, line in enumerate(plan.outline, start=1) if scene_text(line)]
-    ahead = {line_id for line_id, _ in standing.ahead}
-    last = [of for of in scenes if of[1].get("call")] or scenes
-    coming = [of for of in scenes if of[0] in ahead] if ahead or standing.open_sitting is not None else last[-1:]
-    other = [f"{line_id} {line['pace']}" for line_id, line in coming if line.get("pace") not in (None, "", asked.fields["value"])]
-    return (f"; planned before that with another pace: {', '.join(other)}; a call begins at its line's pace until a new "
-            "version of the unit's plan changes it (coach-call-brief)") if other else ""
-
-
 def _now(facts: Facts, run_kind: str) -> str:
     if run_kind not in (_CHAT, _PLANNING, _CALL_REVIEW, _DAY) or (run_kind == _DAY and facts.day_message is None):
         return ""
@@ -116,7 +101,7 @@ def _now(facts: Facts, run_kind: str) -> str:
         asked = facts.latest_evidence.get(CALL_PACE) if run_kind in (_CHAT, _PLANNING) else None
         if asked is not None and asked.fields.get("value"):
             lines.append(f"- pace in calls: {asked.fields['value']}, as they last asked for it (in a call of "
-                         f"{asked.envelope.on.isoformat()}){_planned_before(facts, asked)}")
+                         f"{asked.envelope.on.isoformat()})")
         if pace is not None and pace.fields.get("value") == "on":
             lines.append(f"- return pace: on since {pace.envelope.on.isoformat()}")
     return "\n".join(["the course now:", *lines]) if lines else ""
@@ -131,16 +116,22 @@ SECTIONS: Final[Tuple[SummarySection, ...]] = (
     SummarySection("learning:lesson", LESSON_BUDGET, _In(strands.lesson), outside=False, inside=True),
     SummarySection("learning:size", SIZE_BUDGET, _In(lesson_size)),
     SummarySection("learning:ask_once", ASK_BUDGET, _In(questions.ask_once), inside=True),
+    SummarySection("learning:on_hold", HOLD_BUDGET, _In(strands.on_hold_words, (_CHAT,)), inside=True),
 )
 
 
+SHEET_SECTION: Final[SummarySection] = SummarySection(
+    "learning:call_sheet", SHEET_BUDGET, _In(strands.call_sheet, (_CHAT,)), inside=True, whole=_In(strands.whole_call_sheet, (_CHAT,)))
+
+
 def _beside_line(facts: Facts, line: SittingLine) -> str:
-    return "; ".join(said for said in (questions.beside_line(facts, line), call_unread.beside_line(facts, line)) if said)
+    return "; ".join(said for said in (
+        questions.beside_line(facts, line), call_unread.beside_line(facts, line), strands.beside_line(facts, line)) if said)
 
 
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(())) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
-    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL),
+    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)

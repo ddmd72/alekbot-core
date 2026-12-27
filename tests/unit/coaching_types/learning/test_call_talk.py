@@ -1,5 +1,6 @@
-"""How Lelik talks in a call of a course (COACHING_PLATFORM_RFC §5.6.2; `call_talk.py`): the coach writes it beside the
-line's `call`, code fills in what is missing, and the block and the feed carry it. Every value is invented."""
+"""How Lelik talks in a call of a course (COACHING_PLATFORM_RFC §5.6.2; `call_talk.py`): the coach writes it on the call's
+sheet, code fills in what is missing, and the block and the feed carry it. Every value is invented."""
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,23 +8,23 @@ from types import SimpleNamespace
 import pytest
 
 from src.composition.coaching_setup import learning_call_course, learning_feed
-from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from src.domain.coaching_types.learning.call_course import CallCourse, call_course
 from src.domain.coaching_types.learning.call_measure import MEASURE_FRAMING, Measure
 from src.domain.coaching_types.learning.call_talk import (CALL_MAX, LEVEL_PACE, PACES, STAGE_TALK, TALK_MAX,
                                                           UNKNOWN_STAGE_TALK, CallTalk, call_talk, level_pace)
 from src.domain.coaching_types.learning.kept_call import TASK_MAX
+from src.domain.coaching_types.learning.lesson_sheet import sheet_schema
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
-                                                                 TUTOR_BLOCK_FRAMING, LessonLists, render_course_block)
+                                                                 render_course_block)
 from src.domain.voice_mode import VoiceMode
 from src.domain.voice_pace import VoicePace
-from src.infrastructure.coaching.coaching_tool import build_coaching_declaration
 from tests.support.coaching_store_kit import SLUG, USER, value
 from tests.support.learning_kit import facts
 from tests.unit.coaching.write_world import ZONE, item
-from tests.unit.coaching_types.learning.lesson_world import LessonWorld
+from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LessonWorld
 from tests.unit.coaching_types.learning.test_call_course import _at
-from tests.unit.coaching_types.learning.test_learning_records import LEARNING, REGISTRY, TEXTS, course  # noqa: F401
+from tests.unit.coaching_types.learning.test_call_plays_its_sheet import BARE, COMING, SHEET, SPENT, _lesson
+from tests.unit.coaching_types.learning.test_learning_records import LEARNING, REGISTRY, course  # noqa: F401
 from tests.unit.coaching_types.learning.test_tutor_call_service import OPEN, _course_service
 
 PLAN = LEARNING.vocabulary.plan_fields
@@ -43,7 +44,10 @@ def test_the_lengths_and_the_paces_the_plan_takes_are_the_codes():
     assert FIELDS["pace"].values == tuple(pace.value for pace in PACES)
     [asked_for] = [f for f in LEARNING.vocabulary.evidence_kind("learning:call_pace").fields if f.name == "value"]
     assert asked_for.values == FIELDS["pace"].values
-    assert dict(PLAN.line_needs) == {"call": ("talk", "pace"), "practice": ("talk", "pace")}
+    sheet = sheet_schema()["properties"]
+    assert sheet["pace"]["enum"] == [pace.value for pace in PACES] and f"At most {TALK_MAX} characters." in sheet["manner"]["description"]
+    assert f"At most {CALL_MAX} characters." in sheet["situation"]["description"]
+    assert set(PLAN.kept) == {"call", "practice", "talk", "pace"}           # an older plan's lines, read and no longer taken
 
 
 def test_every_stage_a_course_may_have_has_its_own_way_of_talking():
@@ -91,7 +95,7 @@ def _own(*held, wish=None):
     known = facts(value("v1", "learning:stage", {"value": "learning-independent"}), *held)
     if wish is not None:
         known = replace(known, latest_evidence={"learning:call_pace": SimpleNamespace(fields=wish)})
-    return call_course(known, True, None, None, False).way("").pace
+    return call_course(known, True, None, (), ()).way("").pace
 
 
 @pytest.mark.parametrize("levels, pace", [
@@ -112,11 +116,13 @@ def test_the_pace_they_asked_for_themselves_goes_before_their_level_and_after_th
     assert _own(a1, wish={"text": "Toy"}) is VoicePace.VERY_SLOW                     # told, and not known to be their wish
     known = replace(facts(a1), latest_evidence={
         "learning:call_pace": SimpleNamespace(fields={"text": "Toy", "value": "slow"})})
-    assert call_course(known, True, None, (_at("u1:l1"), BRIEFED), False).way("") == OURS
+    assert call_course(known, True, None, (_lesson(),), ()).way("") == CallTalk("Toy manner", VoicePace.NATURAL)
+    unpaced = _lesson(sheet=replace(SHEET, pace=None))
+    assert call_course(known, True, None, (unpaced,), ()).way("") == CallTalk("Toy manner", VoicePace.SLOW)
 
 
 def test_a_course_that_knows_nothing_of_the_learner_begins_very_slowly():
-    assert call_course(facts(), True, None, None, False).way("").pace is VoicePace.VERY_SLOW
+    assert call_course(facts(), True, None, (), ()).way("").pace is VoicePace.VERY_SLOW
 
 
 # ----------------------------------------------------------------------------- what is missing is filled in
@@ -142,26 +148,31 @@ def test_the_learners_wishes_come_before_codes_words_and_are_not_put_into_the_co
     assert call_talk("learning-grammar", "Toy way", wishes=True).words == "Toy way"
 
 
-@pytest.mark.parametrize("today, coming, had_today, spent, given", [
-    ((_at("u1:l1"), BRIEFED), (_at("u1:l2"), {"call": "Toy other"}), True, None, OURS),
-    (None, (_at("u1:l2"), BRIEFED), False, None, OURS),
-    (None, (_at("u1:l2"), {"call": "Toy task"}), False, None, STAGE_TALK["learning-independent"]),          # an older plan
-    (None, (_at("u1:l2"), {**BRIEFED, "pace": "toy"}), False, None, CallTalk(OURS.words, VoicePace.UNHURRIED)),
-    (None, (_at("u1:l2"), {"talk": "Toy way", "pace": "slow"}), False, None, STAGE_TALK["learning-independent"]),
-    (None, None, False, ({"what": "Toy final"}, ({"call": "Toy", "pace": "slow"}, BRIEFED, {"what": "Toy"})), OURS),
-    (None, None, False, ({"what": "Toy final"}, ({"what": "Toy line"},)), STAGE_TALK["learning-independent"]),
-    (None, None, False, None, STAGE_TALK["learning-independent"]),
-], ids=["today", "next", "older-plan", "strange-pace", "no-call", "unit-end", "unit-end-no-call", "no-line"])
-def test_a_call_talks_as_the_line_its_task_is_of_says(today, coming, had_today, spent, given):
+def _strange_pace():
+    held = _lesson()
+    return replace(held, record={**held.record, "call_sheet": json.dumps({**json.loads(held.record["call_sheet"]), "pace": "toy"})})
+
+
+@pytest.mark.parametrize("lessons, coming, spent, given", [
+    ((_lesson(days=-1, sheet=BARE), _lesson()), COMING, None, CallTalk("Toy manner", VoicePace.NATURAL)),
+    ((_lesson(call="in"),), COMING, None, CallTalk("Toy manner", VoicePace.NATURAL)),
+    ((_lesson(sheet=BARE),), (_at("u1:l2"), BRIEFED), None, STAGE_TALK["learning-independent"]),
+    ((_strange_pace(),), COMING, None, CallTalk("Toy manner", VoicePace.UNHURRIED)),
+    ((), (_at("u1:l2"), BRIEFED), None, STAGE_TALK["learning-independent"]),
+    ((_lesson(call="in"),), None, SPENT, STAGE_TALK["learning-independent"]),
+    ((), None, ({"what": "Toy final"}, (BRIEFED, {"what": "Toy"})), STAGE_TALK["learning-independent"]),
+    ((), None, None, STAGE_TALK["learning-independent"]),
+], ids=["owed", "once-more", "says-neither", "strange-pace", "an-old-line-says-it", "unit-end", "unit-end-of-old-lines", "nothing"])
+def test_a_call_talks_as_the_sheet_it_plays_says_and_no_line_says_it(lessons, coming, spent, given):
     held = facts(value("v1", "learning:stage", {"value": "learning-independent"}))
-    assert call_course(held, True, today, coming, had_today, spent=spent).way("") == given
+    assert call_course(held, True, coming, lessons, (), spent=spent).way("") == given
 
 
-def test_an_intakes_call_and_one_in_a_pause_take_no_lines_way():
+def test_an_intakes_call_takes_no_sheets_way_and_one_in_a_pause_no_lines():
     line = (_at("u1:l1"), BRIEFED)
     intake = facts(value("v1", "bound_for", {"value": "intake"}))
-    assert call_course(intake, True, line, None, True).way("") == UNKNOWN_STAGE_TALK
-    assert call_course(facts(), False, None, line, False).way("learning-words") == STAGE_TALK["learning-words"]
+    assert call_course(intake, True, line, (_lesson(),), ()).way("") == UNKNOWN_STAGE_TALK
+    assert call_course(facts(), False, line, (), ()).way("learning-words") == STAGE_TALK["learning-words"]
     assert CallCourse(read=False).way("learning-grammar") == STAGE_TALK["learning-grammar"]
 
 
@@ -170,7 +181,7 @@ def test_an_intakes_call_and_one_in_a_pause_take_no_lines_way():
 
 def test_the_block_says_how_to_talk_whole_beside_the_whole_scene():
     scene, way = "s" * CALL_MAX, CallTalk("w" * TALK_MAX, VoicePace.UNHURRIED)
-    block = render_course_block({}, "learning-words", LessonLists(), scene, talk=way)
+    block = render_course_block({}, "learning-words", scene, talk=way)
     assert f'    mode: "learning-words"\n    talk: "{way.words}"\n    pace: "unhurried"\n    task: "{scene}"\n' in block
 
 
@@ -178,11 +189,11 @@ def test_the_block_says_how_to_talk_whole_beside_the_whole_scene():
 def test_no_courses_block_is_without_a_way_of_talking(measure):
     for mode in ("", *STAGES):
         way = call_talk(mode)
-        block = render_course_block({}, mode, LessonLists(), "", measure)
+        block = render_course_block({}, mode, "", measure=measure)
         assert f'    talk: "{way.words}"\n    pace: "{way.pace.value}"\n' in block
 
 
-def test_a_measure_keeps_its_rule_beside_the_mood_and_a_project_that_is_no_course_hears_of_neither():
+def test_a_measure_keeps_its_rule_beside_the_mood():
     assert MEASURE_FRAMING in COURSE_MEASURE_FRAMING and "Keep the mood, talk and pace in such a call too" in COURSE_MEASURE_FRAMING
     assert "Keep the mood, talk and pace in such a call too" not in COURSE_BLOCK_FRAMING
     for framing in (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING):
@@ -195,22 +206,24 @@ def test_a_measure_keeps_its_rule_beside_the_mood_and_a_project_that_is_no_cours
         assert order == sorted(order)
         assert ("once and do not run it again" in framing) is (framing is COURSE_MEASURE_FRAMING)
         assert framing.count("speak of it only when they do") == 1
-    assert "pace" not in TUTOR_BLOCK_FRAMING and "step out" not in TUTOR_BLOCK_FRAMING
 
 
 # ----------------------------------------------------------------------------- over a stored course, and to the feed
 
 
-async def test_what_the_coach_plans_reaches_the_call_and_an_older_line_gets_codes(kit_db):
-    world = await LessonWorld(kit_db).begin((BRIEFED, {"call": "Toy task two"}))
+async def test_what_the_coach_writes_on_the_sheet_reaches_the_call_and_without_it_the_call_gets_codes(kit_db):
+    world = await LessonWorld(kit_db).begin()
     turn = await world.turn()
     await world.wrote(turn.coaching("start", item("set", attribute="learning:stage", fields={"value": "learning-sentences"})))
     of = learning_call_course(REGISTRY, world.store)
+    assert (await of(USER, SLUG, ZONE)).way("learning-sentences") == STAGE_TALK["learning-sentences"]
+    await world.wrote(turn.lesson("open", call_sheet={**ANY_SHEET, "manner": OURS.words, "pace": "natural"}))
     assert (await of(USER, SLUG, ZONE)).way("learning-sentences") == OURS
-    await world.wrote(turn.lesson("open"))
-    await world.wrote(turn.lesson("close", line_ran="yes", evidence=[{"kind": "sample", "fields": {
-        "skill": "writing", "help": "alone"}}]))
+    await world.wrote(turn.lesson("close", line_ran="cut_short", call_sheet={**ANY_SHEET, "manner": OURS.words, "pace": "natural"}))
     world.night()
+    assert (await of(USER, SLUG, ZONE)).way("learning-sentences") == OURS                       # it waits still
+    await world.wrote((await world.turn()).lesson("report", day=str(world.lessons()[0]["performed_on"])[:10], line="u1:l1",
+                                                  call_sheet=ANY_SHEET))
     assert (await of(USER, SLUG, ZONE)).way("learning-sentences") == STAGE_TALK["learning-sentences"]
 
 
@@ -220,7 +233,7 @@ async def test_the_feed_carries_the_pace_the_block_names_and_none_for_a_project_
                         (RuntimeError("down"), VoicePace.VERY_SLOW)):
         fed = await learning_feed(_course_service(given))(OPEN, VoiceMode.TUTOR.value)
         assert fed.pace is pace and f'    pace: "{pace.value}"\n' in fed.block
-    assert (await learning_feed(_course_service(None))(OPEN, VoiceMode.TUTOR.value)).pace is None
+    assert await learning_feed(_course_service(None))(OPEN, VoiceMode.TUTOR.value) is None
 
 
 # ----------------------------------------------------------------------------- the plan names the gap
@@ -230,43 +243,15 @@ async def _saved(course, *lines):  # noqa: F811
     return await course.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=list(lines), in_force=True))
 
 
-async def test_a_call_line_without_its_way_of_talking_is_saved_and_the_answer_names_what_is_missing(course):  # noqa: F811
-    saved = await _saved(course, BRIEFED, {"what": "Toy line"}, {"call": "Toy two"}, {"call": "Toy three", "pace": "slow"})
-    assert not saved.failed
-    assert "line 3 has call and no talk and no pace; line 4 has call and no talk." in saved.text
-    assert "line 1" not in saved.text and "line 2" not in saved.text
-    assert ("save a revision derived from plan-1, with in_force true, whose outline names each of its lines by its number "
-            "there, in line, and beside it gives only the fields to mend") in saved.text and "correction" not in saved.text
-
-
 async def test_a_plan_with_nothing_missing_is_answered_without_a_word_of_it(course):  # noqa: F811
     assert "missing" not in (await _saved(course, BRIEFED, {"what": "Toy line"})).text
 
 
 async def test_a_field_that_was_sent_and_not_kept_is_named_once(course):  # noqa: F811
     saved = await _saved(course, {**BRIEFED, "pace": "toyfast"}, {**BRIEFED, "call": {"no": "text"}, "talk": ""})
-    assert "line 1: field 'pace'" in saved.text and "line 2: field 'call' takes text" in saved.text
+    for named in (*(f"line 1: {name}:" for name in BRIEFED), "line 2: call:", "line 2: pace:"):
+        assert saved.text.count(f"{named} a line no longer takes this field") == 1
     assert "missing" not in saved.text
-
-
-async def test_a_call_that_was_cut_is_still_a_call_and_needs_its_way_of_talking(course):  # noqa: F811
-    saved = await _saved(course, {**BRIEFED, "call": "x" * (CALL_MAX + 1), "talk": ""})
-    assert f"line 1: of the {CALL_MAX + 1} characters of call the first {CALL_MAX} fit" in saved.text
-    assert "with this missing in the outline (lines counted as sent): line 1 has call and no talk." in saved.text
-
-
-def test_a_need_of_a_field_nobody_declares_fails_at_the_start():
-    plan = replace(PLAN, line_needs=(("call", ("talk", "toy")),))
-    strange = replace(LEARNING, vocabulary=replace(LEARNING.vocabulary, plan_fields=plan))
-    assert any("'toy' is no declared line field" in p for p in descriptor_problems(strange, TypeAssets(TEXTS, TEXTS)))
-
-
-def test_the_tool_says_of_each_what_it_takes_and_that_a_call_has_it():
-    line = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]["outline"][
-        "items"]["properties"]
-    assert line["talk"]["description"] == f"up to {TALK_MAX} characters; a line with call has it too; a line with practice has it too"
-    assert line["pace"] == {"type": "string", "description": "one of: very_slow, slow, unhurried, natural; a line with call has it too; " \
-        "a line with practice has it too"}
 
 
 @pytest.mark.parametrize("level, pace", [("A0", VoicePace.VERY_SLOW), ("B2+", VoicePace.NATURAL), ("C1", VoicePace.NATURAL),

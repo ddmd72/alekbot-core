@@ -7,7 +7,8 @@ What the record holds wrong or unfinished stands behind the places (`fold_gaps.p
 right (`fold_amends.py`): it needs the labels and the reasons for which gaps were left before, read anew each time
 (`shelf`), so an item sees what the one before it wrote. Without a shelf nothing of it is shown and no such object is taken.
 
-The end of a lesson nobody ended is the kernel's to write (`FoldItem.end`), once `fold_end.py` has judged the item.
+The end of a lesson nobody ended is the kernel's to write (`FoldItem.end`), once `fold_end.py` has judged the item; the sheet of its call may look for a word of the learner's, so the ids of the words file go with
+the judging.
 
 A phrase or its result goes the way of the tutor's own (`WordsLedgerService.learner_record`), dated the day of the
 message; words.md is read anew for each item, so two items of one fold see each other, and a fold applied again
@@ -34,7 +35,7 @@ from typing import Any, Awaitable, Callable, FrozenSet, Mapping, Optional, Tuple
 
 from ....domain.coaching.api import Facts, FoldItem, FoldResult, FoldTalk, Gap, ProgrammeRef
 from ....domain.coaching_types.learning.fold_amends import FACT, LEAVE, Amended, amended
-from ....domain.coaching_types.learning.fold_end import End
+from ....domain.coaching_types.learning.fold_end import LESSON_END, End
 from ....domain.coaching_types.learning.fold_gaps import Shelf, amend_text, lacks
 from ....domain.coaching_types.learning.fold_places import fold_places
 from ....domain.coaching_types.learning.fold_writes import ALREADY, ANSWER_KINDS, Judged, Observation, Refusal, judged
@@ -85,7 +86,8 @@ class LearningFold:
         programme = item.talk.programme
         verdict: Union[Judged, Amended]
         if self._shelf is not None and (item.write.record or item.write.kind == FACT):
-            verdict = amended(item, self._things, await self._shelf(programme))
+            rows = await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS) if item.write.kind == LESSON_END else ()
+            verdict = amended(item, self._things, await self._shelf(programme), tuple(str(row["id"]) for row in rows))
         else:
             verdict = judged(item, await self._ledger(programme, WORDS_LEDGER, _ALL_ROWS), self._things)
         if isinstance(verdict, Refusal):

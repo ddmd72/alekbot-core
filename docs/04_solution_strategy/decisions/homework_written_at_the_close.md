@@ -4,6 +4,8 @@
 **Status:** Built
 **Changed by:** [learning_cards_one_cut_by_title.md](learning_cards_one_cut_by_title.md) (2026-12-26): a close without homework no longer comes
 back; the cards of the lesson say in time that it is not given
+**Changed by:** [every_lesson_has_its_call.md](every_lesson_has_its_call.md) (2026-12-26): the homework is the lesson's call,
+its task stands in the goodbye, and only the task the fold writes is given by code
 Human docs: docs/05_building_blocks/coaching/README.md
 User guide: none — the learner does nothing to get it
 **Scope:** `src/domain/coaching/kept_text.py`, `src/services/coaching/kept_texts.py`, `src/services/coaching/kept_text_task.py`,

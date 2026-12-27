@@ -12,7 +12,10 @@ kept call file. A tutor call without one is not bound to a project.
 The task is kept for the same reason: a lesson held between the call and its review moves the course on, and the review
 judges what this call was given (`kept_call.py`). A call without one is stored as it was before calls had tasks.
 A practice (`CallTask.practice`) has a field of its own, since a revision from before practices refuses an opening whose task
-it cannot read, and the call could not be sent: it leaves out a field it does not know.
+it cannot read, and the call could not be sent: it leaves out a field it does not know. So has a task of no plan line that measures nothing, a talk or a situation played
+once more.
+The sheet of a lesson's call, with the lesson it is of, has a field of its own beside them for the same reason: a revision
+from before sheets leaves it out and still sends the call, which is then evidence of no lesson.
 The pace is kept because what was reported of the call's pace is told against it; a project that is no course has none.
 
 `told` and `paces` are no part of the opening as it is stored: they are what the call's own record adds when it is sent, what
@@ -23,7 +26,7 @@ carries the opening as its neutral `CallOpening` (`domain/call_opening.py`), whi
 
 Public interface:
     OPENING_FIELD
-    LessonOpening(slug, words, task=None, pace=None, told=None, paces=None)
+    LessonOpening(slug, words, task=None, pace=None, told=None, paces=None, sheet=None)
     LessonOpening.to_record() -> dict
     LessonOpening.from_record(value) -> Optional[LessonOpening]
 """
@@ -33,14 +36,21 @@ from typing import Any, Dict, Optional, Tuple
 from ...voice_pace import VoicePace
 from .call_pace import CallPaces, PaceTold
 from .call_talk import pace_of
-from .kept_call import CallTask
+from .kept_call import CallTask, opened_from, opened_record
+from .lesson_sheet import OpenedSheet
 from .tutor_call_block import MustSayWord
 
 _SLUG, _WORDS, _ID, _WORD, _TASK, _PACE = "slug", "words", "id", "word", "task", "pace"
 _PRACTICE = "practice"
+_SHEET = "sheet"
+_TALK = "talk"                  # a task of no plan line that measures nothing
 
 # The call-kind record's field a tutor call bound to a Learning project carries its opening under (absent: unbound).
 OPENING_FIELD = "tutor_opening"
+
+
+def _field_of(task: CallTask) -> str:
+    return _PRACTICE if task.practice else _TALK if task.line is None and task.measure is None else _TASK
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,7 @@ class LessonOpening:
     pace: Optional[VoicePace] = None
     told: Optional[PaceTold] = None
     paces: Optional[CallPaces] = None
+    sheet: Optional[OpenedSheet] = None
 
     @property
     def call_paces(self) -> Optional[CallPaces]:
@@ -59,8 +70,9 @@ class LessonOpening:
 
     def to_record(self) -> Dict[str, Any]:
         return {_SLUG: self.slug, _WORDS: [{_ID: w.record_id, _WORD: w.word} for w in self.words],
-                **({_PRACTICE if self.task.practice else _TASK: self.task.to_record()} if self.task is not None else {}),
-                **({_PACE: self.pace.value} if self.pace is not None else {})}
+                **({_field_of(self.task): self.task.to_record()} if self.task is not None else {}),
+                **({_PACE: self.pace.value} if self.pace is not None else {}),
+                **({_SHEET: opened_record(self.sheet)} if self.sheet is not None else {})}
 
     @staticmethod
     def from_record(value: Any) -> Optional["LessonOpening"]:
@@ -74,11 +86,14 @@ class LessonOpening:
             if not (isinstance(item, dict) and isinstance(item.get(_ID), str) and isinstance(item.get(_WORD), str)):
                 return None
             out.append(MustSayWord(item[_ID], item[_WORD]))
-        named = next((name for name in (_TASK, _PRACTICE) if name in value), None)
+        named = next((name for name in (_TASK, _PRACTICE, _TALK) if name in value), None)
         task = CallTask.from_record(value[named]) if named is not None else None
-        if named is not None and (task is None or task.practice is not (named == _PRACTICE)):
+        if named is not None and (task is None or _field_of(task) != named):
             return None
         pace = pace_of(value.get(_PACE))
         if pace is None and _PACE in value:
             return None
-        return LessonOpening(slug, tuple(out), task, pace)
+        sheet = opened_from(value.get(_SHEET))
+        if sheet is None and _SHEET in value:
+            return None
+        return LessonOpening(slug, tuple(out), task, pace, sheet=sheet)

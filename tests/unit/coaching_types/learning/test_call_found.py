@@ -9,9 +9,9 @@ import pytest
 
 from src.composition.coaching_setup import learning_lessons, learning_run_hooks
 from src.domain.coaching_hooks import joined_run_hooks
-from src.domain.coaching_types.learning import lesson_texts as texts
+from src.domain.coaching_types.learning import call_desk_texts as call_texts
 from src.domain.coaching_types.learning.call_found import CALL_FOUND
-from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from src.domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_record
 from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from src.domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK
 from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
@@ -21,6 +21,7 @@ from src.services.coaching_types.learning.tutor_call_record import TutorCallReco
 from tests.support.coaching_store_kit import SLUG, USER
 from tests.unit.coaching.write_world import DAY, item
 from tests.unit.coaching_types.learning.lesson_world import LessonWorld, verdict
+from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import sheet_of_last
 from tests.unit.coaching_types.learning.test_call_desk import line, said, sample
 from tests.unit.coaching_types.learning.test_learning_records import REGISTRY
 
@@ -41,13 +42,15 @@ async def world(kit_db):
     return held
 
 
-async def review(world, *, name=None, task="u1:l1", day=None, said_=SAID):
-    """The run that reviews one call of `day`; `name`: another call of it."""
+async def review(world, *, name=None, task="u1:l1", day=None, said_=SAID, opened=None):
+    """The run that reviews one call of `day`; `name`: another call of it. `opened`: the sheet it opened with; without it the
+    file is one from before there were sheets, with a line's `task`, or has none."""
     day = day or world.today()
     path = f"projects/{SLUG}/calls/{name or f'call-{day}-1930-0a1b2c3d'}.md"
     held = await TutorCallRecord(world.store.evidence_since, world.kernel.write, clock=world.clock).held(
         USER, SLUG, path, day)
-    about = {TASK_FIELD: CallTask("Toy task", line(world, task)).to_record()} if task else {}
+    about = ({SHEET_OPENED: opened_record(opened)} if opened else
+             {TASK_FIELD: CallTask("Toy task", line(world, task)).to_record()} if task else {})
     about["recorded"] = [piece.to_record() for piece in held]
     return await world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
         TURN_ID_CONTEXT_KEY: f"call:{path}", RECORD_DAY_KEY: day.isoformat(),
@@ -92,38 +95,49 @@ async def test_the_mistake_the_phrase_missed_and_the_task_reach_the_turns_before
     assert await shown(world) == ""
 
 
-@pytest.mark.parametrize("ran, outcome, says", [
-    ("yes", "done", "its task was held to its end"), ("cut_short", "partly", "its task was broken off")])
-async def test_how_the_task_went_is_kept_whatever_lesson_the_day_had(world, ran, outcome, says):
+@pytest.mark.parametrize("sheet, ran, outcome, says", [
+    (True, "yes", "done", "it was the call of the lesson of 2027-03-08: what it was for came up, and the lesson's call is in"),
+    (True, "cut_short", "partly",
+     "it was the call of the lesson of 2027-03-08: what it was for never came up, and the lesson still owes a call"),
+    (False, "yes", "done", "its task was held to its end"), (False, "cut_short", "partly", "its task was broken off")])
+async def test_how_the_task_went_is_kept_whatever_lesson_the_day_had(world, sheet, ran, outcome, says):
+    """Without a sheet: a call from before there were any, which changes no lesson."""
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[verdict("G01"), verdict("G02"), verdict("G03")]))
     await world.wrote(turn.lesson("close", line_ran="yes"))
     before = world.lessons()
-    answer = await (await review(world)).lesson("close", line_ran=ran)
-    assert not answer.failed and texts.NOTHING_TO_ADD + texts.CALL_TASK_KEPT in answer.result_str
+    answer = await (await review(world, opened=sheet_of_last(world) if sheet else None)).lesson("close", line_ran=ran)
+    assert not answer.failed and (call_texts.CALL_RECORDED_ALONE in answer.result_str) is not sheet
     [task] = world.evidence()[3:]
     assert (task["evidence_kind"], task["fields"], task["answer_text"]) == (CALL_TASK, {"outcome": outcome}, "Line marker number two")
-    assert world.lessons() == before and says in await shown(world)
+    assert f"not taken up by a lesson yet · {says}" in await shown(world)
+    assert world.lessons()[-1]["record"]["call"] == ("in" if sheet and ran == "yes" else "owed")
+    assert sheet or world.lessons() == before
+    assert world.next_line() == ("u1:l2" if sheet and ran == "yes" else "u1:l1")
 
 
 async def test_a_lesson_open_while_the_call_was_reviewed_has_not_taken_it_up_and_shows_it(world):
     await world.wrote((await world.turn()).lesson("open", evidence=[verdict("G01")]))
-    fed = await (await review(world)).lesson("close", line_ran="yes", evidence=[error()])
-    assert texts.call_fed_open("u1:l1") + texts.CALL_TASK_KEPT in fed.result_str
+    fed = await (await review(world, opened=sheet_of_last(world))).lesson("close", line_ran="yes", evidence=[error()])
+    assert call_texts.CALL_LESSON_OPEN in fed.result_str
     assert "THIS SITTING" in (await world.turn()).note and "G29 (XL016)" in await shown(world)
     await world.wrote((await world.turn()).lesson("close", line_ran="yes"))
     world.night()
-    assert "held to its end" in await shown(world) and "G29 (XL016)" in await shown(world)
+    assert "what it was for came up, and the lesson's call is in" in await shown(world) and "G29 (XL016)" in await shown(world)
 
 
 async def test_what_is_no_lesson_after_the_call_does_not_take_it_up(world):
-    """The lesson the call leaves itself, one told of later that was held before it, and one code opened for a phrase."""
+    """A lesson a call once left itself, one told of later that was held before it, and one code opened for a phrase."""
     world.night(2)
     run = await review(world)
     await world.wrote(run.lesson("close", line_ran="yes", evidence=[error()]))
-    assert world.lessons()[-1]["origin"] == "learning:sent_call"
     await world.wrote((await world.turn()).lesson("report", day=str(DAY + timedelta(days=1)), line="u1:l1", line_ran="cut_short",
                                                   evidence=[verdict("G01")]))
+    assert "G29 (XL016)" in await shown(world)
+    await lesson(world)
+    assert await shown(world) == ""                                 # a lesson of the chat does take it up
+    world.kit.raw("coaching_sittings")[world.lessons()[-1]["id"]]["origin"] = "learning:sent_call"      # and an old call's does not
+    assert "G29 (XL016)" in await shown(world)
     world.night()
     await world.wrote(world.phrase(await world.turn(), "Toy phrase four"))
     assert [(found["performed_on"], found["origin"]) for found in world.lessons()] == [
@@ -187,8 +201,10 @@ async def test_a_close_mended_in_the_same_run_leaves_the_later_word(world):
 
 @pytest.mark.parametrize("given", [{"line": "u1:l2"}, {"day": "2027-03-07"}])
 async def test_a_close_that_is_refused_says_nothing_of_the_task(world, given):
-    refused = await (await review(world)).lesson("close", line_ran="yes", **given)
-    assert refused.failed and world.evidence() == []
+    await lesson(world)
+    before = world.evidence()
+    refused = await (await review(world, opened=sheet_of_last(world))).lesson("close", line_ran="yes", **given)
+    assert refused.failed and world.evidence() == before and await shown(world) == ""
 
 
 async def test_it_is_bounded_in_what_it_names_and_in_how_long_it_stands(world):

@@ -36,6 +36,8 @@ Public interface:
         .held_now(line) -> whether its words stand in the plan in force
         .begun_in(box, day, line_only_below) -> the sittings that began the line at hand (`begun`)
         .toward(line, box, day) -> SittingView, what counts toward the line at hand (`sittings.toward`)
+        .ended(record, box, closer, evidence) -> (SittingRecord, SittingView), a sitting as it stands once over
+                                  (`sittings.as_ended`)
         .loose(box, day) -> the day's evidence no sitting holds yet, while none is open (`sittings.loose`)
         .left_behind(box, day) -> that of earlier days, which a report would still bring to the line at hand
                                   (`sittings.left_behind`)
@@ -51,8 +53,8 @@ from .extension.boxes import Box, SittingEvidence, SittingView
 from .extension.views import PageExtra
 from .line_versions import Fields
 from .names import Outcome, SittingStatus
-from .records import PlanRecord, SittingLine, SittingRecord, ValueRecord
-from .sittings import SittingRead, counted, left_behind, loose, toward
+from .records import EvidenceRecord, PlanRecord, SittingLine, SittingRecord, ValueRecord
+from .sittings import LATEST, SittingRead, as_ended, counted, left_behind, loose, toward
 from .switches import Switches
 
 
@@ -139,6 +141,12 @@ class Standing:
         """What counts toward `line`, the one at hand (the trial of an open sitting: what was given in it), on `day`,
         over the evidence `extra` holds."""
         return toward(line, box, day, self.begun, self._read())
+
+    def ended(self, record: SittingRecord, box: Box, closer: str,
+              evidence: Tuple[EvidenceRecord, ...]) -> Tuple[SittingRecord, SittingView]:
+        """`evidence`: all in force, as the caller holds it."""
+        return as_ended(record, box, closer, LATEST,
+                        SittingRead(evidence, None, self.sittings, self.line_only_below, self.versions))
 
     def loose(self, box: Box, day: date) -> Tuple[SittingEvidence, ...]:
         return loose(box, day, self._read())

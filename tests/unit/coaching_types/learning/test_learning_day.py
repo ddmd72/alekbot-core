@@ -49,7 +49,8 @@ STUCK = _answers(PASS, FAIL, FAIL, FAIL)
 @pytest.fixture
 async def course(kit_db):
     """A course whose first evening was held on DAY and left a phrase, so that a day with no word due has something to
-    recall; G01 of its line was answered, the line was cut short, a homework was set."""
+    recall; G01 of its line was answered, the line was cut short, a homework was set. An evening from before calls were
+    owed, as each here whose homework waits (`of_before`): the homework of a lesson that has a call is that call."""
     held = await DayCourse(kit_db).begin([{"what": "Toy line one", "items": ["G01", "G02", "G03"]},
                                           {"what": "Toy line two", "items": ["G04", "G05"]}])
     turn = await held.turn()
@@ -57,6 +58,7 @@ async def course(kit_db):
     await held.phrase(turn, "Toy phrase")
     await held.wrote(turn.lesson("record", evidence=[verdict("G01")]))
     await held.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy homework"))
+    held.of_before()
     return held
 
 
@@ -184,6 +186,7 @@ async def test_what_is_recorded_of_an_earlier_homework_is_not_said_of_the_last_w
     turn = await course.turn()
     await course.wrote(turn.lesson("open"))
     await course.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy second homework"))
+    course.of_before()
     assert "HOMEWORK · set on Tue 2027-03-09: nothing recorded of it yet" in (await course.day(WEDNESDAY)).note
     await done("partly")          # the newest is of the first again; each answer of the last weeks is read, so the second waits
     note = (await course.day(WEDNESDAY + timedelta(days=1))).note
@@ -195,6 +198,7 @@ async def test_homework_answered_in_the_lesson_that_sets_the_next_does_not_hide_
     turn = await course.turn()
     await course.wrote(turn.lesson("open", evidence=[{"kind": "homework_done", "fields": {"outcome": "done"}}]))
     await course.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy second homework"))
+    course.of_before()
     assert "HOMEWORK · set on Tue 2027-03-09: nothing recorded of it yet" in (await course.day(WEDNESDAY)).note
 
 

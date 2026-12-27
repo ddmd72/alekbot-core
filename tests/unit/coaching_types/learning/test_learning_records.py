@@ -24,9 +24,7 @@ from tests.support.coaching_store_kit import CLIENT_DAYS, PROJECTS, SLUG, USER, 
 from tests.support.shipped_coaching_types import shipped_descriptors
 from tests.unit.coaching.write_world import DAY, MORNING, ZONE, Clock, item
 
-# The shipped type without its rule of a unit's lines: the plans here, and of the tests that import this, are of other things
-# and have no scene for Lelik. The rule is tested over the type as it ships in `test_plan_scenes.py` and `test_call_waiting.py`.
-LEARNING = replace(next(d for d in shipped_descriptors() if d.package == "learning"), unit_plan_rule=None)
+LEARNING = next(d for d in shipped_descriptors() if d.package == "learning")
 TEXTS = frozenset(use.skill for use in LEARNING.steps.uses) | {t for box in LEARNING.boxes for t in box.texts}
 REGISTRY = CoachingRegistry.build([TypeRegistration(LEARNING, TypeAssets(TEXTS, TEXTS))])
 ANSWER = "Respuesta número uno."
@@ -89,29 +87,30 @@ def test_a_field_whose_owners_take_the_same_few_words_says_them():
     assert not {"description"} & {*fields["value"], *fields["help"], *fields["resumes_on"]}
 
 
-def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_call_takes():
+def test_an_outlines_line_declares_the_unit_fields_and_the_length_a_text_takes():
     items = build_coaching_declaration(LEARNING)["parameters"]["properties"]["records"]["items"]["properties"]
     line = items["outline"]["items"]["properties"]
-    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call", "call_gives", "practice", "talk",
-            "pace", "to_understand", "ask_once", "line"} == set(line)
+    assert {"what", "lineage", "kind", "size", "success", "items", "can_dos", "check_tasks", "call_gives",
+            "to_understand", "ask_once", "line"} == set(line)
     assert line["line"] == {"type": "integer",
                             "description": "the number of a line of the version in derived_from; a new line has none"}
     assert line["size"] == {"type": "number"} and "enum" not in str(line)
-    maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call")
-    assert line["call"]["description"] == f"up to {maximum:g} characters"
+    maximum = next(f.maximum for f in LEARNING.vocabulary.plan_fields.line_fields if f.name == "call_gives")
+    assert maximum == 300 and line["call_gives"]["description"] == f"up to {maximum:g} characters"
 
 
 async def test_a_unit_plan_keeps_what_holds_and_names_the_lines_fields_it_left_out_or_cut(course):
     outline = [{"what": "toy task one", "items": ["G001", {"id": "G002"}, "G003 new"], "can_dos": ["toy-can-do"]},
-               {"what": "toy task two", "call": "x" * 2001, "check_tasks": [{"id": "toy-check"}]}]
+               {"what": "toy task two", "call": "Toy scene", "call_gives": "x" * 301, "check_tasks": [{"id": "toy-check"}]}]
     saved = await course.write("unit_plan", item("plan", kind="unit_plan", for_="u1", outline=outline, in_force=True))
     assert not saved.failed, saved.text
     assert "G003 new" in saved.text and "'G002'" in saved.text and "in field 'items'" in saved.text
-    assert "line 2: of the 2001 characters of call the first 2000 fit" in saved.text
+    assert "line 2: of the 301 characters of call_gives the first 300 fit" in saved.text
+    assert "line 2: call: a line no longer takes this field" in saved.text
     assert "line 2: " in saved.text and "in field 'check_tasks'" in saved.text and "x" * 81 not in saved.text
     [plan] = (await course.store.plans(USER, SLUG, PlanKind.UNIT_PLAN, "u1")).records
     assert plan.outline == ({"what": "toy task one", "items": ("G001",), "can_dos": ("toy-can-do",)},
-                            {"what": "toy task two", "call": "x" * 2000})
+                            {"what": "toy task two", "call_gives": "x" * 300})
     assert 'items: "G001"' in (await _summary(course)).text
 
 

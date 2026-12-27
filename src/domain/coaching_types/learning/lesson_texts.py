@@ -1,7 +1,7 @@
 """Model texts of `learner_record`'s op `lesson` and of what a lesson does to the tool's other answers
 (COACHING_PLATFORM_RFC §5.6.2). Pure: stdlib only. Each explains first, then says what to send; none carries an example.
 They are part of the tool only for a project whose type is a registered coaching type: the declaration of every other
-project stays as `learner_record_texts` has it.
+project stays as `learner_record_texts` has it. What the review of a sent call is answered with is `call_desk_texts.py`'s.
 
 Two things hold in every answer. What was written is said to be written, before anything that was refused, so no answer
 the learner gave is asked for a second time. And a refusal names the call that does what was meant.
@@ -9,45 +9,54 @@ the learner gave is asked for a second time. And a refusal names the call that d
 Public interface:
     LESSON_DESCRIPTION, LESSON_PARAMS, KIND_WITH_LESSON, OP_WITH_LESSON, RECORDS_ITEM_WITH_LESSON     the declaration's texts
     SPOKEN_LESSON_NOTE                                      the note of a course's spoken turn, after `SPOKEN_TURN_FACTS`
-    close_owes(...), MESSAGE_*                              the end's duties, and what became of a homework message
+    close_owes(...), sheet_owes(...)                        the end's duties
+    SHEET_KEPT, SHEET_NOT_OWED, sheet_refused(...), ...     what became of the sheet of the lesson's call
     REASON_*, EVIDENCE_WHY, REPORT_WHY, WORDS_WHY, the answers' builders
-    CALL_*, call_*                                          what the lesson of a sent call is answered with
 """
 import json
 from typing import Dict, Final, Mapping, Optional, Sequence
 
 from ...coaching.api import MAX_EVIDENCE_NOTE
+from .call_task_texts import CALL_TASK_SAYS
 
 LESSON_DESCRIPTION: Final[str] = (
-    " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the next "
-    "evening starts from: what you meant to do and how far it came, whether the line was taught to its end, on which "
-    "answers that rests, why it stopped, what was set as homework. Open the lesson, with your plan for it, when you "
-    "start teaching a line, record what the learner did as it happens, and close it when it ends; a lesson told of later "
-    "is reported for its day. How the open lesson stands, its plan, its line and what has no answer yet, is shown under "
-    "the learner's messages, so the answer of this op says only what the call changed. Code holds the record to what was "
-    "observed: a line counts as taught when you say it was run and everything it names, its items, can-dos and check "
-    "tasks, has an answer of the learner's, in this lesson or an earlier one of the same line, right or wrong. Until "
-    "then the line stays the next one, unless the close names another in next_line, and the close says what is still "
-    "without an answer. An item answered wrongly is "
-    "taught, not learnt, and comes back by its own check. The "
-    "phrase sheet of tonight's lesson closes the lesson too, and says that its line was run: the line is judged by its "
-    "answers as after your yes. An open lesson is closed by code when the day ends or a "
-    "pause begins, with what it holds kept."
+    " The op lesson keeps the lesson itself. A lesson runs one line of the unit's plan, and its record is what the "
+    "next evening starts from: what you meant to do and how far it came, whether the line was taught to its end, on "
+    "which answers that rests, why it stopped, what the learner was given to do. A lesson has two parts: the chat, and "
+    "a call with Lelik, the voice partner, which is its homework, for what is said aloud to somebody who answers back "
+    "shows what typing cannot. So open the lesson with your plan for it and the call_sheet of its call when you start "
+    "teaching a line, record what the learner did as it happens, and close it when it ends; a lesson told of later is "
+    "reported for its day. How the open lesson stands, its plan, its line and what has no answer yet, is shown under "
+    "the learner's messages, so the answer of this op says only what the call changed. Code holds the record to what "
+    "was observed: a line counts as taught when you say it was run and everything it names, its items, can-dos and "
+    "check tasks, has an answer of the learner's, in this lesson or an earlier one of the same line, right or wrong, "
+    "and the lesson's own call is in: held, sent by the learner and read. The learner's word that they rang does not "
+    "bring it in. Until then the lesson is partial, which is no failure, and the line stays the next one, unless the "
+    "close names another in next_line, and the close says what is still without an answer. An item answered wrongly is "
+    "taught, not learnt, and comes back by its own check. The phrase sheet of tonight's lesson closes the lesson too, "
+    "and says nothing of how its line went. An open lesson is closed by code when the day ends or a pause begins, with "
+    "what it holds kept."
 )
 
 LESSON_PARAMS: Final[Dict[str, str]] = {
     "action": (
-        "lesson only: open starts today's lesson; record writes answers into it, and when today's lesson is closed "
-        "already, code judges it again with them; close ends it, with line_ran, what stopped it when it was cut short, "
-        "and homework_message; it comes back once when why it stopped or an answer to what was worked on is left out; report is "
-        "for a lesson that was never recorded, or not wholly, on the day given as day."
+        "lesson only: open starts today's lesson, with lesson_plan and call_sheet; record writes answers into it, and "
+        "when today's lesson is closed already, code judges it again with them; close ends it, with line_ran, what "
+        "stopped it when it was cut short, homework and a new call_sheet, written from what was really met; it comes "
+        "back once when one of these or an answer to what was worked on is left out; report is for a lesson that was "
+        "never recorded, or not wholly, on the day given as day."
     ),
     "lesson_plan": (
         "lesson with open; with a record or a close it changes the plan. How much a lesson holds, new phrases too, is "
-        "yours to decide here, by what the last lessons held in fact, which the summary shows: each scene, each thing mended "
-        "and each extra costs the learner messages, and what stands last is lost when they stop early. So the line's homework "
-        "and a one-time question that waits have a place in the middle of the plan. Its parts may work on what the course teaches beside the line, what an earlier unit "
-        "left open included, and on the learner's words, by their ids in words.md. "
+        "yours to decide here, by what the last lessons held in fact, which the summary shows: each scene, each thing "
+        "mended and each extra costs the learner messages, and what stands last is lost when they stop early. The call "
+        "takes its part of the evening too, so the plan is smaller by it. A one-time question that waits has a place "
+        "in the middle of the plan. Its parts may work on what the course teaches beside the line, what an earlier "
+        "unit left open included, and on the learner's words, by their ids in words.md. "
+    ),
+    "call_sheet": (
+        "lesson with open, and written anew with close; with a record it takes the place of the one before, or comes to a "
+        "lesson that has none yet. "
     ),
     "line": (
         "lesson: the line of the unit's plan the lesson runs, by its id. Left out, open takes the next line of the plan, "
@@ -65,12 +74,12 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     "evidence.kind": "The evidence kind, by its stored name.",
     "evidence.fields": (
         "The kind's typed fields. Name the item, can_do or task the answer belongs to, by its id in the course. help "
-        "says how an attempt went: alone, managed unaided beyond what the can-do itself allows; with_help, managed with "
-        "help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
-        "attempt with not_done, and counts for its line; one that never came up has no record. mistake, of an error: the id "
-        "of the typical mistake of `client/typical-mistakes.md` it is a case of, so that one that comes back can be followed over "
-        "the months; an error that is none of them has no mistake. An error that names an item counts as a miss of it; one that "
-        "names neither item nor mistake counts against nothing."
+        "says how an attempt went: alone, managed unaided beyond what the can-do itself allows; with_help, managed "
+        "with help; not_done, tried and not managed, even with help. A task the learner tried and could not do is an "
+        "attempt with not_done, and counts for its line; one that never came up has no record. mistake, of an error: "
+        "the id of the typical mistake of `client/typical-mistakes.md` it is a case of, so that one that comes back "
+        "can be followed over the months; an error that is none of them has no mistake. An error that names an item "
+        "counts as a miss of it; one that names neither item nor mistake counts against nothing."
     ),
     "evidence.quote": "The learner's own words this rests on, as they wrote them in this turn. Left out, the turn is kept whole.",
     "evidence.note": (f"A short remark of yours, up to {MAX_EVIDENCE_NOTE} characters, such as whether the learner used "
@@ -89,24 +98,19 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "values fits."
     ),
     "homework": (
-        "lesson with record, close or report: homework the learner has been given, in one line. In the chat it is recorded in "
-        "the turn you tell it to them, so it is kept however the evening ends, and the close then needs none. When they want "
-        "none tonight, none. Homework they have not been told of yet goes into homework_message."
-    ),
-    "homework_message": (
-        "lesson with close or report, when no homework of this lesson is on record: the homework as a message of its own to "
-        "the learner. Every lesson held leaves some, whoever ended it and however it ended, since what is taught fades by "
-        "the next one; a tired learner gets less of it, not none. Your goodbye neither holds it nor announces it: code "
-        "posts this text as it stands, a few minutes after they have fallen silent, and then puts it on the lesson's record. "
-        "So write it whole and short, in the language you talk with them in: what to do, with everything it takes, how long "
-        "it takes, and where the answer goes. The homework the line names is a proposal; what this lesson showed comes "
-        "first. When they want none, send none, then a colon and their own words; nothing is posted then."
+        "lesson with record, close or report: what the learner has been given to do, as you told it to them, whole. "
+        "For a lesson of the unit's plan it is the task of its call with Lelik, and your goodbye gives it, since they "
+        f"may ring at once. {CALL_TASK_SAYS}. It agrees "
+        "with the sheet of the same close in every fact, and says nothing of whether the lesson counts with the call: that is "
+        "judged as it closes, so the answer to your close says it, and your goodbye promises that and no more. The trial lesson has no call: there it is one small task out "
+        "of the evening, or none, when they want none."
     ),
     "asked_once": (
-        "lesson, with any action, and also with no lesson today: the one-time question of a plan's line, ask_once, which you "
-        "asked in this turn, or which no longer needs asking since they said it already. A question kept for later is lost with "
-        "an evening that ends early, so the state of the course shows it as not asked yet, in the next lesson too, until this "
-        "mark; unmarked, it is asked twice. Give the name the state calls it by, the id of its line."
+        "lesson, with any action, and also with no lesson today: the one-time question of a plan's line, ask_once, "
+        "which you asked in this turn, or which no longer needs asking since they said it already. A question kept for "
+        "later is lost with an evening that ends early, so the state of the course shows it as not asked yet, in the "
+        "next lesson too, until this mark; unmarked, it is asked twice. Give the name the state calls it by, the id of "
+        "its line."
     ),
     "next_line": (
         "lesson with close or report: the line to take next, by its id. Left out, the course goes on to the line that "
@@ -138,7 +142,8 @@ SPOKEN_LESSON_NOTE: Final[str] = (
     " In this course the same holds for the lesson: an answer spoken here, to a listening or a reading task too, is not "
     "stored as evidence, and learner_record says so for each one. What is stored from this message is what does not "
     "rest on how it was said: a request or a wish, a fact about the learner, whether the homework was done, a phrase "
-    "added. Words answered aloud stay due and come back by themselves. Take the answer as heard, go on with the lesson, and do not ask for the same answer again: let a later "
+    "added. Words answered aloud stay due and come back by themselves. Take the answer as heard, go on with the "
+    "lesson, and do not ask for the same answer again: let a later "
     "task be answered in writing, or in a call with the voice tutor, and record that one."
 )
 
@@ -158,7 +163,8 @@ REASON_NO_COURSE: Final[str] = ("this run holds no course whose lessons could be
                                 "read when the run started")
 REASON_LEARNER_AWAY: Final[str] = ("a lesson is opened, closed and reported in a run that answers the learner's own "
                                    "message")
-REASON_NO_EVIDENCE: Final[str] = "record carries evidence, one item per answer, or a change of the lesson's plan"
+REASON_NO_EVIDENCE: Final[str] = ("record carries evidence, one item per answer, or a change of the lesson's plan or of its "
+                                  "call's sheet")
 REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one; write the unit's plan "
                               "first, then open the lesson")
 REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
@@ -172,6 +178,15 @@ REASON_STORE: Final[str] = ("the lesson's record could not be written right now;
 def reason_opens_with_plan(reason: str) -> str:
     """The kernel's own refusal of an opening that brought no plan, with the parameter that takes one."""
     return f"{reason}. The call that opens a lesson carries its plan in lesson_plan, beside action"
+
+
+def reason_opens_with(no_plan: bool, sheet: str) -> str:
+    """The refusal of an opening on a plan's line that brought no sheet for its call that holds: `sheet` is what is wrong
+    with the one it brought, "" when it brought none; `no_plan`: it brought no plan either."""
+    said = f"the call_sheet does not hold: {sheet}" if sheet else "call_sheet is missing"
+    return ("a lesson opens with its plan and with the sheet of its call, so that the learner can ring from tonight on, "
+            f"however the evening ends; {'lesson_plan is missing, and ' if no_plan else ''}{said}. Send the open again in this "
+            "same reply with both, beside action")
 
 
 def reason_not_active(status: str) -> str:
@@ -279,8 +294,9 @@ def taught_already(line: str, day: str) -> str:
             "over again.")
 
 
-def close_owes(reason: bool, unanswered: Sequence[str]) -> str:
-    """The close that comes back once: what its end is still owed, and why each is wanted."""
+def close_owes(reason: bool, unanswered: Sequence[str], task: bool = False, sheet: bool = False) -> str:
+    """The close that comes back once: what its end is still owed, and why each is wanted. `task`, `sheet`: the call's task
+    and its sheet written anew."""
     parts = []
     if reason:
         parts.append("why the line was not gone through to its end is not said: send line_ran, and with cut_short stopped or "
@@ -289,28 +305,22 @@ def close_owes(reason: bool, unanswered: Sequence[str]) -> str:
     if unanswered:
         parts.append(f"no answer is on record for {', '.join(unanswered)}: record as evidence what the learner answered to "
                      "them, right or wrong, since without it they count as not reached; what they were not asked stays without")
+    if task:
+        parts.append("the task of the call is not on record: give it in the goodbye of this reply and send it as homework, "
+                     "since without it they do not know whom to ring and why")
+    if sheet:
+        parts.append("the sheet of the call was not written anew: send call_sheet from what was really met, since Lelik plays "
+                     "the one the lesson was opened with until then, with what was not reached in it")
     return ("the end is said in one call, and this one leaves something out: " + "; ".join(parts) + ". Send the close again "
             "in this same reply with all it had, but the evidence that is written, and what you can add; it is taken then as "
             "it comes, so nothing is made up to fill it, and the learner is asked nothing more")
 
 
-MESSAGE_KEPT: Final[str] = (
-    " The homework message is kept with the lesson, written and not given. Code posts it by itself once the learner has been "
-    "quiet for a few minutes, so your goodbye neither holds it nor announces it.")
-MESSAGE_NOT_KEPT: Final[str] = (
-    " The homework message could not be kept, so nobody will post it: give it to the learner in this reply, after the goodbye, "
-    "and record it with action record and homework.")
-MESSAGE_NOT_TAKEN: Final[str] = (
-    " The homework message was not taken: what became of this lesson's homework is on its record already.")
-MESSAGE_LESSON_OVER: Final[str] = (
-    " The homework message was not taken: a later lesson has begun, and homework goes with that one's end.")
-REASON_MESSAGE_AT_THE_END: Final[str] = (
-    "homework_message goes with the close, and was not kept; homework you give in this reply is recorded in homework")
-MESSAGE_AT_THE_END: Final[str] = (
-    " The homework_message was not kept: it goes with the close. Homework you give in this reply is recorded in homework.")
-CLOSED_AS_SAID: Final[str] = (
-    " It was closed with what your close had said, which came back: what you have still to add goes into another close.")
+CLOSE_STILL_OWED: Final[str] = (
+    "The lesson is not closed: your close came back, and the lesson ends with the one you send again.")
 
+HOMEWORK_IS_IN: Final[str] = (" The homework was not kept: the lesson's call was its homework, and that is in, so nothing more is set "
+                              "for it.")
 HOMEWORK_KEPT: Final[str] = " The homework is on the lesson's record."
 NO_HOMEWORK_KEPT: Final[str] = " That none is set is on the lesson's record."
 QUESTION_MARKED: Final[str] = "The one-time question is marked asked, and is not shown again as waiting.\n"
@@ -341,6 +351,22 @@ PLAN_NEEDS_OPEN: Final[str] = (" The lesson_plan was not kept: a plan is of a le
                                "opening.")
 
 
+SHEET_WHY: Final[str] = "the sheet of the lesson's call was written anew after its close"
+SHEET_KEPT: Final[str] = " The sheet of its call is on the lesson's record: Lelik plays it from the next call on."
+SHEET_FOR_PRACTICE: Final[str] = (" The call_sheet is on the lesson's record, but its call is in already: Lelik plays it as practice, and "
+                                  "no lesson waits for it.")
+SHEET_NEEDS_LESSON: Final[str] = (" The call_sheet was not kept: it is of a lesson, and none was opened today; it comes with "
+                                  "the opening, or with a report of the lesson it is of.")
+SHEET_NOT_OWED: Final[str] = " The call_sheet was not kept: this lesson has no call of its own."
+NO_SHEET_YET: Final[str] = (" Its call has no sheet yet, so Lelik knows nothing of it: send call_sheet with action record.")
+REASON_SHEET_UNWRITTEN: Final[str] = "it could not be written right now"
+
+
+def sheet_refused(reason: str) -> str:
+    return (f" The call_sheet was not kept: {reason}. The rest stands as it is said here; send the sheet alone, put right, by the "
+            "same action in this same reply. Until then Lelik plays the one the lesson has, if it has any.")
+
+
 def plan_now(parts: Sequence[str], first: bool, same: bool) -> str:
     """The lesson's plan after a call that sent one, by the numbers of the parts that stand; `first`: it had none;
     `same`: the call brought nothing that was not in it."""
@@ -360,18 +386,24 @@ def recorded(line: str, counts: bool) -> str:
 
 
 RECORDED_ALONE: Final[str] = (
-    "No lesson it belongs to was opened today, so it counts for none yet. If a lesson is being held, open it; if one was held today, "
-    "report it: the lesson then takes the day's answers, this one too. A lesson of another day is reported in this same "
+    "No lesson it belongs to was opened today, so it counts for none yet. If a lesson is being held, open it; if one "
+    "was held today, report it: the lesson then takes the day's answers, this one too. A lesson of another day is "
+    "reported in this same "
     "reply, and takes what this turn wrote.")
 
 
 def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missing: Sequence[str], nothing_tonight: bool,
-           spoken: bool, pointer: str) -> str:
+           spoken: bool, pointer: str, call: str = "", call_alone: bool = False) -> str:
     """A lesson closed, or judged again (`amended`): its outcome, why it is no `done`, and the line that comes next.
-    `spoken`: the turn came as a voice note, whose answers are not stored, so none is asked to be recorded."""
+    `spoken`: the turn came as a voice note, whose answers are not stored, so none is asked to be recorded.
+    `call`: how its own call stands on its record, "owed", "in" or "" for a lesson that has none; `call_alone`: that call is
+    all it lacks."""
     head = f"{named[0].upper()}{named[1:]} is {'judged again' if amended else 'closed'}: {outcome}."
+    beside = _CALL_TOO if call == "owed" else _CALL_IN if call == "in" else ""
     if outcome == "done":
         why = ""
+    elif call_alone:
+        why = _CALL_ALONE
     elif ran == "yes" and (missing or nothing_tonight):
         lacks = (f"no answer is on record for {', '.join(missing)}" if missing
                  else "no answer of this lesson itself is on record")
@@ -386,7 +418,18 @@ def closed(named: str, outcome: str, *, amended: bool, ran: Optional[str], missi
         why = " Whether the line was run to its end was not said; if it was, send close with line_ran yes."
     else:
         why = f" Of its line, no answer yet: {', '.join(missing)}." if missing else ""
-    return f"{head}{why} {pointer}"
+    return f"{head}{why}{beside if outcome == 'partial' and not call_alone else ''} {pointer}"
+
+
+_CALL_ALONE: Final[str] = (
+    " That is no failure: the line was run and everything it names has its answer. What is still to come is the "
+    "lesson's own call with Lelik, its homework. Once the learner has sent it and it is read, the lesson counts, and "
+    "the course goes on from this "
+    "line by itself. Your goodbye may promise that.")
+_CALL_TOO: Final[str] = (" Its own call with Lelik is still to come as well: that is the homework they have now, and no "
+                         "failure. But the call alone does not make this lesson count, so your goodbye does not promise it: it "
+                         "says what the call brings them, and that the rest follows in the next lesson.")
+_CALL_IN: Final[str] = " Its own call is in already."
 
 
 def _about(what: str) -> str:
@@ -403,34 +446,10 @@ def pointer_stays(line: Optional[str], what: str = "") -> str:
     return f"The next line is still {line}.{_about(what)}" if line else "The next line did not change."
 
 
-def scene_waits(line: str, scene: str, practice: bool, unread: bool = False) -> str:
-    """The scene a call begun now would play (`scene_handed.py`). `practice`: a call beside the lessons; else the call is the
-    lesson of the line. `unread`: one was held for it, and its text was never read."""
-    kind = ("for a short call of their own beside the lessons, if they feel like one" if practice
-            else "a call that is the lesson of that line; the one they sent for it was never read, so they would play it again"
-            if unread else "a call that is the lesson of that line and was not held yet")
-    return (f" The scene that now waits with Lelik is that of {line}, {kind}: {json.dumps(scene, ensure_ascii=False)}. Tell "
-            "the learner in one plain sentence whom they get if they ring, without the surprise.")
-
-
-def scene_waits_still(line: str) -> str:
-    """Handed over is not told: that the coach passed it on is on no record, so the text does not claim it."""
-    return (f" The scene that waits with Lelik is still that of {line}, handed to you by an earlier close; whether you told the "
-            "learner of it is on no record. If the talk or Handoff shows that you did, leave it; if not, tell them now in one "
-            "plain sentence whom they get if they ring, without the surprise.")
-
-
-FINAL_TASK_WAITS: Final[str] = (" Until the unit's result is written, a call with Lelik is its final task, which he hears "
-                                "them do on their own.")
-
-
 def line_by_hand(line: str) -> str:
     return f" The lesson was closed before, so this moves nothing: to take {line} next, open that lesson with its line."
 
 
-CALL_COURSE_WENT_ON: Final[str] = (
-    " The course does not stand on this call's line now, so the next_line you named was left out: a call moves the course "
-    "from its own line alone, never back and never past a lesson not held.")
 NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new was given, so nothing changed."
 
 # ----------------------------------------------------------------------------- a phrase or a sheet beside the lesson
@@ -438,7 +457,7 @@ NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new 
 
 def phrase_opened(line: str) -> str:
     return (f"No lesson was open today, so code opened {'the trial lesson' if line == 'trial' else 'one on ' + line} with "
-            "this phrase; close it when it ends." + NO_PLAN_YET)
+            "this phrase; close it when it ends." + NO_PLAN_YET + ("" if line == "trial" else NO_SHEET_YET))
 
 
 PHRASE_LATE: Final[str] = "Today's lesson was closed already; the phrase was added to its record."
@@ -453,59 +472,14 @@ def sheet_alone(reason: str) -> str:
 
 
 SHEET_HOMEWORK: Final[str] = " If homework was set, send close with homework."
-SHEET_OWES_HOMEWORK: Final[str] = (
-    " No homework of it is on record: send close with homework_message, the message code posts to the learner by itself a few "
-    "minutes after they have fallen silent, or with none, a colon and their own words when they want none.")
 SHEET_CLOSED_ALREADY: Final[str] = "Today's lesson was closed before, so the sheet changed nothing in its record."
 SHEET_OF_ANOTHER_DAY: Final[str] = ("It holds the phrases of an earlier lesson, so it closed none; close today's with "
                                     "lesson, action close.")
 LESSON_NOT_KEPT: Final[str] = "The lesson's record could not be written right now; close it with lesson, action close."
 
-# ----------------------------------------------------------------------------- the lesson of a sent call (`call_desk`)
 
-CALL_MESSAGE_NOT_KEPT: Final[str] = (
-    " The homework message could not be kept, so nobody will post it: put it at the end of your answer to the learner, and "
-    "send close again with homework.")
-CALL_WHY: Final[str] = "the learner did the line's task in a call and sent it"
-CALL_RESULT_WHY: Final[str] = "the call holds a sample of the learner's speech"
-CALL_TASK_WHY: Final[str] = "the review said how the call's task went"
-CALL_TASK_KEPT: Final[str] = " How the call's task went is kept with the call."
-CALL_HAS_NO_TASK: Final[str] = ("this call was given no task of a lesson line, so it was practice, and practice is no "
-                                "lesson; its evidence is what the course keeps of it")
-CALL_KEEPS_NO_PLAN: Final[str] = " The lesson_plan was not kept: the call is over, and it changes no lesson's plan."
-CALL_OPENS_NONE: Final[str] = ("a call that was sent is over, so no lesson is opened for it: send close, with line_ran, and "
-                               "the call's lesson is written whole")
-
-
-def call_held_already(count: int) -> str:
-    """Pieces of evidence an earlier review of the same call wrote before it failed."""
-    many = count > 1
-    return (f"{count} piece{'s' if many else ''} of it {'are' if many else 'is'} on record already from an earlier review of "
-            f"this call, and {'are' if many else 'is'} not written again: that judgement stands.\n")
-
-
-def call_other_day(day: str) -> str:
-    return f"this run records the call of {day} alone; leave day out"
-
-
-def call_other_line(line: str, named: str) -> str:
-    return (f"the call was given the task of {line}, so it can be the lesson of that line alone, and not of {named}; leave "
-            "line out")
-
-
-def call_fed_open(line: str) -> str:
-    """The line's lesson is open in the chat: the call's evidence is in it, and the call does not close it."""
-    return (f"It counts for the lesson on {line} that is open in the chat. That lesson is closed there, when it ends, "
-            "and not by the call.")
-
-
-def call_beside_open(line: str) -> str:
-    return f" Today's lesson on {line} is still open in the chat, and is closed there."
-
-
-def call_recorded(line: str) -> str:
-    return (f"The call was given the task of {line}. If the task was held in the call, send close with line_ran, and the "
-            "call is on record as a lesson of that line, resting on this evidence.")
-
-
-CALL_RECORDED_ALONE: Final[str] = "The call was given no task of a lesson line, so its evidence stands on no lesson."
+def sheet_owes(task: bool) -> str:
+    """What a lesson that owes its call still lacks when the phrase sheet closed it; `task`: the call's task too."""
+    return (" The lesson owes its call with Lelik: send close with "
+            + ("homework, the task of the call as your goodbye gives it, and " if task else "")
+            + "call_sheet, written anew from what was really met.")

@@ -7,9 +7,9 @@ this learner can follow tonight. So every call of a course is given a way of tal
   he uses, how hard he presses.
 - **`pace`**, one of `PACES`, which code can read as well as he can: how fast he speaks the language being learnt.
 
-The coach writes both beside a plan line's scene, its `call` or its `practice`, from the learner as heard so far. Either may be missing: the line has
-no scene, its plan is older than these fields or was saved with the gap its answer named, or the call is of no line. Code
-then fills it in, and a call without a way of talking does not exist.
+The coach writes both on the sheet of a lesson's call (`lesson_sheet.py`: `manner`, `pace`), from the learner as heard so far.
+Either may be missing there, and a call that takes nothing from a sheet has neither. Code then fills it in, and a call without a way of
+talking does not exist.
 
 - The words are the stage's, with the learner's own wishes named as what comes first.
 - The pace is the first of these that is known (`call_course.py` finds the first two):
@@ -27,9 +27,9 @@ then fills it in, and a call without a way of talking does not exist.
   4. `very_slow`.
 
 Public interface:
-    CALL_MAX, GIVES_MAX, TALK_MAX           characters of a plan line's scene (`call`, `practice`), of its `call_gives` and
-                                            of its `talk` (`coaching/vocabulary.yaml`)
-    PACES                                   the paces a plan line may name, from the slowest up
+    CALL_MAX, GIVES_MAX, TALK_MAX           characters of a sheet's situation, of what its call is for and of its manner, and
+                                            of the same on an older plan line (`coaching/vocabulary.yaml`)
+    PACES                                   the paces a sheet may name, from the slowest up
     LEVEL_PACE                              level -> pace;  level_pace(levels) -> Optional[VoicePace], of the lowest
     STAGE_TALK                              stage -> CallTalk, what code fills in; UNKNOWN_STAGE_TALK with no stage
     CallTalk(words, pace)
@@ -87,7 +87,7 @@ _WISHES_FIRST = "their own wishes first; for the rest, "
 
 
 def pace_of(value: Any) -> Optional[VoicePace]:
-    """The pace a plan line names; None for none, and for a name this code does not know."""
+    """The pace a sheet or an older plan line names; None for none, and for a name this code does not know."""
     return next((pace for pace in PACES if pace.value == value), None)
 
 

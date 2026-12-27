@@ -130,11 +130,14 @@ is remembered, except that a dropped line dialled again is the same talk. Where 
 to wait; where our relay does, the relay waits.
 
 **The lesson.** A tutor bound to an open Learning project does not just talk: Lelik takes a third persona, the teacher
-leading a short lesson, and gets the phrases due today with their meanings. The lesson role leads the call through a
-warm-up, a scene from the learner's life and a close, and guards Lelik's own words: the learner's screen shows what he
-says, so a phrase he says first can no longer count as recalled. The role is one text for every language: the course
-says which language the lesson is held in. An unbound tutor call keeps the free-conversation
-tutor. The lesson exists on the one provider that has the tutor mode.
+leading a short lesson. Every lesson of a course has such a call, and it is the lesson's homework: the lesson counts
+once its own call has come in. The coach writes a sheet for it on the same evening, from what the learner really met:
+who Lelik plays and what that person wants, what to look for, and what may be taught. The lesson role plays the scene
+first and leaves the first try to the learner. After a real try it helps, then teaches what the sheet gives it, and
+plays the scene again with one thing changed. It guards Lelik's own words: the learner's screen shows what he says, so a
+phrase he says first can no longer count as recalled. The role is one text for every language: the course says which
+language the lesson is held in. An unbound tutor call keeps the free-conversation tutor. The lesson exists on the one
+provider that has the tutor mode.
 
 **Which course.** The tutor is one button for every language. With two open courses or more it opens a choice screen with a
 card per course, and the second tap on a card starts that course's call: the first only arms it, for three seconds, so a stray touch
@@ -150,10 +153,14 @@ the call goes when it ends, and the call goes on. A lesson never reaches the pro
 project's review judges who said a phrase first, which only the call's own text shows. An unbound tutor call keeps
 the errand to the chat.
 
-A Learning project that is a coaching course gives its call more; this is built and not in use yet, since no project is
-such a course. Lelik then also gets the task the day's lesson has for a call, the phrases the learner once said wrongly
-join the ones he listens for, and he can tell apart what the learner has learnt, what is still being learnt and what
-comes next. The review of such a call stores only what the learner said themselves as theirs.
+What the call plays depends on where the course stands: the scene of the lesson that still waits for its call; before
+the first lesson a talk to hear how the learner speaks; at the end of a unit its final task. The last lesson's call
+comes first, then one an earlier lesson still waits for. A call that broke off goes on with its own scene when the
+learner rings again within 25 minutes, even if the first half was already sent. When nothing waits, the
+learner gets the last scene once more with one thing changed, as practice. Lelik can also tell apart what the learner
+has learnt, what is still being learnt and what comes next. The project's review judges the call by the sheet it began
+with, and stores only what the learner said themselves as theirs. A weak answer still counts; what the call was for has
+to come up.
 
 **Tools the relay answers itself.** Some tools of a call never leave the relay: going over the phrases the learner has
 already learnt, and the notebook below. The main service puts everything such a tool needs into the call's setup when
@@ -164,17 +171,18 @@ The move to this shape is finished: the main service writes the setup only the n
 new way. A relay must therefore be updated before a main service that no longer writes the old way, or a lesson call
 started in between would have no list of learnt phrases.
 
-**How a lesson reaches its project.** A tutor call bound to a Learning project is kept in the owner inbox, in its
-Lesson calls box, for a week, and goes to the project only when the owner sends it: by asking Lelik during the call,
-with the "To project" button on the call page after it, or with Send on the call in the Cabinet's Inbox tab. All three
-take one path on the main service. When a tutor call ends, the relay's end report carries the call's turns, and the
-main service keeps them with the list of phrases the lesson began with and the call's start time. If the learner asked
-Lelik, the call is sent right then. The page's button sends the call that page made, never another one, waiting a few
-seconds when it is pressed before the report has arrived. The call goes to the project it opened with, even if
-another project is bound by the time it is sent. Either way the project receives the call once: a second press, or the
-button after asking Lelik, is answered as done and sends nothing again. A call never sent is dropped after the week,
-silently. The text sent is the server's own record of the call, never the lines the page or the app holds, so a reply
-the caller cut off shows only what was heard up to the cut.
+**How a lesson reaches its project.** A tutor call bound to a Learning project is kept in the owner inbox, in its Lesson
+calls box, for a week, and goes to the project only when the owner sends it: by asking Lelik during the call, with the
+"To project" button on the call page after it, or with Send on the call in the Cabinet's Inbox tab. All three take one
+path on the main service. When a tutor call ends, the relay's end report carries the call's turns, and the main service
+keeps them with the sheet the call began with and the call's start time. A call dropped and dialled again within 25
+minutes joins the one still waiting unsent, so it stays one call. If the learner asked Lelik, the call is sent right
+then. The page's button sends the call that page made, never another one, waiting a few seconds when it is pressed
+before the report has arrived. The call goes to the project it opened with, even if another project is bound by the time
+it is sent. Either way the project receives the call once: a second press, or the button after asking Lelik, is answered
+as done and sends nothing again. A call never sent is dropped after the week, silently. The text sent is the server's
+own record of the call, never the lines the page or the app holds, so a reply the caller cut off shows only what was
+heard up to the cut.
 
 **A text for the ear.** The page of a tutor call prints what Lelik says, which would turn a listening task into a
 reading one. So before he reads such a text Lelik closes it: the page shows a "Listen" mark where the words would stand,
@@ -205,15 +213,15 @@ if the relay had hung up, with the usual summary and billing, and the phone or t
 summarised, and, for a companion call only, a separate cheap model decides whether the call leaves a note and writes it.
 A call leaves a note only for what the caller brought into it: something about their life, a decision or plan, or a
 request left open; when in doubt, it keeps. A call where the caller said nothing never reaches that model, and a call
-that was only a lookup answered aloud leaves nothing in the chat or the history. After a kept note is written to the history, it goes
-to the owner's memory inbox together with the place the call was made from (the automatic call-start position, else
-the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of the owner's call. A failure
-there is logged and never touches the chat. If the summary fails, operators are alerted, because otherwise the failure would be silent. A short-lived handle lets a quick
-re-dial resume the provider's conversation, unless the caller ended the call with the hang-up button. Interpreter and
-tutor web pages can also keep the call's text as a file. A tutor call bound to a Learning project is kept for a week so
-the learner can send it to that project (see "How a lesson reaches its project" above): the whole call, word for word
-and with no summary, and the list of phrases the lesson began with, which the project then reviews, scoring only those
-phrases (the project channels page tells the rest).
+that was only a lookup answered aloud leaves nothing in the chat or the history. After a kept note is written to the
+history, it goes to the owner's memory inbox together with the place the call was made from (the automatic call-start
+position, else the last one the caller shared, in words only), headed by a line saying it is an AI-written summary of
+the owner's call. A failure there is logged and never touches the chat. If the summary fails, operators are alerted,
+because otherwise the failure would be silent. A short-lived handle lets a quick re-dial resume the provider's
+conversation, unless the caller ended the call with the hang-up button. Interpreter and tutor web pages can also keep
+the call's text as a file. A tutor call bound to a Learning project is kept for a week so the learner can send it to
+that project (see "How a lesson reaches its project" above): the whole call, word for word and with no summary, and the
+sheet the call began with, by which the project then reviews it (the project channels page tells the rest).
 
 ## Principles and what must never break
 

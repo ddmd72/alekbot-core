@@ -112,11 +112,6 @@ def at_most(maximum: float) -> str:
 LINE_OF_BASE: Final[str] = "the number of a line of the version in derived_from; a new line has none"
 
 
-def needed_with(name: str) -> str:
-    """Of a line field: the field that needs it beside it."""
-    return f"a line with {name} has it too"
-
-
 # ----------------------------------------------------------------------------- the call
 
 
@@ -569,6 +564,10 @@ def outline_line_dropped(line: int, reason: str) -> str:
     return f"line {line}: {reason}"
 
 
+def line_field_gone(name: str) -> str:
+    return f"{name}: a line no longer takes this field"
+
+
 def ids_dropped(name: str, entries: Sequence[str]) -> str:
     return (f"{', '.join(entries)} in field '{name}': an entry is one bare id, or one name of your own with no space "
             f"in it, and what you say about it goes in another field")
@@ -578,26 +577,20 @@ def outline_line_cut(line: int, name: str, kept: int, sent: int) -> str:
     return f"line {line}: of the {sent} characters of {name} the first {kept} fit"
 
 
-def outline_line_needs(line: int, name: str, absent: Sequence[str]) -> str:
-    return f"line {line} has {name} and no {' and no '.join(absent)}"
-
-
-def outline_told(plan: str, dropped: Sequence[str], cut: Sequence[str], missing: Sequence[str], lines: int,
-                 in_force: bool) -> str:
-    """What of a plan's outline was not saved as sent (§5.3.1: such a plan is answered as done), what a line saved lacks,
-    and how to mend it: `lines`, how many the saved version has, `in_force`, whether it came into force."""
-    if not dropped and not cut and not missing:
+def outline_told(plan: str, dropped: Sequence[str], cut: Sequence[str], lines: int, in_force: bool) -> str:
+    """What of a plan's outline was not saved as sent (§5.3.1: such a plan is answered as done), and
+    how to mend it: `lines`, how many the saved version has, `in_force`, whether it came into force."""
+    if not dropped and not cut:
         return ""
     said = [f"saved without these parts of the outline (lines counted as sent): {'; '.join(dropped)}"] if dropped else []
     said += [f"saved with these texts cut to their field's greatest length (lines counted as sent): {'; '.join(cut)}"] if cut else []
-    said += [f"saved, with this missing in the outline (lines counted as sent): {'; '.join(missing)}"] if missing else []
     keep = ", with in_force true," if in_force else ""
     how = (f"save a revision derived from {plan}{keep} whose outline names each of its lines by its number there, in line, "
            "and beside it gives only the fields to mend" if lines else
            f"save a revision derived from {plan}{keep} with the whole outline")
     lost = any(LINE_NOT_OBJECT in part for part in dropped)
     whole = "; a line left out whole is sent anew in its place, without line" if lost and lines else ""
-    needed = "Where what was cut off matters, or for the rest" if cut and (dropped or missing) else (
+    needed = "Where what was cut off matters, or for the rest" if cut and dropped else (
         "Where what was cut off matters" if cut else "To mend it")
     return f"; {'; '.join(said)}. {needed}, {how}{whole}"
 

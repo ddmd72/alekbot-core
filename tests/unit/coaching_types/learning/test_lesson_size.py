@@ -9,7 +9,8 @@ import pytest
 from src.domain.coaching.names import FALLBACK
 from src.domain.coaching.standing import Standing
 from src.domain.coaching_hooks import COACHING_PLAN_RUN_ORIGIN
-from src.domain.coaching_types.learning.lesson_size import AGREED, LAST, NONE_YET, lesson_size
+from src.domain.coaching_types.learning.lesson_size import (_COUNTED, _UNCOUNTED, AGREED, LAST, NONE_YET, OF_THE_CHAT,
+                                                            lesson_size)
 from src.domain.coaching_types.learning.vocabulary import SENT_CALL_ORIGIN
 from tests.support.coaching_store_kit import sitting
 from tests.support.learning_kit import DAY, LESSON, facts, lesson
@@ -59,7 +60,7 @@ async def test_a_closed_lesson_says_what_it_held_and_an_open_one_counts_in_the_l
     await world.wrote(turn.lesson("close", line_ran="cut_short", stopped="too_much", homework="Toy homework"))
     assert _size((await world.turn()).note) == [LAST.format(agreed=MINUTES), (
         f"  Mon {DAY.isoformat()}, u1:l1: 3 messages of theirs; 0 of 2 parts finished; new phrases: 1; stopped before "
-        "the line's end (the line held more than one evening can); homework set")]
+        "the line's end (the line held more than one evening can); has its call, which is still owed; homework set"), OF_THE_CHAT.format(size=_COUNTED)]
     world.night()
     await world.wrote((await world.turn()).lesson("open"))
     assert _size((await world.turn()).note) == []
@@ -78,7 +79,10 @@ async def test_the_planning_run_reads_it_and_the_days_message_does_not(world):
 
 
 def _told(*held):
-    return lesson_size(facts(sittings=held)).split("\n")[1:]
+    """The line of each lesson; under them stands how much of a lesson the chat takes, once."""
+    *lines, chat = lesson_size(facts(sittings=held)).split("\n")[1:]
+    assert chat in [OF_THE_CHAT.format(size=of) for of in (_COUNTED, _UNCOUNTED)]
+    return lines
 
 
 def test_a_lesson_from_before_the_count_shows_what_it_has():
@@ -95,7 +99,7 @@ def test_who_ended_it_is_said(closer, said):
 
 def test_a_call_has_no_messages_and_a_trial_no_line():
     call, trial = replace(lesson(DAY), origin=SENT_CALL_ORIGIN, messages=5), replace(lesson(DAY, "trial"), messages=4)
-    assert "u1:l1: held as a call; " in _told(call)[0]
+    assert "u1:l1: new phrases: 0; " in _told(call)[0] and "messages" not in _told(call)[0]        # those 5 are not the chat's
     assert ", the trial lesson: 4 messages of theirs; " in _told(trial)[0]
 
 
@@ -125,5 +129,7 @@ def test_a_lesson_that_stopped_early_says_why_and_never_that_the_tutor_stopped_i
 def test_a_lesson_code_ended_keeps_who_did_beside_the_words_and_nothing_is_said_of_a_count_there_is_not():
     held = replace(lesson(DAY, ran="cut_short", stopped_words="left without a word"), closed_by="fold")
     assert 'they fell silent ("left without a word")' in _told(held)[0]
-    assert "counted" not in lesson_size(facts(sittings=(held, replace(lesson(DAY), origin=SENT_CALL_ORIGIN, messages=5))))
-    assert "counted" in lesson_size(facts(sittings=(replace(held, messages=4),)))
+    uncounted = lesson_size(facts(sittings=(held, replace(lesson(DAY), origin=SENT_CALL_ORIGIN, messages=5))))
+    assert "messages are counted" not in uncounted and uncounted.endswith(OF_THE_CHAT.format(size=_UNCOUNTED))
+    counted = lesson_size(facts(sittings=(replace(held, messages=4),)))
+    assert "messages are counted" in counted and counted.endswith(OF_THE_CHAT.format(size=_COUNTED))

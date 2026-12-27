@@ -9,7 +9,8 @@ finds exact words alone, and whether anything belongs on record is the fold's to
 - of the messages typed, those of which no evidence rests are given by number alone;
 - what the other side says is told by day: how many phrases were added, how many of them to recognise, and which of the
   plan's line are not kept (`to_understand`, a field the line may lack);
-- the homework the lesson's line names, when the lesson's record says nothing of any. A line that names none, or a record
+- the homework the lesson's line names, when the lesson's record says nothing of any and it has no call of its own, which is
+  its homework (`lesson_rule.py`). A line that names none, or a record
   that says none was wanted, lacks nothing (`lesson_ops.names_none`). The learner may never have been told of it,
   so it is no record to write: the fold hands it on. Where the fold is asked to write it itself (`fold_end.py`) it is not named here. It is named however the lesson ended, since a line that is done is
   not shown to the tutor again;
@@ -38,6 +39,7 @@ from .fold_end import left
 from .fold_writes import pass_refused
 from .homework_kept import goes_by_itself, kept_homework
 from .lesson_ops import names_none
+from .lesson_rule import CALL_FIELD
 from .pages import WORDS_LEDGER
 from .practice import LESSON, last_lessons
 from .word_schedule import USE_RECOGNISE, clock_from_fields
@@ -149,7 +151,7 @@ def fold_places(talk: FoldTalk) -> str:
         said = _GOES if goes_by_itself(kept, talk.facts) else _UNSURE if kept.state is KeptState.POSTING else _NOT_GIVEN
         places.append(said.format(day=_day(lesson.performed_on)))
     homework = " ".join(str(line.get(HOMEWORK_FIELD) or "").split())
-    if (lesson is not None and kept is None and homework and not names_none(homework)
+    if (lesson is not None and kept is None and homework and not names_none(homework) and not lesson.record.get(CALL_FIELD)
             and left(talk) is None and not str(lesson.record.get(HOMEWORK_FIELD) or "").strip()):
         places.append(_HOMEWORK.format(day=_day(lesson.performed_on), words=signal_value(homework, _HOMEWORK_CAP)))
     return "\n".join((_TITLE, *(f"- {place}" for place in places)) if places else (_TITLE, _NONE))

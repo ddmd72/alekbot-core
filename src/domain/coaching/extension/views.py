@@ -96,7 +96,8 @@ class SummarySection:
     """A type's part of the summary. In the chat it stands among the kernel's strands: with no sitting open unless
     `outside` is False, and with one open only when `inside` is True (`strands.py`); there `Facts.standing.touched` tells
     it what the sitting's plan works on. With `always` it stands in every run that speaks to the client, those too that show
-    no other section of a type: a small message of the day, and a reminder."""
+    no other section of a type: a small message of the day, and a reminder. `whole` is what the section says where nothing is
+    cut (`client/now.md`, the fold), for one whose own words are longer than every message should carry; None: the same."""
 
     id: str
     budget: int                                 # bytes
@@ -104,6 +105,7 @@ class SummarySection:
     outside: bool = True
     inside: bool = False
     always: bool = False
+    whole: Optional[Callable[[Facts, str], str]] = None
 
 
 @dataclass(frozen=True)

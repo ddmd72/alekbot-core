@@ -43,7 +43,20 @@ last judged (`known_marks.py`). None: nothing is read or said.
 **The kernel's rule of a line** (`LineRule`, built into a box by `line_rule.with_line_rule`). When a sitting may end as
 done is the same question for every type whose lines name things, so a type declares and the kernel decides: the
 openers; the type's closers that themselves say that the line was run to its end; and what counts for a line that names
-nothing (`NamelessLine`). A type with a rule of its own gives `rule` whole instead, and its `by_line` is None.
+nothing (`NamelessLine`); and the closers that say nothing of the line at all (`unsaid_by`): the day's end, or a closer of the
+type's that only saw the client fall silent. What one of these leaves is no judgement, so the answers alone decide; of a
+line that names nothing no answers can tell, so there it waits for somebody's word (`line_rule.py`). A type
+with a rule of its own gives `rule` whole instead, and its `by_line` is None.
+
+**What else a line is to have before it is done** (`LineRule.owes`): a record field and the value of it that says it is
+still owed, for a type whose sitting has a second part held elsewhere, later. The kernel writes that value on every new
+sitting of a plan's line, whoever opens or reports it, and the type's own code writes another one once the part is in. A
+text the sitting keeps to be given (`kept_text.py`) is dropped with it: it was to bring that part about. A record without
+the field is of before there was one, and owes nothing. The trial owes nothing either.
+
+**What a record keeps that says nothing of the client** (`by_code`): fields the type writes for its own use, `owes`' field
+among them. They are no sign that a sitting was held, and the kernel's summary leaves them for the type to say; the pages of
+the sittings show the one still owed, since the outcome rests on it, and none of the others.
 
 **What the coach means to do** (`plan`, of the box that makes sittings): with `Planned` declared, an opening through the
 box brings the sitting's plan and is refused without one (`sitting_plan.py`). None: no sitting of the box has a plan, and
@@ -117,6 +130,8 @@ class SittingView:
     earlier: Tuple[SittingRecord, ...] = ()
     before: Tuple[SittingEvidence, ...] = ()                    # the evidence of `earlier`
     closer: Optional[str] = None
+    closed_by: Optional[str] = None                             # of a closed one judged again: who closed it
+    added: Tuple[Mapping[str, Any], ...] = ()                   # and what was added to it since, this addition last
 
 
 @dataclass(frozen=True)
@@ -149,11 +164,15 @@ class NamelessLine:
 @dataclass(frozen=True)
 class LineRule:
     """What a type declares of the kernel's rule of a line (module docstring); `run_by`: those of the box's closers by
-    which the coach says that the line was run, whatever else the closing call says."""
+    which the coach says that the line was run, whatever else the closing call says; `unsaid_by`: those of the box's closers and of the kernel's that end a sitting with
+    no word of its line; `owes`: the record field, and its value,
+    by which a sitting of a line is not done yet though all of it is answered (module docstring)."""
 
     opens_on: Tuple[Opener, ...]
     run_by: Tuple[str, ...] = ()
+    unsaid_by: Tuple[str, ...] = ()
     nameless: NamelessLine = NamelessLine()
+    owes: Optional[Tuple[str, str]] = None
 
 
 @dataclass(frozen=True)
@@ -286,3 +305,4 @@ class Box:
     compose: Callable[[Facts, DayPlan], Tuple[str, ...]] = _nothing
     named: NamedThings = NamedThings()
     plan: Optional[Planned] = None
+    by_code: Tuple[str, ...] = ()               # record fields that say nothing of the client (module docstring)

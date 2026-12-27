@@ -7,17 +7,13 @@ the host edge, so a test-only type is no enum member. A predicate or rule that d
 pure function the descriptor exports under that name in `predicates`; startup refuses a name with no function.
 `value_sets` are the sets of ids only the type's data knows, by the name a field's `values_from` gives: such a field
 takes one of them alone, and a refusal names the closest.
-`unit_plan_rule` is what the type asks of the lines of a unit's plan beyond their fields: `(outline, cited, standing) ->
-problems`, over the lines as they would be stored, what the plan cites by name (`<attribute>:<key>`, the references that
-resolved) and the numbers of the lines it takes over unchanged from the plan in force. A problem refuses the plan, whichever
-step writes it; a plan saved before is never judged again, so a type asks nothing new of the standing lines.
 `value_rule` is what the type asks of a value beyond its fields, where only its own data can tell (`ValueRule`).
 `policies` is the type's `POLICY_OVERRIDES`, applied to the kernel's switches once at startup.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import AbstractSet, Any, Callable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
 
 from .extension.boxes import Box, NamedThings, OpenPoints
 from .extension.dues import DuesSpec
@@ -28,8 +24,6 @@ from .extension.vocabulary import Attribute, Vocabulary
 from .facts import Facts
 from .kernel_vocabulary import KERNEL_VOCABULARY
 from .names import LET_GO
-
-UnitPlanRule = Callable[[Sequence[Mapping[str, Any]], Sequence[str], AbstractSet[int]], Tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -66,7 +60,6 @@ class TypeDescriptor:
     # Whether the type's runs are a room of their own: Smart then sends the short start prompt, one for every run of the
     # type, in which nothing of the ordinary project's stands (`ProjectRunHooks.own_room`). False: Smart's as for any project.
     own_room: bool = False
-    unit_plan_rule: Optional[UnitPlanRule] = None
     value_rule: Optional[ValueRule] = None
 
     def box(self, box_id: str) -> Box:

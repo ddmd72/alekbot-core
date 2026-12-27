@@ -344,7 +344,7 @@ OPENED_HERE = LessonOpening("vokabeln", ())
 
 async def test_a_call_sent_to_its_project_is_the_call_verbatim_and_asks_no_model():
     # reviewer edit, lesson calls in the owner inbox: the call names the project it opened with (OPENED_HERE), so its
-    # file ends with that opening's list, here nothing due; the call above it is still verbatim
+    # file ends with that opening's list; it has none, so the file is the call and nothing more
     w, sent = World(), sending_world()
 
     out = await _to_project(w, sent.service).save("usr-1", "acc-1", replace(_project_request(), opening=OPENED_HERE))
@@ -354,8 +354,7 @@ async def test_a_call_sent_to_its_project_is_the_call_verbatim_and_asks_no_model
     text, name = posted["data"].decode("utf-8"), posted["filename"]
     assert name.startswith(PROJECT_NAME_START) and name.endswith(".md") and posted["title"] == "Lesson call with Lelik"
     assert text == ("# Lesson call with Lelik\n\n2025-08-10 14:00–14:10\n\n---\n\n> Hola\n\n¡Hola! ¿Qué tal?\n\n"
-                    "The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n"   # a reply with nothing said before it
-                    f"\n---\n\n{MUST_SAY_HEADING}\n\n(none)\n")
+                    "The learner answered without help.\n\n> Bien, gracias\n\nMuy bien.\n")   # a reply with nothing said before it
     assert sent.store.live_text("usr-1", f"projects/vokabeln/calls/{name}") == text
     (body,) = sent.tasks.created_bodies()                               # the review reads the kept file
     assert body["path"] == f"projects/vokabeln/calls/{name}" and sent.notes.runs == []

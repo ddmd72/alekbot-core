@@ -30,7 +30,7 @@ from .learning_signal import MAX_FACTS_PER_KIND, SIGNAL_CARDS, SignalKind
 from .learning_signal_finders import known_words
 from .lesson_rule import CUT_SHORT, CourseThings, item_labels
 from .pages import WORDS_LEDGER
-from .strands import WORKED, call_reviewed, homework_words, waiting_homework
+from .strands import WORKED, call_reviewed, homework_words, owing_lesson, waiting_homework
 from .topic_map import BLOCK_FIELD
 from .vocabulary import CAN_DO_ATTEMPT, CHECK_TASK, ERROR, ITEM_LABEL, TASK_STEP, VERDICT
 from .word_lists import word_records
@@ -139,11 +139,11 @@ def _begun(lesson: SittingRecord) -> bool:
 
 def _broke_off(facts: Facts, lesson: SittingRecord) -> bool:
     """Whether it stopped on the line that is still at hand (`Standing.begun`), by the tutor's word or by code: one the
-    day's end or a pause closed had no end of its own, unless every part of its plan was said to be finished: then only
-    the close was forgotten."""
+    day's end or a pause closed had no end of its own, unless every part of its plan was said to be finished, or everything of the line has
+    its answer (`ran` is kept then): then only the close was forgotten."""
     gone_through = lesson.plan is not None and lesson.state is not None and not _unfinished(lesson)
     return facts.standing is not None and lesson in facts.standing.begun and (
-        lesson.record.get(RAN_FIELD) == CUT_SHORT or lesson.closed_by_code and not gone_through)
+        lesson.record.get(RAN_FIELD) == CUT_SHORT or lesson.closed_by_code and not gone_through and not lesson.record.get(RAN_FIELD))
 
 
 def _answered(facts: Facts, lesson: SittingRecord) -> bool:
@@ -171,10 +171,18 @@ def lesson_begins(facts: Facts) -> Optional[RankedCard]:
 
 
 def homework_waits(facts: Facts) -> Optional[RankedCard]:
-    """Homework set on an earlier day; the section's own rule says whether it waits (`strands.waiting_homework`)."""
-    asked = waiting_homework(facts) if lesson_day(facts) else None
-    return counted(SignalKind.HOMEWORK_WAITS, facts.day, on=said_day(asked.performed_on), words=homework_words(asked)
-                   ) if asked is not None and asked.performed_on < facts.day else None
+    """The call a lesson of an earlier day still owes, else the homework an older lesson set, which had no call; the
+    section's own rule says whether that one waits (`strands.waiting_homework`). How the call stands, whether it was rung
+    or is being read, stands beside the voice tutor and not here (`strands.voice_tutor`)."""
+    if not lesson_day(facts):
+        return None
+    owing = owing_lesson(facts)
+    asked = owing or waiting_homework(facts)
+    if asked is None or asked.performed_on >= facts.day:
+        return None
+    on = said_day(asked.performed_on)
+    return counted(SignalKind.HOMEWORK_WAITS, facts.day, what=f"the call of the lesson of {on}, its homework, is not in yet"
+                   if owing is not None else f"homework set on {on}, {homework_words(asked)}: nothing recorded of it yet")
 
 
 def lesson_ends(facts: Facts) -> Optional[RankedCard]:

@@ -5,7 +5,8 @@ import re
 
 import pytest
 
-from src.domain.coaching_types.learning.tutor_call_block import MustSayWord, render_tutor_block
+from src.domain.coaching_types.learning.call_measure import Measure
+from src.domain.coaching_types.learning.tutor_call_block import render_course_block
 from src.domain.voice_language_pair import LANGUAGE_NAMES
 from src.domain.voice_provider_profile import VOICE_PROVIDER_PROFILES
 from tests.support import prompt_vocabulary as pv
@@ -54,15 +55,20 @@ def test_the_lesson_profile_is_the_tutor_profile_with_the_lesson_role_manners_an
     assert VOICE_PROVIDER_PROFILES["xai"].lesson_profile == lesson["agent_id"]
 
 
-def test_the_lesson_role_reads_the_blocks_fields_and_says_to_use_each_words_meaning():
+def test_the_lesson_role_reads_the_blocks_fields_and_leaves_what_is_listened_for_to_the_learner():
     doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON.groovy")
                                  .read_text(encoding="utf-8"))
-    role, block = doc["content"], render_tutor_block({}, "", (MustSayWord("W1", "w", "m"),))
+    role, block = doc["content"], render_course_block({}, "", "Toy task", measure=Measure.INTAKE)
 
     # The role and the block are one contract with the call's model: every field the role reads, the block carries.
-    for name in ("must_say_today", "mode", "meaning"):
-        assert name in role and f"{name}: " in block
-    assert "give its meaning in one sentence of their own language (the block gives each phrase's meaning with it)" in role
+    for name in ("language", "how_to_talk", "mode", "talk", "task", "measure"):
+        assert re.search(rf"\b{name}\b", role) and f"    {name}: " in block
+    for gone in ("must_say_today", "practise_today", "new_phrases", "topics"):
+        assert gone not in role and gone not in block
+    # The first try is the learner's: what is listened for is never said before it, and is given whole only after one.
+    assert "until they have tried, what is listened for never leaves your mouth" in role
+    assert "Only when it still does not come do you give it: the whole phrase, once and clearly." in role
+    assert "A bare code in the sheet is a record's id: you never say it." in role
     assert doc["token_id"] == "VOICE_PERSONA_LESSON" and role.startswith("## Role & Persona\n")
     assert not re.search("[Ѐ-ӿ]", role)          # model text in English; Cyrillic only ever as data
 
@@ -89,7 +95,7 @@ def test_every_other_lelik_profile_keeps_the_shared_manners_token():
     assert lesson["VOICE_CALL_MANNERS_LESSON"] == {"order": 60, "non_overridable": True}
 
 
-def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
+def test_the_lesson_role_names_how_to_talk_the_measure_and_the_send_tool():
     doc = pv.ser.token_from_file((pv.SNAPSHOT / "tokens" / "user" / "VOICE_PERSONA_LESSON.groovy")
                                  .read_text(encoding="utf-8"))
     role = " ".join(doc["content"].split())
@@ -97,10 +103,12 @@ def test_the_lesson_role_names_how_to_talk_practise_today_and_the_send_tool():
     # how_to_talk outranks the role's own defaults, and a request made in the call holds to its end.
     assert "it outranks every default in this text about language, pace and the length of your turns" in role
     assert "that request holds from then to the end of the call" in role
-    # practise_today is practice only: its results are already recorded.
-    assert "practise_today lists phrases the learner already answered today" in role
-    assert "nothing in this call changes it" in role
-    assert "When must_say_today and practise_today are both empty" in role
+    # A call that measures gives no help, and that goes before the rest of the role.
+    assert "When the block carries measure, the call measures" in role
+    assert "no nudge, no phrase given, no correction, nothing taught, no second run, and no word on what was right" in role
+    # Whether the lesson counted is never his to say, and a call with no task is a talk and no made-up lesson.
+    assert "whether it counted is the review's to say, never yours" in role
+    assert "or the block gives no task, the call is a conversation" in role
     # The learner may ask during the call; the tool is named.
     assert "call send_call_to_project" in role
 
@@ -128,7 +136,7 @@ def test_the_lesson_delegation_token_is_the_bare_one_without_the_send_to_chat_bl
 
 def test_the_lesson_role_names_no_language_and_takes_it_from_the_block():
     doc = pv.ser.token_from_file((USER_TOKENS / "VOICE_PERSONA_LESSON.groovy").read_text(encoding="utf-8"))
-    role, block = doc["content"], render_tutor_block({"language": "Dutch"}, "", ())
+    role, block = doc["content"], render_course_block({"language": "Dutch"}, "")
 
     assert pv.load_profile("lelik_xai_lesson")["tokens"]["VOICE_PERSONA_LESSON"] == {"order": 20, "non_overridable": True}
     assert not [name for name in LANGUAGE_NAMES.values() if re.search(rf"\b{name}\b", role)]

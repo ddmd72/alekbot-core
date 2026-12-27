@@ -9,6 +9,7 @@ Public interface:
     RECORD_PREFIXES                         record kind -> its id prefix
     record_id(kind, n), entry_id(prefix, n)  `<prefix>-<n>`
     sitting_key(day, box, seq)              `<yyyy-mm-dd>:<box>:<seq>`
+    sitting_day(key)                        the client day of such a key, None for a text that begins with none
     day_key(day), contact_key(day, origin)  the day claim's and an inbound contact's keys
     is_kernel_id(text)                      the first-character rule
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Mapping
+from typing import Mapping, Optional
 
 from .names import RecordKind
 
@@ -52,6 +53,13 @@ def sitting_key(day: date, box: str, seq: int) -> str:
     if not _NAME.fullmatch(box) or seq < 1:
         raise ValueError(f"a sitting key takes a box name and a sequence from 1: {box!r}, {seq}")
     return f"{day.isoformat()}:{box}:{seq}"
+
+
+def sitting_day(key: str) -> Optional[date]:
+    try:
+        return date.fromisoformat(key.partition(":")[0])
+    except ValueError:
+        return None
 
 
 def day_key(day: date) -> str:

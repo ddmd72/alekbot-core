@@ -12,7 +12,7 @@ judge. Code keeps to what it can know:
 | `withdraw` | | the record is a mistake or a verdict |
 | `label` | `value`, `cites`, `next_check` | the name is an item of the course and a skill; what it cites, or what replaced that, are answers on that item in that skill; a known one has a right answer cited and no miss on that day or later; the check is a day to come |
 | `leave` | `answer` | the name is a gap the fold was asked about |
-| `lesson_end` | `homework_message` | `fold_end.py` |
+| `lesson_end` | `homework_message`, `call_sheet` | `fold_end.py` |
 | `fact` | `about`, `date` | the kernel has found the quote in typed words; the record has no such entry yet |
 
 A record that was corrected already is left to the write itself, which knows whether it was by this very item, applied again
@@ -23,14 +23,16 @@ Public interface:
     CORRECT, SPLIT, WITHDRAW, LABEL, LEAVE, FACT, RECORD_KINDS       the kinds; all but `fact` name a record
     FACTS                                    the kernel's lists a `fact` may be added to
     FOLD_SETS                                the attributes a fold may set or add to (`TypeDescriptor.fold_sets`)
-    amended(item, things, shelf) -> Refusal | Observation | End | ALREADY       the observation is the write's one record
+    amended(item, things, shelf, words=()) -> Refusal | Observation | End | ALREADY       the observation is the write's one
+                                             record; `words`: the ids of the learner's words, which a sheet may look for
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Callable, Dict, Final, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Collection, Dict, Final, List, Mapping, Optional, Tuple, Union
 
-from ...coaching.api import EvidenceRecord, FoldItem
+from ...coaching.api import EvidenceRecord, FoldItem, nameable
+from .boxes import LESSON_BOX
 from .fold_gaps import Shelf, failed, lacks
 from .fold_end import LESSON_END, End, lesson_end
 from .fold_writes import ALREADY, Already, Observation, Refusal
@@ -193,11 +195,20 @@ def _fact(item: FoldItem, things: CourseThings, shelf: Shelf) -> Amended:
 
 
 _JUDGES: Final[Mapping[str, Callable[[FoldItem, CourseThings, Shelf], Amended]]] = {
-    CORRECT: _correct, SPLIT: _split, WITHDRAW: _withdraw, LABEL: _label, LEAVE: _leave, FACT: _fact,
-    LESSON_END: lambda item, things, shelf: lesson_end(item)}
+    CORRECT: _correct, SPLIT: _split, WITHDRAW: _withdraw, LABEL: _label, LEAVE: _leave, FACT: _fact}
 
 
-def amended(item: FoldItem, things: CourseThings, shelf: Shelf) -> Amended:
+def _nameable(item: FoldItem, things: CourseThings, words: Collection[str]) -> Tuple[str, ...]:
+    """What the sheet of the lesson's call may name: the reading the lesson's plan and the tutor's own sheet have."""
+    facts = item.talk.facts
+    return nameable(LESSON_BOX, facts.standing.versions if facts.standing is not None else (),
+                    lambda name: facts.values.get(name, ()),
+                    (*things.ids, *things.items_of(facts), *things.tasks(facts), *things.mistakes, *words))
+
+
+def amended(item: FoldItem, things: CourseThings, shelf: Shelf, words: Collection[str] = ()) -> Amended:
+    if item.write.kind == LESSON_END and item.write.record:
+        return lesson_end(item, _nameable(item, things, words))
     judge = _JUDGES.get(item.write.kind)
     if judge is None or (item.write.kind == FACT) == bool(item.write.record):
         return Refusal.KIND

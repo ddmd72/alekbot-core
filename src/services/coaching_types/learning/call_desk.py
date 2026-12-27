@@ -2,55 +2,57 @@
 that reviews a call of a course. The run is not the learner's own turn, and what it rests on is one call, kept as a
 file: its day is the call's, and its evidence quotes the learner's lines of that file alone.
 
-**When a call is a lesson.** Only when it was given the task of a plan line (`kept_call.CallTask`, read from the file) and
-the review says how the line ran. Any other call is practice: what the learner did in it is evidence, and no lesson.
+**What a call is to a lesson.** A lesson of a plan line owes one call, and is done only when that call is in
+(`lesson_rule.py`). A call opens with a sheet and takes it along with the lesson it is of (`lesson_sheet.OpenedSheet`), so
+the review never looks for the lesson: it is found by its key, whatever its day and whatever was held since. `line_ran`
+answers one question here: whether what the call was for (the sheet's `call_gives`) came up. Everything else of the lesson
+is the evening's own: a call says nothing of how the line ran, of homework or of the line that comes next.
 
-| Call of the tool | The call had no task | The line's lesson of that day is open in the chat | It is closed | There is none |
-|---|---|---|---|---|
-| any, with `evidence` | written | written, and in that lesson | written | written |
-| `record` | on no lesson | says whose it is | that lesson judged again with it | says to close with `line_ran` |
-| `close`, `report` | refused: practice | not closed: the chat closes its own lesson, or the day's end | judged again; `yes` is added when said | a lesson of the line written whole on the call's day, closed; `line_ran` is asked for |
-| `open` | refused | refused | refused | refused |
-| naming another line than the task's, or another day than the call's | refused, naming the right one | refused | refused | refused |
+| What the review says | The lesson is open in the chat today | It is closed | Its call is in already |
+|---|---|---|---|
+| evidence, with any action | written | written | written |
+| `record` | nothing more | nothing more | nothing more |
+| `close` or `report`, `yes` | its call is in | its call is in, and it is judged again with the answers of this run | stays in, and what this run wrote is added |
+| the same, `cut_short` | goes on owing the call, by the new sheet when one came, unless the lesson's own is no longer the one the call opened with: a sheet of the goodbye stands | the same, and it is judged again with the answers | stays in, and what this run wrote is added |
+| the same, `line_ran` left out | refused | refused | refused |
+| `open`; another line than the sheet's; another day than the call's | refused | refused | refused |
+
+A call that opened with no sheet (the intake's, a unit's final task, one kept before there were sheets, one of a lesson that
+owed none) is evidence, and no lesson is written or judged by it.
 
 **What always holds.**
 - The evidence is written first, and stays whatever becomes of the rest.
-- A call never takes from a lesson: `cut_short` said of a call does not lower what the lesson has, and a lesson closed
-  before keeps its homework and its next line as they were given.
-- It never sets the course back: the review may run after lessons that came after the call, so the next line it names
-  counts only while the course still stands on the task's line; else it is left out, and the answer says so.
-- A lesson held as a call ends as any other: the review that writes it is asked once for what its end leaves out, and its
-  `homework_message` is kept with the lesson for code to give. A lesson of the line closed before takes one when it has
-  none; with a later lesson held or one open in the chat, homework goes with that one's end.
-- It closes no lesson but the one it writes itself, and leaves a lesson open on another line as it is.
-- A lesson held in a pause is kept as one, as a report of the tutor's is.
+- A call never takes from a lesson and never sets the course back: an amendment moves it only from its own line.
 - A call that was never sent has no run, so nothing here can count it as missed.
-- It plans no lesson: one written from a call is told whole at once, and a plan sent here is said not to be kept.
 - A piece an earlier, failed review of this call wrote is not written again (`call_evidence.already_held`); the answer
   says so, and the rest goes on.
-- One `learning:call_result` a call: the first time a sample of the learner's speech is written from it, with the task's
-  words when it had one. It rests on the longest line the learner said, not on the sample chosen, so the same call
+- One `learning:call_result` a call: the first time a sample of the learner's speech is written from it, with what the call
+  was for when it had that. It rests on the longest line the learner said, not on the sample chosen, so the same call
   reviewed again finds it written.
-- How the call's task went is the call's own record, `learning:call_task`, written as soon as a close says it: the day's
-  lesson may be open in the chat or closed before, and takes little or nothing of it. One an earlier review of this call
-  left stands.
+- How the call went is the call's own record, `learning:call_task`, about its lesson, written before the lesson is changed:
+  by it a call is known to have been read (`kept_calls.py`). One an earlier review of this call left stands.
 
 Public interface:
-    CallDesk(sittings, programme, call_lines, task, held)       `held`: what stood of the call when the run began
-        .op(args) -> LessonAnswer        never raises; phrases and sheets keep no lesson here
+    CallDesk(sittings, programme, call_lines, *, opened, task, held, known, named_beside)
+        opened: the sheet the call opened with and its lesson; task: what an older file, or a call with no sheet, says it
+        was for; held: what stood of the call when the run began; known, named_beside: the ids a
+        sheet may name beside the course's own (`LessonDesk`)
+        .op(args) -> LessonAnswer        never raises; phrases and phrase sheets keep no lesson here
 """
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Collection, List, Mapping, Optional, Tuple
 
-from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingAnswer, SittingInterface, SittingLine,
-                                         SittingRecord, SittingStanding, WriteAnswer)
+from ....domain.coaching.api import (NEXT_LINE_FIELD, RAN_FIELD, BoundProgramme, SittingAnswer, SittingInterface,
+                                         SittingRecord, SittingStanding, WriteAnswer, missing_things)
+from ....domain.coaching_types.learning import call_desk_texts as call_texts
 from ....domain.coaching_types.learning import lesson_texts as texts
-from ....domain.coaching_types.learning.boxes import LESSON
+from ....domain.coaching_types.learning.boxes import LESSON, LESSON_BOX
 from ....domain.coaching_types.learning.call_evidence import HeldPiece, already_held
 from ....domain.coaching_types.learning.kept_call import CallTask, longest_line
 from ....domain.coaching_types.learning.lesson_ops import HOMEWORK_PARAM, OPEN, RECORD, LessonCall, parse_lesson
-from ....domain.coaching_types.learning.lesson_rule import TUTOR, YES
-from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK, SAMPLE, SENT_CALL_ORIGIN, TASK_DONE, TASK_PARTLY
-from .lesson_desk import SITTING_STEP, Keep, LessonAnswer, LessonDesk, Written, _Refused
+from ....domain.coaching_types.learning.lesson_rule import CALL_FIELD, IN, OWED, SHEET_FIELD, YES
+from ....domain.coaching_types.learning.lesson_sheet import OpenedSheet, parse_sheet, sheet_of, sheet_text
+from ....domain.coaching_types.learning.vocabulary import CALL_RESULT, CALL_TASK, SAMPLE, TASK_DONE, TASK_PARTLY
+from .lesson_desk import SITTING_STEP, Known, LessonAnswer, LessonDesk, _none_known, _Refused
 
 _SPEAKING = "speaking"
 
@@ -62,13 +64,18 @@ def _speech(item: Any) -> bool:
 class CallDesk(LessonDesk):
     """See the module docstring; one per run."""
 
-    def __init__(self, sittings: SittingInterface, programme: BoundProgramme, call_lines: str,
-                 task: Optional[CallTask], held: Tuple[HeldPiece, ...] = (), keep: Optional[Keep] = None) -> None:
-        super().__init__(sittings, programme, learner_present=False, keep=keep)
+    def __init__(self, sittings: SittingInterface, programme: BoundProgramme, call_lines: str, *,
+                 opened: Optional[OpenedSheet] = None, task: Optional[CallTask] = None,
+                 held: Tuple[HeldPiece, ...] = (), known: Known = _none_known,
+                 named_beside: Collection[str] = ()) -> None:
+        super().__init__(sittings, programme, learner_present=False, known=known, named_beside=named_beside)
         self._lines = call_lines
-        self._task = task
-        self._task_line = task.line if task is not None else None
+        self._opened_with = opened
+        self._for = opened.sheet.call_gives if opened is not None else task.text if task is not None else ""
+        self._told_task = opened is not None or task is not None and task.line is not None
         self._held = held
+        self._small = ""                        # the sheet this run gave for what is missing
+        self._wrote = False                     # whether this run wrote any evidence of the call
         self._result_written = False
         self._task_said = next((str(h.fields.get("outcome")) for h in held if h.kind == CALL_TASK), "")
 
@@ -83,9 +90,9 @@ class CallDesk(LessonDesk):
         new = [item for item in items if item not in held]
         evidence = await self._sent(new) if new else None
         said = texts.evidence_written(evidence.text, False) if evidence is not None else ""
-        said += texts.call_held_already(len(held)) if held else ""
-        written = evidence.written if evidence is not None else ()
-        kept = bool(written)
+        said += call_texts.call_held_already(len(held)) if held else ""
+        kept = evidence is not None and bool(evidence.written)
+        self._wrote = self._wrote or kept
         try:
             if items:
                 await self._result(held, new, evidence)
@@ -99,7 +106,7 @@ class CallDesk(LessonDesk):
             if call.action == RECORD and not kept:      # refused, or on record already: no lesson has anything new
                 failed = evidence is not None and evidence.failed
                 return LessonAnswer(texts.answer(said, ""), failed=failed)
-            text = await self._of_call(call, standing, written) + (texts.CALL_KEEPS_NO_PLAN if call.plan else "")
+            text = await self._of_call(call, standing) + self._not_the_calls(call)
         except _Refused as refusal:
             return LessonAnswer(texts.answer(said, texts.not_done(str(refusal), kept)), failed=True)
         except Exception as e:
@@ -107,66 +114,89 @@ class CallDesk(LessonDesk):
             return LessonAnswer(texts.answer(said, texts.not_done(texts.REASON_STORE, kept)), failed=True)
         return LessonAnswer(texts.answer(said, text))
 
-    async def _of_call(self, call: LessonCall, standing: SittingStanding, written: Written) -> str:
+    @staticmethod
+    def _not_the_calls(call: LessonCall) -> str:
+        """What was sent beside it that a call does not say of its lesson."""
+        evenings = HOMEWORK_PARAM in call.fields or NEXT_LINE_FIELD in call.fields
+        return (call_texts.CALL_KEEPS_NO_PLAN if call.plan else "") + (call_texts.CALL_LEAVES_THE_EVENING if evenings else "")
+
+    async def _of_call(self, call: LessonCall, standing: SittingStanding) -> str:
         if call.action == OPEN:
-            raise _Refused(texts.CALL_OPENS_NONE)
+            raise _Refused(call_texts.CALL_OPENS_NONE)
         if call.day != standing.today:
-            raise _Refused(texts.call_other_day(standing.today.isoformat()))
-        line = self._task_line
-        if line is None:
-            if call.action == RECORD:
-                return texts.CALL_RECORDED_ALONE
-            raise _Refused(texts.CALL_HAS_NO_TASK)
-        if call.line not in ("", line.line):
-            raise _Refused(texts.call_other_line(line.line, call.line))
-        await self._task_went(call.fields.get(RAN_FIELD) or "")
-        held = self._lesson_of_line(standing)
-        if held is not None and held is standing.open_now:
-            return texts.call_fed_open(line.line) + self._task_kept()
-        if held is not None:
-            given = self._end_fields(call, held.record)
-            fields = {RAN_FIELD: YES} if given.get(RAN_FIELD) == YES and held.record.get(RAN_FIELD) != YES else {}
-            if given.get(HOMEWORK_PARAM) and not held.record.get(HOMEWORK_PARAM):
-                fields[HOMEWORK_PARAM] = given[HOMEWORK_PARAM]
-            message = await self._message(call, held, standing) if call.action != RECORD else ""
-            if not fields and not written:
-                return (message.lstrip() or texts.NOTHING_TO_ADD) + self._task_kept()
-            return await self._again(held, fields, texts.CALL_WHY, standing, written) + message
+            raise _Refused(call_texts.call_other_day(standing.today.isoformat()))
+        opened, ran = self._opened_with, str(call.fields.get(RAN_FIELD) or "")
+        if opened is not None and call.line not in ("", opened.line.line):
+            raise _Refused(call_texts.call_other_line(opened.line.line, call.line))
         if call.action == RECORD:
-            return texts.call_recorded(line.line)
-        if RAN_FIELD not in call.fields:
-            raise _Refused(texts.REASON_SAY_LINE_RAN)
-        fields, left = self._end_fields(call, {}), ""
-        if NEXT_LINE_FIELD in fields and not self._stands_on(standing, line):
-            left = texts.CALL_COURSE_WENT_ON
-            del fields[NEXT_LINE_FIELD]
-        if not any(s.performed_on > standing.today or s is standing.open_now for s in standing.sittings):
-            await self._ask_once(fields, None)
-        done = self._took(await self._sittings.report(self._run, LESSON, TUTOR, standing.today, fields,
-                                                      call.why or texts.CALL_WHY, SENT_CALL_ORIGIN, line, of_line=True))
-        self._came_back = None
-        return self._closed(done, standing, written) + left + await self._message(call, done.record, standing)
+            return call_texts.CALL_RECORDED_ALONE if opened is None else call_texts.call_recorded(opened.line.line)
+        if opened is None:
+            await self._task_went(ran)
+            return call_texts.CALL_RECORDED_ALONE
+        if not ran:
+            raise _Refused(call_texts.CALL_SAY_IT_CAME_UP)
+        await self._task_went(ran)
+        return await self._counts(opened, ran == YES, call, standing)
+
+    async def _counts(self, opened: OpenedSheet, came_up: bool, call: LessonCall, standing: SittingStanding) -> str:
+        """What the call is to its lesson (module docstring)."""
+        lesson = next((s for s in standing.sittings if s.envelope.id == opened.lesson), None)
+        was_in = later = False
+        small = ""
+
+        def counted(held: Mapping[str, Any]) -> Mapping[str, Any]:
+            nonlocal was_in, later
+            was_in = held.get(CALL_FIELD) != OWED
+            later = sheet_of(held.get(SHEET_FIELD)) != opened.sheet and held.get(SHEET_FIELD) != self._small
+            waits = not came_up and not was_in
+            return {CALL_FIELD: OWED if waits else IN, **({SHEET_FIELD: small} if small and waits and not later else {})}
+
+        if lesson is not None:
+            counted(lesson.record)
+        if call.sheet is not None and not (came_up or was_in or later):
+            sheet = parse_sheet(call.sheet, {*await self._ids(opened.line), *opened.sheet.ids})
+            if isinstance(sheet, str):
+                raise _Refused(call_texts.sheet_not_taken(sheet))
+            small = self._small = sheet_text(sheet)
+        if lesson is not None and was_in and not self._brings(lesson):
+            stands = "" if lesson is standing.open_now else self._stands(
+                SittingAnswer(lesson, view=await self._sittings.look(self._run, lesson)), True)
+            return call_texts.call_in_already(opened.line.line, lesson.performed_on.isoformat()) + stands + (
+                call_texts.CALL_SHEET_NOT_KEPT if call.sheet is not None else "")
+        done: Optional[SittingAnswer] = None
+        if lesson is not None and lesson is standing.open_now:
+            fed = await self._sittings.feed(self._run, LESSON, counted)
+            done = None if isinstance(fed, str) else fed            # closed meanwhile: it is judged again below
+        still_open = done is not None
+        if done is None:
+            judged = await self._sittings.amend(self._run, LESSON, opened.lesson, counted, call.why or call_texts.CALL_WHY)
+            if isinstance(judged, str):
+                if lesson is None:
+                    return call_texts.call_lesson_gone(opened.line.line)
+                raise _Refused(judged)
+            done = judged
+        named = opened.line.line, done.record.performed_on.isoformat()
+        said = (call_texts.call_in_already(*named) if was_in else call_texts.call_came_up(*named) if came_up
+                else call_texts.call_did_not(*named, bool(small) and not later, later))
+        left = "" if call.sheet is None else (
+            call_texts.CALL_SHEET_NOT_KEPT if came_up or was_in else call_texts.CALL_SHEET_LATER if later else "")
+        return said + (call_texts.CALL_LESSON_OPEN if still_open else self._stands(done, came_up or was_in)) + left
+
+    def _brings(self, lesson: SittingRecord) -> bool:
+        """Whether answers of this call wait to be taken by `lesson`: those of this run, or those an earlier review wrote and
+        failed before it got to the lesson."""
+        turn = self._run.turn.id if self._run.turn is not None else ""
+        return self._wrote or bool(self._held) and all(a.turn != turn for a in lesson.amendments)
 
     @staticmethod
-    def _stands_on(standing: SittingStanding, line: SittingLine) -> bool:
-        at = standing.pointer
-        return at is not None and (at.plan, at.version, at.attempt, at.line) == (
-            line.plan, line.version, line.attempt, line.line)
-
-    def _scene(self, done: SittingAnswer, standing: SittingStanding, amended: bool) -> str:
-        """Whom they get when they ring next is the word of a lesson's end, not of a call's review."""
-        return ""
-
-    def _message_lost(self) -> str:
-        return texts.CALL_MESSAGE_NOT_KEPT
-
-    def _still_open(self, line: str) -> str:
-        return texts.call_beside_open(line)
-
-    def _lesson_of_line(self, standing: SittingStanding) -> Optional[SittingRecord]:
-        """The latest lesson of the call's day that runs the task's line, of the plan version the call had it from."""
-        return next((s for s in reversed(standing.sittings) if self._task_line is not None
-                     and s.performed_on == standing.today and s.line == self._task_line), None)
+    def _stands(done: SittingAnswer, call_in: bool) -> str:
+        """How the lesson, judged again, stands."""
+        missing = missing_things(LESSON_BOX, done.view) if done.view is not None else ()
+        if missing:
+            return call_texts.lesson_lacks(missing)
+        if done.record.outcome is not None and done.record.outcome.value == "done":
+            return call_texts.lesson_done(done.pointer.line or "" if done.pointer is not None else None)
+        return call_texts.LESSON_SHORT if call_in else ""
 
     async def _result(self, held: Tuple[Any, ...], new: List[Any], evidence: Optional[WriteAnswer]) -> None:
         """The call's own result beside its first sample of speech (module docstring). A sample `held` stands already."""
@@ -177,23 +207,21 @@ class CallDesk(LessonDesk):
             samples = [s for s in samples if not (await self._sent([s])).failed]    # again: a piece written is found so
         if not samples and not any(map(_speech, held)):
             return
-        fields = {"task": self._task.text} if self._task is not None else {}
+        fields = {"task": self._for} if self._for else {}
         answer = await self._sent([{"op": "observe", "kind": CALL_RESULT, "fields": fields,
-                                    "quote": longest_line(self._lines), "why": texts.CALL_RESULT_WHY}])
+                                    "quote": longest_line(self._lines), "why": call_texts.CALL_RESULT_WHY}])
         self._result_written = not answer.failed
 
     async def _task_went(self, ran: str) -> None:
-        """How the task went, on the call's own record (module docstring). `_task_said` is what stands of it; a close of
-        this run that says otherwise than one before it is written beside that one, and the later is read."""
+        """Whether what the call was for came up, on the call's own record (module docstring). `_task_said` is what stands of
+        it; a close of this run that says otherwise than one before it is written beside that one, and the later is read."""
         outcome = TASK_DONE if ran == YES else TASK_PARTLY
-        if not ran or outcome == self._task_said or any(h.kind == CALL_TASK for h in self._held):
+        if not (ran and self._told_task) or outcome == self._task_said or any(h.kind == CALL_TASK for h in self._held):
             return
-        answer = await self._sent([{"op": "observe", "kind": CALL_TASK, "fields": {"outcome": outcome},
-                                    "quote": longest_line(self._lines), "why": texts.CALL_TASK_WHY}])
+        about = {"about": [self._opened_with.lesson]} if self._opened_with is not None else {}
+        answer = await self._sent([{"op": "observe", "kind": CALL_TASK, "fields": {"outcome": outcome}, **about,
+                                    "quote": longest_line(self._lines), "why": call_texts.CALL_TASK_WHY}])
         self._task_said = "" if answer.failed else outcome
-
-    def _task_kept(self) -> str:
-        return texts.CALL_TASK_KEPT if self._task_said else ""
 
     async def _sent(self, records: List[Any]) -> WriteAnswer:
         return await self._write({"step": SITTING_STEP, "records": records})

@@ -30,6 +30,7 @@ attempt; "its own line" is the line a sitting runs, and the pointer "stands on" 
 | a late report, the day's latest record open | that record closed with the report | as a close | as a close |
 | a late report that names its line (`of_line`) | that day's latest record of that line, as above; a day with records of other lines alone gets a new one | as above | as above |
 | a late report, no record that day | a new record, written closed: it is never seen open; refused for a line its plan does not hold, and in the pointer's plan for another version, attempt or unit | as a close | as a close |
+| an addition to the very record the caller names (`SittingService.amend`), whatever its day and whatever was held since | see the amendment; one still open is fed, never added to | see the amendment | see the amendment |
 | an amendment | closed as before; judged again with what it adds | moves only when it turns the outcome into `done` and stands on its own line, so not once a later sitting moved it | as judged again |
 | an amendment that takes `done` back | the same | stays: it never moves back | as judged again |
 | an amendment by code | what it adds, but for the fields that name things (the kernel's rule of a line), the outcome as it was | stays | same |
@@ -88,6 +89,7 @@ Public interface:
     closed(record, box, act, read) -> Judged
     heard(record, turn) -> SittingRecord              an open sitting with the client's message of `turn` counted on it
     look(record, box, at, read) -> SittingView        an open sitting as its rule would see it now, nothing judged
+    as_ended(record, box, closer, at, read) -> (SittingRecord, SittingView)   how it stands once over, nothing written
     toward(line, box, day, earlier, read) -> SittingView   what counts toward a line on a day, for a summary
     loose(box, day, read) -> the day's evidence no sitting holds yet, while none is open
     left_behind(line, box, day, read) -> the evidence of earlier days no sitting holds and a report would still bring to a line
@@ -109,7 +111,8 @@ from .envelope import FORM_VERSION, Envelope
 from .extension.boxes import (NEXT_LINE_FIELD, Box, SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.vocabulary import field_problems
 from .ids import sitting_key
-from .kept_text import KeptText
+from .kept_text import KeptState, KeptText
+from .line_rule import settled
 from .line_versions import fields_of, id_in, same_line, since
 from .merge import merge_fields
 from .names import SITTING, TRIAL_LINE, Actor, Flag, KernelCloser, Outcome, RecordKind, SittingStatus
@@ -121,7 +124,7 @@ from .write_rules import line_ids
 
 NOT_ACTIVE = "a sitting opens only while the programme is active"
 _KERNEL_CLOSERS = frozenset(c.value for c in KernelCloser)
-_LATEST = datetime.max.replace(tzinfo=timezone.utc)       # no evidence is written later
+LATEST = datetime.max.replace(tzinfo=timezone.utc)       # no evidence is written later
 
 
 @dataclass(frozen=True)
@@ -308,7 +311,9 @@ def _view(record: SittingRecord, box: Box, act: Act, read: SittingRead, held: Ma
                        line_fields=_line_fields(record.line, read) or {}, lines=lines,
                        evidence=_evidence(record, box, act, read),
                        report=act.report, record=held, earlier=earlier,
-                       before=_before(earlier, box, act.at, read) if _by_line(box) else (), closer=act.closer)
+                       before=_before(earlier, box, act.at, read) if _by_line(box) else (), closer=act.closer,
+                       closed_by=record.closed_by,
+                       added=(*(a.record for a in record.amendments), act.report) if record.closed_by is not None else ())
 
 
 def _flags(record: SittingRecord, verdict: Verdict) -> Tuple[str, ...]:
@@ -346,6 +351,16 @@ def look(record: SittingRecord, box: Box, at: datetime, read: SittingRead) -> Si
     return _view(record, box, Act(None, at), read, record.record)
 
 
+def as_ended(record: SittingRecord, box: Box, closer: str, at: datetime,
+             read: SittingRead) -> Tuple[SittingRecord, SittingView]:
+    """`record` and what its rule sees, as they stand once it is over: a closed one as it is, an open one as `closer` would
+    leave it at `at`, judged as its close judges it, with nothing written."""
+    if record.status is SittingStatus.CLOSED:
+        return record, look(record, box, at, read)
+    judged = closed(record, box, Act(closer, at), read)
+    return judged.record, judged.view
+
+
 def _open_of(sittings: Iterable[SittingRecord], box: Box) -> Optional[SittingRecord]:
     return next((s for s in sittings if s.box == box.id and s.status is SittingStatus.OPEN), None)
 
@@ -357,8 +372,8 @@ def toward(line: Union[SittingLine, str], box: Box, day: date, earlier: Tuple[Si
     now = _open_of(read.sittings, box)
     return SittingView(box=box.id, origin=now.origin if now else "", performed_on=now.performed_on if now else day,
                        line=now.line if now else line, line_fields=_line_fields(line, read) or {},
-                       evidence=_evidence(now, box, Act(None, _LATEST), read) if now else (),
-                       record=now.record if now else {}, earlier=earlier, before=_before(earlier, box, _LATEST, read))
+                       evidence=_evidence(now, box, Act(None, LATEST), read) if now else (),
+                       record=now.record if now else {}, earlier=earlier, before=_before(earlier, box, LATEST, read))
 
 
 def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]:
@@ -367,14 +382,14 @@ def loose(box: Box, day: date, read: SittingRead) -> Tuple[SittingEvidence, ...]
     a closed sitting does not reach it."""
     if _open_of(read.sittings, box) is not None:
         return ()
-    return _evidence(_written_now(box, TRIAL_LINE, day, read), box, Act(None, _LATEST), read)
+    return _evidence(_written_now(box, TRIAL_LINE, day, read), box, Act(None, LATEST), read)
 
 
 def _written_now(box: Box, line: Union[SittingLine, str], day: date, read: SittingRead) -> SittingRecord:
     """A sitting of `day` that nobody wrote, as one opened or reported now would be: the last of its day."""
     new = _new(read.sittings, box.id, day)
-    envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, _LATEST, SITTING, Actor.CODE.value)
-    return SittingRecord(envelope, box.id, new.seq, line, "", day, day, _LATEST)
+    envelope = Envelope(new.key, RecordKind.SITTING.value, FORM_VERSION, day, LATEST, SITTING, Actor.CODE.value)
+    return SittingRecord(envelope, box.id, new.seq, line, "", day, day, LATEST)
 
 
 def left_behind(line: Union[SittingLine, str], box: Box, day: date, read: SittingRead) -> Tuple[Tuple[date, SittingEvidence], ...]:
@@ -388,12 +403,12 @@ def left_behind(line: Union[SittingLine, str], box: Box, day: date, read: Sittin
         return ()
     days = {e.envelope.on for e in read.evidence if e.evidence_kind in box.evidence_kinds and first <= e.envelope.on < day}
     ours = tuple(s for s in read.sittings if s.box == box.id)
-    held = {e.id for s in ours for e in _evidence(s, box, Act(None, _LATEST), read)} if days else set()
+    held = {e.id for s in ours for e in _evidence(s, box, Act(None, LATEST), read)} if days else set()
     found: List[Tuple[date, SittingEvidence]] = []
     for on in sorted(days - {s.performed_on for s in ours if s.line == line}):
         told = replace(_written_now(box, line, on, read), status=SittingStatus.CLOSED, outcome=Outcome.PARTIAL)
         if told in counted((*ours, told), box.id, line, day, read.line_only_below, plan_versions(box.rule, versions)):
-            found.extend((on, e) for e in _evidence(told, box, Act(None, _LATEST), read) if e.id not in held)
+            found.extend((on, e) for e in _evidence(told, box, Act(None, LATEST), read) if e.id not in held)
     return tuple(found)
 
 
@@ -428,9 +443,13 @@ def amendment_problems(amendment: Amendment, box: Box) -> Tuple[str, ...]:
     return tuple(problems)
 
 
-def _still_kept(record: SittingRecord, held: Mapping[str, Any]) -> Optional[KeptText]:
-    """The text the sitting keeps, unless its field has been filled: then it is given, or nothing of it is wanted."""
-    return record.kept_text if record.kept_text is not None and not held.get(record.kept_text.field) else None
+def _still_kept(record: SittingRecord, box: Box, held: Mapping[str, Any]) -> Optional[KeptText]:
+    """The text the sitting keeps, unless its field has been filled: then it is given, or nothing of it is wanted. Nor is one
+    that still waits wanted once what the sitting owed is in (`LineRule.owes`)."""
+    kept = record.kept_text
+    if kept is None or held.get(kept.field) or kept.state is not KeptState.POSTING and settled(box, held):
+        return None
+    return kept
 
 
 def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
@@ -438,7 +457,7 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
     """`record` with `amendment` added, or why it is refused. The coach's is judged again over what the sitting holds
     now, which ends a `sitting_outcome_unknown` due; code's adds its fields and keeps the outcome. Under the kernel's
     rule of a line the fields that name things are left out of code's: nothing judges it, and only evidence answers.
-    Either ends a kept text whose field it fills (`kept_text.py`)."""
+    Either ends a kept text whose field it fills, or whose sitting it settles (`kept_text.py`)."""
     if record.status is SittingStatus.OPEN:
         return ("an open sitting is fed, not amended",)
     if amendment.actor is not Actor.COACH_TURN and _by_line(box):
@@ -449,7 +468,7 @@ def amended(record: SittingRecord, box: Box, amendment: Amendment, act: Act,
         return problems
     held = merge_fields(record.record, amendment.record)
     view = _view(record, box, act, read, held)
-    added = replace(record, amendments=record.amendments + (amendment,), kept_text=_still_kept(record, held))
+    added = replace(record, amendments=record.amendments + (amendment,), kept_text=_still_kept(record, box, held))
     if amendment.actor is not Actor.COACH_TURN or box.rule is None:
         return Judged(replace(added, record=held), view, Verdict(record.outcome or Outcome.UNKNOWN))
     verdict = box.rule.judge(view)

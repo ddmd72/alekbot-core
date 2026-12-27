@@ -24,8 +24,14 @@ only what a language course has to say:
   mistake alone is a miss of its item (`card_facts.by_item`).
 - **The day an item is checked on again** stands in its labels, one for each skill (`learning:item_label`). A can-do's
   value and a check task hold no such day.
-- **The phrase sheet** of the lesson (`SHEET`) says by itself that its line was run, and nothing more: the line is judged
-  by its answers, as after the tutor's yes.
+- **A lesson owes its call** (`CALL_FIELD`). Every lesson of a plan's line has a second part, said aloud to the voice partner,
+  which is its homework; the lesson is `done` once its own call is in, and until then it is held and no more. An answer
+  given in an earlier lesson of the line counts, a call of one does not. The kernel writes `OWED` on every new lesson of a
+  line, whoever opens or reports it, so none closes without one for having been opened by code; the call's desk alone writes
+  `IN`. A lesson of before there was the field owes nothing, and the trial, which runs no line, never does.
+- **Who closes a lesson and says nothing of its line** (`unsaid_by`): the phrase sheet (`SHEET`), the fold once they fell silent
+  (`FOLD`), and the day's end. What is on record then decides alone: the line's answers, and the lesson's call. Only the
+  tutor's own `cut_short` is a judgement.
 - **A line that names nothing**, and the trial, are covered by one piece of the learner's work in this lesson, or by a
   phrase added in it. Homework is none: it is of the lesson before.
 
@@ -36,7 +42,9 @@ Public interface:
     KNOWN                            the values of a label that say known
     LESSON_THINGS, LESSON_RULE       the declarations; `descriptor.py` completes the things with what the packs know
     SHEET, TUTOR                     the closers
-    is_word(id) -> bool              whether an id is one of the learner's words
+    is_word(id), is_check(id) -> bool     whether an id is one of the learner's words, or a check task of a pack
+    CALL_FIELD, OWED, IN             the record's field of the lesson's call and its values
+    SHEET_FIELD                      the record's field of its sheet (`lesson_sheet.py`)
     YES, CUT_SHORT                   what the tutor says of the line at a close, the kernel's words
     CourseThings(packs)              what the packs of the record layout know of these things: called, it is
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
@@ -65,15 +73,24 @@ from .vocabulary import (CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_
 
 SHEET: Final[str] = "sheet"
 TUTOR: Final[str] = "tutor"
+DAY_END: Final[str] = "day_end"             # the kernel's own closer (`names.KernelCloser`)
 FOLD: Final[str] = "fold"                   # nobody ended it: the fold of its talk did, once they were quiet (`fold_end.py`)
 YES, CUT_SHORT = RAN
+SHEET_FIELD: Final[str] = "call_sheet"
+CALL_FIELD: Final[str] = "call"
+OWED, IN = "owed", "in"
 _MANAGED: Final[Tuple[str, ...]] = ("alone", "with_help")
 _WORD = re.compile(r"W\d+")
+_CHECK = re.compile(r"CHK\d+")             # the pack's own form of a check task's id (`pack.py`)
 _SPELLING: Final[str] = "OR"                # of the packs' lists, the one a lesson teaches from: its entries are named in `uses`
 
 
 def is_word(thing: str) -> bool:
     return _WORD.fullmatch(thing) is not None
+
+
+def is_check(thing: str) -> bool:
+    return _CHECK.fullmatch(thing) is not None
 
 
 def item_labels(item: str) -> Tuple[str, ...]:
@@ -181,7 +198,7 @@ def worked_unanswered(lesson: SittingRecord, told: Collection[str]) -> Tuple[str
 LESSON_RULE: Final[LineRule] = LineRule(
     opens_on=(Opener("lesson", "chat"), Opener("lesson", "intake"), Opener("phrase_or_sheet", "fallback"),
               Opener("call_review", SENT_CALL_ORIGIN)),
-    run_by=(SHEET,), nameless=NamelessLine(worked=worked))
+    nameless=NamelessLine(worked=worked), owes=(CALL_FIELD, OWED), unsaid_by=(SHEET, FOLD, DAY_END))
 
 
 def beside(view: SittingView, written: Collection[str]) -> Tuple[str, ...]:

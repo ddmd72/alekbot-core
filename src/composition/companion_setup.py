@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from ..config.environment import EnvironmentConfig
 from ..ports.alert_sink import AlertSinkPort
-from ..ports.owner_inbox_repository import OwnerInboxRepository
+from ..domain.coaching_types.learning.lesson_sheet import CallsOf
 from ..ports.quota_service import QuotaService
 from ..ports.task_queue import TaskQueue
 from ..ports.user_repository import UserRepository
@@ -17,6 +17,7 @@ from ..utils.logger import logger
 from .companion_extractor_runner import CompanionExtractorRunner
 from .language_setup import Languages
 from .project_setup import ProjectBasis, Projects
+from .coaching_engine_setup import CoachingEngine
 from .tutor_call_setup import build_course_choice, build_tutor_calls
 from ..services.coaching_types.learning.course_choice_service import CourseChoiceService
 from ..services.coaching_types.learning.tutor_call_service import TutorCallService
@@ -36,10 +37,10 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
                      basis: Optional[ProjectBasis] = None,
                      task_queue: Optional[TaskQueue] = None,
                      alerts: Optional[AlertSinkPort] = None,
-                     inbox: Optional[OwnerInboxRepository] = None) -> Companions:
+                     calls: Optional[CallsOf] = None, coaching: Optional[CoachingEngine] = None) -> Companions:
     """The extractor runner, the tutor call service (with the projects, their basis and the task queue that carries the
-    call review) and the call text file service built over them. `inbox`: the owner inbox's one store, where the calls not
-    sent are kept."""
+    call review) and the call text file service built over them. `calls`: how the calls of a course's
+    lessons stand (`tutor_call_setup.build_kept_calls`); `coaching`: the engine a sent call is marked through."""
     logger.info("🧑‍🏫 Initializing companion extractor: call summaries, call text files...")
     # repo=None is safe: the summarizer builds its prompt with include_biographical=False, the only path that reads it.
     extractor = CompanionExtractorRunner(
@@ -53,7 +54,7 @@ def build_companions(db_client: Any, env_config: EnvironmentConfig, *, container
     )
     tutor_calls = (build_tutor_calls(container=container, projects=projects, basis=basis, user_repo=user_repo,
                                      notifications=notification_service, task_queue=task_queue, alerts=alerts,
-                                     inbox=inbox)
+                                     calls=calls, coaching=coaching)
                    if projects is not None and basis is not None and task_queue is not None else None)
     call_text_files = CallTextFileService(
         extractor=extractor,

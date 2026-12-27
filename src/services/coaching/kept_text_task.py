@@ -5,7 +5,7 @@ posted as it stands.
 1. **What it finds.** Nothing kept any more, or its field filled already, or a text taken for posting by an earlier delivery: 200, nothing done. The
    latter is never posted again, since nobody knows whether it arrived.
 2. **Whether it may go out by itself at all.** Not for a locked client, a project that is no longer an open coaching
-   programme with a channel, a programme on a break, while a sitting is open and after a later one was held: the text is
+   programme with a channel, a programme on a break, while a sitting is open, after a later one was held, and once what the sitting owed is in: the text is
    then `left` to the coach, who sees it in the state of the course.
 3. **When.** Five quiet minutes after it was written and after the client's last message; not while a message of theirs is
    being answered; one kept `by_day` in the programme's hours alone. Too early, the next look is queued for the instant
@@ -33,6 +33,7 @@ from ...domain.coaching.breaks import registered_break_kinds, spans_of
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.boxes import Box
 from ...domain.coaching.kept_text import KeptState, KeptText, in_hours, kept_text_frame, quiet_from
+from ...domain.coaching.line_rule import settled
 from ...domain.coaching.names import AVAILABILITY, PAUSES
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import SittingRecord
@@ -116,6 +117,8 @@ class KeptTextTask:
                 or not project.bound_channel):
             return "not_a_running_programme"
         entry = self._registry.entry(project.template)
+        if settled(entry.descriptor.box(sitting.box), sitting.record):
+            return "nothing_owed"
         now = self._clock()
         day = client_day(now, user.config.timezone, entry.switches.day_cutoff_hour)
         read = await self._store.read_projection(user_id, slug, (PAUSES, AVAILABILITY))

@@ -15,9 +15,11 @@ async def world(kit_db):
 
 
 async def _evening(world, **close):
+    """An evening from before calls were owed: the homework of a lesson that has a call is that call."""
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[verdict("G01")]))
     await world.wrote((await world.turn()).lesson("close", line_ran="cut_short", **close))
+    world.of_before()
 
 
 def _homework(note):
@@ -53,6 +55,8 @@ async def test_new_homework_takes_the_place_of_the_last_and_none_says_nothing(wo
     turn = await world.turn()
     await world.wrote(turn.lesson("open", evidence=[_done("done")]))
     await world.wrote(turn.lesson("close", line_ran="cut_short", homework="Toy second homework"))
+    assert _homework((await world.turn()).note) == ["HOMEWORK · set on Tue 2027-03-09: done, recorded on Wed 2027-03-10"]
+    world.of_before()                                                               # with a call of its own it is told as that call
     assert _homework((await world.turn()).note) == ["HOMEWORK · set on Wed 2027-03-10: nothing recorded of it yet"]
 
 

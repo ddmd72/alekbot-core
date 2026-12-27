@@ -97,6 +97,7 @@ from src.composition.chat_services import ChatServices
 from src.composition.platform_kit import PlatformKit, register_late_platform
 from src.composition.slack_adapter_factory import SlackAdapterFactory
 from src.composition.telegram_adapter_factory import TelegramAdapterFactory
+from src.composition.tutor_call_setup import build_kept_calls
 from src.composition.user_agent_factory import UserAgentFactory
 from src.composition.geo_mark_setup import build_geo_mark_service
 from src.composition.user_data_export_setup import build_user_data_export, build_user_data_import
@@ -304,7 +305,8 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
         route=routing.overflow_callback, batch_size=batch_size_source(container.config_service), events=draft_events,
         notification_state=notifications.state_repo, slack_client=notifications.slack_app.client,
         main_setting=main_setting, basis=project_basis, catalogue=container.config_service.built_in.catalogue)
-    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, identity.user_repo, project_commands, ops.task_queue)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
+    kept_calls = build_kept_calls(db_client, env_config, project_basis, identity.user_repo)   # with the owner inbox's one store
+    container.project_run_hooks, coaching_engine = build_coaching_wiring(project_basis, coaching_reads, projects, identity.user_repo, project_commands, ops.task_queue, kept_calls.of)   # hooks 1-2 (the kernel's part, then Learning's) and the engine (COACHING_PLATFORM_RFC §5.4, §5.7), after the commands: the status mirror writes through their Passport writer
     drafts = build_project_drafts(
         db_client, env_config, projects, workspace=container.workspace_service,
         workspace_store=container.workspace_store, security=container.shared_security_port,
@@ -333,16 +335,15 @@ def build_application_graph(config: dict, db_client: Any, packs: Optional[Stored
         own_hosts=wake_own_hosts(config, boot.auth_config, boot.deploy_topology.service_url),
         effective_config=container.config_service.effective_for,
         files=build_task_files(container.file_conversion_service, delivery.media_storage))
-    agents = build_agents(config, db_client, env_config, container=container, coordinator=coordinator, boot=boot,
-                          identity=identity, ops=ops, job_registry=job_registry, image_registry=image_registry,
-                          video_registry=video_registry, project_spend=projects.store,
-                          notification_service=notifications.service, languages=languages, memory_search=memory_search,
-                          external_tasks=external_tasks, projects=projects.sessions)
+    agents = build_agents(
+        config, db_client, env_config, container=container, coordinator=coordinator, boot=boot, identity=identity, ops=ops,
+        job_registry=job_registry, image_registry=image_registry, video_registry=video_registry, project_spend=projects.store, languages=languages,
+        notification_service=notifications.service, memory_search=memory_search, external_tasks=external_tasks, projects=projects.sessions)
     coordinator.set_agent_factory(agents.factory)  # Enable lazy agent instantiation
-    calls = build_companion_inbox(db_client, env_config, container=container, boot=boot, identity=identity, ops=ops,
-                                  documents=documents, delivery=delivery, languages=languages, notifications=notifications,
-                                  device_auth=device_auth, agents=agents, projects=projects, basis=project_basis,
-                                  key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"))
+    calls = build_companion_inbox(
+        db_client, env_config, container=container, boot=boot, identity=identity, ops=ops, documents=documents, delivery=delivery,
+        languages=languages, notifications=notifications, device_auth=device_auth, agents=agents, projects=projects, basis=project_basis,
+        key_version=config.get("VOICE_NOTE_KMS_KEY_VERSION"), kept=kept_calls, coaching=coaching_engine)
     companions, owner_inbox = calls.companions, calls.owner_inbox
     config_admin = build_config_admin(container=container, identity=identity, device_auth=device_auth, agents=agents.factory)
     drive_notes = command_drive_note_service(container.drive_note_service, container.drive_notes_enabled)

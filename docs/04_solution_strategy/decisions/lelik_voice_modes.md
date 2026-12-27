@@ -1,6 +1,8 @@
 # Lelik voice modes v1: interpreter and tutor
 
 **Status:** Done (v1)
+**Changed by:** [every_lesson_has_its_call.md](every_lesson_has_its_call.md) (2026-12-26): a course's call plays the
+sheet of the lesson it belongs to, and teaches after the learner's own first try
 
 ## Decision
 

@@ -59,15 +59,18 @@ from ...domain.coaching.extension.boxes import Box, SittingView
 from ...domain.coaching.extension.vocabulary import field_problems
 from ...domain.coaching.facts import RECENT_DAYS
 from ...domain.coaching.merge import merge_fields
+from ...domain.coaching.ids import sitting_day
+from ...domain.coaching.line_rule import owed_at_first
 from ...domain.coaching.line_versions import same_line
+from ...domain.coaching.nameable import ENTRY_LISTS, nameable
 from ...domain.coaching.plan_run_texts import NO_SITTING_IN_A_PLAN_RUN
-from ...domain.coaching.names import (BOUND_FOR, EVENTS, FALLBACK, GOALS_ATTR, PAUSES, REQUESTS, SITTING, SITUATIONS,
+from ...domain.coaching.names import (BOUND_FOR, FALLBACK, PAUSES, SITTING,
                                       TRIAL_LINE, UNIT, Actor, Flag, KernelCloser, PlanKind, RecordKind, SittingStatus)
 from ...domain.coaching.projection import DocName
 from ...domain.coaching.records import Amendment, PlanRecord, SittingLine, SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
-from ...domain.coaching.sitting_interface import SittingAnswer, SittingStanding
+from ...domain.coaching.sitting_interface import Added, SittingAnswer, SittingStanding
 from ...domain.coaching.sitting_plan import changed_plan, first_plan
 from ...domain.coaching.sitting_state import StateOutcome, StateStep, next_state, stated_sitting
 from ...domain.coaching.sittings import (Act, Amend, Feed, Judged, SittingRead, advance, amended, closed, heard, late_report,
@@ -98,6 +101,7 @@ DAY_AHEAD = "{day} has not come yet; a sitting is of today or of a day before it
 KEEPS_NO_PLAN = "a sitting of the box {box!r} keeps no plan; send the call without one"
 OTHER_LINE = ("the {word} open now is on {held}, not on {sent}, so this plan is not taken. To plan the one that is open, send a "
               "plan for its line, with this call or a later one while it is open; to run another line, close it first")
+NO_SUCH_SITTING = "the box {box!r} has no sitting {key!r}"
 NONE_OPEN = "no sitting of the box {box!r} is open"
 MOVED = "the sitting {key} changed while this was written; read it again and send what is still missing"
 
@@ -115,17 +119,12 @@ def _one_line(a: Line, b: Line, versions: Tuple[PlanRecord, ...]) -> bool:
     return same_line(a, b, versions) if isinstance(a, SittingLine) and isinstance(b, SittingLine) else a == b
 
 
-# The client's entries a part of a sitting's plan may name.
-_ENTRIES = (DocName(GOALS_ATTR), DocName(SITUATIONS), DocName(EVENTS), DocName(REQUESTS))
+_ENTRIES = tuple(DocName(name) for name in ENTRY_LISTS)      # `PAUSES` among them
 
 
 def _known(spec: Box, versions: Tuple[PlanRecord, ...], entries: CommitReads,
            vouched: Collection[str]) -> Tuple[str, ...]:
-    """The ids a part of a sitting's plan may name (`sitting_plan.py`, "An id")."""
-    nameless = spec.rule.by_line.nameless.things if spec.rule is not None and spec.rule.by_line is not None else {}
-    return (*(i for p in versions for fields in p.outline for i in spec.named.ids(fields)),
-            *(i for ids in nameless.values() for i in ids),
-            *(str(v.key) for name in _ENTRIES for v in entries.doc(name).values if v.key), *vouched)
+    return nameable(spec, versions, lambda name: entries.doc(DocName(name)).values, vouched)
 
 
 def _replaced(line: Line, pointer: Optional[PointerMark]) -> str:
@@ -152,14 +151,16 @@ class SittingService:
 
     async def open(self, run: CoachingRun, box: str, origin: str, line: Line,
                    performed_on: date, plan: Optional[Mapping[str, Any]] = None,
-                   known: Collection[str] = ()) -> Union[SittingAnswer, str]:
+                   known: Collection[str] = (),
+                   record: Optional[Mapping[str, Any]] = None) -> Union[SittingAnswer, str]:
         spec = self._box(run, box)
         if isinstance(spec, str):
             return spec
         if run.planning:
             return NO_SITTING_IN_A_PLAN_RUN
         problem = self._opening_problem(run, spec, origin, line, performed_on) or (
-            KEEPS_NO_PLAN.format(box=box) if plan and spec.plan is None else "")
+            KEEPS_NO_PLAN.format(box=box) if plan and spec.plan is None else "") or (
+            "; ".join(field_problems(spec.record_fields, record or {})))
         if problem:
             return problem
         await self._end_days(run, performed_on, (spec,))
@@ -187,12 +188,13 @@ class SittingService:
                                                             planned.word, planned.turns)
             if isinstance(meant, str):
                 return CommitWrites(answer=meant)
-            record = replace(self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at),
-                             plan=meant, messages=1 if run.turn is not None else None,
-                             last_message=run.turn.id if run.turn is not None else "")
-            return CommitWrites(sittings=(record,), answer=SittingAnswer(record, opened=True))
+            new = self._new(run, spec, decision.key, decision.seq, line, origin, performed_on, at)
+            new = replace(new, record=merge_fields(new.record, record or {}),
+                          plan=meant, messages=1 if run.turn is not None else None,
+                          last_message=run.turn.id if run.turn is not None else "")
+            return CommitWrites(sittings=(new,), answer=SittingAnswer(new, opened=True))
 
-        names = CommitNames(docs=(DocName(PAUSES), *(_ENTRIES if planned else ())), open_sittings=True, pointer=True,
+        names = CommitNames(docs=_ENTRIES if planned else (DocName(PAUSES),), open_sittings=True, pointer=True,
                             sittings_on=performed_on)
         answer = await self._commit(run, f"{box} of {performed_on}", names, apply)
         if plan and spec.plan is not None and isinstance(answer, SittingAnswer) and answer.record.plan is None:
@@ -235,6 +237,26 @@ class SittingService:
         stored = next(s for s in since if s.envelope.id == landing.key)
         if stored.status is SittingStatus.OPEN:
             return await self._close(run, spec, stored, act)
+        return await self._amend(run, spec, stored, act, why)
+
+    async def amend(self, run: CoachingRun, box: str, key: str, record_fields: Added, why: str) -> Union[SittingAnswer, str]:
+        spec = self._box(run, box)
+        if isinstance(spec, str):
+            return spec
+        problem = "" if callable(record_fields) else "; ".join(field_problems(spec.record_fields, record_fields))
+        if problem:
+            return problem
+        await self._end_days(run, self._today(run), (spec,))
+        day = sitting_day(key)
+        since = (await self._store.sittings_since(run.user_id, run.slug, day)).records if day is not None else ()
+        stored = next((s for s in since if s.envelope.id == key and s.box == box), None)
+        if stored is None:
+            return NO_SUCH_SITTING.format(box=box, key=key)
+        fields = record_fields(stored.record) if callable(record_fields) else record_fields
+        problem = "; ".join(field_problems(spec.record_fields, fields))
+        if problem:
+            return problem
+        act = Act(None, self._clock(), run.turn.id if run.turn is not None else "", dict(fields))
         return await self._amend(run, spec, stored, act, why)
 
     async def settle(self, run: CoachingRun) -> Tuple[SittingRecord, ...]:
@@ -294,9 +316,16 @@ class SittingService:
         record = await self._open_today(run, box)
         if record is None:
             return NONE_OPEN.format(box=box)
-        entries: CommitReads = (await self._store.commit(
-            run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda found: CommitWrites(answer=found))).answer
-        return await self._plan_put(run, spec, record, change, entries, known)
+        return await self._plan_put(run, spec, record, change, await self._entries(run), known)
+
+    async def nameable(self, run: CoachingRun, box: str, line: Line, known: Collection[str] = ()) -> Tuple[str, ...]:
+        spec = next(b for b in self._registry.entry(run.package).descriptor.boxes if b.id == box)
+        return _known(spec, await read_versions(self._store, run.user_id, run.slug, line), await self._entries(run), known)
+
+    async def _entries(self, run: CoachingRun) -> CommitReads:
+        found: CommitReads = (await self._store.commit(
+            run.user_id, run.slug, CommitNames(docs=_ENTRIES), lambda reads: CommitWrites(answer=reads))).answer
+        return found
 
     async def heard(self, run: CoachingRun) -> None:
         """The client's own message, which `run` answers, counted on what is open on its day. The caller logs what it raises."""
@@ -526,7 +555,8 @@ class SittingService:
                             by=SITTING, actor=Actor.CODE.value, turn=run.turn,
                             flags=(Flag.FALLBACK_OPEN.value,) if origin == FALLBACK else ())
         return SittingRecord(envelope=envelope, box=spec.id, seq=seq, line=line, origin=origin,
-                             performed_on=performed_on, recorded_on=self._today(run), opened_at=at)
+                             performed_on=performed_on, recorded_on=self._today(run), opened_at=at,
+                             record=owed_at_first(spec, line))
 
     async def _commit(self, run: CoachingRun, what: str, names: CommitNames,
                       apply: Callable[[CommitReads], CommitWrites]) -> Union[SittingAnswer, str]:

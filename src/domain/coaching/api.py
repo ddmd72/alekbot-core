@@ -28,12 +28,14 @@ from .day_plan import DayLine, DayPlan, DayRow
 from .facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, TypeFacts
 from .kept_text import KeptState, KeptText
 from .ladder import silence
-from .line_rule import missing_things, with_line_rule
+from .line_rule import missing_things, owes, owes_alone, with_line_rule
+from .line_versions import same_line
+from .nameable import nameable
 from .names import (COMMON_TEXT, MAX_EVIDENCE_NOTE, PACK_COPY_AT_FRAME, PACK_COPY_AT_START, PACK_VERSION, RAN, RAN_FIELD,
                     STOPPED, STOPPED_FIELD, STOPPED_WORDS_FIELD, TRIAL_LINE, CheckProgress, EntryStatus, Flag, Outcome,
                     PartStands, Practice)
 from .pages import page_lines, type_page
-from .records import EvidenceRecord, SittingLine, SittingRecord, ValueRecord
+from .records import EvidenceRecord, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from .run import CoachingRun
 from .run_kind import RunKind
 from .sitting_day import agreed_days, agreed_on
@@ -53,11 +55,11 @@ __all__ = [
     "Facts", "FeedRender", "FieldKind", "FieldSpec", "Flag", "FoldItem", "FoldResult", "FoldTalk", "FoldTurn", "FoldWrite", "Gap", "KeptState", "KeptText", "KeyKind", "KnownMark", "LOOKBACK_DAYS", "Layer", "LineRule", "MAX_EVIDENCE_NOTE",
     "MergeRule", "Milestone",
     "NEXT_LINE_FIELD", "NamedThings", "NamelessLine", "OpenPoints", "Opener", "Origin", "Outcome", "PACK_COPY_AT_FRAME", "PACK_COPY_AT_START", "PACK_VERSION",
-    "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "Planned", "Practice", "ProgrammeRef",
+    "PackContent", "PackPassport", "PackRecords", "PackSpec", "Page", "PageExtra", "PageRead", "PageSource", "PartStands", "PlanCount", "PlanFields", "PlanPart", "PlanRecord", "Planned", "Practice", "ProgrammeRef",
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "silence", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "span_end", "type_page", "with_line_rule",
 ]
