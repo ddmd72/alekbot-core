@@ -1,6 +1,7 @@
 """Where a tutor call's text left the learner's screen, as marks and as lines of the call's file
 (`domain/voice_text_view`, VOICE_CALL_LIVE_TEXT_RFC §4.13)."""
 from datetime import datetime
+from itertools import product
 
 import pytest
 
@@ -41,7 +42,7 @@ def test_a_record_of_another_shape_gives_no_mark_at_all(raw):
 
 def test_the_file_has_each_mark_where_the_text_changed():
     away_in, back_in = TextMark(1, True, True), TextMark(2, True, False)
-    assert _said(_file(TURNS, (AWAY, BACK, away_in, back_in))) == [
+    assert _said(_file(TURNS, (AWAY, away_in, BACK, back_in))) == [
         "Toy greeting", mark_line(AWAY), "> Toy ready", "Toy passage", mark_line(away_in),
         mark_line(BACK), "> Toy answer", "Toy reply", mark_line(back_in)]
     assert len({mark_line(m) for m in (AWAY, BACK, away_in, back_in)}) == 4
@@ -119,3 +120,16 @@ def test_a_change_after_the_last_words_of_a_call_that_broke_off_does_not_move_in
     away = TextMark(3, False, True, Words.AFTER)
     joined = marks_joined((BACK_AFTER, away), 3, (TextMark(0, False, True, Words.AFTER),))
     assert joined == (BACK_AFTER, TextMark(3, False, True), TextMark(3, False, False), TextMark(3, False, True, Words.AFTER))
+
+
+def test_whatever_places_the_marks_name_their_lines_come_in_the_order_they_were_made():
+    kinds = [(False, None), (False, Words.AFTER), (False, Words.WITHIN), (True, None)]
+    places = [(turn, during, words) for turn in range(4) for during, words in kinds]
+    told = {mark_line(TextMark(0, during, away, words)): away for away in (True, False) for during, words in kinds}
+    gap = [TURNS[0], {"request_text": "", "response_text": ""}, {"request_text": "Toy answer", "response_text": ""}]
+    for turns in (TURNS, gap):
+        for first, second, third in product(places, repeat=3):
+            marks = [TextMark(turn, during, away, words) for (turn, during, words), away in
+                     ((first, True), (second, False), (third, True))]
+            lines = [told[line] for line in _said(_file(turns, marks)) if line in told]
+            assert lines == [True, False, True], marks

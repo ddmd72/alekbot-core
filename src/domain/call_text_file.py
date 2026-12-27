@@ -29,6 +29,9 @@ MAX_CALL_TEXT_BODY_BYTES = 512 * 1024
 MAX_CALL_TEXT_ENTRIES = 2000
 MAX_CALL_DURATION_S = 6 * 3600
 
+# A mark's place in its turn, in the file's order: before what was said, between it and the reply, after the reply.
+_ABOVE, _BETWEEN, _BELOW = range(3)
+
 TARGET_PROJECT = "project"
 CALL_TEXT_TARGETS = frozenset({"drive", "chat", TARGET_PROJECT})
 
@@ -155,6 +158,29 @@ def _turn_entry(raw: Any) -> CallTextEntry:
     return CallTextEntry(source=request_text, text=response_text, interrupted=finish_reason == FINISH_INTERRUPTED)
 
 
+def _mark_lines(marks: Sequence[TextMark], said: Sequence[CallTextEntry]) -> Dict[Tuple[int, int], List[str]]:
+    """The marks' lines by (turn, place in it), in the order the marks were made: the last line a reader meets is always how
+    the text was left. What the relay heard can place a mark before an earlier one (the learner speaks on while a reply is
+    being made); such a mark stands right after that one. No reply was heard whole between the two then, so none is told as
+    heard with the text away that was not."""
+    lines: Dict[Tuple[int, int], List[str]] = {}
+    last = (0, _ABOVE)
+    for mark in marks:
+        if mark.turn >= len(said):
+            own = (len(said), _ABOVE)
+        elif mark.during:
+            own = (mark.turn, _BELOW)
+        else:
+            own = (mark.turn, _BETWEEN if mark.words is not None and said[mark.turn].source.strip() else _ABOVE)
+        if own < last:
+            line = mark_line(TextMark(mark.turn, False, mark.away))
+        else:
+            line = line_without_words(mark) if own[1] == _ABOVE else mark_line(mark)
+            last = own
+        lines.setdefault(last, []).append(line)
+    return lines
+
+
 def entries_from_turns(turns: Any, marks: Sequence[TextMark] = ()) -> Tuple[CallTextEntry, ...]:
     """The call's file entries from the turns the relay reported at its end (`VoiceTurnSegment` as sent by
     `submit_transcript`): one exchange per turn, what was said then Lelik's reply, cut off when the turn's
@@ -162,26 +188,24 @@ def entries_from_turns(turns: Any, marks: Sequence[TextMark] = ()) -> Tuple[Call
     left out. Strict: a list of turns of that shape or `ValueError`, never repaired; `CallTextTooLarge` past the cap.
     `marks`: where the call's text left the screen and came back, each a line at its place; one of a turn left out
     stands before the next entry, one after the last turn at the end, and one placed by the learner's words above the reply
-    when the turn has none."""
+    when the turn has none. Their lines keep the order the marks were made in (`_mark_lines`)."""
     if not isinstance(turns, Sequence) or isinstance(turns, (str, bytes)):
         raise ValueError("turns must be a list")
     if len(turns) > MAX_CALL_TEXT_ENTRIES:
         raise CallTextTooLarge(f"{len(turns)} turns")
+    said = [_turn_entry(raw) for raw in turns]
+    lines = _mark_lines(marks, said)
     entries: List[CallTextEntry] = []
     waiting: List[str] = []
-    for number, raw in enumerate(turns):
-        entry = _turn_entry(raw)
-        here = [mark for mark in marks if mark.turn == number]
-        between = [mark for mark in here if mark.words is not None and entry.source.strip()]
-        waiting += [line_without_words(mark) for mark in here if not mark.during and mark not in between]
-        during = [mark_line(mark) for mark in here if mark.during]
+    for number, entry in enumerate(said):
+        above, between, below = (lines.get((number, place), []) for place in (_ABOVE, _BETWEEN, _BELOW))
+        waiting += above
         if entry.source or entry.text:
-            entries.append(replace(entry, above=tuple(waiting), between=tuple(mark_line(mark) for mark in between),
-                                   below=tuple(during)))
+            entries.append(replace(entry, above=tuple(waiting), between=tuple(between), below=tuple(below)))
             waiting = []
         else:
-            waiting += during
-    waiting += [line_without_words(mark) for mark in marks if mark.turn >= len(turns)]
+            waiting += below
+    waiting += lines.get((len(said), _ABOVE), [])
     if entries and waiting:
         entries[-1] = replace(entries[-1], below=(*entries[-1].below, *waiting))
     return tuple(entries)

@@ -17,6 +17,9 @@ that does not know a field of a turn refuses the whole call. In the call's file 
 ends up in another turn, the mark stands above it: the file may then say that the text was back a little sooner than it was,
 and never that it was away while it was not. A main service that does not know `words` reads such a mark as one without it.
 
+The marks are kept in the order they were made, and their lines stand in the file in that order: one whose own place would be
+before an earlier one's stands right after that one (`call_text_file`).
+
 A call starts with its text shown, so a call with no marks is one whose text was never put away, or whose page or relay
 could not tell. Nothing here decides anything about the call.
 

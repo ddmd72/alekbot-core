@@ -1,10 +1,13 @@
 """The learner's button that puts the call's text away, through the real VoiceSessionService, hub and `/ctl` handler
 (VOICE_CALL_LIVE_TEXT_RFC §4.13): what Lelik is told and when, and what the call's end report says of it."""
+from datetime import datetime
 from typing import Any, List, Tuple
 
 import pytest
 
-from src.domain.voice_text_view import TextMark, Words
+from src.domain.call_text_file import entries_from_turns
+from src.domain.call_text_markdown import render_call_text_file
+from src.domain.voice_text_view import CALL_PAGE_LINE, TextMark, Words, mark_line
 from tests.support.control_socket_fake import FakeControlSocket
 from tests.unit.services.test_voice_session_live_text import _Call
 
@@ -53,6 +56,33 @@ class _TextCall(_Call):
         await self.reply("Toy greeting", "a1")
         await self.view(True)
         await self.reply("Toy passage", "a2", asked="Toy ready")
+
+    async def play_out(self, steps: str) -> None:
+        """The steps of a call by name: `away`, `back`, `speak`, `stop`, `text` (the transcript comes), `create`, `sound`,
+        `heard`, `done`."""
+        for number, step in enumerate(steps.split()):
+            if step in ("away", "back"):
+                await self.view(step == "away")
+            elif step in ("speak", "stop"):
+                await self.says("speech_started" if step == "speak" else "speech_stopped", item_id=f"u{number}")
+            elif step == "text":
+                await self.says("user_transcript", text=f"Toy words {number}. ", item_id=f"u{number}")
+            elif step == "create":
+                await self.says("response_created")
+            elif step == "sound":
+                await self.audio(800, item_id=f"r{number}")
+                await self.says("model_transcript", text=f"Toy reply {number}")
+            elif step == "heard":
+                await self.play(self.playback.sent_bytes)
+            else:
+                assert step == "done"
+                await self.says("response_done")
+
+    def file_lines(self) -> List[str]:
+        turns = [{"request_text": turn.request_text, "response_text": turn.response_text}
+                 for turn in self.report["buffer"].turns]
+        text = render_call_text_file("Toy call", datetime(2026, 3, 2, 10, 0), 60, "", entries_from_turns(turns, self.marks()))
+        return [line for line in text.partition("---\n")[2].split("\n") if line]
 
     def notes(self) -> List[str]:
         return [text for role, text in self.conversation if role == "system" and "text" in text and "nothing to say" in text]
@@ -232,3 +262,39 @@ async def test_the_words_of_an_earlier_turn_place_nothing_in_the_next_one():
     await call.reply("Toy reply", "a4", asked="Toy answer two")
     await call.end()
     assert call.marks()[1:] == (TextMark(3, False, False),)
+
+
+@pytest.mark.asyncio
+async def test_a_text_brought_back_before_the_reply_never_stands_above_the_line_that_put_it_away():
+    call = await _TextCall().start()
+    await call.view(False)
+    await call.reply("Toy greeting", "a1")
+    await call.play_out("speak text stop away create speak back sound done heard stop text create sound done heard")
+    await call.end()
+    away, back = TextMark(1, False, True, Words.WITHIN), TextMark(1, False, False)
+    assert call.marks() == (away, back)
+    assert call.file_lines()[1:5] == ["> Toy words 1.", mark_line(away), mark_line(back), "> Toy words 11."]
+
+
+_TOLD = {mark_line(TextMark(0, during, away, words)): away for away in (True, False)
+         for during, words in ((False, None), (True, None), (False, Words.WITHIN))}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("steps", [
+    "speak stop text away create speak back done stop text create sound done heard",
+    "speak stop away create speak back stop away text done create sound heard done",
+    "speak away stop back create text away sound back done heard away",
+    "speak stop text create away sound speak back done stop away text create sound done heard",
+    "speak stop away create done back text create sound done heard",
+    "speak stop text create sound away heard speak back stop away done back",
+    "speak stop away speak back create speak away done back",
+    "speak stop text create sound done away speak stop back heard text away create sound done heard"])
+async def test_the_lines_of_the_file_come_in_the_order_of_the_presses(steps):
+    call = await _TextCall().start()
+    await call.view(False)
+    await call.reply("Toy greeting", "a1")
+    await call.play_out(steps)
+    await call.end()
+    told = [_TOLD[line] for line in call.file_lines() if line.startswith(CALL_PAGE_LINE)]
+    assert told == [step == "away" for step in steps.split() if step in ("away", "back")]
