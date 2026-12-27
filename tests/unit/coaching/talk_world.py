@@ -23,7 +23,7 @@ from src.services.coaching.fold_writes import FoldWriter
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.talk_keeper import TalkKeeper
 from src.services.coaching.talk_read_queue import TalkReadQueue
-from src.services.coaching.talk_read_task import TalkReadTask
+from src.services.coaching.talk_read_task import TalkCalls, TalkReadTask
 from src.services.coaching.write_service import CoachingWriteService
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import SLUG, USER, closed, sitting
@@ -133,8 +133,8 @@ class TalkWorld(DayWorld):
         self.hook = TalkReadQueue(self.queue, self.store, self.registry, folds, lambda: self.on, self.clock)
         self.keeper = TalkKeeper(self.store, self.projects, self.registry, self.clock)
         self.task = TalkReadTask(self.users, self.projects, self.store, self.registry, reader.read, folds,
-                                 FoldWriter(self.store, self.registry, reader.read, writes.write, folds).write, self.model,
-                                 archive, self.hook, self.keeper, lambda: self.on, self.clock)
+                                 TalkCalls(self.model, archive,
+                                           FoldWriter(self.store, self.registry, reader.read, writes.write, folds).write), self.hook, self.keeper, lambda: self.on, self.clock)
         self.tick = DayTickTask(self.users, self.projects, self.store, self.registry, self.dispatch, DEADLINE,
                                 clock=self.clock, talks=self.keeper)
 

@@ -20,7 +20,7 @@ from src.domain.project_fold import parse_fold_output
 from src.services.coaching.programme_reader import ProgrammeReader
 from src.services.coaching.talk_keeper import TalkKeeper
 from src.services.coaching.talk_read_queue import TalkReadQueue
-from src.services.coaching.talk_read_task import TalkReadTask
+from src.services.coaching.talk_read_task import TalkCalls, TalkReadTask
 from src.services.project_fold_files import ProjectFoldFiles
 from src.services.project_fold_task import FoldSideServices, ProjectFoldTask
 from tests.support.coaching_store_kit import SLUG, USER
@@ -82,8 +82,8 @@ class Course(LessonWorld):
             store=host.projects, files=files, packages=PACKAGES, run_fold=self._run_fold, user_repo=users,
             notifications=SimpleNamespace(notify_ui_notice=self._told), agent_budget_s=1320, clock=clock, monotonic=lambda: 0.0,
             side=FoldSideServices(**side, **({"talk_leaves": talks.talk_leaves} if hook else {})))
-        self.read_task = TalkReadTask(users, host.projects, self.store, REGISTRY, reader.read, folds, writes, build_talk_reader(self.model),
-                                      archive_text(files), talks, TalkKeeper(self.store, host.projects, REGISTRY, clock),
+        self.read_task = TalkReadTask(users, host.projects, self.store, REGISTRY, reader.read, folds,
+                                      TalkCalls(build_talk_reader(self.model), archive_text(files), writes), talks, TalkKeeper(self.store, host.projects, REGISTRY, clock),
                                       lambda: self.on, clock)
 
     async def _user(self, user_id):
