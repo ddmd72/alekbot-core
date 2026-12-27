@@ -21,8 +21,8 @@ from tests.support.learning_kit import word
 from tests.unit.coaching_types.learning.test_learning_records import LEARNING
 from tests.unit.coaching_types.learning.test_learning_strands import _facts, _label
 
-SHOWN = ("WORDS → client/words.md", "checks due, 1:")
-RESTING = ("learning:words", "learning:words_due", "learning:forms", "learning:lesson_forms", "learning:on_hold")
+SHOWN = ("WORDS → client/words.md", "checks due, 1:", "SIZE OF THE LAST LESSONS", "Three or four new phrases")
+RESTING = ("learning:words", "learning:words_due", "learning:forms", "learning:lesson_forms", "learning:on_hold", "learning:size")
 
 
 def _course(bound, **typed):
@@ -38,9 +38,24 @@ def _summary(facts, kind=RunKind.CHAT):
 def test_the_state_says_nothing_of_words_due_or_checks_in_the_intake_and_says_it_outside():
     inside, outside = _summary(_course("intake")), _summary(_course("unit_plan"))
     assert all(said in outside for said in SHOWN) and not any(said in inside for said in SHOWN)
-    assert "SIZE OF THE LAST LESSONS" in inside                     # what is no call to practise stays
     assert "words due today: 1" in _summary(_course("unit_plan"), RunKind.CALL_REVIEW)
     assert "words due today" not in _summary(_course("intake"), RunKind.CALL_REVIEW)
+
+
+def test_the_length_agreed_brings_no_new_phrases_into_an_intake_that_held_no_meeting_yet():
+    def begun(bound):
+        course = _course(bound)
+        length = (value("val-3", "learning:lesson_length", {"minutes": 25}),)
+        return _summary(replace(course, recent_sittings=(), values={**course.values, "learning:lesson_length": length}))
+    for said in ("LESSON LENGTH · agreed length: 25 minutes", "three or four new phrases"):
+        assert said in begun("unit_plan") and said not in begun("intake")
+
+
+@pytest.mark.parametrize("bound", ["intake", "unit_plan"])
+def test_a_section_that_is_no_call_to_practise_stays_in_the_intake(bound):
+    course = _course(bound)
+    stage = (value("val-2", "learning:stage", {"value": "learning-words"}),)
+    assert "the course now:\n- stage: learning-words" in _summary(replace(course, values={**course.values, "learning:stage": stage}))
 
 
 def test_what_rests_is_declared_for_the_intake_alone_and_each_name_is_a_section():
