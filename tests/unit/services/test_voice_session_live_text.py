@@ -175,7 +175,7 @@ def _text_of(page: FakeControlSocket, line: str) -> str:
 
 @pytest.mark.asyncio
 # reviewer edit, geo marks v1 (GEO_MARKS_RFC §4.7): `geo` is offered on every web call, beside `text`.
-@pytest.mark.parametrize("mode,features", [("interpreter", ["ask", "geo", "text"]), ("tutor", ["geo", "text"])])
+@pytest.mark.parametrize("mode,features", [("interpreter", ["ask", "geo", "text"]), ("tutor", ["geo", "text", "text_view"])])
 async def test_mode_calls_offer_text_and_send_a_snapshot_right_after_welcome(mode, features):
     call = await _Call(mode).start()
     await call.end()
