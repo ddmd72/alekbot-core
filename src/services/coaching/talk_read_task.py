@@ -11,7 +11,8 @@ has nothing else to do, and what it finds written to the programme's records. Qu
    and stores the items (`fold_writes.py`), then the values that follow. The calls are made side by side, one of them may take
    most of the task's time; if one has no answer, nothing of the others is written, and all of it is read again. So it is when an
    item was not written because the store failed: a rule's refusal is an end, a failure is none. An item that rests on a turn not read now is dropped.
-4. **The end**: the numbers go to `read` and the turns are deleted (`talk_keeper.py`).
+4. **The end**: the numbers go to `read`, the plan that waited for the reading is asked for, and the turns are deleted
+   (`talk_keeper.py`). A delivery that finds nothing left to read asks too: the one before it may have died in between.
 
 **What fails.** Until the mark is taken, a store that does not answer is a 500 and the queue delivers again. From there on
 nothing is: the live queue's five deliveries are over within seconds, and each could pay for a reading. Whatever stops the
@@ -138,7 +139,7 @@ class TalkReadTask:
             logger.error("[CoachingTalk] %s reading %d of %d came to nothing: %s: %s", who, look.tries + 1, MAX_TRIES,
                          type(e).__name__, e, exc_info=True)
             return await self._after_a_failure(look, project, mark.waiting)
-        await self._cleaned(look, project)
+        await self._over(look, project)
         return {"read": len(mark.waiting), "written": done.written, "already": done.already, "refused": done.refused}, 200
 
     # ------------------------------------------------------------------------- the looks
@@ -155,7 +156,7 @@ class TalkReadTask:
     async def _not_taken(self, look: TalkLook, project: Project) -> Answer:
         mark = await self._store.talk_read(look.user_id, look.slug)
         if mark is None or not mark.waiting:
-            await self._cleaned(look, project)
+            await self._over(look, project)
             return {"skipped": "nothing_waits"}, 200
         # one of this task's own that died has had its try, and may have paid for it
         tries = look.tries + (1 if mark.task == look.key else 0)
@@ -179,7 +180,8 @@ class TalkReadTask:
                          type(e).__name__, e, exc_info=True)
             return {"error": "store_failed"}, 500
 
-    async def _cleaned(self, look: TalkLook, project: Project) -> None:
+    async def _over(self, look: TalkLook, project: Project) -> None:
+        await self._keeper.over(look.user_id, look.slug, look.key)
         try:
             await self._keeper.clean(look.user_id, project)
         except Exception as e:          # they stand in `read`: the tick deletes them

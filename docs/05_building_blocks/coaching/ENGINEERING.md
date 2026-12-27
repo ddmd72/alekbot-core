@@ -803,9 +803,9 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
 | `src/domain/coaching/plan_run.py` | the mark's states, their lifetimes and the moves `queued`, `taken`, `left` |
 | `src/domain/coaching/still_to_tell.py` | what was decided with the client away and no sitting has told them yet: the way's length, where a new unit leads, what a review changed |
 | `src/domain/coaching/plan_run_texts.py` | the run's frame and event, the refusal of a sitting and of a unit plan under one |
-| `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings), `look_again`, `before_day` |
+| `src/services/coaching/plan_run_queue.py` | `PlanRunQueue`: `start` (a run's end, the check's findings, the end of a reading), `held` (whether the programme plan waits for one), `look_again`, `before_day` |
 | `src/services/coaching/plan_run_task.py` | `PlanRunTask` (`coaching_plan_run`): whether it runs, the run through `notify(post=False)`, what came of it |
-| `src/services/coaching/at_run_end.py` | what hook 1 hands on when a run ends: the sitting's state and the plan run |
+| `src/services/coaching/at_run_end.py` | what hook 1 hands on when a run ends: the sitting's state and the plan run; and the queue's `held`, asked at a chat's start |
 | `src/services/coaching/on_message.py` | what hook 1 hands on when a message of the client's starts a run: the contact and the message count |
 
 - **The records decide, not the task:** a task finds what is due when it starts and again when its run ended. The chat may
@@ -833,6 +833,26 @@ Held: plan_check's due on the agenda (P19, from the computed exit).
   made find the sitting open and their own ask refused, so a run that began in a sitting with a check awaited asks at its end
   too; when nothing came by then, the task reads the records and ends without a model call. Only a chat drops the step: the plan run keeps it
   beside a sitting that code alone opened, which does not hold that run back.
+- **The programme plan waits for a reading** (`talk_read.unread`, "A talk read once more"): it rests on what the last sitting showed, so
+  while a sitting the type reads is unread it is not made. Unread is one of today or yesterday that was opened in the session that
+  goes on, whose opening turn is numbered from that session's first own turn on (a message answered during a fold names the old session
+  and is stored in the new one), or whose opening turn stands in `waiting`. The task then ends with the mark `done` over the need, which is how `before_day` knows
+  it has asked and lets the day's message go; a chat plans nothing, its summary says what the plan waits for (`PLAN_HELD`, or
+  `PLAN_AHEAD` while a run is under way), its calls that would plan are refused in the same words (`PLAN_AFTER_READING`), and its end
+  asks for no run. A sitting that is open goes on. The end of the reading, good or given up, asks (`TalkKeeper.over`). No other need waits.
+
+  | What dies | What brings the plan |
+  |---|---|
+  | the hook, or the queue refuses the reading | the turns are gone and nothing is unread: the next chat's end, or the day task |
+  | the reading, every try | giving it up asks |
+  | the reading's task is lost | the day task, once the sitting is two days old; the tick gives the reading up at 47 hours and asks too |
+  | the fold never comes | the day task, once the sitting is two days old |
+  | the process, between a step of the reading's end and its ask | the task delivered again; after a reading given up, the next hourly tick |
+  | the reading's end asks and the queue refuses | the next chat's end, or the day task |
+
+  Off (`COACHING_TALK_READ=off`), nothing is unread. When the store cannot tell, a chat plans and the task is delivered again. Of a
+  sitting a fold cut in two the opening turn decides, so the plan may miss its last messages; what they showed is on record for the unit's.
+  Tests: `tests/unit/coaching/test_coaching_map_waits.py`, `tests/unit/coaching/test_coaching_map_waits_races.py`.
 - **Known gap:** a check's task that dies between its findings and the ask leaves them to the next chat or the day task.
 
 ## The text a closed sitting keeps (RFC §5.4.9)

@@ -14,7 +14,7 @@ instruction, and names the page that holds more.
 | `homework` | of the lessons without a call of their own: what came of the homework set last, or that nothing is recorded of it yet; or that it was written at a close and is not given, or not surely (`homework_kept.py`); with a lesson open, in which the last lessons are not shown, only the second, with the homework's words |
 | `on_hold` | the phrases on hold (`item_clock.py`): put right in a talk, and not said right in a call since. Whoever writes a call's sheet can let one be needed there |
 | `call_sheet` | of the sheet of the open lesson's call what it is for and what it looks for, or that there is none yet; with none open the same of the sheet that waits (`lesson_sheet.sheet_waiting`), and which of those things have nothing on record since that day. Whole it stands where nothing is cut (`whole_call_sheet`): whoever is in the talk wrote it, and it is as long as the rest of the summary |
-| `lesson_forms` | with a lesson open, a check due on a form of its line, or on one its plan works on beside it |
+| `lesson_forms` | with a lesson open, a check due on a form of its line, or on one its plan works on beside it; and of those held in part the corner not seen (`brick_label.py`), so that a task can call for it |
 | `lesson` | with a lesson open, how the words its plan works on were answered today; the words added in it, and those answered today |
 
 How a word was answered stands in `words.md` and never in the evidence, so the kernel says nothing of the words of a
@@ -66,6 +66,7 @@ from ...code_signal import cut_at_word, signal_value
 from ...coaching.api import (RECENT_DAYS, EvidenceRecord, Facts, KeptState, PageExtra, PageRead, PageSource, PartStands,
                               SittingLine, SittingRecord, ValueRecord, owes_alone)
 from .boxes import LESSON_BOX
+from .brick_label import CORNER
 from .call_unread import unread_calls
 from .card_facts import away, held, times, undecided, whole
 from .homework_kept import answers, goes_by_itself, has_homework, kept_homework, owes_its_call, sets_homework
@@ -73,9 +74,9 @@ from .item_clock import on_hold
 from .learning_signal_finders import known_words
 from .lesson_call import LESSON_CALL_KEEP
 from .lesson_ops import homework_set
-from .lesson_rule import CALL_FIELD, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
+from .lesson_rule import CALL_FIELD, IN_PART, LESSON_THINGS, SHEET_FIELD, CourseThings, is_word, item_labels
 from .lesson_sheet import GIVES, LOOK_FOR, CallStands, HeldCall, Sheet, Waiting, call_of, left_open, sheet_of, sheet_text, sheet_waiting
-from .pages import ITEMS_FOLDER, WORDS_LEDGER, WORDS_PAGE
+from .pages import ITEMS_FOLDER, NO_CORNER, WORDS_LEDGER, WORDS_PAGE
 from .practice import LESSON, last_lessons
 from .vocabulary import (ASKED_SKILLS, CALL_PACE, CALL_RESULT, CALL_TASK, CALL_UNREAD, CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL,
                          SAMPLE, SKILLS, TASK_STEP, VERDICT)
@@ -105,6 +106,7 @@ READS: Final[Tuple[PageRead, ...]] = (
 
 TASK_CAP: Final[int] = 400                  # of a task's words: longer than any of a pack
 _WORD_CAP: Final[int] = 60                  # characters of one quoted word
+_CORNER_CAP: Final[int] = 100               # and of a corner not seen
 _HOMEWORK_CAP: Final[int] = 200             # of the homework's, in an open lesson
 _KEPT_CAP: Final[int] = 900                 # of a homework message not given yet: whole, since it is still to be given
 _BY_ITSELF: Final[str] = (
@@ -543,8 +545,21 @@ def _call_sheet(facts: Facts, shown_as: Callable[[Sheet, Mapping[str, str]], Lis
     return _block(title, [held, left], *shown_as(sheet, {w.record_id: signal_value(w.word, _WORD_CAP) for w in kept}))
 
 
+def _in_part(facts: Facts, things: Tuple[str, ...]) -> List[str]:
+    """Those of `things` held in part, each with the corner not seen, in the words of whoever set the label."""
+    extra, said = _extra(facts, ITEM_LABEL), []
+    for value in extra.values.get(ITEM_LABEL, ()) if extra is not None else ():
+        item, _, skill = (value.key or "").partition(":")
+        if item not in things or value.fields.get("value") != IN_PART or value.fields.get("excused"):
+            continue
+        corner = str(value.fields.get("check") or "").removeprefix(CORNER).strip()
+        said.append(f"in part: {item}{f' ({skill})' if skill else ''}, " + (
+            f"{CORNER}{signal_value(cut_at_word(corner, _CORNER_CAP), _CORNER_CAP)}" if corner else NO_CORNER))
+    return said
+
+
 def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...]) -> List[str]:
-    """The checks due on a form of the lesson's line, and on one only its plan works on."""
+    """The checks due on a form of the lesson's line, and on one only its plan works on; then those of both held in part."""
     checks = _checks(facts)
     if checks is None:
         return [f"checks: {_NOT_READ}"]
@@ -552,7 +567,8 @@ def _lesson_forms(facts: Facts, line: Tuple[str, ...], touched: Tuple[str, ...])
     on_line = [words_ for item, words_ in due if item in line]
     in_plan = [words_ for item, words_ in due if item in touched and item not in line]
     return [f"check due on this line: {', '.join(on_line)}" if on_line else "",
-            f"check due on what its plan works on: {', '.join(in_plan)}" if in_plan else ""]
+            f"check due on what its plan works on: {', '.join(in_plan)}" if in_plan else "",
+            *_in_part(facts, (*line, *touched))]
 
 
 def _lesson_words(facts: Facts, added: Set[str], touched: Tuple[str, ...]) -> List[str]:

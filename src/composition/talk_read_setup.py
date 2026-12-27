@@ -24,7 +24,7 @@ def build_talk_reads(coaching: Optional[CoachingEngine], projects: Optional[Proj
                      reader: Optional[AskModel]) -> TalkReads:
     if coaching is None or projects is None:
         return TalkReads()
-    keeper = TalkKeeper(coaching.store, projects, coaching.registry)
+    keeper = TalkKeeper(coaching.store, projects, coaching.registry, plan_runs=coaching.plan_runs)
     if reader is None or fold is None or coaching.talk_reads is None or coaching.programmes is None:
         return TalkReads(keeper)
     return TalkReads(keeper, TalkCalls(ask=reader, archive=archive_text(fold.files), write=fold.side.writes))

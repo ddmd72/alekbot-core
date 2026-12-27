@@ -31,7 +31,8 @@ What it holds, by run kind (the kernel's sections; a type's sections follow, eac
 While that run is under way (`SummaryInput.plan_ahead`), a chat's planning steps (`MADE_AHEAD`) are not at work in it: one
 line says who makes the plan and what the client can do meanwhile, in place of their anchor lines and progress. A unit in
 progress goes on only while a check's findings are answered; what else is planned moves its lines (`PlanDue.lines_move`),
-so no sitting opens on the old ones. While a sitting is open, a review that a re-plan trigger asks for and the answers to a
+so no sitting opens on the old ones. A plan that waits for a sitting to be read (`plan_held`) is told the same way, by a line
+that says what it waits for. While a sitting is open, a review that a re-plan trigger asks for and the answers to a
 check's findings (`PlanDue.after_sitting`) are no step at work in a chat, and one line says so: the client's message is
 answered, the sitting is not cut, and the plan run does that work once it has ended. When that run fails or never comes, the step is at work again in the next
 chat with no sitting open: what is due is read from the records, so nothing is lost by the wait.
@@ -120,6 +121,7 @@ class SummaryInput:
     zone: str = "UTC"                                   # the client's, for a time of day
     check: Optional[CheckState] = None                  # the plan check in force, its findings and answers (P14)
     plan_ahead: Optional[PlanDue] = None                # what a run of the coach's own is making now (§5.4.8)
+    plan_held: bool = False                             # that run is not under way yet: it waits for a sitting to be read
 
 
 @dataclass(frozen=True)
@@ -489,7 +491,7 @@ def render_summary(inp: SummaryInput, kind: RunKind, uncut: bool = False) -> Sum
     lines_stand = inp.unit_in_progress and inp.next_line is not None        # lines to go on with, or to be redrawn
     lines_wait = inp.plan_ahead is not None and not (lines_stand and (inp.open_sittings or not inp.plan_ahead.lines_move))
     if inp.plan_ahead is not None:
-        first.append(texts.PLAN_AHEAD_IN_UNIT if not lines_wait else
+        first.append(texts.PLAN_HELD if inp.plan_held else texts.PLAN_AHEAD_IN_UNIT if not lines_wait else
                      texts.PLAN_AHEAD_LINES_MOVE if lines_stand else texts.PLAN_AHEAD)
     blocks: List[_Block] = [_Block(tuple(first)), _Block((texts.SUMMARY_HEADER,))]
     if inp.recorded:

@@ -7,12 +7,14 @@ and to judge, and the summary never carries. Pure.
 | `words.md` | the learner's phrases by list: learnt, under review (`word_lists.py` defines both), then the dropped ones and the lines whose clock does not read | the words ledger |
 | `can-dos.md` | every can-do of the course with what the learner does with it | the can-dos' values; the copy's can-do parts |
 | `typical-mistakes.md` | what people of the learner's first language usually get wrong up to their level (`typical_mistakes.py`) | the copy's parts of that layer |
-| `programme-items/<part>.md` | one part of the pack copy, each record whole; a course item with what the learner does with it in each skill | that part; for the course items the items' labels |
+| `programme-items/<part>.md` | one part of the pack copy, each record whole; a course item with what the learner does with it in each skill, and the days it came right or wrong since that was written (`answers_since.py`) | that part; for the course items the items' labels and the answers of the last weeks |
 
 The texts are the programme's own copy's, never the loaded pack's. A programme with no copy (a language no pack covers)
 gets the pages with a line that says so. **The day beside a label or a can-do is the day it was last checked**, not when
 it became so: a write that only sets the next check renews it (how old a label is, the log tells). **Beside a shaky
-label stands why**, the reason its last write gave, cut at a word: the evidence behind it is not read here. A retired
+label stands why**, the reason its last write gave, cut at a word: the evidence behind it is not read here. **A label
+held in part names the corner not seen, or says that nobody noted it.** What the answers after a label count is
+said once, at the head of a page that shows any. A retired
 record is shown, and says so: it may stand in what was recorded.
 
 There is a page for every part a copy of the packs held may have, so that no text the tutor plans or judges by is out of its
@@ -22,20 +24,22 @@ than the course's copy, made when its level began: such a page says that the cop
 
 Public interface:
     LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER, WORDS_LEDGER
-    pages(layers, halves) -> tuple[Page, ...]        layers, halves: the names of the packs' first-language layers and the
-                                                     half-levels they have; every page but `typical-mistakes.md`
+    pages(layers, halves, since) -> tuple[Page, ...]     layers, halves: the names of the packs' first-language layers and the
+                                                     half-levels they have; every page but `typical-mistakes.md`; `since`: what is said
+                                                     of the answers after a label (`AnswersSince`; None: nothing)
+    NO_CORNER                                        said of a label held in part whose corner is not on record
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Final, Iterable, List, Mapping, Tuple
+from typing import Any, Callable, Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 from ...code_signal import cut_at_word, signal_value
-from ...coaching.api import Facts, Page, PageExtra, PageRead, PageSource, ValueRecord, page_lines, type_page
+from ...coaching.api import RECENT_DAYS, EvidenceRecord, Facts, Page, PageExtra, PageRead, PageSource, ValueRecord, page_lines, type_page
 from .item_clock import on_hold
 from .pack import HALVES, PACK_PARTS, half_slug
 from .topic_map import Phrase, phrase_of
-from .vocabulary import CAN_DO, ITEM_LABEL, LEVEL, LEVEL_CERTIFIED, SKILLS, STAGE
+from .vocabulary import CAN_DO, ERROR, ITEM_LABEL, LEVEL, LEVEL_CERTIFIED, SKILLS, STAGE, VERDICT
 from .word_lists import learnt, under_review
 
 LEVELS_PAGE, WORDS_PAGE, CAN_DOS_PAGE, ITEMS_FOLDER = "levels.md", "words.md", "can-dos.md", "programme-items/"
@@ -47,6 +51,11 @@ WORDS_LEDGER: Final[str] = "words"                                  # the ledger
 _CAN_DO: Final[str] = "cando-"                                      # the parts that hold can-dos
 _LABELLED: Final = ("grammar", "sounds", "phrases")                 # the parts that hold course items
 _SHAKY: Final[str] = "shaky"                                       # the label a reason stands beside
+_IN_PART: Final[str] = "in_part"                                    # `lesson_rule.IN_PART`, which reads this module
+NO_CORNER: Final[str] = "the corner not seen was not noted"
+_NEWER: Final[str] = ('(what stands after "since then" came after the label was written: it is newer than the label and '
+                      'counts more)')
+_ANSWERS: Final = (VERDICT, ERROR)                                 # the evidence that says how an item came
 _WHY_SHOWN: Final[int] = 160                                       # and the characters of it shown
 _HEAD: Final = ("id", "part", "half", "text")                       # said first in a record's line, by position
 
@@ -72,6 +81,8 @@ def _judged(value: ValueRecord) -> str:
         parts.append(f"next check {fields['next_check']}")
     if fields.get("check"):
         parts.append(f"how: {fields['check']}")
+    elif fields.get("value") == _IN_PART:
+        parts.append(NO_CORNER)
     return ", ".join(parts)
 
 
@@ -126,13 +137,21 @@ def _why_shaky(value: ValueRecord) -> str:
     return f", why: {signal_value(cut_at_word(value.envelope.why, _WHY_SHOWN), _WHY_SHOWN)}"
 
 
-def _by_item(values: Iterable[ValueRecord]) -> Dict[str, List[str]]:
-    """What is held of each item, a skill at a time: the key is `<item>:<skill>`."""
+# (the facts, the answers read) -> what is said of the answers after a label
+Since = Callable[[Facts, Iterable[EvidenceRecord]], Callable[[ValueRecord], str]]
+
+
+def _by_item(values: Iterable[ValueRecord], since: Callable[[ValueRecord], str]) -> Tuple[Dict[str, List[str]], Set[str]]:
+    """What is held of each item, a skill at a time (the key is `<item>:<skill>`), and the items answered since."""
     out: Dict[str, List[str]] = {}
+    answered: Set[str] = set()
     for value in values:
         item, _, skill = (value.key or "").partition(":")
-        out.setdefault(item, []).append(f"{skill}: {_judged(value)}{_why_shaky(value)}")
-    return out
+        later = since(value)
+        if later:
+            answered.add(item)
+        out.setdefault(item, []).append(f"{skill}: {_judged(value)}{_why_shaky(value)}{f', {later}' if later else ''}")
+    return out, answered
 
 
 def _can_dos(facts: Facts, extra: PageExtra) -> str:
@@ -152,15 +171,19 @@ def _can_dos(facts: Facts, extra: PageExtra) -> str:
 
 @dataclass(frozen=True)
 class _PartPage:
-    """The page of one part, compared by its name so that two descriptors of one package are equal."""
+    """The page of one part, compared by its fields so that two descriptors of one package are equal."""
 
     part: str
+    since: Optional[Since] = None
 
     def __call__(self, facts: Facts, extra: PageExtra) -> str:
-        labels = _by_item(extra.values.get(ITEM_LABEL, ()))
+        answers = [e for kind in _ANSWERS for e in extra.evidence.get(kind, ())]
+        since = self.since(facts, answers) if self.since is not None else lambda label: ""
+        labels, answered = _by_item(extra.values.get(ITEM_LABEL, ()), since)
+        records = extra.parts.get(self.part, ())
         kind = self.part.partition("-")[0]
-        lines: List[str] = []
-        for record in extra.parts.get(self.part, ()):
+        lines: List[str] = [_NEWER] if any(record["id"] in answered for record in records) else []
+        for record in records:
             rest = [f"{name}: {_said(value)}" for name, value in record.items() if name not in _HEAD]
             lines += page_lines(record["id"], str(record.get("part") or kind), " · ".join(
                 [*([record["half"]] if record.get("half") else []), record["text"], *rest,
@@ -179,11 +202,13 @@ def _parts(layers: Iterable[str], halves: Tuple[str, ...]) -> List[str]:
     return names
 
 
-def pages(layers: Iterable[str], halves: Iterable[str] = HALVES) -> Tuple[Page, ...]:
+def pages(layers: Iterable[str], halves: Iterable[str] = HALVES, since: Optional[Since] = None) -> Tuple[Page, ...]:
     """The pages (module docstring)."""
-    labels, named = PageRead(PageSource.ATTRIBUTE, ITEM_LABEL), _parts(tuple(layers), tuple(halves))
-    parts = tuple(Page(f"{ITEMS_FOLDER}{part}.md", _PartPage(part), (
-        PageRead(PageSource.PACK_PART, part), *([labels] if part.partition("-")[0] in _LABELLED else [])))
+    named = _parts(tuple(layers), tuple(halves))
+    labels = (PageRead(PageSource.ATTRIBUTE, ITEM_LABEL), *(
+        PageRead(PageSource.EVIDENCE, kind, days=RECENT_DAYS) for kind in (_ANSWERS if since is not None else ())))
+    parts = tuple(Page(f"{ITEMS_FOLDER}{part}.md", _PartPage(part, since), (
+        PageRead(PageSource.PACK_PART, part), *(labels if part.partition("-")[0] in _LABELLED else [])))
         for part in named)
     return (Page(LEVELS_PAGE, _levels),
             Page(WORDS_PAGE, _words, (PageRead(PageSource.LEDGER, WORDS_LEDGER),)),

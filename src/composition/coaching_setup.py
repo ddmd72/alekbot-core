@@ -125,7 +125,7 @@ from ..services.coaching.after_write import AfterWriteDispatch
 from ..services.coaching.call_reader import CallReader
 from ..services.coaching.client_pages import ClientPagesService
 from ..services.coaching.contact_service import ContactService
-from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
+from ..services.coaching.at_run_end import AtRunEnd, PlanAhead, PlanHeld
 from ..services.coaching.fold_ends import FoldEnds
 from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.fold_writes import FoldWriter, KernelWrite
@@ -388,13 +388,15 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                     reader: Optional[ProgrammeReader] = None,
                     clock: Optional[Callable[[], datetime]] = None, *,
                     passport_writer: Optional[PassportWriter] = None,
-                    on_check: Optional[OnCheck] = None, plan_ahead: Optional[PlanAhead] = None) -> CoachingKernel:
+                    on_check: Optional[OnCheck] = None, plan_ahead: Optional[PlanAhead] = None,
+                    plan_held: Optional[PlanHeld] = None) -> CoachingKernel:
     """Hooks 1 and 2's kernel part (COACHING_PLATFORM_RFC §5.3, §5.4.5, §5.7): the write service and the sitting
     service over the store, the types' after-write calls and fact providers (`services` by package id, the
     mapping of `build_coaching_services`), the programme reader the summary reads with (`reader`: the graph's one, shared with
     `client/`; else one over `store` and `services`), the inbound contact, the status mirror over the host's Passport
     writer (`passport_writer`; None: no mirror), the plan checker's queue (`on_check`; None: a pending check is
-    written and not queued), the plan run's queue (`plan_ahead`; None: the chat plans, §5.4.8), and the
+    written and not queued), the plan run's queue (`plan_ahead`; None: the chat plans, §5.4.8), whether a plan waits
+    for a reading (`plan_held`; None: none does), and the
     kernel's hooks over them; `clock` (tests) is the services' and the hooks'. Dark while no type is
     registered: no project is a registered type's, so hook 2 declares nothing and hook 1 binds, writes and shows nothing. TemplateError (startup refused) when a type's services do not fit its
     descriptor (`_check_services`)."""
@@ -416,7 +418,7 @@ def coaching_kernel(registry: CoachingRegistry, store: CoachingStorePort,
                            make_coaching_handler, read, writes.recorded,
                            on_message=OnMessage(contact.record, sittings.heard),
                            mirror=mirror.mirror if mirror else None,
-                           at_end=AtRunEnd(sittings.keep_state, plan_ahead), **timed).hooks()
+                           at_end=AtRunEnd(sittings.keep_state, plan_ahead, plan_held), **timed).hooks()
     return CoachingKernel(hooks=hooks, sittings=sittings, settle=sittings.settle, mirror=mirror, write=writes.write)
 
 

@@ -30,7 +30,9 @@ the return (P21).
   generation (`ProjectRun.skill_names`); a later attempt of a turn opens with what the earlier ones recorded
   (`recorded`). A failed read shows the "record not read" line, and the handler then writes nothing.
 - **The next plan** (§5.4.8, `plan_due.py`): a chat in which a plan is due reads the plan run's mark, and while a run is
-  under way its summary says so in place of the planning steps' lines. A run that ends with a plan due at its start and
+  under way its summary says so in place of the planning steps' lines. A programme plan that waits for a sitting to be read
+  (`plan_held`, the queue's `held`) takes them off the chat too and refuses the same calls, each in words of its own: the end
+  of the reading starts its run. A run that ends with a plan due at its start and
   none under way, or that wrote `bound_for` or a `replan_trigger`, or that began in a sitting with a check's result still
   to come (its findings may land while the reply that ends the sitting is made), asks for the plan run (`plan_ahead`, the queue's `start`), within
   `PLAN_SECONDS` and after which whatever fails is logged and passed over; the day's message and the plan run ask for none.
@@ -104,7 +106,7 @@ from ...domain.coaching.facts import Facts
 from ...domain.coaching.names import COMMON_TEXT, PLAN_CHECK_ATTR, Modality
 from ...domain.coaching.plan_due import PlanDue, plan_due, plan_work
 from ...domain.coaching.plan_run import PlanRunMark, RunState, under_way
-from ...domain.coaching.plan_run_texts import PLAN_AFTER_REPLY
+from ...domain.coaching.plan_run_texts import PLAN_AFTER_READING, PLAN_AFTER_REPLY
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.run import CoachingRun
 from ...domain.coaching.run_kind import RunKind
@@ -200,7 +202,7 @@ class KernelRunHooks:
         self._registry = registry
         self._contact, self._heard = on_message.contact, on_message.heard
         self._mirror = mirror
-        self._state, self._plan_ahead = at_end.state, at_end.plan_ahead
+        self._state, self._plan_ahead, self._plan_held = at_end.state, at_end.plan_ahead, at_end.plan_held
         self._read = read
         self._recorded = recorded
         self._store = store
@@ -262,18 +264,21 @@ class KernelRunHooks:
         recorded = await self._recorded(coaching) if coaching.turn is not None and coaching.turn.attempt > 1 else ()
         due = plan_due(inp.facts, self._registry.entry(package).descriptor)
         mark = await self._mark(run, project.slug) if kind is RunKind.CHAT and due is not None else None
-        ahead = due if under_way(mark, self._clock()) else None
+        making = under_way(mark, self._clock())
+        held = not making and kind is RunKind.CHAT and await self._held(run, project, due, day)
+        ahead = due if making or held else None
         plan_waits = kind is RunKind.CHAT and due is not None and (
             ahead is not None or bool(inp.open_sittings) and self._plan_waits(due, mark))
         lands = due is None and bool(inp.open_sittings) and awaited(inp.facts.value(PLAN_CHECK_ATTR), day)
         summary = render_summary(replace(inp, skill_names=run.skill_names, recorded=recorded, zone=run.zone,
-                                         plan_ahead=ahead), kind)
+                                         plan_ahead=ahead, plan_held=held), kind)
         tally = _Tally()
         noted: Set[str] = set()         # the steps this run was told of
 
         async def write(args: Mapping[str, Any]) -> WriteAnswer:
             if plan_waits and plan_work(args):
-                answer = WriteAnswer(texts.call_refused(PLAN_AFTER_REPLY), failed=True, refused=1)
+                refusal = PLAN_AFTER_READING if held else PLAN_AFTER_REPLY
+                answer = WriteAnswer(texts.call_refused(refusal), failed=True, refused=1)
                 tally.add(answer)
                 return answer
             answer = await self._write(coaching, args)
@@ -299,6 +304,18 @@ class KernelRunHooks:
         """Whether a run stands ready to do what is due once the sitting that is open has ended (module docstring)."""
         failed = mark is not None and mark.state == RunState.FAILED.value and mark.cause == due.cause
         return self._plan_ahead is not None and due.after_sitting is not None and not failed
+
+    async def _held(self, run: ProjectRun, project: ProjectView, due: Optional[PlanDue], day: date) -> bool:
+        """Whether what is due waits for a reading; when that cannot be told, the chat plans."""
+        if self._plan_held is None or due is None:
+            return False
+        try:
+            return await self._plan_held(run.user_id, project.slug, project.project_type, run.generation, day, due,
+                                         run.begins)
+        except Exception as e:
+            logger.error("[CoachingHooks] %s:%s not known whether a sitting is still to be read: %s: %s", run.user_id[:8],
+                         project.slug, type(e).__name__, e)
+            return False
 
     async def _mark(self, run: ProjectRun, slug: str) -> Optional[PlanRunMark]:
         """The plan run's mark; an unread one reads as none, and the chat plans."""

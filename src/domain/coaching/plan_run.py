@@ -7,13 +7,13 @@ lifetime, so a run that died with its process stops holding anything by itself. 
 |---|---|---|
 | `waiting` | whoever queues the task (`PlanRunQueue`), and the task between two of its tries | `WAITING_FOR` |
 | `running` | the task that took it | `RUNNING_FOR` |
-| `done` | the task: the plan is there, or nothing was to be done | not |
+| `done` | the task: the plan is there, or nothing was to be done; or the plan waits for a reading, and then `cause` stands | not |
 | `failed` | the task after its last try | not; the need it names (`cause`) is not run again: the chat plans, as it does whenever no run is under way |
 
 Public interface:
     RunState, PlanRunMark(state, at, task, cause)
     under_way(mark, now) -> bool
-    queued(mark, now, task, cause) -> PlanRunMark | None        None: one is under way, or this need's runs failed
+    queued(mark, now, task, cause) -> PlanRunMark | None        None: another's is under way, or the runs of this need, or of this task, failed
     taken(mark, now, task, cause, state=RUNNING) -> PlanRunMark | None     None: another task's is under way
     left(mark, now, task, state, cause) -> PlanRunMark | None   None: the mark is another task's by now
 """
@@ -51,9 +51,11 @@ def under_way(mark: Optional[PlanRunMark], now: datetime) -> bool:
 
 
 def queued(mark: Optional[PlanRunMark], now: datetime, task: str, cause: str = "") -> Optional[PlanRunMark]:
+    if mark is not None and mark.task == task and mark.state == RunState.WAITING.value:
+        return PlanRunMark(mark.state, now, task, cause or mark.cause)      # its own: whoever wrote it may have queued no task
     if under_way(mark, now):
         return None
-    if mark is not None and mark.state == RunState.FAILED.value and cause and mark.cause == cause:
+    if mark is not None and mark.state == RunState.FAILED.value and (mark.task == task or cause and mark.cause == cause):
         return None
     return PlanRunMark(RunState.WAITING.value, now, task, cause)
 

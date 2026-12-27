@@ -212,6 +212,13 @@ async def test_hook_1_is_told_the_skills_the_history_shows_and_the_next_seq_and_
     assert [end.skills_loaded for end in part.ends] == [()]
 
 
+async def test_hook_1_is_told_where_the_session_begins(world):
+    part = _Recording()
+    await _noted_run(world, part)
+    session = (await world.sessions.get_project(USER, SLUG)).session
+    assert [run.begins for run in part.runs] == [session.active_from_seq] and session.active_from_seq > 0
+
+
 async def test_hook_1_can_ask_at_any_moment_which_skills_the_run_has_loaded(world):
     from src.domain.skill import Skill
 
