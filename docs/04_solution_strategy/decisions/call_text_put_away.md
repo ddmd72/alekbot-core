@@ -30,8 +30,8 @@ The owner decided on 2026-12-27 that there is such a button, that the state is a
 
 ## Alternatives
 
-- **Hiding the passage by code** (RFC §4.12, built and switched off): code has to know the passage, match words to it and find
-  its end, and it takes the choice from the learner. It stays as it is, off.
+- **Hiding the passage by code** (RFC §4.12, built and never switched on): code has to know the passage, match words to it and
+  find its end, and it takes the choice from the learner. It was removed on 2026-12-27, once the button was there.
 - **The words of the state in each reported turn.** A main service that does not know a field of a turn refuses the whole
   report, and the call would be lost. The marks go beside the turns, as the pace does.
 - **Telling Lelik of the button in the lesson block alone.** The block is drawn before any page is on the line, and an older
