@@ -207,3 +207,10 @@ async def test_a_measure_of_no_line_is_evidence_and_never_a_lesson(kit_db):
         assert call_texts.CALL_RECORDED_ALONE in said.result_str and world.lessons() == []
     assert world.next_line() == "u1:l1"
     assert [e["fields"].get("task") for e in world.evidence()] == [None, "Toy task two"]     # the call's own result
+
+
+def test_the_review_of_an_intake_call_records_the_can_dos_of_its_task_and_keeps_no_words():
+    said = review_of_measure(Measure.INTAKE)
+    for named in ("learning:can_do_attempt", "client/programme-items/", "not_done too", "No word or phrase is kept"):
+        assert named in said
+    assert "learning:can_do_attempt" not in review_of_measure(Measure.CHECK) + review_of_measure(Measure.UNIT)

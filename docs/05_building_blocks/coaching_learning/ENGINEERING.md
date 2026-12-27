@@ -385,7 +385,8 @@ the project has a programme; before that a call, its file and its review are wha
   final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
   hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. The
   review's header then names the text the chat judges the same sample by (`coach-intake`, `coach-block-check`,
-  `coach-unit-end`), for its scale alone: the step's decision stays with the coach.
+  `coach-unit-end`), for its scale alone: the step's decision stays with the coach. A call of the intake is judged as a whole
+  in the note of its sample; the can-dos of its task are recorded beside it, for the lessons, and no phrase is kept from it.
 - **A review that fails is tried again**, three tries, the later ones about 2 and 15 minutes after the first
   (`call_tries.py`), so it may come while a lesson runs or after one. What it writes is dated by the call's day and
   belongs to the lesson the kept file names; a lesson open in the chat stays open. The kernel drops a quote it holds

@@ -155,3 +155,16 @@ async def test_the_labels_are_looked_for_while_the_intake_is_at_work_and_one_is_
 async def test_a_name_without_its_package_is_told_as_it_is_stored(course):
     answer = await course.write(item("set", attribute="item_label", key="G01:writing", value="shaky"))
     assert answer.failed and "no attribute 'item_label'; name it as it is stored: learning:item_label" in answer.text
+
+
+@pytest.mark.parametrize("language", [{"value": "other", "name": "Toylang"}, {"value": "es"}])
+async def test_an_attempt_at_a_can_do_is_taken_in_a_course_with_a_pack_and_without_one(course, language):
+    def tried(skill, help_="not_done", **more):
+        return item("observe", kind="learning:can_do_attempt", fields={"can_do": "toy-own-name", "skill": skill, "help": help_}, **more)
+
+    await course.write(item("set", attribute="learning:language", fields=language), step="start")
+    typed = await course.write(tried("reading"), tried("writing", "alone"))
+    call = await course.write(tried("speaking", quote="linea uno de prueba"), file_id="toy-call-1", file_text=SAID)
+    assert not typed.failed and not call.failed, typed.text + call.text
+    held = (await course.store.evidence_since(USER, SLUG, DAY, ("learning:can_do_attempt",))).records
+    assert [e.fields["skill"] for e in held] == ["reading", "writing", "speaking"]
