@@ -918,19 +918,24 @@ whether its text is in front of the model; the model never has to remember any o
    earlier learning, likes) stands on one line in the type's words while nothing of it is written. **One window:** records after this step's
    last exit write, and for intake within the current epoch, so a re-intake never starts out "done". Items count only
    the sources the vocabulary allows them (a speaking sample comes from a call), and an item's evidence key is a value of the
-   type's `page_by` field where the kind has it, else what its `about` names (P16d). The section is at most 800
+   type's `page_by` field where the kind has it, else what its `about` names (P16d). An item of evidence the type `held` (Learning: 5
+   attempts at reading, 3 at writing, 3 calls read) is part of the exit row, with how many there are. The section is at most 1,000
    characters; the summary's worst case stays under 6,000.
 6. **What a reply knows that records do not.** The question just asked and the next probe live in the bot's per-reply
    thread note, which the host already keeps across folds; Smart hides that note today whenever a state block shows,
    and the coaching summary must never hide it (a test). Learning's `FOLD.md` asks the fold to carry an answer given
    but not yet written into that note. The kernel's common text states the one rule the section depends on: **write
    each answer, sample or estimate in the turn it arrives, beside the reply.** Code refuses intake's exit write while a
-   placed belief has neither a value nor `not_shown` or an item of `told` has nothing written, and `start`'s while its
+   placed belief has neither a value nor `not_shown`, an item of `told` has nothing written or a held item of evidence is short
+   of its count since the epoch began, and `start`'s while its
    checklist has a value missing: a stored-fact check of the contract's own exit condition, as I7
    is, not a judgement. An intake is not passed by: while the course is bound for it, `bound_for` to a further step is
    refused to every step on the same grounds, as it is to a `start` that would go past an intake never held; and an intake
    that binds a course bound for nothing yet is held to the start's list too (`write_rules.ending_steps`). That the client
-   would rather not say is an answer, written in the item's place.
+   would rather not say is an answer, written in the item's place. **A held item short of its count** is closed by its belief
+   (`Held`), written on a later day than the last thing any held item counted: a value where some of that evidence is on
+   record, `not_shown` with or without. One rule for every item, read by the refusal and the summary alike (`held_evidence.py`),
+   so that no intake ends on one evening's talk and nobody is held for ever.
 7. **What is measured.** The run line records the anchor lines placed and whether the named skill was then loaded.
    The P18 rehearsal measures write recall offline (answers given against records written) over an intake that crosses
    a fold, and reports it; the owner sets the bar on that number.
@@ -945,7 +950,7 @@ it fresh mid-step): a text for each of its twenty-one steps: the kernel's `commo
 `client_message` and `pause`, and eight skills for the other seventeen (the step texts of §5.6.3); checklists for
 `start` (the rhythm, the sittings and window of `availability`, `learning:lesson_length`, `learning:language`) and for
 `intake` (told: `goals`, `situations`, `self_view`, `interests`; `learning:level` for each of the four skills, `learning:first_language`, a sample for each skill from the
-sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
+sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`; held: `learning:can_do_attempt` of reading and of writing and `learning:call_result`, each closed by the skill's `learning:level`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
 Learning names no intake-complete fact in its steps: an intake is several meetings that find out what the learner can do and
 teach nothing, so that one of them was held says nothing of whether it is done. The fact is still computed under its stored
 name (`intake_complete`); no summary shows it and no step ends by it. A meeting of the intake is stored as the line `trial`.

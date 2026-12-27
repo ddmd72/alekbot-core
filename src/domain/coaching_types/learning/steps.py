@@ -19,8 +19,11 @@ homework step inside a unit's planning, the text each step of a course is run by
   what they want the language for and why now (the goals, and what success is), the situations that wait for them (what the
   units end in, and by when), what they learnt before (where the map looks first), what they like (its themes). The
   start ends with the whole week, since without its days and hour no daily message ever goes out.
-- **The offer of a call** is on record by the level of speaking: `not_shown` once it was offered, a level once one was sent;
-  until then the checklist says so.
+- **The intake ends with what the learner did, not with beliefs about it** (`READING_TASKS`, `WRITING_TASKS`, `CALLS_READ`):
+  attempts at can-dos of reading and of writing, managed or not, and calls that were read. A level can be written after one
+  evening's talk, and the map, the units and every lesson are then made from that evening. A skill short of its tasks is
+  closed by its level, written on a later day than the last task (`Held`), one rule for every skill and for a beginner. A
+  course with no pack counts the same: an attempt names its can-do in the coach's own words, and nothing checks the name.
 - **A meeting of the intake was held** (`intake_complete`, a type fact) once one was held to its end. It is computed from the sittings since the course was
   last bound for the intake, so a second intake never counts the first one's. The recent sittings reach two weeks
   back: past that, with none found, the fact is left out ("not computed"), never a no the records do not show. It says
@@ -37,6 +40,7 @@ homework step inside a unit's planning, the text each step of a course is run by
 
 Public interface:
     EARLY_CHECK, SKILL_CHECK, LEVEL_CHECK, LEVEL_CHANGE, HOMEWORK_LOAD, NEXT_LEVEL, RE_AIM
+    READING_TASKS, WRITING_TASKS, CALLS_READ
     CHECKER_INPUT, STEPS, PREDICATES
     INTAKE_COMPLETE, intake_complete(facts) -> Optional[bool]
 """
@@ -46,8 +50,8 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
-                             Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
-from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
+                             Held, Milestone, Outcome, StepsSpec, StepUse, TypeStep, TypeStepKind)
+from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, CAN_DO_ATTEMPT, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
                          LEVEL, LEVEL_CERTIFIED, RETURN_PACE, SAMPLE, SKILLS, STAGE)
 
 EARLY_CHECK: Final[str] = "learning:early_check"
@@ -58,6 +62,7 @@ HOMEWORK_LOAD: Final[str] = "learning:homework_load"
 NEXT_LEVEL: Final[str] = "learning:next_level"
 RE_AIM: Final[str] = "learning:re_aim"
 INTAKE_COMPLETE: Final[str] = "intake_complete"
+READING_TASKS, WRITING_TASKS, CALLS_READ = 5, 3, 3        # what an intake is held by
 
 _INTAKE_TEXT, _MAP_TEXT, _PLAN_CHECK_TEXT, _UNIT_TEXT = ("coach-intake", "coach-unit-map", "coach-plan-check",
                                                          "coach-unit-plan")
@@ -95,11 +100,20 @@ _TOLD = tuple(ChecklistItem(ChecklistKind.TOLD, name, words=words) for name, wor
     ("situations", "which real situations wait, with whom and how"),
     ("self_view", "what they learnt before"),
     ("interests", "what they like")))
-_CALL_OFFERED: Final[str] = "a call with Lelik is offered or sent"
+_CALLS_IN: Final[str] = "the calls with Lelik are read, or they want none"
+
+
+def _held(kind: str, key: Optional[str], count: int, words: str, skill: str) -> ChecklistItem:
+    return ChecklistItem(ChecklistKind.EVIDENCE, kind, key, count, words, Held(LEVEL, skill))
+
+
 _INTAKE = (_TOLD + (ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
-           + tuple(_asked(LEVEL, skill, _CALL_OFFERED if skill == "speaking" else "") for skill in SKILLS)
+           + tuple(_asked(LEVEL, skill, _CALLS_IN if skill == "speaking" else "") for skill in SKILLS)
            + (_asked(FIRST_LANGUAGE),)
-           + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in ASKED_SKILLS))
+           + tuple(ChecklistItem(ChecklistKind.EVIDENCE, SAMPLE, skill) for skill in ASKED_SKILLS)
+           + (_held(CAN_DO_ATTEMPT, "reading", READING_TASKS, "reading", "reading"),
+              _held(CAN_DO_ATTEMPT, "writing", WRITING_TASKS, "writing", "writing"),
+              _held(CALL_RESULT, None, CALLS_READ, "calls with Lelik that were read", "speaking")))
 
 USES: Tuple[StepUse, ...] = (
     StepUse("start", _INTAKE_TEXT, checklist=_START),

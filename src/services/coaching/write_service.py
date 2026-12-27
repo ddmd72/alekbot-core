@@ -154,7 +154,7 @@ class CoachingWriteService:
             if attempt:                 # what the item rests on changed: read and commit again, at a new instant
                 ctx = replace(ctx, at=run.as_of or self._instant())
             try:
-                pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day)
+                pre, unresolved = await self._reads.read(run, item, ctx.descriptor, ctx.day, ctx.step)
             except Exception as e:
                 logger.error("[CoachingWrite] %s:%s item %d (%s) not read: %s: %s", run.user_id[:8], run.slug,
                              item.index, op, type(e).__name__, e, exc_info=True)

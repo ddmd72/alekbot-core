@@ -115,7 +115,7 @@ Set `learning:stage` from what they produce: `learning-words` for single words a
 for short sentences of their own, `learning-grammar` for connected talk whose forms need work, `learning-independent`
 when they hold a conversation and mostly need range.
 
-A beginner who shows it needs one meeting: greetings, letters, numbers, a short call.
+A beginner who shows it has one meeting: greetings, letters, numbers, a call; levels a day later.
 
 **The end** comes when nothing is missing; until then they hear no level. Say where reading and writing stand; speaking
 as an estimate, resting on one call if so, or as not known yet; and that lessons correct it. Then `phase` intake, last

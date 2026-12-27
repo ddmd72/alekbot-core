@@ -735,7 +735,9 @@ ladder and in `word_leech.py`.
   `self_view` (what they learnt before) and `interests`. One list serves the summary, the refusal of the step's last write
   and the text; "I would rather not say" is written in its place and counts; on a situation it goes with an `outcome`, which keeps it
   out of the summary's list and of the intake call's task. No other step takes the course past an open intake. The order and the way of asking are the coach's.
-  That a call was offered is on record as `not_shown` of speaking, so until then the checklist says that it was not.
+  The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
+  of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where something of the
+  skill is on record, `not_shown` always. A beginner ends by the same rule.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of

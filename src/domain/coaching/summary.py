@@ -49,7 +49,7 @@ request whole or by its id alone.
 `client/now.md` renders the same sections uncut (`uncut`), a type's own as `SummarySection.whole` gives it.
 
 **Bounds** (§5.3.4, §5.3.7 item 5). The summary stays under `SUMMARY_MAX` (6,000) characters, a step's progress
-section at most `PROGRESS_MAX` (800). The anchor lines, the header, the line at hand, a
+section at most `PROGRESS_MAX` (1,000). The anchor lines, the header, the line at hand, a
 sitting's plan and how it stands, today, the ids, the policies and the skipped count are never cut. Every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut by the type sections' rule, in order: at its own budget (`*_MAX`, here and in
 `strands.py`; a type section's bytes from `views`) or at the room the summary has left, whichever is smaller; a cut section keeps the lines that fit and ends with one line saying so, `client/now.md` holds it
@@ -74,6 +74,7 @@ from .check_run import overdue
 from .descriptor import TypeDescriptor
 from .extension.views import SummarySection
 from .facts import Facts
+from .held_evidence import HeldRead
 from .names import (AVAILABILITY, BOUND_FOR, COMMON_TEXT, DIRECTION, GOALS, INTAKE, PLAN, PLAN_CHECK, PLATEAU,
                     PROGRAMME_PLAN, REPLAN_TRIGGER, RETURN_ENTRY, REVIEW, TRIAL_LINE, UNCHECKED, UNIT, UNIT_END, UNIT_PLAN,
                     UNIT_PLAN_ATTR, WEEKDAYS, EntryStatus)
@@ -90,7 +91,7 @@ from .switches import TEXT
 
 # Bounds (§5.3.4, §5.3.7 item 5), in characters except a type section's own (bytes, §5.3.4).
 SUMMARY_MAX = 6000                  # the whole summary stays under this
-PROGRESS_MAX = 800                  # one step's progress section
+PROGRESS_MAX = 1000                 # one step's progress section
 TRIGGERS_MAX = 600
 RERUN_MAX = 400
 TELL_MAX = 900
@@ -112,6 +113,7 @@ class SummaryInput:
     epoch: Optional[str] = None                         # the current epoch (intake's window)
     evidence: Tuple[EvidenceRecord, ...] = ()           # the progress window's evidence
     empty: Tuple[str, ...] = ()                         # the attributes of its `entries` items that hold nothing yet
+    held: HeldRead = HeldRead()                         # what the held items of its checklist are counted over
     skill_names: Tuple[str, ...] = ()                   # the skill bodies visible in this generation
     skipped: int = 0
     recorded: Tuple[str, ...] = ()                      # what an earlier attempt of this turn recorded
@@ -245,16 +247,18 @@ def _check_failed(inp: SummaryInput) -> str:
 
 def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
     since = step_exit(inp.facts.anchors, step, inp.descriptor)
-    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since, inp.empty)
+    items = progress(step, inp.descriptor, inp.facts, inp.epoch, inp.evidence, since, inp.empty, inp.held)
     row = _check_row(inp.check) if step == PLAN_CHECK else []
     if not items and not row:
         return []
     lines = [texts.progress_header(step, step == "intake"), *row]
     untold = [(item.name, item.words) for item in items if item.state is ProgressState.UNTOLD]
     lines += [texts.progress_untold(untold)] if untold else []
+    counts = [item.words for item in items if item.state is ProgressState.COUNTED]
+    lines += [texts.progress_counted(counts)] if counts else []
     said = {item.shown_by for item in items}                # evidence the line of its belief speaks of already
     for item in items:
-        if item.name in said:
+        if item.name in said or item.state is ProgressState.COUNTED:       # the latter are said above, on one line
             continue
         if item.exit and item.name == "placed beliefs":
             lines.append(texts.progress_exit_beliefs(item.state is ProgressState.YES))

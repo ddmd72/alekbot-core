@@ -79,10 +79,11 @@ async def test_the_calls_are_those_read_since_this_intake_began(kit_db, monkeypa
     await _read(world, "call-b")
     assert await opening() == 2
 
+    world.night()                                               # the levels close what is short of its count on a later day
     await world.acquainted()
     turn = await world.turn()
     await world.wrote(turn.coaching("goals", item("set", attribute="bound_for", value="goals")))
-    world.night()
+    world.night(2)
     turn = await world.turn()
     await world.wrote(turn.coaching("intake", item("set", attribute="bound_for", value="intake")))
     assert await opening() == 0                                 # a second intake counts none of the first one's

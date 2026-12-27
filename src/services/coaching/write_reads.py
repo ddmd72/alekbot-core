@@ -39,6 +39,8 @@ the write ops as `write_ops.PreRead`. Every read is made only for an item that n
   log, the values the declaration asks for and the evidence that can go wrong since its last judgement
   (`known_marks.py`). This read too may fail: the value is written and
   its answer says so;
+- **what holds the intake** (a `set bound_for` that would end it): the epoch it began with, the evidence of its held items
+  since and the log of the beliefs that stand in for them (`held_evidence.py`);
 - **the record a correction is of** (an `amend`): that one piece of evidence, by its id;
 - **a file's quotes** (an `observe` in a run with a file): the evidence of the item's kind from the run's client day on,
   which is the day of what the file holds, so the same file read again finds what it already gave, corrected or withdrawn since or not.
@@ -47,7 +49,7 @@ A failed read raises: the write service answers the item as a store failure.
 
 Public interface:
     WriteReads(store, registry)
-    read(run, item, descriptor, day) -> Tuple[PreRead, int]     the pre-read and its unresolved names
+    read(run, item, descriptor, day, step) -> Tuple[PreRead, int]     the pre-read and its unresolved names
 """
 from dataclasses import replace
 from datetime import date
@@ -59,8 +61,9 @@ from ...domain.coaching.extension.pack import PackRecords
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.extension.vocabulary import VALUE_FIELD, KeyKind
 from ...domain.coaching.facts import Facts
-from ...domain.coaching.names import (FINDING, FRAME, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING, UNIT,
-                                      UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus, PlanKind, RecordKind)
+from ...domain.coaching.held_evidence import HeldRead
+from ...domain.coaching.names import (BOUND_FOR, FINDING, FRAME, INTAKE, LET_GO, PAUSES, PLAN_CHECK_ATTR, PROGRAMME_PLAN, SETTING,
+                                      UNIT, UNIT_PLAN_ATTR, UNIT_RESULT, EntryStatus, PlanKind, RecordKind)
 from ...domain.coaching.open_points import LetGoRead, lines_ahead, open_line, planned_things
 from ...domain.coaching.pack_copies import names_version
 from ...domain.coaching.pages import gate_window_ids, unit_attempts
@@ -75,9 +78,11 @@ from ...domain.coaching.sittings import SittingRead
 from ...domain.coaching.standing import PointsRead
 from ...domain.coaching.unit_end import lineage_attempts
 from ...domain.coaching.write_ops import PreRead
+from ...domain.coaching.write_rules import ending_steps, held_at_end
 from ...ports.coaching_store_port import CoachingStorePort
 from ...utils.logger import logger
 from .check_log_read import oldest_first, read_check_log
+from .held_reads import latest_epoch, read_held
 from .next_line import unit_lines
 from .pack_reads import read_copy_parts
 from .sitting_read import read_sittings
@@ -109,8 +114,8 @@ class WriteReads:
         self._registry = registry
 
     async def read(self, run: CoachingRun, item: WriteItem, descriptor: TypeDescriptor,
-                   day: date) -> Tuple[PreRead, int]:
-        """The item's pre-read (module docstring) and how many of its references by name resolved to nothing."""
+                   day: date, step: str) -> Tuple[PreRead, int]:
+        """The item's pre-read (module docstring), for a write by `step`, and how many of its references by name resolved to nothing."""
         args = item.args
         attribute = str(args.get("attribute") or "").strip()
         setting = item.op is Op.SET
@@ -156,10 +161,26 @@ class WriteReads:
             found["sittings"] = await self._sittings(run, args, day)
         if attribute == LET_GO and item.op in (Op.SET, Op.ADD) and descriptor.open_points is not None:
             found["letting"] = await self._letting_go(run, descriptor, day)
+        if setting and attribute == BOUND_FOR:
+            found["held"] = await self._held(run, item, descriptor, step)
         if setting:
             found["against"] = await self._against(run, item, descriptor, attribute, day)
         refs, unresolved = await self._refs(run, item, descriptor, day)
         return PreRead(refs=refs, **found), unresolved
+
+    async def _held(self, run: CoachingRun, item: WriteItem, d: TypeDescriptor, step: str) -> HeldRead:
+        """What holds the intake, when this binding would end it (`ending_steps`)."""
+        items = [i for i in held_at_end(d, INTAKE) if i.held is not None]
+        if not items:
+            return HeldRead()
+        bound = [v for doc in (await self._store.read_projection(run.user_id, run.slug, (BOUND_FOR,))).docs.values()
+                 for v in doc.values]
+        fields = item.args.get("fields") if isinstance(item.args.get("fields"), dict) else {}
+        to = fields.get(VALUE_FIELD) or item.args.get("value")
+        if INTAKE not in ending_steps(step, to, bound[0].fields.get(VALUE_FIELD) if bound else None, False):
+            return HeldRead()
+        return await read_held(self._store, run.user_id, run.slug, items,
+                               await latest_epoch(self._store, run.user_id, run.slug, date.min))
 
     # ------------------------------------------------------------------------- the plan check
 

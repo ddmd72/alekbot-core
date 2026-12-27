@@ -129,6 +129,7 @@ from ..services.coaching.at_run_end import AtRunEnd, PlanAhead
 from ..services.coaching.fold_ends import FoldEnds
 from ..services.coaching.fold_records import FoldRecordsReader
 from ..services.coaching.fold_writes import FoldWriter, KernelWrite
+from ..services.coaching.held_reads import latest_epoch
 from ..services.coaching.kernel_hooks import KernelRunHooks
 from ..services.coaching.on_message import OnMessage
 from ..services.coaching.page_reads import Once, read_page_extra
@@ -570,12 +571,12 @@ async def _nothing() -> Tuple[Any, ...]:
 async def _intake_calls(store: CoachingStorePort, user_id: str, slug: str) -> int:
     """How many calls of the intake under way were read: their results since the latest epoch began, which an intake opens.
     A call that is still being read is not among them."""
-    epochs = (await store.records_on(user_id, slug, RecordKind.EPOCH, date.min)).records
-    if not epochs:
+    epoch = await latest_epoch(store, user_id, slug, date.min)
+    if epoch is None:
         return 0
-    began = max((r.envelope.on, r.envelope.at) for r in epochs)
-    results = (await store.evidence_since(user_id, slug, began[0], (CALL_RESULT,))).records
-    return sum((r.envelope.on, r.envelope.at) > began for r in results)
+    began = epoch.envelope
+    results = (await store.evidence_since(user_id, slug, began.on, (CALL_RESULT,))).records
+    return sum((r.envelope.on, r.envelope.at) > (began.on, began.at) for r in results)
 
 
 async def _no_calls() -> int:

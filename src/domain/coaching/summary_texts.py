@@ -329,6 +329,11 @@ def progress_exit_fact(fact: str, state: str) -> str:
     return f"- exit: `{fact}`: {state}"
 
 
+def progress_counted(items: Sequence[str]) -> str:
+    """What the client has to have done before the step ends, each with how many of it are on record."""
+    return f"- exit: done by them and on record: {'; '.join(items)}"
+
+
 def progress_untold(items: Sequence[Tuple[str, str]]) -> str:
     """What only the client can say and has not been written: each by its attribute and in words."""
     return f"- exit: only they can say, not written yet: {'; '.join(f'{words} (`{name}`)' for name, words in items)}"

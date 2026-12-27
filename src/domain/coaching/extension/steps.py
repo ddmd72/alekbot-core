@@ -55,15 +55,26 @@ class ChecklistKind(str, Enum):
 
 
 @dataclass(frozen=True)
+class Held:
+    """That a step does not end without an `EVIDENCE` item's `count`. What the client cannot or will not show must not hold
+    them for ever, so the belief the evidence is for (`attribute`, `key`) closes the item when it is written on a later day
+    than the last thing any held item counted: a value where some of the evidence is on record, `not_shown` always."""
+
+    attribute: str
+    key: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class ChecklistItem:
-    """One thing a step gathers. `words` say it plainly where the stored name would not: what a `TOLD` item is (required),
-    or until when an `ATTRIBUTE` stays open."""
+    """One thing a step gathers. `words` say it plainly where the stored name would not: what a `TOLD` or a held item is
+    (required), or until when an `ATTRIBUTE` stays open. `held`: of an `EVIDENCE` item of `intake` alone."""
 
     kind: ChecklistKind
     name: str
     key: Optional[str] = None
     count: int = 1
     words: str = ""
+    held: Optional[Held] = None
 
 
 @dataclass(frozen=True)

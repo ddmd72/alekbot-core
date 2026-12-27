@@ -53,18 +53,18 @@ from .descriptor import TypeDescriptor
 from .extension.boxes import Box, listed
 from .extension.dues import CardKind
 from .extension.services import TypeServices
-from .extension.steps import ChecklistItem, ChecklistKind
+from .extension.steps import ChecklistItem, ChecklistKind, Held
 from .extension.views import PageRead, PageSource
-from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldKind, KeyKind, Vocabulary
+from .extension.vocabulary import VALUE_FIELD, Attribute, EvidenceKind, FieldKind, KeyKind, MergeRule, Vocabulary
 from .facts import LOOKBACK_DAYS
 from .kernel_vocabulary import KERNEL_PAGES, KERNEL_VOCABULARY
 from .line_rule import RECORD_FIELDS
-from .names import (COMMON_TEXT, COMPUTED_NAMES, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
+from .names import (COMMON_TEXT, COMPUTED_NAMES, INTAKE, KERNEL_ATTRIBUTES, KERNEL_BREAK_KINDS, KERNEL_DUE_KINDS,
                     KERNEL_MILESTONES, KERNEL_ORIGINS, KERNEL_STEPS, PACK_COPY_AT_FRAME, PACK_COPY_AT_START,
                     PACKAGE_SEPARATOR, PROGRAMME_PLAN, RESERVED_STEPS, SOURCE_KINDS, UNIT_PLAN_ATTR, KernelCloser,
                     Modality, RecordKind)
 from .strands import state_reads
-from .write_rules import registered_sets
+from .write_rules import placed_beliefs, registered_sets
 
 _RECORD_KINDS = frozenset(k.value for k in RecordKind)
 _MODALITIES = frozenset(m.value for m in Modality)
@@ -100,6 +100,17 @@ def _due_problems(a: Attribute) -> List[str]:
     return problems
 
 
+def _held_problem(item: ChecklistItem, held: Held, d: TypeDescriptor) -> Optional[str]:
+    """A held item is said in words, and what stands in for it is a belief the intake places itself: only that can be
+    `not_shown`, and only its own beliefs start anew with it."""
+    belief = next((a for a in _attributes(d.vocabulary) if a.key == held.attribute), None)
+    placed = belief is not None and belief.merge is MergeRule.STANDING and any(
+        (i.name, i.key) == (held.attribute, held.key) for i in placed_beliefs(d))
+    if not placed:
+        return f"{item.name} is held by {held.attribute!r}, no belief the intake places"
+    return None if item.words else f"{item.name} is held and has no words for what it is"
+
+
 def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
     v = d.vocabulary
     if item.kind is ChecklistKind.ATTRIBUTE:
@@ -120,7 +131,7 @@ def _checklist_problem(item: ChecklistItem, d: TypeDescriptor) -> Optional[str]:
         split = next((f for f in kind.fields if f.name == d.views.page_by), None)
         if item.key is not None and split is not None and split.values and item.key not in split.values:
             return f"{item.name} has no {split.name} {item.key!r}"
-        return None
+        return _held_problem(item, item.held, d) if item.held is not None else None
     return None if any(f.name == item.name for f in v.type_facts) else f"undeclared type fact {item.name!r}"
 
 
@@ -413,7 +424,8 @@ def descriptor_problems(d: TypeDescriptor, assets: TypeAssets) -> Tuple[str, ...
             elif use.exit_write.attribute not in attributes:
                 say(f"step {use.step}: exit write names undeclared attribute {use.exit_write.attribute!r}")
         for item in use.checklist:
-            problem = _checklist_problem(item, d)
+            problem = _checklist_problem(item, d) or (
+                f"{item.name} is held, and only the intake holds evidence" if item.held and use.step != INTAKE else None)
             if problem:
                 say(f"step {use.step}: checklist: {problem}")
     for card in d.dues.cards:
