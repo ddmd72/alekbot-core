@@ -602,10 +602,12 @@
         min-height: 0;
         width: 100%;
         display: flex;
+        flex-direction: column;
         margin-top: 12px;
       }
       .text-panel {
         flex: 1;
+        min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
         text-align: left;
@@ -689,10 +691,67 @@
         font-size: 0.765em;
         color: var(--text-muted);
       }
+      /* The learner's own switch (§4.13): the words keep their layout and scroll place while they are out of sight. */
+      .text-wrap.away .text-panel,
+      .text-wrap.away .text-pill {
+        visibility: hidden;
+      }
+      .text-away {
+        position: absolute;
+        inset: 0 0 52px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 24px;
+        text-align: center;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--text-main);
+      }
+      .text-away[hidden] {
+        display: none;
+      }
+      .text-away svg {
+        width: 40px;
+        height: 40px;
+        margin-bottom: 6px;
+        color: var(--text-muted);
+      }
+      .text-away-note {
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--text-muted);
+      }
+      .text-view-btn {
+        flex: none;
+        align-self: center;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        margin-top: 8px;
+        padding: 8px 20px;
+        font-family: var(--font-sans);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text-main);
+        background: var(--bg-panel-solid);
+        border: 1px solid var(--border-light);
+        border-radius: 999px;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .text-view-btn svg {
+        width: 20px;
+        height: 20px;
+      }
       .text-pill {
         position: absolute;
         left: 50%;
-        bottom: 8px;
+        bottom: 60px; /* above the button that puts the text away */
         transform: translateX(-50%);
         padding: 8px 16px;
         font-family: var(--font-sans);
@@ -1040,6 +1099,10 @@
           "text.lelik": "Lelik",
           "text.latest": "Latest ↓",
           "text.heard_hint": "Your words as the recogniser heard them",
+          "text.hide": "Hide the text",
+          "text.show": "Show the text",
+          "text.away": "The text is hidden",
+          "text.away_note": "Every word is kept.",
           "show.button": "Show",
           "show.back": "Back",
           "show.flip": "Flip",
@@ -1108,6 +1171,10 @@
           "text.lelik": "Лелік",
           "text.latest": "Останнє ↓",
           "text.heard_hint": "Ваші слова — так, як їх почув розпізнавач",
+          "text.hide": "Сховати текст",
+          "text.show": "Показати текст",
+          "text.away": "Текст сховано",
+          "text.away_note": "Усі слова зберігаються.",
           "show.button": "Показати",
           "show.back": "Назад",
           "show.flip": "Перевернути",
@@ -1176,6 +1243,10 @@
           "text.lelik": "Lelik",
           "text.latest": "Dernier ↓",
           "text.heard_hint": "Vos paroles telles que la reconnaissance les a comprises",
+          "text.hide": "Masquer le texte",
+          "text.show": "Afficher le texte",
+          "text.away": "Le texte est masqué",
+          "text.away_note": "Tout est conservé.",
           "show.button": "Montrer",
           "show.back": "Retour",
           "show.flip": "Retourner",
@@ -1244,6 +1315,10 @@
           "text.lelik": "Lelik",
           "text.latest": "Lo último ↓",
           "text.heard_hint": "Tus palabras tal como las entendió el reconocedor",
+          "text.hide": "Ocultar el texto",
+          "text.show": "Mostrar el texto",
+          "text.away": "El texto está oculto",
+          "text.away_note": "Todo se guarda.",
           "show.button": "Mostrar",
           "show.back": "Volver",
           "show.flip": "Girar",
@@ -2587,6 +2662,80 @@
       let liveTextLinger = null; // timer of a hang-up still waiting for the relay's `bye`
       const liveTextEls = new Map(); // line id -> { el, body } for the lines currently in the DOM
 
+      // The learner's switch of the text (VOICE_CALL_LIVE_TEXT_RFC §4.13), for listening without reading: it only hides the
+      // panel, so every line goes on landing in its place and in `liveText.lines`. A call starts with the text shown;
+      // a reconnect and the end of the call leave it as the learner has it. When the call offers `text_view`, the relay
+      // is told after every `welcome` and at each press; otherwise the button works here alone.
+      const TEXT_VIEW_ICONS = {
+        hide: "M12 5C6.5 5 2.3 9.3 1 12c.6 1.3 1.9 3 3.7 4.4L2.7 18.4l1.4 1.4L19.8 4.1l-1.4-1.4-2.9 2.9A11.6 11.6 0 0 0 12 5zm0 3.2c.4 0 .8.1 1.2.2l-4.8 4.8A3.8 3.8 0 0 1 12 8.2zM19.4 7.6l-3.7 3.7a3.8 3.8 0 0 1-4.4 4.4l-2.5 2.5c1 .5 2.1.8 3.2.8 5.5 0 9.7-4.3 11-7-.7-1.4-1.9-3-3.6-4.4z",
+        show: "M12 5C6.5 5 2.3 9.3 1 12c1.3 2.7 5.5 7 11 7s9.7-4.3 11-7c-1.3-2.7-5.5-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+      };
+      const textView = { away: false, offered: false, icon: null, label: null, note: null };
+
+      function textViewIcon() {
+        const ns = "http://www.w3.org/2000/svg";
+        const icon = document.createElementNS(ns, "svg");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("fill", "currentColor");
+        icon.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(ns, "path");
+        icon.append(path);
+        return { icon, path };
+      }
+
+      function textViewBuild(wrap) {
+        const note = document.createElement("div");
+        note.className = "text-away";
+        const mark = textViewIcon();
+        mark.path.setAttribute("d", TEXT_VIEW_ICONS.hide);
+        const title = document.createElement("span");
+        const kept = document.createElement("span");
+        kept.className = "text-away-note";
+        note.append(mark.icon, title, kept);
+        const btnEl = document.createElement("button");
+        btnEl.type = "button";
+        btnEl.id = "text-view-btn";
+        btnEl.className = "text-view-btn";
+        const { icon, path } = textViewIcon();
+        const label = document.createElement("span");
+        btnEl.append(icon, label);
+        btnEl.addEventListener("click", pressTextView);
+        wrap.append(note, btnEl);
+        Object.assign(textView, { icon: path, label, note: { el: note, title, kept } });
+        renderTextView();
+      }
+
+      function renderTextView() {
+        if (!liveText.els) return;
+        liveText.els.wrap.classList.toggle("away", textView.away);
+        textView.note.el.hidden = !textView.away;
+        textView.note.title.textContent = t("text.away");
+        textView.note.kept.textContent = t("text.away_note");
+        textView.icon.setAttribute("d", textView.away ? TEXT_VIEW_ICONS.show : TEXT_VIEW_ICONS.hide);
+        textView.label.textContent = t(textView.away ? "text.show" : "text.hide");
+      }
+
+      function sendTextView() {
+        if (textView.offered) sendControl({ type: "text_view", away: textView.away });
+      }
+
+      function pressTextView() {
+        textView.away = !textView.away;
+        renderTextView();
+        sendTextView();
+      }
+
+      function onTextViewFrame(msg) {
+        if (!LIVE_TEXT_MODES.includes(window.VOICE_MODE)) return;
+        if (msg === null || msg.type === "bye") {
+          textView.offered = false;
+        } else if (msg.type === "welcome") {
+          textView.offered = Array.isArray(msg.features) && msg.features.includes("text_view");
+          sendTextView();
+        }
+      }
+      onControl(onTextViewFrame);
+
       function liveTextNum(id) {
         return Number(id.slice(1));
       }
@@ -2660,6 +2809,7 @@
           pill.hidden = true;
         });
         liveText.els = { wrap, panel, pill, hint };
+        textViewBuild(wrap);
         liveText.follow = true;
       }
 
@@ -2670,6 +2820,7 @@
         els.panel.setAttribute("aria-label", t("text.panel"));
         els.hint.textContent = t("text.heard_hint");
         els.pill.textContent = t("text.latest");
+        renderTextView();
         liveTextRebuild();
         liveTextPlaceCue();
       }
@@ -2957,6 +3108,7 @@
         liveText.lines = [];
         liveText.lastSeq = -1;
         liveText.live = false;
+        textView.away = false;
         liveText.follow = true;
         liveTextTearDown();
         liveTextNotify();

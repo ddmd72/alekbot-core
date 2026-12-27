@@ -5,6 +5,7 @@ from src.adapters.http_call_control_plane_adapter import HttpCallControlPlaneAda
 from src.domain.voice_call_buffer import VoiceCallBuffer
 from src.domain.voice_call_pace import CallPace
 from src.domain.voice_pace import VoicePace
+from src.domain.voice_text_view import TextMark, marks_from_record
 from src.domain.voice_pause import WaitingPause
 
 
@@ -106,3 +107,17 @@ async def test_submit_transcript_carries_the_pace_and_the_pause_only_when_there_
     payload = fake_client.post.await_args.kwargs["json"]
     assert CallPace.from_record(payload.get("pace")) == pace and ("pace" in payload) is (pace is not None)
     assert payload.get("voice_pause") == (pause.value if pause is not None else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marks", [(), (TextMark(1, False, True), TextMark(1, True, False))])
+async def test_submit_transcript_carries_where_the_calls_text_was_away_only_when_it_was(marks):
+    fake_client = AsyncMock()
+    fake_client.post.return_value = MagicMock()
+    adapter = HttpCallControlPlaneAdapter("https://main.example.com", lambda: "tok", http_client=fake_client)
+    buffer = VoiceCallBuffer(call_id="c1", turns=[], usage_by_model={}, transcript_text="")
+
+    await adapter.submit_transcript(call_id="c1", user_id="u1", account_id="a1", buffer=buffer, text_marks=marks)
+
+    payload = fake_client.post.await_args.kwargs["json"]
+    assert marks_from_record(payload.get("text_view")) == marks and ("text_view" in payload) is bool(marks)

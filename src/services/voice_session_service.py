@@ -16,8 +16,9 @@ from src.domain.voice_ask_latch import AskLatch, AskReason, AskState, AskStep
 from src.domain.voice_mcp_servers import VOICE_MCP_SERVERS_FIELD, VOICE_MCP_TOKENS_FIELD, pair_session_servers
 from src.domain.voice_audio_frame import AudioFrame
 from src.domain.voice_control_protocol import (
-    ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_GEO_START, FEATURE_TEXT, GEO, GEO_REASON_BAD,
+    ASK_ARM, ASK_DISARM, FEATURE_ASK, FEATURE_GEO, FEATURE_GEO_START, FEATURE_TEXT, FEATURE_TEXT_VIEW, GEO, GEO_REASON_BAD,
     GEO_REASON_NOT_READY, GEO_REASON_RATE, GEO_START, LOCATION_AT_START_FIELD, ask_state_frame, command_seq, geo_state_frame, parse_geo_command,
+    TEXT_VIEW, parse_text_view,
 )
 from src.domain.call_local_tool import (
     CALL_LOCAL_TOOLS_FIELD, Collect, ServeList, collect as collect_note, serve as serve_list,
@@ -52,6 +53,7 @@ from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
 from src.domain.voice_resume import RESUME_CONFIG_FIELD
 from src.domain.voice_session_spec import VoiceSessionSpec
+from src.domain.voice_text_view import TextMark
 from src.domain.voice_tools_in_translation import WISH_IN_TRANSLATION, with_translation
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.alert_sink import AlertSinkPort
@@ -100,6 +102,15 @@ _GEO_START_WAIT_S = 15.0
 _ASK_TICK_S = 0.25
 # The live text task's beat (VOICE_CALL_LIVE_TEXT_RFC §4.3): how often the played audio is checked for text to release.
 _LIVE_TEXT_TICK_S = 0.1
+# Whether the call's text is on the learner's screen (VOICE_CALL_LIVE_TEXT_RFC §4.13): facts, with no reply asked for.
+# The first says that this page has the button at all: without it Lelik never speaks of one.
+_TEXT_BUTTON_NOTE = ("[For you to know, with nothing to say to it: the learner's call page has a button, right under the "
+                     "text of the call, that puts this text away and brings it back. Now the text is {state}.]")
+_TEXT_ON_SCREEN, _TEXT_PUT_AWAY = "on their screen", "put away"
+_TEXT_AWAY_NOTE = ("[For you to know, with nothing to say to it: the learner has put the text of the call away. They hear "
+                   "you and cannot read your words until a note says that the text is back.]")
+_TEXT_BACK_NOTE = ("[For you to know, with nothing to say to it: the learner has brought the text of the call back. They "
+                   "can read your words again, also those you said while it was away.]")
 # A resumed call (VOICE_CALL_CONTROL_CHANNEL_RFC §6.2): describes the situation and gives no lines to say, so Lelik
 # opens in his own words and shows he is still in the topic.
 _RESUME_NOTE = ("[The call dropped and the caller has just dialled back. The conversation above is the same one, "
@@ -294,6 +305,13 @@ class _CallState:
     # or a partner who only repeats the call would be asked for reply after reply.
     opening_replied_turn: Optional[int] = None
     refusal_replied_turn: Optional[int] = None
+    # Whether the learner has put the call's text away, as the page last said (None: it never did, so it has no such
+    # button), what Lelik was last told of it, and every change with its place in the call, reported with the transcript.
+    text_away: Optional[bool] = None
+    text_away_told: Optional[bool] = None
+    text_marks: List[TextMark] = field(default_factory=list)
+    # (turn, byte) per reply that has audio: the number of its turn in the buffer and where it starts in the outbound stream.
+    reply_starts: List[Tuple[int, int]] = field(default_factory=list)
     # The provider's conversation id (xAI), reported with the transcript so a re-dial can resume.
     resume_handle: Optional[str] = None
     # The notes the call's `collect` tools took (a tutor call's `lesson_note`), in call order: answered at once, kept
@@ -598,6 +616,8 @@ class VoiceSessionService:
                 live_text = config.get("mode") in {mode.value for mode in VOICE_MODES_WITH_LIVE_TEXT}
                 if live_text:
                     features.add(FEATURE_TEXT)
+                if config.get("mode") == VoiceMode.TUTOR.value:
+                    features.add(FEATURE_TEXT_VIEW)
                 control_link = self._control_hub.open(config["control_token_sha256"], fingerprint(ticket), features)
                 if FEATURE_ASK in features and state.ask is not None:
                     state.ask_link = control_link
@@ -787,6 +807,8 @@ class VoiceSessionService:
                     **({"pace": CallPace(state.pace_started, tuple(state.pace_changes))}
                        if state.pace_changes or {state.pace_started, state.pace_usual} != {VoicePace.NATURAL} else {}),
                     **({"pause": state.pause} if state.pause is not WaitingPause.USUAL else {}),
+                    # Only a call whose text was put away adds it (likewise).
+                    **({"text_marks": tuple(state.text_marks)} if state.text_marks else {}),
                 )
 
     async def _wait_for_web_listener(self, ticket: str, link: Optional["CallControlLink"],
@@ -835,7 +857,7 @@ class VoiceSessionService:
 
     async def _run_control(self, link: "CallControlLink", state: _CallState) -> None:
         """The control task of a web call, one per call: page commands are dispatched by type. `geo` and `geo_start`
-        go to `_handle_geo`. On an interpreter call `ask_*` drive the latch, its timeouts are checked on every beat, and every
+        go to `_handle_geo`, `text_view` to `_handle_text_view`. On an interpreter call `ask_*` drive the latch, its timeouts are checked on every beat, and every
         `ask_state` (its own and the consume loop's) goes to the page. Never ends on its own; the call's teardown
         cancels it."""
         latch = state.ask
@@ -847,6 +869,8 @@ class VoiceSessionService:
                 command = None
             if command is not None and command.get("type") in (GEO, GEO_START):
                 await self._handle_geo(link, state, command)
+            elif command is not None and command.get("type") == TEXT_VIEW:
+                await self._handle_text_view(state, command)
             elif command is not None and latch is not None:
                 before = latch.state
                 seq = command_seq(command)
@@ -922,6 +946,44 @@ class VoiceSessionService:
                     f"accuracy {accuracy_band(mark)}, "
                     f"address {'found' if address else 'none'}")
         await link.send(geo_state_frame(True, seq, address=address, accuracy=fix.accuracy_m))
+
+    async def _handle_text_view(self, state: _CallState, command: dict) -> None:
+        """One `text_view` frame (VOICE_CALL_LIVE_TEXT_RFC §4.13): whether the call's text is on the learner's screen. A
+        change is kept with its place in the call, and Lelik is told by a note. A page says it again after every
+        reconnect, so what is already known changes nothing. Before the first reply has been made the note waits for its
+        end (`_consume_events`), so that it does not come between the opening and the greeting."""
+        away = parse_text_view(command)
+        if away is None:
+            return
+        if away != bool(state.text_away):
+            state.text_marks.append(self._text_mark(state, away))
+            logger.info(f"voice call {fingerprint(state.ticket)}: the call's text {'put away' if away else 'brought back'}")
+        state.text_away = away
+        if state.session is not None and state.buffer is not None and state.buffer.turns:
+            await self._tell_text_view(state.session, state)
+
+    async def _tell_text_view(self, session: RealtimeSessionPort, state: _CallState) -> None:
+        """Tell Lelik where the text is, when he does not know it yet. Asks for no reply and cuts none."""
+        away, told = state.text_away, state.text_away_told
+        if away is None or away is told:
+            return
+        state.text_away_told = away      # before the await: the control task and the consume loop both come here
+        if told is None:
+            note = _TEXT_BUTTON_NOTE.format(state=_TEXT_PUT_AWAY if away else _TEXT_ON_SCREEN)
+        else:
+            note = _TEXT_AWAY_NOTE if away else _TEXT_BACK_NOTE
+        await self._mid_call_note(session, state, note)
+
+    @staticmethod
+    def _text_mark(state: _CallState, away: bool) -> TextMark:
+        """The change's place among the call's turns by what was heard: a reply is made long before it has been played,
+        so the turn is the last one whose audio has begun."""
+        turns = len(state.buffer.turns) if state.buffer is not None else 0
+        speaking = state.response_active and state.response_audible or not state.playback.caught_up
+        heard = [turn for turn, start in state.reply_starts if start < state.playback.played_bytes]
+        if speaking and heard:
+            return TextMark(heard[-1], True, away)
+        return TextMark(state.reply_starts[0][0] if speaking and state.reply_starts else turns, False, away)
 
     async def _run_live_text(self, link: "CallControlLink", state: _CallState) -> None:
         """The live text task of a mode call: each beat sends the frames of the text whose audio has been played.
@@ -1642,6 +1704,7 @@ class VoiceSessionService:
                 state.active_at = self._now()
                 if not state.response_audible:
                     state.response_audible = True
+                    state.reply_starts.append((len(buffer.turns), state.playback.sent_bytes))
                     if state.response_reason == "pickup":
                         state.greeting_audible_at = asyncio.get_running_loop().time()
                     elapsed_ms =round((asyncio.get_running_loop().time() - state.response_started_at) * 1000)
@@ -1801,6 +1864,7 @@ class VoiceSessionService:
                 await self._reply_if_owed(session, state)
                 # After them: a reply that is due does not wait for a manner.
                 await self._send_manner(session, state)
+                await self._tell_text_view(session, state)
             elif event.type == "instructions_changed":
                 if state.manner is not None:
                     await self._manner_answered(session, state, state.manner)

@@ -35,7 +35,7 @@ routes are typed by.
 
 Public interface:
     TutorCallHandoff(store, inbox, *, digest_key, wait_s=20.0, poll_s=0.5, now=..., sleep=asyncio.sleep)
-    call_ended(user_id, account_id, ticket, kind_record, turns, send_requested, pace=None) -> None   raises on a malformed or
+    call_ended(user_id, account_id, ticket, kind_record, turns, send_requested, pace=None, text_marks=()) -> None   raises on a malformed or
                                                                                            oversized report or a store
                                                                                            error (the route alerts)
     page_call_ended(user_id, call_id, ticket) -> None                                     never raises
@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 from ....domain.call_text_file import CallTextFileOutcome, entries_from_turns
 from ....domain.coaching_types.learning.lesson_call import (
@@ -56,6 +56,7 @@ from ....domain.owner_inbox import OwnerInboxItem, ReceiveOutcome, SendOutcome, 
 from ....domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from ....domain.voice_call_pace import CallPace
 from ....domain.voice_mode import VoiceMode
+from ....domain.voice_text_view import TextMark
 from ....domain.voice_ticket_keys import call_kind_key, lesson_call_page_key, lesson_call_source
 from ....ports.ephemeral_store import EphemeralStore
 from ....utils.logger import logger
@@ -111,7 +112,8 @@ class TutorCallHandoff:
         return item_id_for(user_id, LESSON_CALL_TYPE_ID, source_id)
 
     async def call_ended(self, user_id: str, account_id: str, ticket: str, kind_record: Optional[Dict[str, Any]],
-                         turns: Any, send_requested: bool, pace: Optional[CallPace] = None) -> None:
+                         turns: Any, send_requested: bool, pace: Optional[CallPace] = None,
+                         text_marks: Sequence[TextMark] = ()) -> None:
         """Keep the bound tutor call that just ended for its project, and send it now when the learner asked Lelik to."""
         entries = entries_from_turns(turns)      # a malformed report raises here, before anything is written
         if not entries:
@@ -125,12 +127,13 @@ class TutorCallHandoff:
             logger.info("[TutorCallHandoff] %s: the call opened with no bound project; nothing kept", user_id[:8])
             return
         started, duration = call_span(turns, self._now())
-        payload = lesson_call_payload(turns, opening, started, duration, pace)    # an oversized call raises: alerted
+        payload = lesson_call_payload(turns, opening, started, duration, pace, text_marks)    # an oversized call raises: alerted
         if self._inbox is None:
             logger.error("[TutorCallHandoff] %s: no owner inbox in this process; the call is not kept", user_id[:8])
             return
         source = lesson_call_source(self._digest_key, ticket)
-        item_id = (await self._taken_in(self._inbox, user_id, source, turns, opening, started, duration, pace)
+        item_id = (await self._taken_in(self._inbox, user_id, source, turns, opening, started, duration, pace,
+                                        text_marks)
                    if opening.sheet is not None else None)
         if item_id is None:
             item_id = self._item_id(user_id, source)
@@ -148,7 +151,8 @@ class TutorCallHandoff:
             log("[TutorCallHandoff] %s: the call asked for during the call: %s", user_id[:8], sent.value)
 
     async def _taken_in(self, inbox: "OwnerInboxService", user_id: str, source: str, turns: Any, opening: LessonOpening,
-                        started: datetime, duration_s: float, pace: Optional[CallPace]) -> Optional[str]:
+                        started: datetime, duration_s: float, pace: Optional[CallPace],
+                        text_marks: Sequence[TextMark]) -> Optional[str]:
         """The item that has this call in it: the one that took it in at an earlier report, or the call it goes on with, which
         takes it in now. None: it is a call of its own, also when what is kept could not be read."""
         try:
@@ -160,7 +164,7 @@ class TutorCallHandoff:
                 return taken.item_id
             for item in reversed(items):
                 if not item.is_final and goes_on_with(LessonCall.from_payload(item.payload), opening, started):
-                    joined = joined_payload(item.payload, source, turns, started, duration_s, pace)
+                    joined = joined_payload(item.payload, source, turns, started, duration_s, pace, text_marks)
                     # The hash stays that of the first call's own report, by which a second one of it is a duplicate.
                     if await inbox.extend(item.item_id, joined, item.body_hash):
                         logger.info("[TutorCallHandoff] %s: the call goes on with the kept one %s", user_id[:8], item.label)

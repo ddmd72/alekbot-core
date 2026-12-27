@@ -29,6 +29,11 @@ The `geo_start` feature (NATIVE_CALL_APP_RFC §5.6) is one automatic position at
 relay answers with `geo_state` as for `geo`, taking at most one per call. The relay offers it only when the call's
 ticket carries `LOCATION_AT_START_FIELD`, which the main service writes only for a plain Lelik call with the caller's
 switch on, so a client cannot make Lelik believe in a setting that is off, and an older relay never offers it.
+
+The `text_view` feature (VOICE_CALL_LIVE_TEXT_RFC §4.13, tutor calls) tells the relay whether the call's text is on the
+learner's screen: `text_view {away}`, sent after every `welcome` that offers it and at each press of the page's button.
+The page is the one that knows, so nothing answers it and `welcome` carries no state of it. The first one also says that
+this page has the button: a page or app without it sends none, and Lelik is told of none.
 """
 import hashlib
 import json
@@ -54,6 +59,8 @@ FEATURE_TEXT = "text"  # live call text, mode calls only (VOICE_CALL_LIVE_TEXT_R
 # one automatic position at call start, offered only when the ticket carries `LOCATION_AT_START_FIELD`
 # (NATIVE_CALL_APP_RFC §5.6)
 FEATURE_GEO_START = "geo_start"
+# the learner puts the call's text away and brings it back, tutor calls only (VOICE_CALL_LIVE_TEXT_RFC §4.13); page -> relay
+FEATURE_TEXT_VIEW = "text_view"
 
 # "Ask Lelik" frames (RFC §4.2): the page presses (`ask_arm {seq}`) or presses again before speaking
 # (`ask_disarm {seq}`); the relay answers every transition with `ask_state {state, seq?, reason?}`.
@@ -73,6 +80,9 @@ GEO_REASON_NOT_READY = "not_ready"
 GEO_START = "geo_start"
 # The call ticket's field that orders the relay to offer `FEATURE_GEO_START`.
 LOCATION_AT_START_FIELD = "location_at_start"
+
+# Whether the call's text is on the learner's screen (VOICE_CALL_LIVE_TEXT_RFC §4.13): `text_view {away}`.
+TEXT_VIEW = "text_view"
 
 # Live text frames, relay -> page (VOICE_CALL_LIVE_TEXT_RFC §4.7).
 LINE = "line"
@@ -97,6 +107,7 @@ FEATURE_COMMANDS: Mapping[str, FrozenSet[str]] = {
     FEATURE_ASK: frozenset({ASK_ARM, ASK_DISARM}),
     FEATURE_GEO: frozenset({GEO}),
     FEATURE_GEO_START: frozenset({GEO_START}),
+    FEATURE_TEXT_VIEW: frozenset({TEXT_VIEW}),
 }
 
 # Core frame types, handled by the `/ctl` handler itself and never queued.
@@ -209,6 +220,12 @@ def geo_state_frame(ok: bool, seq: Optional[int] = None, address: Optional[str] 
     if reason is not None:
         frame["reason"] = reason
     return frame
+
+
+def parse_text_view(frame: Mapping[str, Any]) -> Optional[bool]:
+    """Whether a `text_view` frame says that the text is away; None when it does not say."""
+    away = frame.get("away")
+    return away if isinstance(away, bool) else None
 
 
 def line_frame(seq: int, line: str, op: str, *, who: Optional[str] = None, text: Optional[str] = None,

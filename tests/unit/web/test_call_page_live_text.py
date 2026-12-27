@@ -557,3 +557,85 @@ def test_a_mark_whose_text_never_came_leaves_with_the_call():
     out = _run(_CLOSED + "endLiveText();\n" + _out(
         lines="liveText.lines.map((l) => l.line)", shown="lineEls().map((el) => el.textContent)"), mode="tutor")
     assert out == {"lines": ["l1"], "shown": ["Escucha."]}
+
+
+# ---------------------------------------------------------------- the learner puts the text away (§4.13)
+
+_VIEW = """
+const sent = [];
+const sendControl = (frame) => { sent.push(frame); return true; };
+const viewBtn = () => document.querySelector(".text-view-btn");
+const wrapAway = () => document.querySelector(".text-wrap").classList.contains("away");
+"""
+
+
+@needs_node
+def test_the_button_hides_the_text_and_brings_it_back_with_what_was_said_meanwhile_in_its_place():
+    out = _run(_VIEW + """
+send(line("l1", "lelik", "append", "Tem "));
+const shown = [viewBtn().textContent, wrapAway(), document.querySelector(".text-away").hidden];
+viewBtn().click();
+const away = [viewBtn().textContent, wrapAway(), document.querySelector(".text-away").hidden];
+send(line("l3", "lelik", "append", "Bom dia."));
+send(line("l1", "lelik", "append", "um quarto?"));
+send(line("l2", "caller", "set", "Sim."));
+const saved = callLines();
+viewBtn().click();
+function callLines() { return liveText.lines.map((l) => l.text); }
+""" + _out(shown="shown", away="away", saved="saved", back="[viewBtn().textContent, wrapAway()]",
+           texts="lineEls().map((e) => e.textContent)"))
+    assert out["shown"] == ["text.hide", False, True] and out["away"] == ["text.show", True, False]
+    assert out["back"] == ["text.hide", False]
+    assert out["saved"] == ["Tem um quarto?", "Sim.", "Bom dia."]
+    assert out["texts"] == ["Tem um quarto?", "text.youSim.", "Bom dia."]
+
+
+@needs_node
+def test_the_relay_is_told_after_every_welcome_that_offers_it_and_at_each_press():
+    out = _run(_VIEW + """
+const welcome = (features) => send({ type: "welcome", v: 1, features });
+welcome(["geo", "text", "text_view"]);
+send(line("l1", "lelik", "append", "Tem um quarto?"));
+viewBtn().click();
+send(null);
+viewBtn().click(); viewBtn().click(); viewBtn().click();
+const offline = sent.length;
+welcome(["geo", "text", "text_view"]);
+send({ type: "bye", reason: "call_ended" });
+viewBtn().click();
+""" + _out(sent="sent", offline="offline", away="wrapAway()"))
+    assert out["offline"] == 2 and out["away"] is True
+    assert out["sent"] == [{"type": "text_view", "away": False}, {"type": "text_view", "away": True},
+                           {"type": "text_view", "away": False}]
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["interpreter", "tutor"])
+def test_where_the_call_does_not_offer_it_the_button_works_on_the_page_alone(mode):
+    out = run_node(page_script(mode, "showLiveText();\n" + _VIEW + """
+send({ type: "welcome", v: 1, features: ["geo", "text"] });
+send(line("l1", "lelik", "append", "Tem um quarto?"));
+viewBtn().click();
+""" + _out(sent="sent", away="wrapAway()")))
+    assert out == {"sent": [], "away": True}
+
+
+@needs_node
+def test_the_end_of_the_call_leaves_the_text_as_it_is_and_the_next_call_starts_with_it_shown():
+    out = _run(_VIEW + """
+send(line("l1", "lelik", "append", "Tem um quarto?"));
+viewBtn().click();
+endLiveText();
+const ended = [wrapAway(), !!viewBtn(), liveText.lines.length];
+resetLiveText();
+const reset = !!viewBtn();
+showLiveText();
+send(line("l1", "lelik", "append", "Bom dia."));
+""" + _out(ended="ended", reset="reset", next="[wrapAway(), viewBtn().textContent]"))
+    assert out == {"ended": [True, True, 1], "reset": False, "next": [False, "text.hide"]}
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_locale_says_both_states_of_the_text(lang):
+    for key in ("text.hide", "text.show", "text.away", "text.away_note"):
+        assert f'"{key}":' in dictionary(lang)

@@ -300,3 +300,15 @@ async def test_a_bound_calls_pace_is_kept_with_the_call():
     await _submit_tutor(_world_app(world), turns("Guten Morgen"), pace=_ASKED_SLOWER)
 
     assert (await world.item("t1")).payload["pace"] == _ASKED_SLOWER
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reported, kept", [
+    ([{"turn": 1, "during": False, "away": True}], [{"turn": 1, "during": False, "away": True}]), ("another shape", None)])
+async def test_where_the_calls_text_was_away_is_kept_with_the_call_and_never_costs_it(reported, kept):
+    from tests.support.lesson_call_world import LessonCallWorld, turns
+    world = LessonCallWorld()
+
+    await _submit_tutor(_world_app(world), turns("Guten Morgen"), text_view=reported)
+
+    assert (await world.item("t1")).payload.get("text_view") == kept

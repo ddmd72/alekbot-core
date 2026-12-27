@@ -20,12 +20,13 @@ from src.domain.coaching_types.learning.lesson_sheet import (CallStands, HeldCal
                                                              sheet_block, sheet_text)
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
                                                                  TUTOR_BLOCK_NAME, MustSayWord, render_course_block)
-from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING
+from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, CallKind, course_event_header
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.domain.call_local_tool import serve
 from src.domain.voice_mode import VoiceMode
 from src.domain.voice_pace import VoicePace
+from src.domain.voice_text_view import CALL_PAGE_LINE
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from tests.support.coaching_store_kit import sitting, value
 from tests.support.learning_kit import DAY, TEMPLATE, WORDS, facts, word, words_file
@@ -302,3 +303,16 @@ async def test_an_old_calls_words_and_a_samples_task_are_still_read_from_the_kep
     kept = w.store.live_text("u1", KEPT)
     assert task_of(kept) == task and (MUST_SAY_HEADING in kept, '- W1: "toy word"' in kept) == (bool(words), bool(words))
     assert (MUST_SAY_HEADING in w.notes.files[0]["data"].decode()) is bool(words)
+
+
+@pytest.mark.parametrize("sheet", [SHEET, BARE, CHECK, None])
+def test_every_block_ties_the_learners_button_to_the_note_that_tells_of_it(sheet):
+    framing, _ = _parts(_block(sheet) if sheet else render_course_block({}, "", ""))
+    assert "without that note there is none to speak of" in framing and "The button is theirs" in framing
+    assert ("look together at what they did not catch" in framing) is (sheet is not CHECK)
+
+
+@pytest.mark.parametrize("kind", list(CallKind))
+def test_the_review_is_told_what_the_lines_of_the_calls_text_mean_and_what_their_absence_does(kind):
+    header = course_event_header("toy.md", kind=kind)
+    assert CALL_PAGE_LINE.strip() in header and "in a call with no such line, it cannot be told" in header

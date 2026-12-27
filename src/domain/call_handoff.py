@@ -7,23 +7,26 @@ type's. Learning's `TutorCallHandoff` is the one implementation.
 
 Public interface:
     CallHandoff
-        .call_ended(user_id, account_id, ticket, kind_record, turns, send_requested, pace=None) -> None
+        .call_ended(user_id, account_id, ticket, kind_record, turns, send_requested, pace=None, text_marks=()) -> None
         .page_call_ended(user_id, call_id, ticket) -> None
         .requested(user_id, account_id, call_id) -> CallTextFileOutcome
 """
-from typing import Any, Dict, Optional, Protocol
+from typing import Any, Dict, Optional, Protocol, Sequence
 
 from .call_text_file import CallTextFileOutcome
 from .voice_call_pace import CallPace
+from .voice_text_view import TextMark
 
 
 class CallHandoff(Protocol):
     """The type's side of a bound call's end."""
 
     async def call_ended(self, user_id: str, account_id: str, ticket: str, kind_record: Optional[Dict[str, Any]],
-                         turns: Any, send_requested: bool, pace: Optional[CallPace] = None) -> None:
+                         turns: Any, send_requested: bool, pace: Optional[CallPace] = None,
+                         text_marks: Sequence[TextMark] = ()) -> None:
         """The call's end report: keep the bound call that just ended, and send it now when the caller asked to.
         `pace`: how fast the voice spoke and what was asked of it, kept with the call; None: nothing was reported.
+        `text_marks`: where the call's text left the caller's screen and came back, kept with the call too.
         Raises on a malformed or oversized report or a store error (the route alerts)."""
         ...
 

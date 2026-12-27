@@ -7,7 +7,7 @@ import pytest
 
 from src.domain.coaching_types.learning.lesson_call import (
     LESSON_CALL_KEEP, LESSON_CALL_POLICY, MAX_LESSON_CALL_BYTES, LessonCall, LessonCallTooLarge, call_span,
-    lesson_call_payload, payload_hash, with_title,
+    joined_payload, lesson_call_payload, payload_hash, with_title,
 )
 from src.domain.owner_inbox_cabinet_view import InboxCardLine, Speaker
 from src.domain.owner_inbox_policy import InboxSchedule, Provenance
@@ -16,6 +16,7 @@ from src.domain.coaching_types.learning.tutor_lesson_opening import LessonOpenin
 from src.domain.voice_call_pace import CallPace, PaceChange, PaceOutcome, PaceWish
 from src.domain.voice_mode import VoiceMode
 from src.domain.voice_pace import VoicePace
+from src.domain.voice_text_view import TextMark, mark_line
 
 UTC = timezone.utc
 START = datetime(2026, 12, 9, 9, 50, tzinfo=UTC)
@@ -119,3 +120,20 @@ def test_what_the_relay_reported_of_the_pace_is_told_to_the_coach_in_words(wish)
     told = call.request().opening.told
 
     assert told.asked_for is VoicePace.UNHURRIED and "another pace" not in told.words
+
+
+def test_the_marks_of_the_calls_text_are_kept_with_it_and_stand_in_the_file_and_not_on_the_card():
+    marks = (TextMark(1, False, True),)
+    payload = lesson_call_payload(TURNS, OPENING, START, 360.0, text_marks=marks)
+    call = LessonCall.from_payload(payload)
+    assert call.text_marks == marks and [e.above for e in call.request().entries] == [(), (mark_line(marks[0]),)]
+    assert call.lines() == LessonCall.from_payload(lesson_call_payload(TURNS, OPENING, START, 360.0)).lines()
+    assert LessonCall.from_payload({**payload, "text_view": "another shape"}).text_marks == ()
+    assert "text_view" not in lesson_call_payload(TURNS, OPENING, START, 360.0)
+
+
+def test_a_call_gone_on_with_keeps_the_marks_of_both_halves_at_their_turns():
+    first = lesson_call_payload(TURNS, OPENING, START, 360.0, text_marks=(TextMark(1, False, True),))
+    joined = joined_payload(first, "s2", TURNS, START + timedelta(minutes=7), 60.0, text_marks=(TextMark(0, True, True),))
+    assert LessonCall.from_payload(joined).text_marks == (
+        TextMark(1, False, True), TextMark(2, False, False), TextMark(2, True, True))

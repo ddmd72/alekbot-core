@@ -20,7 +20,7 @@ Two moments:
   reported turns; no model summary) gets the opening's sheet, when it had one (`kept_call.with_sheet`), or its task (`with_task`), and,
   when the call is an old one whose opening has words, the list of these words as its last part
   (`tutor_call_review_texts.with_must_say`). It is kept in the project's workspace under `calls/` FIRST, then posted in the
-  project's Slack channel without the sheet, the task and what is told of the pace (the learner reads that copy and may play
+  project's Slack channel without the sheet, the task, the lines about the call's text and what is told of the pace (the learner reads that copy and may play
   the situation again, whose surprise the sheet tells), and one `tutor_call_review` worker task is queued for the project's
   own run "call review"
   (`TutorCallReviewTask`, which reads the kept file). Kept first, so a send is idempotent: a file this call already
@@ -80,6 +80,7 @@ from ....domain.coaching_types.learning.tutor_call_block import render_course_bl
 from ....domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_ORIGIN, call_file_path, with_must_say
 from ....domain.coaching_types.learning.tutor_lesson_opening import LessonOpening
 from ....domain.voice_pace import VoicePace
+from ....domain.voice_text_view import without_mark_lines
 from ....domain.workspace import BackgroundWrite
 from ....ports.alert_sink import AlertSinkPort
 from ....ports.project_store_port import ProjectStorePort
@@ -271,7 +272,8 @@ class TutorCallService:
         if project is None or not project.bound_channel:
             logger.info("[TutorCall] %s: the call's project is not open with a channel; call not sent", user_id[:8])
             return CallTextFileOutcome(saved=False, reason="no_project")
-        posted = with_must_say(text, opening.words) if opening.words else text
+        posted = without_mark_lines(text)
+        posted = with_must_say(posted, opening.words) if opening.words else posted
         text = with_task(with_sheet(with_pace(with_paces(text, opening.call_paces), opening.told), opening.sheet), opening.task)
         text = with_must_say(text, opening.words) if opening.words else text
         path = call_file_path(project.slug, name)

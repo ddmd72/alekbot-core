@@ -13,6 +13,10 @@ that says what each value is for. How to run a call is not here: a call with thi
 | `measure` | there only when the call is one (`call_measure.py`) |
 | `repeat` | there only when a call before this one had the same situation, and never in a measure |
 
+**The text on the screen.** Every block says what the text of the call does to listening, and what the learner's button for it
+is for (VOICE_CALL_LIVE_TEXT_RFC §4.13). Whether their page has the button is not known when the block is drawn, so the words
+hang on the relay's note, which only a page with the button brings about.
+
 **A sheet stands under the name `task`**, so that a role text stored before there were sheets plays it too. The framing explains
 of a sheet only the parts this one has. Each value is one JSON string, so nothing in it can close the block or pose as a line of
 it; the line breaks of a task are kept as the string's own, since a sheet is a list.
@@ -105,6 +109,16 @@ _TEACH = (
 _BY_EAR = (
     "What is to be understood by ear you say once, as it is written, where the scene comes to it, and go on as somebody who "
     "was understood. Say it again, slower or in parts, only as they ask for it: asking is part of what they try here.")
+_TEXT_AWAY = (
+    "What you say stands as text on the learner's screen, and somebody who can read a thing shows nothing of their ear. Some "
+    "call pages have a button that puts this text away and brings it back; a note in this call tells you when theirs has one, "
+    "and without that note there is none to speak of. With it, before something they are to understand by ear you may ask them, "
+    "as yourself, to put the text away and to tell you when they have; say only that something to listen to comes, and "
+    "nothing of what it is. Once it is away, by a note or by their word, say it. When they have answered or acted on it, they "
+    "may bring the text back. The button is theirs: if they would rather go on with the text there, say the thing all the same "
+    "and ask no more, and if they keep it away for the whole call, let them. What you have said before their own try is said, "
+    "whether they could read it or not.")
+_LOOK_TOGETHER = "With the text back, you can look together at what they did not catch."      # help, so never in a measure
 _SHEET_SENT = (
     "Their lesson counts once the call is sent and what it is for came up in it; until then it waits and nothing is lost. Whether it "
     "counted is the project's to say and not yours.")
@@ -142,6 +156,7 @@ def _framing(sheet: Optional["Sheet"], measure: Optional[Measure], repeat: bool)
         said += [_SHEET, *([_TEACH] if sheet.teach else []), *([_BY_EAR] if sheet.by_ear else []), _SHEET_SENT]
     elif measure is None:
         said.append(_NO_SHEET)
+    said += [_TEXT_AWAY, *([] if measure else [_LOOK_TOGETHER])]
     return " ".join([*said, *([_REPEAT] if repeat else [])])
 
 
