@@ -27,11 +27,13 @@ Public interface:
     cleaned(mark, gone) -> TalkReadMark | None                      the turns `gone` are deleted
     overdue(mark, now) -> bool                                      `waiting` has been kept as long as it may be
     sitting_numbers(sitting, turns) -> frozenset of int             the turns of `turns` that are the sitting's
+    unread(sittings, mark, generation, day, begins=0) -> bool       whether one of `sittings`, the ones a type reads, has its
+                                                                    reading still before it
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Collection, Final, FrozenSet, Iterable, Optional, Sequence, Tuple
 
@@ -42,6 +44,8 @@ from .records import SittingRecord
 RUNNING_FOR: Final[timedelta] = timedelta(minutes=30)       # the task's own deadline: past it, its process is gone
 # The owner's limit for a kept turn is two days. The tick that keeps it is hourly, so it counts an hour less.
 KEPT_FOR: Final[timedelta] = timedelta(hours=47)
+# A sitting is waited for on its own client day and the next: a fold that never comes, or a mark nobody cleans, holds no plan longer.
+AWAITED_FOR: Final[timedelta] = timedelta(days=1)
 
 
 class TalkState(str, Enum):
@@ -163,3 +167,16 @@ def sitting_numbers(sitting: SittingRecord, turns: Sequence[FoldTurn]) -> Frozen
     elif sitting.status is SittingStatus.OPEN:
         end = max(numbers)
     return frozenset(n for n in numbers if start <= n <= end)
+
+
+def unread(sittings: Iterable[SittingRecord], mark: Optional[TalkReadMark], generation: int, day: date,
+           begins: int = 0) -> bool:
+    """A sitting is unread while the session its turns are in goes on, since its fold is still to come: the session it was
+    opened in (`generation`: the project's own now), or the one whose first own turn is `begins` (0: not known) when its opening
+    turn is not below that. A message answered while the talk before it is folded names the old generation and is stored in the
+    new one, and only its number tells. It is unread too while its opening turn waits to be read. One whose turns went unread is neither, so nobody waits for it.
+    Of a sitting a fold cut in two, the opening turn decides."""
+    waiting = mark.waiting if mark is not None else ()
+    return any(s.envelope.turn is not None and (s.envelope.turn.generation == generation or s.envelope.turn.seq in waiting
+                                                or 0 < begins <= s.envelope.turn.seq)
+               for s in sittings if s.performed_on >= day - AWAITED_FOR)

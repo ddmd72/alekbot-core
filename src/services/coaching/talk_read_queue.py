@@ -17,13 +17,15 @@ Public interface:
     TalkReadQueue(dispatch, store, registry, folds, on, clock)
     talk_leaves(user_id, project, moment, numbers) -> bool      the hook (`TalkLeavesHook`)
     look(TalkLook, delay_seconds)                               raises when the queue refuses
+    unread(user_id, slug, package, generation, day, begins) -> bool     whether a sitting the type reads is still to be read
+                                                                (`talk_read.unread`); a failed read raises
     read_sittings(store, half, programme, turns, zone, cutoff) -> (sittings, numbers)
 """
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...domain.coaching.client_day import client_day
@@ -31,7 +33,7 @@ from ...domain.coaching.extension.fold import ReadsTalk, TypeFold
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.records import SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
-from ...domain.coaching.talk_read import offered, sitting_numbers, task_key, withdrawn
+from ...domain.coaching.talk_read import AWAITED_FOR, offered, sitting_numbers, task_key, unread, withdrawn
 from ...domain.coaching_hooks import FoldMoment, FoldTurn
 from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
@@ -128,6 +130,15 @@ class TalkReadQueue:
             if key is not None:
                 await self._take_back(user_id, slug, key, taken)
             return False
+
+    async def unread(self, user_id: str, slug: str, package: str, generation: int, day: date, begins: int = 0) -> bool:
+        """Asked by whoever makes a plan that rests on what a reading finds. Switched off, nothing is read, so nothing is waited for."""
+        half = self._folds.get(package)
+        if not isinstance(half, ReadsTalk) or not self._on():
+            return False
+        mark, page = await asyncio.gather(self._store.talk_read(user_id, slug),
+                                          self._store.sittings_since(user_id, slug, day - AWAITED_FOR))
+        return unread(filter(half.reads_sitting, page.records), mark, generation, day, begins)
 
     async def look(self, look: TalkLook, delay_seconds: int = 0) -> None:
         """A name the queue holds already is this very look, queued by a delivery before this one."""

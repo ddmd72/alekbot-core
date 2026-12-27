@@ -746,7 +746,7 @@ class SmartResponseAgent(BaseAgent):
                     run_origin=run_origin, generation=project.generation, serial=serialized(workspace_session),
                     skill_names=tuple(sorted(visible_skill_names(clean_history))),
                     seq=history_marks.get(HISTORY_NEXT_SEQ_KEY, 0), skills_loaded=lambda: tuple(loaded_now),
-                    hints_given=hints_given(clean_history)))
+                    hints_given=hints_given(clean_history), begins=project.begins))
             if pilot is not None and project is not None:
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(

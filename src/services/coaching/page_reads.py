@@ -78,7 +78,7 @@ async def read_page_extra(store: CoachingStorePort, services: Optional[TypeServi
     windows = {r.name: r.days for r in reads if r.source is PageSource.EVIDENCE}
     copy = await _copy(store, programme, facts, once) if parts else None
     return PageExtra(values=values, ledgers=ledgers, cut=tuple(cut),
-                     evidence=await _evidence(store, programme, windows, facts.day, start_on) if windows else {},
+                     evidence=await _evidence(store, programme, windows, facts.day, start_on, once) if windows else {},
                      parts=await read_parts(store, programme, copy, parts) if copy is not None else {},
                      held_parts=copy.parts if copy is not None else None)
 
@@ -108,9 +108,10 @@ async def read_state(store: CoachingStorePort, services: Optional[TypeServices],
 
 
 async def _evidence(store: CoachingStorePort, programme: ProgrammeRef, windows: Mapping[str, int], day: date,
-                    start_on: date) -> Dict[str, Tuple[EvidenceRecord, ...]]:
+                    start_on: date, once: Once) -> Dict[str, Tuple[EvidenceRecord, ...]]:
     since = max(start_on, day - timedelta(days=max(windows.values())))
-    found = (await store.evidence_since(programme.user_id, programme.slug, since, tuple(windows))).records
+    found = (await once(("evidence", since.isoformat(), *windows), partial(
+        store.evidence_since, programme.user_id, programme.slug, since, tuple(windows)))).records
     return {kind: tuple(e for e in found if e.evidence_kind == kind
                         and day - timedelta(days=days) <= e.envelope.on <= day) for kind, days in windows.items()}
 

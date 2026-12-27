@@ -6,6 +6,8 @@ user for a payload that names one; the task reads the user fresh too.
    locked user, a project that is no longer an open coaching programme with a channel, one with no root, when no plan is
    due (the chat made it, a pause began), while the client has a sitting open (the run that ends it asks again), and
    while another task's run is under way. None of these costs a model call.
+   A programme plan that waits for a finished sitting to be read (`PlanRunQueue.held`) is not made either: the task ends and leaves the
+   mark `done` over that need, by which the day task knows that it has asked (`before_day`).
 2. **A talk that is going on.** While a message of the client's is being answered, the task looks again `LOOK_WAIT_S`
    later (`MAX_LOOKS` looks, then it runs all the same: a turn that died is taken for one going on for half an hour).
 3. **The run**, under the mark `running`: `notify` with `post=False`, so nothing is sent and no turn is stored, origin
@@ -123,7 +125,8 @@ class PlanRunTask:
     # ------------------------------------------------------------------------- whether it runs
 
     async def _ready(self, user_id: str, slug: str, key: str, look: int) -> Union[_Run, str, Dict[str, Any]]:
-        """The run to make; why there is none; or the answer of a look that found the client in the talk."""
+        """The run to make; why there is none; or the answer when it is not made now: the client is in the talk, or
+        a sitting it rests on is still to be read."""
         user = await self._users.get_user(user_id)
         if user is None or not user.is_active:
             return "user_inactive"
@@ -141,6 +144,14 @@ class PlanRunTask:
         if due is None:
             return "nothing_due"
         now = self._clock()
+        asked = (user_id, slug, project.template, project.session.generation, client_day(now, zone, cutoff), due,
+                 project.session.active_from_seq)
+        if await self._queue.held(*asked):
+            logger.info("[CoachingPlanRun] %s:%s the map waits: a finished sitting is still to be read", user_id[:8], slug)
+            await self._leave(user_id, slug, key, RunState.DONE, due.cause)
+            if not await self._queue.held(*asked):      # read since the look above: the mark still stood, so its ask was refused
+                await self._queue.start(user_id, slug, f"after:{key}", due.cause)
+            return {"waits": "a sitting is still to be read"}
         if look < MAX_LOOKS and project.session.owner_turn_in_progress(now, TURN_STALE):
             await self._queue.look_again(user_id, slug, key, look + 1)
             return {"waits": "the client is in the talk"}

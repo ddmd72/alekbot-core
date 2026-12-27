@@ -52,6 +52,13 @@ PLAN_AHEAD: Final[str] = (
     "in force there is no line to run, so no sitting opens. The client need not wait for that: recall with them what they "
     "learned, or talk, and write down what they say as always. Nothing of this is told to them; if they want to begin, "
     "begin with recall and talk.")
+PLAN_HELD: Final[str] = (
+    "the programme's next plan is due and waits: it rests on what the client's own words in the last sitting show, and these "
+    "are read once the talk they were said in has gone quiet. Another run of yours makes the plan after that, as a rule today or "
+    "tomorrow, and posts nothing. So plan nothing in this reply and answer no finding of the check. A sitting that is open goes "
+    "on to its end as always; open no new one until the plan is made. With none open the client need not wait: recall with them "
+    "what they learned, or talk, and write down what they say as always. Do not bring this up; if they ask when the sittings go "
+    "on, say plainly that their last one is gone through first and that the plan should follow by tomorrow.")
 PLAN_AHEAD_IN_UNIT: Final[str] = (
     "a plan of the programme is being made right now by another run of yours, which reads these records, posts nothing and "
     "takes a few minutes. So plan nothing in this reply and answer no finding of the check. The "

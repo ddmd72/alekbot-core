@@ -133,6 +133,7 @@ class ProjectPromptContext:
     # What the block holds of the type's records (`PromptParts.holds`), held with it: Smart puts it on the prefix's
     # candidate, and reads it back from the prefix the request sends.
     block_holds: Tuple[str, ...] = ()
+    begins: int = 0                 # the first own turn of the generation (`ProjectSessionState.active_from_seq`; 0: unknown)
     # The type's keys could not be read and the block lacks them: Smart sends the generation's stored prefix, or this
     # block for one request, and stores nothing.
     incomplete: bool = False
@@ -184,7 +185,8 @@ class ProjectPromptService:
                                             self._prefixes, title=project.title, description=project.description,
                                             mode=project.mode, subprojects=tuple(project.open_subprojects),
                                             registries=held[3], turn_note=project.turn_note,
-                                            silent_note=silent_note, block_holds=held[4])
+                                            silent_note=silent_note, block_holds=held[4],
+                                            begins=project.session.active_from_seq)
             rules_path = project_rules_path(slug)
             entries = await self._workspace.list(user_id, rules_path)
             rules_generation = max((e.generation for e in entries if e.live), default=0)
@@ -212,7 +214,7 @@ class ProjectPromptService:
                                     title=project.title, description=project.description, mode=project.mode,
                                     subprojects=tuple(project.open_subprojects),
                                     registries=registries or (), turn_note=project.turn_note, silent_note=silent_note,
-                                    block_holds=typed.holds, incomplete=incomplete)
+                                    block_holds=typed.holds, incomplete=incomplete, begins=project.session.active_from_seq)
 
     async def _silent_note(self, user_id: str, slug: str) -> Optional[TurnNote]:
         """What the latest silent run noted; None when it could not be read: a hint never stops a turn."""

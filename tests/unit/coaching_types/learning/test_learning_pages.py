@@ -200,11 +200,13 @@ async def test_a_page_reads_its_own_records_and_no_others(course):
         cost[page] = course.meter.take()
     assert cost["levels.md"] == cost["words.md"]                    # the facts alone: words.md is a file
     assert cost["can-dos.md"] == cost["levels.md"] + 1 + 1 + 5      # the value, the copy, its five parts
-    assert cost["programme-items/grammar-a1.md"] == cost["programme-items/checks.md"] + 1 == cost["levels.md"] + 3
+    assert cost["programme-items/checks.md"] == cost["levels.md"] + 2       # the copy and its part: it shows no label
+    assert cost["programme-items/grammar-a1.md"] == cost["programme-items/checks.md"] + 1 + 1     # the label, the answers since
 
 
 async def test_a_search_of_the_parts_reads_what_they_share_once(course):
-    """The root, the facts, the copy and the labels are read once for the whole call; each page adds its own part."""
+    """The root, the facts, the copy, the labels and the answers since are read once for the whole call; each page adds its own
+    part."""
     await course.append(*(value(f"val-90{n}", "learning:item_label", {"value": "shaky"}, DAY, n, key=f"{item}:writing")
                           for n, item in enumerate(("G01", "G02", "F01"))))
     names = await course.pages.listing(USER, SLUG, "programme-items/")
@@ -216,7 +218,7 @@ async def test_a_search_of_the_parts_reads_what_they_share_once(course):
     held = {f"programme-items/{part}.md" for part in course.raw("coaching_code_pack_copies")["pc-1"]["parts"]}
     assert held < set(names)                        # the pack teaches less than its pages name: no read for the others
     found = dict(await course.pages.texts(USER, SLUG, "programme-items/"))
-    assert course.meter.take() == facts_alone + 1 + 3 + len(held)                     # the copy, the labels, a part each
+    assert course.meter.take() == facts_alone + 1 + 3 + 1 + len(held)     # the copy, the labels, the answers since, a part each
     assert one_by_one > len(names) * facts_alone
     assert {name: "\n".join(text.split("\n")[1:-1]) for name, text in found.items()} == alone
 

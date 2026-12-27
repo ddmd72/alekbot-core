@@ -14,7 +14,7 @@ the kernel sets among its strands:
 | `learning:homework` | the chat, and an ordinary day's message | of the lessons without a call of their own, what came of the homework set last, or that nothing is recorded of it yet; with a lesson open the second alone |
 | `learning:on_hold` | the chat | the phrases on hold, for whoever writes a call's sheet |
 | `learning:call_sheet` | the chat | what the open lesson's call is for and looks for; else the sheet that waits, with what its lesson left open; the whole sheet on `client/now.md` and in the fold |
-| `learning:lesson_forms` | the chat, a lesson open | a check due on one of the line's forms, or on what its plan works on |
+| `learning:lesson_forms` | the chat, a lesson open | a check due on one of the line's forms, or on what its plan works on; the corner not seen of one held in part |
 | `learning:lesson` | the same | the words of today |
 | `learning:tasks` | the same | what the can-dos and check tasks of the plan's open parts ask for, in the pack's words |
 | `learning:size` | the chat, no lesson open | how much the last lessons held, beside the length agreed (`lesson_size.py`) |
@@ -48,6 +48,7 @@ from typing import Callable, Final, Iterable, Tuple
 from ...coaching.api import DayRow, Facts, RunKind, SittingLine, StateView, SummarySection, Views
 from . import ask_once as questions
 from . import call_unread, strands
+from .answers_since import AnswersSince
 from .call_found import CALL_FOUND
 from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
@@ -145,5 +146,5 @@ def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThi
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
-    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves)), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
+    return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(*SECTIONS, tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)

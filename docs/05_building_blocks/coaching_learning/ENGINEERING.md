@@ -69,7 +69,9 @@ except for their import paths, but for the first group (P16a):
   reached, the last lessons, the learner's dates and wishes are the kernel's strands) and `pages.py` (`levels.md`,
   `words.md`, `can-dos.md` and `programme-items/<part>.md`, a page per part of the course's own pack copy, and for a
   part that only another held pack has a line that this copy lacks it; a course item has its labels there, a shaky one
-  with the reason its last write gave, cut to 160 characters). `typical_mistakes.py` renders one page more,
+  with the reason its last write gave, cut to 160 characters, one held in part with the corner not seen, and after each the days the
+  item came right or wrong since the label was written, `answers_since.py`: of the last two weeks, and said to be that when the label is
+  older). `typical_mistakes.py` renders one page more,
   `typical-mistakes.md`: the mistakes usual for the learner's first language up to their level (A1 while none is placed,
   so the first evenings have it), from the course's pack copy, grouped by how to correct them (its docstring says which
   records and why). The tutor reads it before a lesson and before it mends or records sentences of the learner's own, as
@@ -107,7 +109,8 @@ except for their import paths, but for the first group (P16a):
   it (registered with `fold_writes.py`, and not among `KINDS`, which `FOLD.md` offers the fold); `brick_label.py` sets the label
   by rule from the mark and all answers on record. Its docstring is the table: a right answer never lowers a label. The
   label value `in_part` says right in their own words with a main corner not seen yet, and `check` holds that corner. It is
-  not among `KNOWN`; the map's count takes it for not new and still in need of a place. What the judges share is
+  not among `KNOWN`; the map's count takes it for not new and still in need of a place, while what is whole in writing (`known_paper`) needs none.
+  With a lesson open the summary names the corner of what its line or its plan works on (`strands.lesson_forms`), so that a task can call for it. What the judges share is
   `fold_judging.py`. The records count for the cards as any answer does: a brick read as right in writing and missed in
   one call brings `mistake-only-in-the-transcript`, in an assessment too. The path over the store is `test_assessment_read.py`.
   `LearningFold` joins it to the kernel (`ReadsTalk`; `coaching/ENGINEERING.md`, "A talk read once more"): it reads the sittings of the
@@ -157,7 +160,7 @@ except for their import paths, but for the first group (P16a):
     content a plan is checked against, built from the course's own copy, the order inside each half-level in question
     last, with its reasons: `part_reads` names the copy's parts it needs.
   - `map_count.py`: what the answer to every write of a map says of it (`PackSpec.plan_count`): the points of the level, from
-    where each skill stands to the frame's end, that have no unit and no label that settles them, and the new points beside
+    where each skill stands to the frame's end, that have no unit and no label that settles them (known in use, known on paper in writing, too early, excused), and the new points beside
     each unit's lessons. Its docstring is the rule. `pack_records.py`: what it shares with `pack_use.py`.
   - `pack_stored.py`, `pack_upload.py`: the pack as Firestore keeps it and back, with `PACK_LAYOUT`, the number of that
     shape; and what an upload may not do (lose an id, take another pack's name) and changes. The command is

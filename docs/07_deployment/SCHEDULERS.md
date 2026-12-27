@@ -277,14 +277,15 @@ delivery makes one model call on the project's own execution setting, more only 
 
 `coaching_plan_run` (no Scheduler job; COACHING_PLATFORM_RFC §5.4.8) makes a programme's next plan after the reply, or redraws the
 lines still to run when a reason of the plan is gone (`{"planned": "review"}`).
-`src/services/coaching/plan_run_queue.py` enqueues it at a run's end (60 s later), after a plan check's findings and from the
+`src/services/coaching/plan_run_queue.py` enqueues it at a run's end (60 s later), after a plan check's findings, when a finished sitting has been read or given up, and from the
 day task, under the dedup key `coaching_plan_run:<user>:<slug>:<key>` (`:<look>` from the second look on; `key` names the
 trigger). That only one runs is the mark's doing (`coaching_current/_plan_run`), never the name's. A failed enqueue is logged,
 the mark taken back and the reply stands; the next trigger asks again.
 
 Answers (`src/services/coaching/plan_run_task.py`): 200 `skipped` with `no_coaching_type`, `user_inactive`,
 `not_a_running_programme`, `no_programme`, `sitting_open`, `nothing_due` or `under_way`, all before a model is called; 200
-`waits` (a message is being answered: another look 30 s later, five at most); 200 `{"planned": <need>}`; 200 `{"left":
+`waits` (a message is being answered: another look 30 s later, five at most; or the map waits for a sitting to be read, and the end of that
+reading asks again); 200 `{"planned": <need>}`; 200 `{"left":
 "sitting_open"}`; 503 `still_due`, delivered again; the third delivery (`MAX_RUN_DELIVERIES`) marks the need `failed` and
 answers 200 `{"failed": 3}`; 500 `store_failed`, delivered again and counted among the three. One of the first three deliveries
 makes one Smart run on the project's own execution setting; a later one (after a 500) only reads what came of them.

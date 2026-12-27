@@ -9,7 +9,7 @@ while one is open, a unit plan in force. They hold no example.
 
 Public interface:
     PLAN_FRAME, PLAN_HEADER, plan_event(need) -> (header, lines)
-    PLAN_SITTING_OPEN, NO_SITTING_IN_A_PLAN_RUN, PLAN_AFTER_REPLY
+    PLAN_SITTING_OPEN, NO_SITTING_IN_A_PLAN_RUN, PLAN_AFTER_REPLY, PLAN_AFTER_READING
 """
 from __future__ import annotations
 
@@ -58,6 +58,12 @@ PLAN_AFTER_REPLY: Final[str] = (
     "this is work on the plan, and the client is waiting for your reply: a run of your own does it after the reply, or "
     "after the sitting while one stays open, from these same records, so nothing of it is lost and none of it is made here, by "
     "another step neither. Answer the client now. "
+    "They may talk of the plan as long as they like: what they want of it is recorded with the other steps, and that run "
+    "reads it")
+PLAN_AFTER_READING: Final[str] = (
+    "this is work on the plan, and the plan waits: it rests on what the client's own words in the last sitting show, and these "
+    "are read once the talk they were said in has gone quiet. A run of your own makes it after that, from the records as they stand "
+    "then, so nothing of it is lost and none of it is made here, by another step neither. Answer the client now. "
     "They may talk of the plan as long as they like: what they want of it is recorded with the other steps, and that run "
     "reads it")
 NO_SITTING_IN_A_PLAN_RUN: Final[str] = (

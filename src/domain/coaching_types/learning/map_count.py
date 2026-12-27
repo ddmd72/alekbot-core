@@ -10,7 +10,8 @@ and refuses nothing, for only the coach knows what is left out on purpose:
   its half with a plus; what the pack has nothing at brings nothing). The skills
   the course leaves for later (`LATER_SKILLS`) are left out: a map takes none of their can-dos, as its text says.
 - **A place** is the id in the `items` or `can_dos` of any unit. **With no place, but not missing**: a grammar point, phrase
-  or sound whose label in any skill says known in use, too early or excused; a can-do done alone or excused.
+  or sound whose label in any skill says known in use, too early or excused, or whose label in writing says known on
+  paper; one held in part has a corner to come, so it is missing. A can-do done alone or excused.
 - **New to a unit** is a grammar point, phrase or sound that no unit before it names and no label calls known, held in
   part, shaky or assumed. It stands beside the unit's size in lessons, for a load is the work, and only the coach can weigh it.
 
@@ -29,6 +30,7 @@ from .pack_records import said, standing_at, taken
 from .vocabulary import ASKED_SKILLS, CAN_DO, ITEM_LABEL, LEVEL
 
 _NEEDS_NO_PLACE = frozenset({"known_use", "too_early"})
+_WHOLE, _WRITING = frozenset({"known_paper"}), "writing"           # typed whole: no lesson has to bring it
 _KNOWN = frozenset({"known_use", "known_paper", "in_part", "shaky", "assumed"})
 _KINDS = ("grammar", "phrases", "sounds")
 
@@ -53,10 +55,12 @@ def _reads(frame: str, facts: Facts, held: Tuple[str, ...]) -> Tuple[str, ...]:
     return tuple(name for name in held if halves and name in asked)
 
 
-def _labelled(facts: Facts, values: FrozenSet[str], excused: bool) -> Set[str]:
-    """The items a label of any skill (its key is `<item>:<skill>`) calls one of `values`, or, with `excused`, excuses."""
-    return {(v.key or "").rpartition(":")[0] for v in facts.values.get(ITEM_LABEL, ())
-            if v.fields.get("value") in values or excused and v.fields.get("excused")}
+def _labelled(facts: Facts, values: FrozenSet[str], excused: bool = False, skill: str = "") -> Set[str]:
+    """The items a label of `skill`, of any for "" (its key is `<item>:<skill>`), calls one of `values`, or, with `excused`,
+    excuses."""
+    keyed = (((v.key or "").rpartition(":"), v.fields) for v in facts.values.get(ITEM_LABEL, ()))
+    return {item for (item, _, of), fields in keyed if (not skill or of == skill)
+            and (fields.get("value") in values or excused and fields.get("excused"))}
 
 
 def _ids(entry: Mapping[str, Any], name: str) -> List[str]:
@@ -68,7 +72,7 @@ def _missing(frame: str, facts: Facts, parts: PackRecords, outline: Outline) -> 
     by_skill = _to_the_end(frame, facts)
     halves = frozenset(half for some in by_skill.values() for half in some)
     placed = {i for entry in outline for name in ("items", "can_dos") for i in _ids(entry, name)}
-    settled = placed | _labelled(facts, _NEEDS_NO_PLACE, excused=True)
+    settled = placed | _labelled(facts, _NEEDS_NO_PLACE, excused=True) | _labelled(facts, _WHOLE, skill=_WRITING)
     done = placed | {v.key for v in facts.values.get(CAN_DO, ())
                      if v.fields.get("value") == "alone" or v.fields.get("excused")}
     groups: Dict[Tuple[str, str], List[str]] = {}
@@ -85,14 +89,14 @@ def _missing(frame: str, facts: Facts, parts: PackRecords, outline: Outline) -> 
         return "every point of the pack still ahead in this level has a unit or a label that settles it"
     named = "; ".join(f"{half} {kind} ({len(ids)}): {', '.join(ids)}" for (half, kind), ids in sorted(
         groups.items(), key=lambda g: HALVES.index(g[0][0])))
-    return ("points of the level with no unit, and no label that says known in use, too early or excused (a can-do: done "
-            f"alone or excused): {named}. What is left out on purpose gets its excuse on its label, and the level need not "
+    return ("points of the level with no unit, and no label that says known in use, known on paper in writing, too early or "
+            f"excused (a can-do: done alone or excused): {named}. What is left out on purpose gets its excuse on its label, and the level need not "
             "be filled; what was forgotten gets a unit in the next version of this map, for a map under its check the one "
             "that answers the findings")
 
 
 def _load(facts: Facts, outline: Outline) -> str:
-    known = _labelled(facts, _KNOWN, excused=False)
+    known = _labelled(facts, _KNOWN)
     rows, total = [], 0
     for n, entry in enumerate(outline, start=1):
         new = [i for i in dict.fromkeys(_ids(entry, "items")) if i not in known]

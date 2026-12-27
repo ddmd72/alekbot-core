@@ -167,8 +167,9 @@ REASON_LEARNER_AWAY: Final[str] = ("a lesson is opened, closed and reported in a
                                    "message")
 REASON_NO_EVIDENCE: Final[str] = ("record carries evidence, one item per answer, or a change of the lesson's plan or of its "
                                   "call's sheet")
-REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one; write the unit's plan "
-                              "first, then open the lesson")
+REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson runs a line of one. When the "
+                              "state says that a run of yours makes the plan, none opens before that; else write the unit's "
+                              "plan first, then open the lesson")
 REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
                               "`unit_end`. To go over a line again first, name it in line")
 REASON_NO_TRIAL: Final[str] = "a meeting without a line belongs to the intake; leave line out for the next line of the plan"

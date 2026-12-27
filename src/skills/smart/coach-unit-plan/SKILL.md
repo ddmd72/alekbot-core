@@ -50,7 +50,8 @@ invented.
 4. **What it needs**: four to six can-dos, and the items without which the task cannot be done, taken from the map's
    roles and from the order inside the half-level, `client/programme-items/order-<half>` (`client/index.md` has the
    exact names): many forms are named by no can-do, so those alone leave holes. Phrases for the moment come as wholes,
-   before their grammar.
+   before their grammar. An item labelled `in_part` is one the learner uses already, with one corner not seen, which its
+   label names if it was noted. It needs a task that calls for that corner, not a lesson that explains the whole.
 
 ## What has to be said aloud
 

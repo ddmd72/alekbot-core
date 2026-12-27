@@ -34,7 +34,7 @@ Public interface:
     COACHING_PLAN_RUN_ORIGIN                      the run origin of the kernel's plan run (`background:coaching_plan`)
     ProjectView(slug, project_type, registries)   what hooks 1 and 2 are told of the run's project
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
-               skills_loaded, programme, hints_given)
+               skills_loaded, programme, hints_given, begins)
                                                   the run hook 1 starts (hook 1)
     RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events, sitting_open, mode)  hook 1's answer
     RunEnd(skills_loaded, answers)                what the host tells `RunStart.finish` when the run ends
@@ -128,7 +128,8 @@ class ProjectRun:
     nobody read (§5.3.7) must not name one the coach loaded a call earlier. `programme` is what the kernel's part of hook 1
     answered under the same name, for the type's part that runs after it (`joined_run_hooks`); the host gives none.
     `hints_given` are the hint cards whose text the run's history shows, each with the instant the newest turn it came
-    with was answered (`turn_hints.hints_given`; empty for a type whose hints do not stay in the talk)."""
+    with was answered (`turn_hints.hints_given`; empty for a type whose hints do not stay in the talk). `begins` is the number
+    of the generation's first own turn (`ProjectSessionState.active_from_seq`; 0: unknown)."""
 
     user_id: str
     owner_present: bool
@@ -143,6 +144,7 @@ class ProjectRun:
     skills_loaded: Callable[[], Iterable[str]] = tuple
     programme: Optional[Any] = None
     hints_given: Mapping[str, datetime] = field(default_factory=dict)
+    begins: int = 0
 
 
 @dataclass(frozen=True)

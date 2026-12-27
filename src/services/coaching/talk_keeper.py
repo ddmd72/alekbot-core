@@ -9,16 +9,23 @@ nothing else does: no project is ever deleted, and a turn has no expiry of its o
 
 A turn the session keeps is never deleted here: it stays in `read` until the fold it leaves by.
 
+**What waited for the reading** (`over`): the plan of the whole programme is made once a finished sitting has been read
+(`plan_run_task.py`). So the end of a reading, given up or not, asks for the plan run; with no plan due that run ends without a call.
+Whoever died before it asked is made good: a reading given up asks however often it is delivered, and the tick asks again for
+`ASKS_AGAIN_FOR` after one was given up, under the same name, so the queue holds one task.
+
 Public interface:
-    TalkKeeper(store, projects, registry, clock)
+    ASKS_AGAIN_FOR
+    TalkKeeper(store, projects, registry, clock, plan_runs)          `plan_runs` None: no plan waits for a reading
     clean(user_id, project), give_up(user_id, project, task, why, numbers=None)
                                        `numbers` None: all that waits; a failure raises
+    over(user_id, slug, task)                                         asks for the plan run
     sweep(user_id, project)                                            a failure raises; without a mark: one read
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Callable, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Final, Optional, Tuple
 
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.talk_read import TalkState, cleaned, overdue, settled
@@ -26,6 +33,9 @@ from ...domain.project import Project
 from ...ports.coaching_store_port import CoachingStorePort
 from ...ports.project_store_port import ProjectStorePort
 from ...utils.logger import logger
+from .plan_run_queue import PlanRunQueue
+
+ASKS_AGAIN_FOR: Final[timedelta] = timedelta(minutes=90)     # one hourly tick after a reading was given up, with room
 
 
 def _utc_now() -> datetime:
@@ -34,11 +44,12 @@ def _utc_now() -> datetime:
 
 class TalkKeeper:
     def __init__(self, store: CoachingStorePort, projects: ProjectStorePort, registry: CoachingRegistry,
-                 clock: Callable[[], datetime] = _utc_now) -> None:
+                 clock: Callable[[], datetime] = _utc_now, plan_runs: Optional[PlanRunQueue] = None) -> None:
         self._store = store
         self._projects = projects
         self._registry = registry
         self._clock = clock
+        self._plan_runs = plan_runs
 
     async def clean(self, user_id: str, project: Project) -> None:
         mark = await self._store.talk_read(user_id, project.slug)
@@ -59,7 +70,12 @@ class TalkKeeper:
             logger.error("[CoachingTalk] %s:%s %d turn(s) are not read: %s", user_id[:8], project.slug, len(given), why)
             await self._store.move_talk_read(user_id, project.slug,
                                              lambda m: settled(m, self._clock(), task, given, TalkState.FAILED))
+        await self.over(user_id, project.slug, task)
         await self.clean(user_id, project)
+
+    async def over(self, user_id: str, slug: str, task: str) -> None:
+        if self._plan_runs is not None:
+            await self._plan_runs.start(user_id, slug, f"talk:{task}")
 
     async def sweep(self, user_id: str, project: Project) -> None:
         mark = await self._store.talk_read(user_id, project.slug)
@@ -67,5 +83,7 @@ class TalkKeeper:
             return
         if overdue(mark, self._clock()):
             await self.give_up(user_id, project, mark.task, "they waited as long as a turn may be kept")
-        else:
-            await self.clean(user_id, project)
+            return
+        if mark.state == TalkState.FAILED.value and not mark.waiting and self._clock() - mark.at < ASKS_AGAIN_FOR:
+            await self.over(user_id, project.slug, mark.task)
+        await self.clean(user_id, project)
