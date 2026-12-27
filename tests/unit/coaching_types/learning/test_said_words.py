@@ -38,6 +38,15 @@ def test_only_a_run_of_three_words_or_the_whole_counts_as_copied():
     assert copied("玩具", "这里有玩具吗") == 1 and copied("", "toy") == 0
 
 
+def test_a_run_the_learner_had_written_before_is_their_own_and_only_a_run():
+    shown = "Yes: one two three four."
+    assert copied("one two three four", shown) == 4
+    assert copied("one two three four", shown, ["ONE two three four"]) == 0
+    assert copied("one two three four", shown, ["one two three"]) == 3                 # `two three four` was read there first
+    assert copied("one two three", shown, ["one two", "two three"]) == 3               # no message of theirs holds the run
+    assert copied("one two", shown, ["one two"]) == 2                                  # too few words to know whose they are
+
+
 def test_a_kept_phrase_is_the_same_in_any_of_its_forms():
     assert same("Toy uno / toy dos (remark)", "¡Toy dós!") and not same("toy uno", "toy") and not same("…", "…")
 

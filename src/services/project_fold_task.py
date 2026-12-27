@@ -111,6 +111,11 @@ changes nothing of what is stored; the request then says that the fold is asked 
 fold end what the owner's silence left open, so both hooks are told whether the fold came of that silence
 (`FoldMoment.quiet`); hook 9 is told it anew, from the project's record, right before the items. In every other project the items are dropped before the answer is stored.
 
+Who deletes the folded turns. This task, after the cut. A type that writes at the fold may keep them instead, to read the talk
+once more when the fold is over (hook 10, `talk_leaves`): it is asked between the archive and the cut, since a fold delivered
+again after the cut answers `stale` and could not ask any more, and is told every folded turn and the numbers that leave. It
+answers within `TALK_LEAVES_TIMEOUT_S`; a hook that raises or is late keeps nothing. The reading itself is no part of the fold.
+
 The family. A project with subprojects folds in one call: the output carries a part for every child the fold folds
 (`subprojects`), code applies the project's part to `state.md` and each child's part to its own fold-owned file
 `subprojects/<id lowercased>.md` (`subproject_fold.apply_family_fold`). The folded set is every open child and every closed child
@@ -166,7 +171,8 @@ from ..domain.project import (
     TurnKind,
 )
 from ..domain.coaching_hooks import (
-    FoldMoment, FoldRecords, FoldRecordsHook, FoldWritesHook, no_fold_records, no_fold_writes)
+    FoldMoment, FoldRecords, FoldRecordsHook, FoldWritesHook, TalkLeavesHook, no_fold_records, no_fold_writes,
+    no_talk_leaves)
 from ..domain.project_archive import archive_base, render_archive
 from ..domain.project_awaiting_answers import AskEntry
 from ..domain.project_checks import FoldCheck, FoldViolation
@@ -272,6 +278,8 @@ DEADLINE_RESERVE_S = 210
 # one read of the evidence after it; planned at half a second an item, the eighty items a fold may bring (`TYPE_WRITES_MAX`, `RECORD_WRITES_MAX`) take
 # forty seconds: a third of this.
 TYPE_WRITES_TIMEOUT_S = 120.0
+# The longest hook 10 may hold back the cut: a few reads, one small write and one enqueue.
+TALK_LEAVES_TIMEOUT_S = 15.0
 _AGENT_FAILED_PREFIX = "Agent failed. Last error: "
 _MAX_NOTICE_LINES = 20
 _SLACK = "slack"      # a project's channel is a Slack channel (`$project` binds Slack channels only)
@@ -292,13 +300,14 @@ class FoldSideServices:
     fold, where its shrinking is not told to the owner. `hints_stay`: those whose turns have hints
     beside them (`TypeDescriptor.hints_stay`), deleted with the folded turns; for any other type nothing
     looks for them. `writes`: what writes the answer's `type_writes` to the records of the types `writes_at_fold`,
-    while `writes_on`, asked at each fold, says so."""
+    while `writes_on`, asked at each fold, says so. `talk_leaves`: what may keep the turns that leave, for those types."""
     texts: Optional["ProjectTextService"] = None
     awaiting_answers: Optional["ProjectAwaitingAnswersService"] = None
     records: FoldRecordsHook = no_fold_records
     handoff_anew: FrozenSet[str] = frozenset()
     hints_stay: FrozenSet[str] = frozenset()
     writes: FoldWritesHook = no_fold_writes
+    talk_leaves: TalkLeavesHook = no_talk_leaves
     writes_at_fold: FrozenSet[str] = frozenset()
     writes_on: Callable[[], bool] = lambda: True
 
@@ -522,6 +531,7 @@ class ProjectFoldTask:
         self._handoff_anew = side.handoff_anew
         self._hints_stay = side.hints_stay
         self._writes = side.writes
+        self._talk_leaves = side.talk_leaves
         self._writes_at_fold, self._writes_on = side.writes_at_fold, side.writes_on
         self._agent_budget_s = agent_budget_s
         self._clock = clock
@@ -1136,10 +1146,12 @@ class _Applier:
         await self._settle_asks()
         await self._write_records()
         archived = await self._archive()
+        kept = await self._talk_leaves(archived)
         await self._cut()
         try:
-            await self.t._store.delete_turns(self.user_id, ctx.slug, archived,
-                                             hints=ctx.project.template in self.t._hints_stay)
+            if not kept:
+                await self.t._store.delete_turns(self.user_id, ctx.slug, archived,
+                                                 hints=ctx.project.template in self.t._hints_stay)
         except Exception as e:
             logger.error("[ProjectFold] %s: folded turns not deleted: %s: %s", ctx.slug, type(e).__name__, e)
         await self._warn(await self._send_drafts())
@@ -1193,6 +1205,21 @@ class _Applier:
             return
         logger.info("[ProjectFold] %s: type records asked=%d written=%d already=%d refused=%d", slug,
                     len(fold.type_writes), done.written, done.already, done.refused)
+
+    async def _talk_leaves(self, leaving: Sequence[int]) -> bool:
+        """Whether the project's type keeps the turns that leave, to read them after the cut (module docstring); whatever goes
+        wrong, they are deleted and the fold goes on."""
+        t = self.t
+        if self.project.template not in t._writes_at_fold or not leaving:
+            return False
+        try:
+            moment = FoldMoment(self.pending.stored_at, self.project.session.folded_at, self.run_.zone, fold_turns(self.turns))
+            return await asyncio.wait_for(t._talk_leaves(self.user_id, self.project, moment, tuple(leaving)),
+                                          TALK_LEAVES_TIMEOUT_S)
+        except Exception as e:
+            logger.error("[ProjectFold] %s: the talk is not kept to be read: %s: %s", self.project.slug, type(e).__name__, e,
+                         exc_info=True)
+            return False
 
     async def _prepare(self) -> None:
         t, pending = self.t, self.pending

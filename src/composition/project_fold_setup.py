@@ -6,13 +6,15 @@ from typing import Any, FrozenSet, Mapping, Optional, Sequence
 
 from ..agents.project_fold_agent import fold_message
 from ..domain.agent import AgentResponse
-from ..domain.coaching_hooks import FoldRecordsHook, FoldWritesHook, no_fold_records, no_fold_writes
+from ..domain.coaching_hooks import (FoldRecordsHook, FoldWritesHook, TalkLeavesHook, no_fold_records, no_fold_writes,
+                                     no_talk_leaves)
 from ..domain.project_fold_request import FoldAnswerCheck
 from ..domain.project_packages import ProjectPackages
 from ..infrastructure.agent_config import PROJECT_FOLD
 from ..infrastructure.project_flags import fold_type_writes_enabled
 from ..ports.project_store_port import ProjectStorePort
 from ..ports.workspace_store_port import WorkspaceStorePort
+from ..services.coaching.talk_archive import ArchiveText
 from ..services.project_fold_files import ProjectFoldFiles
 from ..services.project_fold_task import FoldAgentUnavailable, FoldSideServices, RunFold
 from ..services.project_awaiting_answers_service import ProjectAwaitingAnswersService
@@ -49,7 +51,8 @@ class ProjectFold:
     run_fold: RunFold
     agent_budget_s: float
     side: FoldSideServices = FoldSideServices()   # the texts it drafts, the open entries it settles, the type's records it
-                                                  # is given (hook 8) and may write to (hook 9), the hints it deletes
+                                                  # is given (hook 8) and may write to (hook 9), the hints it deletes,
+                                                  # who may keep the folded turns (hook 10)
 
 
 def build_project_fold(*, projects: Projects, workspace: WorkspaceService, workspace_store: WorkspaceStorePort,
@@ -57,11 +60,22 @@ def build_project_fold(*, projects: Projects, workspace: WorkspaceService, works
                        awaiting_answers: Optional[ProjectAwaitingAnswersService] = None,
                        records: FoldRecordsHook = no_fold_records,
                        handoff_anew: FrozenSet[str] = frozenset(),
-                       writes: FoldWritesHook = no_fold_writes, writes_at_fold: FrozenSet[str] = frozenset()) -> ProjectFold:
+                       writes: FoldWritesHook = no_fold_writes, writes_at_fold: FrozenSet[str] = frozenset(),
+                       talk_leaves: TalkLeavesHook = no_talk_leaves) -> ProjectFold:
     """The fold runner's own parts over the graph's project store, the workspace and the agent factory."""
     return ProjectFold(store=projects.store, files=ProjectFoldFiles(workspace, workspace_store),
                        packages=projects.packages, run_fold=make_run_fold(factory, projects),
                        agent_budget_s=PROJECT_FOLD.timeout_ms / 1000, side=FoldSideServices(
                            texts=texts, awaiting_answers=awaiting_answers, records=records, handoff_anew=handoff_anew,
                            hints_stay=projects.sessions.hints_stay, writes=writes, writes_at_fold=writes_at_fold,
-                           writes_on=fold_type_writes_enabled))
+                           writes_on=fold_type_writes_enabled, talk_leaves=talk_leaves))
+
+
+def archive_text(files: ProjectFoldFiles) -> ArchiveText:
+    """An archive's text by its workspace path (None: there is none), for a talk that is read after its fold."""
+
+    async def read(user_id: str, path: str) -> Optional[str]:
+        found = await files.live(user_id, path)
+        return found[0] if found is not None else None
+
+    return read

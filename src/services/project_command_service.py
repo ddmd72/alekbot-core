@@ -1178,7 +1178,7 @@ class ProjectCommandService:
 
     async def _spend(self, user_id: str, slug: str) -> ProjectReply:
         """The status's spend line: the last 7 days, the total since counting began and its breakdown by kind (plan
-        checks only in a project that paid for one); that nothing was counted yet when nothing was. A failed read leaves the line out (logged): the status still answers."""
+        checks and readings of sittings only in a project that paid for one); that nothing was counted yet when nothing was. A failed read leaves the line out (logged): the status still answers."""
         try:
             days = await self._store.get_spend(user_id, slug)
         except Exception:
@@ -1192,10 +1192,15 @@ class ProjectCommandService:
                        since=spend.since.isoformat(), turns=format_usd(kinds[ProjectSpendKind.TURN]),
                        keepalive=format_usd(kinds[ProjectSpendKind.KEEPALIVE]),
                        folds=format_usd(kinds[ProjectSpendKind.FOLD]))
-        checks = kinds[ProjectSpendKind.PLAN_CHECK]
+        checks, reads = kinds[ProjectSpendKind.PLAN_CHECK], kinds[ProjectSpendKind.TALK_READ]
         if checks:
-            return ProjectReply.of(UIMessage.PROJECT_SPEND_CHECKS, **amounts, checks=format_usd(checks))
-        return ProjectReply.of(UIMessage.PROJECT_SPEND, **amounts)
+            amounts["checks"] = format_usd(checks)
+        if reads:
+            amounts["reads"] = format_usd(reads)
+            message = UIMessage.PROJECT_SPEND_CHECKS_READS if checks else UIMessage.PROJECT_SPEND_READS
+        else:
+            message = UIMessage.PROJECT_SPEND_CHECKS if checks else UIMessage.PROJECT_SPEND
+        return ProjectReply.of(message, **amounts)
 
     async def _list(self, user_id: str, platform: str, channel_id: str) -> ProjectReply:
         try:

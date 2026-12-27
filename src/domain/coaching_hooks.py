@@ -17,6 +17,7 @@ so a host service built without the kernel behaves as it always has.
 | 7 | `prompt_parts(user_id, project)` (`PromptPartsHook`) | `ProjectPromptService.load`, when a generation's project block is built, never on a turn that finds it built | `PromptParts` |
 | 8 | `fold_records(user_id, project, moment)` (`FoldRecordsHook`) | `ProjectFoldTask`, before the fold's one call | `FoldRecords` |
 | 9 | `fold_writes(user_id, project, moment, writes)` (`FoldWritesHook`) | `ProjectFoldTask`, once the fold's files landed and before the archive and the cut, for a type that writes its records at the fold | `FoldWritten` |
+| 10 | `talk_leaves(user_id, project, moment, numbers)` (`TalkLeavesHook`) | `ProjectFoldTask`, between the archive and the cut, for the same types | whether the type keeps the turns that leave |
 
 Hooks 1 and 2 ride Smart as one `ProjectRunHooks` pair (RFC §5.7: Smart's former `tutor_binding` parameter, one for
 one). Until the kernel lands (P9 on), composition injects the type's own parts (Learning's, `coaching_setup`) or the
@@ -56,10 +57,11 @@ Public interface:
     FoldWrite(place, turn, kind, quote, why, fields)
                                                   one record the fold's answer asks for (an item of `type_writes`)
     FoldWritten(written, already, refused)        hook 9's answer: how many items came to what
+    TalkLeavesHook                                hook 10: whether the type keeps the turns that leave, to read them
     ToolHandler, RecordWrite, RecordBinding, SerialBinding, RunStartHook, ProjectToolsHook, ReadRootsHook, ReminderFireHook,
     LifecycleHook, FeedHook, PromptPartsHook, FoldRecordsHook, FoldWritesHook      the signatures
     no_run_start, no_project_tools, no_read_roots, run_every_reminder, no_lifecycle, no_feed, no_prompt_parts, no_fold_records,
-    no_fold_writes                                the no-op defaults
+    no_fold_writes, no_talk_leaves                the no-op defaults
     with_read_root(roots, root) -> ReadRootsHook  `roots` with `root` served first, in place of one of its folder
 """
 from __future__ import annotations
@@ -409,11 +411,13 @@ class FoldMoment:
 
 @dataclass(frozen=True)
 class FoldWritten:
-    """Hook 9's answer: how many items were written, how many stood on record already, how many were refused."""
+    """Hook 9's answer: how many items were written, how many stood on record already, how many were refused; `broken`: how many of
+    the refused were so because something failed. The fold lets them go like the others; a talk read once more is read again."""
 
     written: int = 0
     already: int = 0
     refused: int = 0
+    broken: int = 0
 
 
 # (the Handoff section as state.md holds it, the one the fold wrote) -> the one that is stored
@@ -445,6 +449,12 @@ FoldRecordsHook = Callable[[str, Project, FoldMoment], Awaitable[FoldRecords]]
 # (user id, the project's record, the fold, its items); never raises: an item that does not hold is refused and logged,
 # and the fold goes on. The same items may come again (a fold applied again): what stands on record is not written twice
 FoldWritesHook = Callable[[str, Project, FoldMoment, Tuple[FoldWrite, ...]], Awaitable[FoldWritten]]
+
+
+# (user id, the project's record, the fold with every folded turn, the numbers of those that leave the session) -> True: the
+# type keeps them and deletes them itself once it has read them; False: the host deletes them. Asked before the cut, so the
+# same fold may ask again; one that raises, or takes too long, is a False
+TalkLeavesHook = Callable[[str, Project, FoldMoment, Tuple[int, ...]], Awaitable[bool]]
 
 
 async def no_lifecycle(event: LifecycleEvent, project: Project) -> Optional[LifecycleRefusal]:
@@ -483,6 +493,11 @@ async def no_fold_writes(user_id: str, project: Project, moment: FoldMoment,
                          writes: Tuple[FoldWrite, ...]) -> FoldWritten:
     """Hook 9 without the kernel: nothing is written."""
     return FoldWritten()
+
+
+async def no_talk_leaves(user_id: str, project: Project, moment: FoldMoment, numbers: Tuple[int, ...]) -> bool:
+    """Hook 10 without the kernel: the turns that leave are deleted."""
+    return False
 
 
 def no_read_roots() -> Tuple[ReadRoot, ...]:

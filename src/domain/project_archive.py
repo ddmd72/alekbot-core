@@ -2,7 +2,9 @@
 rendered into markdown, split into parts that each fit one workspace text file.
 
 Pure: stdlib only. A part never exceeds the part limit in UTF-8 bytes and never splits a multibyte character; a turn
-larger than one part continues in the next one under a "(continued)" heading."""
+larger than one part continues in the next one under a "(continued)" heading. `parse_archive` reads the turns back, for
+whoever needs what was said once the turns are gone; a heading keeps the minute, and nothing says what was typed."""
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import List, Sequence, Tuple
@@ -99,3 +101,28 @@ def render_archive(
     if len(parts) == 1:
         return [(f"{generation}.md", parts[0])]
     return [(f"{generation}/part-{i:03d}.md", p) for i, p in enumerate(parts, 1)]
+
+
+_HEADING = re.compile(r"^## Turn (\d+) · (\d{4}-\d\d-\d\d \d\d:\d\d) UTC · (.*)$", re.MULTILINE)
+_CONTINUED = " (continued)"
+
+
+def parse_archive(parts: Sequence[str]) -> List[ArchiveTurn]:
+    """The turns of a rendered archive, its parts in order, as `render_archive` was given them but for the instant's seconds
+    and the blank lines around a text; a member and the assistant are told apart by name alone. A text that holds a line like
+    a heading is cut there: what is read back is never the client's proven word."""
+    heads: List[Tuple[int, datetime, str]] = []
+    texts: List[str] = []
+    for part in parts:
+        found = list(_HEADING.finditer(part))
+        for i, head in enumerate(found):
+            body = part[head.end():found[i + 1].start() if i + 1 < len(found) else len(part)].removeprefix("\n\n")
+            author = head.group(3)
+            if author.endswith(_CONTINUED) and texts:
+                texts[-1] += body
+                continue
+            at = datetime.strptime(head.group(2), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            heads.append((int(head.group(1)), at, author))
+            texts.append(body)
+    return [ArchiveTurn(seq, at, author if author in (AUTHOR_OWNER, AUTHOR_ASSISTANT) else AUTHOR_MEMBER, author,
+                        text.strip("\n")) for (seq, at, author), text in zip(heads, texts)]

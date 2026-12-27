@@ -78,7 +78,8 @@ class WriteAnswer:
     id written, in order, and the counts the run line records (COACHING_PLATFORM_RFC §5.4.7): items refused, records
     written with a flag, same-day corrections (a value that supersedes with `why: correction`) and references by name
     that resolved to no record (kept as written, §5.3.1). `bound`: it wrote where the programme goes next (`bound_for`) or a
-    `replan_trigger`, which may ask for a plan (`plan_due.py`)."""
+    `replan_trigger`, which may ask for a plan (`plan_due.py`). `broken`: an item is refused because the store failed, not for
+    what it says: the same call may be taken later."""
 
     text: str
     failed: bool
@@ -88,6 +89,7 @@ class WriteAnswer:
     corrected: int = 0
     unresolved: int = 0
     bound: bool = False
+    broken: bool = False
 
 
 def _op(value: Any) -> Optional[Op]:

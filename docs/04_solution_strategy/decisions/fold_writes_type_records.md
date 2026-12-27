@@ -2,7 +2,8 @@
 
 **Status:** Built; in use since Learning is registered (COACHING_PLATFORM_RFC, P18). Superseded in part by
 [fold_puts_the_record_right.md](fold_puts_the_record_right.md): the fold also corrects what is on record and sets values its
-type names, and has 120 seconds for it
+type names, and has 120 seconds for it. Amended 2026-12-27: a type may have a finished sitting read once more after the fold
+("Amendment" below)
 **Date:** 2026-12-24
 Human docs: docs/05_building_blocks/coaching/README.md
 Technical map: docs/05_building_blocks/project_channels/ENGINEERING.md (§ 4, § 17), docs/05_building_blocks/coaching/ENGINEERING.md ("What the fold writes"), docs/05_building_blocks/coaching_learning/ENGINEERING.md
@@ -60,3 +61,18 @@ to do, but it could only say in Handoff what was missing. It had no way to put i
   `FOLD.md` alone.
 - What code cannot see stays the model's judgement: a hint, words pasted without a sign of it, a file other than the
   phrase sheet, and a call nobody sent to the project.
+
+## Amendment (2026-12-27): a second reading after the fold
+
+"A run of its own after each sitting" was rejected above for its price and its second judgement. The owner takes it up for the
+sittings a type names: the fold has the project's files to keep and is not asked to go through a sitting form by form.
+
+- **The fold stays as it is.** Hook 10 (`talk_leaves`) is asked between the archive and the cut whether the type keeps the turns that
+  leave; a task of its own reads them afterwards (`coaching_talk_read`). Nothing the reading does or fails to do reaches the fold.
+- **One writer.** The items of the reading go through the fold's own writer and the same checks. No second path to the records.
+- **The turns are kept until they are read, two days at the latest** (the owner's word). Without the text no quote can be checked,
+  and the archive does not say what was typed. The hourly day tick enforces the limit.
+- **Rejected:** the reading inside the fold (minutes before the cut, and its failure would hold the fold); the talk in the task's
+  payload (a private copy in a queue); a Firestore expiry on the turns (a long turn's text lies in documents below it, which an
+  expiry leaves).
+- **Off:** `COACHING_TALK_READ=off`.

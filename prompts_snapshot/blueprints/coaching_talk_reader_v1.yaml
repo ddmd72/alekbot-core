@@ -1,0 +1,5 @@
+blueprint_id: coaching_talk_reader_v1
+class_order:
+- cognitive_process
+- output_format
+outer_class: CoachingTalkReaderAgent extends Agent

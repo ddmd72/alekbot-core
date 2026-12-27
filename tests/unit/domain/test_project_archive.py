@@ -5,7 +5,7 @@ import pytest
 
 from src.domain.project_archive import (
     AUTHOR_ASSISTANT, AUTHOR_MEMBER, AUTHOR_OWNER, MAX_PART_BYTES, ArchiveTurn, archive_base, archive_paths,
-    render_archive,
+    parse_archive, render_archive,
 )
 from src.domain.workspace import MAX_TEXT_FILE_BYTES
 
@@ -78,3 +78,14 @@ def test_paths_use_the_archive_folder_and_the_part_count():
     assert archive_paths("demo-project", "2026-11", 4, 2) == [
         "projects/demo-project/archive/2026-11/4/part-001.md", "projects/demo-project/archive/2026-11/4/part-002.md",
     ]
+
+
+@pytest.mark.parametrize("limit", [MAX_PART_BYTES, 300])
+def test_the_turns_read_back_as_they_were_rendered_a_long_one_over_its_parts_too(limit):
+    turns = [_t(4, AUTHOR_OWNER, "owner", "Topic alpha.\n\n## A heading of the owner's own"),
+             _t(4, AUTHOR_ASSISTANT, "assistant", "Topic beta " * 60 + "end"),
+             _t(5, AUTHOR_MEMBER, "Toy member", "", T + timedelta(minutes=3))]
+    parts = render_archive(turns, 2, max_part_bytes=limit)
+    assert (len(parts) > 1) is (limit == 300)
+    assert parse_archive([text for _, text in parts]) == turns
+    assert parse_archive([]) == []

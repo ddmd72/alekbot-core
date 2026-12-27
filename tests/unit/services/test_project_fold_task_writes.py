@@ -146,6 +146,22 @@ async def test_what_came_of_the_items_is_one_line_of_the_log(kit_db, caplog):
     assert f"[ProjectFold] {SLUG}: type records asked=3 written=1 already=1 refused=1" in caplog.text
 
 
+async def test_an_item_a_failure_kept_from_the_records_ends_the_fold_as_a_refused_one_does(kit_db, caplog):
+    """`broken` is for the talk read once more; the fold neither waits for the store nor asks again."""
+    caplog.set_level(logging.INFO)
+    left = []
+    for broken in (0, 2):
+        caplog.clear()
+        world = await _world(kit_db, _asking(ITEM, ITEM))
+        world.outcome = FoldWritten(refused=2, broken=broken)
+        assert await world.deliver() == ({"status": "folded"}, 200)
+        assert f"[ProjectFold] {SLUG}: type records asked=2 written=0 already=0 refused=2" in caplog.text
+        session = (await world.project()).session
+        assert session.generation == 1 and len(world.given) == len(world.calls) == 1
+        left.append((session.model_dump(exclude={"generation_key"}), world.calls, world.live(STATE), world.notices))
+    assert left[0] == left[1]
+
+
 @pytest.mark.parametrize("value, written", [("off", False), (" OFF ", False), ("0", False), ("on", True), ("", True)])
 async def test_the_switch_keeps_the_writing_off_and_touches_nothing_else(kit_db, monkeypatch, value, written):
     monkeypatch.setenv(SWITCH, value)
@@ -187,3 +203,65 @@ async def test_turns_stored_before_this_change_are_read_and_told_as_not_typed(ki
     await world.deliver()
     [(_, _, moment, *_)] = world.given
     assert isinstance(moment, FoldMoment) and not any(t.typed for t in moment.turns)
+
+
+# ----------------------------------------------------------------------------- hook 10: who deletes the folded turns
+
+
+async def _leaving(kit_db, answer, *answers, types=frozenset({"goal"}), turns=12):
+    """A world whose type is offered the talk; `given` is what the hook was told and the generation it was asked in."""
+    world = WritesWorld(kit_db)
+    given = []
+
+    async def talk_leaves(user_id, project, moment, numbers):
+        generation = (await world.project()).session.generation
+        given.append((user_id, project.slug, [t.number for t in moment.turns], numbers, generation))
+        if isinstance(answer, Exception):
+            raise answer
+        return await answer() if callable(answer) else answer
+    world.task = world.with_side(FoldSideServices(writes_at_fold=types, talk_leaves=talk_leaves))
+    await world.create()
+    await world.turns(turns)
+    world.answers = list(answers) or [_fold(keep=[12])]
+    return world, given
+
+
+async def _stored(world, turns=12):
+    return [t.seq for t in await world.store.load_turns(U, SLUG, range(1, turns + 1))]
+
+
+async def test_the_talk_is_offered_once_before_the_cut_with_the_kept_turns_and_the_numbers_that_leave(kit_db):
+    world, given = await _leaving(kit_db, True)
+    assert (await world.deliver())[0]["status"] == "folded"
+    kept = (await world.project()).session.kept_seqs
+    leaving = tuple(n for n in range(1, 13) if n not in kept)
+    assert kept and given == [(U, SLUG, list(range(1, 13)), leaving, 0)]
+    assert await _stored(world) == list(range(1, 13)) and (await world.project()).session.generation == 1
+
+
+async def _late():
+    await asyncio.sleep(60)
+    return True
+
+
+@pytest.mark.parametrize("answer", [False, RuntimeError("toy hook down"), _late])
+async def test_a_type_that_does_not_keep_the_talk_fails_or_is_late_has_its_turns_deleted_and_the_fold_stands(
+        kit_db, monkeypatch, answer):
+    monkeypatch.setattr(project_fold_task, "TALK_LEAVES_TIMEOUT_S", 0.01)
+    world, given = await _leaving(kit_db, answer)
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert len(given) == 1 and await _stored(world) == (await world.project()).session.kept_seqs
+
+
+async def test_any_other_type_is_not_asked(kit_db):
+    world, given = await _leaving(kit_db, True, types=frozenset({"case"}))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert given == [] and await _stored(world) == (await world.project()).session.kept_seqs
+
+
+async def test_a_fold_whose_cut_failed_offers_the_same_talk_again(kit_db):
+    world, given = await _leaving(kit_db, True)
+    await _refuse_the_cut_once(world)
+    assert (await world.deliver())[1] == 503 and await _stored(world) == list(range(1, 13))
+    assert (await world.deliver())[0]["status"] == "folded"
+    assert len(given) == 2 and given[0] == given[1] and len(world.calls) == 1

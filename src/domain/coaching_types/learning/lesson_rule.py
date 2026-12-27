@@ -39,7 +39,7 @@ only what a language course has to say:
 use the same words of the whole part, said by the tutor in the answer key `sitting_state`; neither is read from the other.
 
 Public interface:
-    KNOWN                            the values of a label that say known
+    KNOWN, IN_PART                   the values of a label that say known, and the one that says known in part
     LESSON_THINGS, LESSON_RULE       the declarations; `descriptor.py` completes the things with what the packs know
     SHEET, TUTOR                     the closers
     is_word(id), is_check(id) -> bool     whether an id is one of the learner's words, or a check task of a pack
@@ -50,7 +50,8 @@ Public interface:
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
                                      own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
-                                     that language's packs alone; `.index(facts, level)`, its items up to a level with their words;
+                                     that language's packs alone; `.bricks_of(facts)`, its forms and phrase blocks;
+                                     `.index(facts, level)`, its items up to a level with their words;
                                      `.level_answered(facts, evidence)`, the highest level of an item the evidence names
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
                                      holds the course's language
@@ -67,7 +68,7 @@ from typing import Any, Collection, Dict, Final, Iterable, Mapping, Tuple
 
 from ...coaching.api import (RAN, Answer, EvidenceRecord, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, PartStands,
                              SittingRecord, SittingView)
-from .pack import LEVELS, Pack, level_of
+from .pack import GRAMMAR, LEVELS, PHRASE, Pack, PackItem, level_of
 from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
 from .vocabulary import (CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, LANGUAGE, SENT_CALL_ORIGIN, SKILLS,
                          TASK_STEP, VERDICT)
@@ -139,6 +140,10 @@ class CourseThings:
         return tuple(dict.fromkeys(i for pack in self._taught(facts) for i in (
             *(r.id for r in pack.items), *(e.id for e in pack.lists if e.id.startswith(_SPELLING)))))
 
+    def bricks_of(self, facts: Facts) -> Tuple[PackItem, ...]:
+        """The forms and phrase blocks still taught in the packs of the course's language: what words alone can show whole."""
+        return tuple(r for pack in self._taught(facts) for r in pack.items if r.part in (GRAMMAR, PHRASE) and not r.retired)
+
     def mistakes_of(self, facts: Facts) -> Tuple[str, ...]:
         """The typical mistakes of the packs of the course's language."""
         return tuple(dict.fromkeys(e.id for pack in self._taught(facts) for e in pack.errors))
@@ -181,6 +186,7 @@ class LabelOf:
 
 
 KNOWN: Final[Tuple[str, ...]] = ("known_paper", "known_use")
+IN_PART: Final[str] = "in_part"            # used right, with a main corner not seen yet; below known, and no gap to fill
 LESSON_THINGS: Final[NamedThings] = NamedThings(
     line_fields=("items", "can_dos", "check_tasks"), evidence_fields=("item", "can_do", "task"),
     answers=(Answer(VERDICT, "verdict", ("right",)), Answer(CAN_DO_ATTEMPT, "help", _MANAGED),

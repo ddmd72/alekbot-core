@@ -478,6 +478,10 @@ runner is `ProjectFoldTask`; its module docstring is the authoritative flow. In 
    `PROJECT_FOLD_TYPE_WRITES=off` keeps the writing off and leaves the stored answer as it is; the request then says `quiet` false. In every
    other project the key leaves the answer before it is stored (`without_type_writes`), and the turns carry nothing new
    (`tests/unit/services/test_project_fold_task_writes.py`).
+   **Such a type may also keep the folded turns** (hook 10, `FoldSideServices.talk_leaves`), to read the talk once more when the fold is
+   over. It is asked between the archive and the cut (`_Applier._talk_leaves`), with every folded turn and the numbers that leave;
+   True: the task does not delete them, the type does. A hook that raises or takes longer than 15 s (`TALK_LEAVES_TIMEOUT_S`) keeps
+   nothing, and the turns are deleted as in every other project.
 4. `apply_fold` merges and checks (`dropped_headings`: every module section heading the composed template no longer
    holds, `ProjectPackages.module_headings`, so a detached module's sections leave `state.md` here and their ids are
    not counted as vanished). The heavy call is asked again only from the cache
@@ -1065,7 +1069,8 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    `history_session_id` parses as a project session id (`parse_project_session_id`), else `turn` of the project the
    context's `project_run_slug` names (set by `notify` whenever it runs a project's own work, § 12), else None.
    `ProjectFoldAgent` and
-   `ProjectKeepaliveAgent` override it (the payload's slug, the context's user; `fold`, `keepalive`).
+   `ProjectKeepaliveAgent` override it (the payload's slug, the context's user; `fold`, `keepalive`), as do the coaching
+   one-call agents (`plan_check`, `talk_read`).
 2. **Inheritance.** A tag already current is kept: a specialist delegated from a project turn (awaited inline, or
    gathered: a Task copies the context) records under the turn's tag whatever its own context says, and the scope's
    `reset` keeps an inline execution's tag from leaking to its caller. Every turn in the project's history carries the
@@ -1092,7 +1097,8 @@ RFC "Delta as built (2026-12-03, per-project spend, S6)". Display only: no cap, 
    project whose coaching plans were checked (kind `plan_check`, tagged by `CoachingPlanCheckerAgent`) gets
    `PROJECT_SPEND_CHECKS` instead, the same line with the checks added; no other project's text changes.
    `get_project` (`ProjectManagementService.project_view`) adds `render_project_spend`, in every place except a channel
-   bound to nothing.
+   bound to nothing; it names the readings of sittings (kind `talk_read`) when there are any, and so does the `$project`
+   status line (`PROJECT_SPEND_READS`, with checks `PROJECT_SPEND_CHECKS_READS`).
 
 ### 12. The inbox (PROJECT_INBOX_RFC, slices S1 to S5)
 

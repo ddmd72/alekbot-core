@@ -14,7 +14,7 @@ from .descriptor import TypeDescriptor, ValueRule
 from .extension.boxes import (NEXT_LINE_FIELD, Answer, Box, KnownMark, LineRule, NamedThings, NamelessLine, Opener, OpenPoints,
                               SittingEvidence, SittingRule, SittingView, Verdict)
 from .extension.dues import CardKind, CardsFound, DueKind, DueLine, DuesSpec, RankedCard
-from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, Gap, TypeFold, result_of
+from .extension.fold import FoldItem, FoldResult, FoldTalk, FoldTurn, FoldWrite, Gap, TalkReading, TalkRequest, TypeFold, result_of
 from .extension.pack import PackContent, PackRecords, PackSpec, PlanCount
 from .extension.services import ProgrammeRef, TypeServices
 from .extension.steps import (ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Held, Milestone, Rests, StepsSpec, StepUse,
@@ -59,7 +59,7 @@ __all__ = [
     "RAN", "RAN_FIELD", "RECENT_DAYS", "RankedCard", "RunKind", "STOPPED", "STOPPED_FIELD", "STOPPED_WORDS_FIELD", "SittingAnswer", "SittingEvidence",
     "SittingInterface", "SittingLine", "SittingPlan", "SittingRecord", "SittingRule", "SittingStanding", "SittingView", "Standing", "StandingScheme",
     "StateView", "StepUse", "StepsSpec", "StoredPack",
-    "SummarySection", "TRIAL_LINE", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
+    "SummarySection", "TRIAL_LINE", "TalkReading", "TalkRequest", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
     "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "span_end", "type_page", "with_line_rule",
 ]

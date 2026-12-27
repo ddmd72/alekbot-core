@@ -108,6 +108,7 @@ All Scheduler jobs POST to the main service, with OIDC (`/health` keep-alive exc
 | `coaching_plan_check` | Cloud Task | `PlanCheckTask` | Payload `{user_id, slug, check}` (`check`: the id of the `plan_check` status record): one model check of a programme's plan (see § Coaching Plan Check); 400 on a malformed payload; 501 without the coaching kernel or the project store |
 | `coaching_plan_run` | Cloud Task | `PlanRunTask` | Payload `{user_id, slug, key, look}`: one run of the coach's own that makes a programme's next plan, nothing posted (see § Coaching Plan Run); 400 on a malformed payload; 501 like the day tick |
 | `coaching_kept_text` | Cloud Task | `KeptTextTask` | Payload `{user_id, slug, sitting}`: posts the text a closed sitting keeps for its client, once they are quiet, no model call (see § Coaching Kept Text); 400 on a malformed payload; 501 like the day tick |
+| `coaching_talk_read` | Cloud Task | `TalkReadTask` | Payload `{user_id, slug, generation, key, look, tries, since}`: a folded talk read once more by a model, its findings written to the programme's records (see § Coaching Talk Read); 400 on a malformed payload; 501 without a reader, the fold or the task queue |
 | `tutor_call_review` | Cloud Task | `TutorCallReviewTask` | The call review run of a tutor call the learner sent to its Learning project: one Smart run in the project's workroom over the kept call file, a course's first try on OpenAI (`decisions/course_call_review_on_openai.md`; see § Tasks without a Scheduler job); 501 without the project store or the workspace |
 | `geoip_refresh` | Scheduler | `GeoDatabaseRefreshTask` | Weekly (Wednesday 04:43 UTC): downloads the GeoLite2 City database and overwrites the one stored copy (see § GeoIP Refresh); 501 without the MaxMind keys or the media bucket |
 | `billing_daily_summary` | Scheduler | `BillingDailySummaryTask` | Daily per-account usage report; 501 without the alert sink or account repo |
@@ -140,6 +141,7 @@ A task type whose budget can exceed 10 minutes must pass `deadline_seconds` to `
 | `coaching_plan_check` | `src/services/coaching/plan_check_queue.py::CHECK_DEADLINE_S` (1800 s) |
 | `coaching_plan_run` | `dispatch_deadline_s(REMINDER)`, the SLA kind its run takes, passed to `PlanRunQueue` by composition |
 | `coaching_kept_text` | 120 s (`KEPT_TEXT_DEADLINE_S`): a few reads, one post, two writes |
+| `coaching_talk_read` | `src/services/coaching/talk_read_queue.py::TALK_READ_DEADLINE_S` (1800 s, the Cloud Tasks maximum) |
 | `owner_inbox_prepare`, `owner_inbox_process` | `src/services/owner_inbox_service.py::TASK_DEADLINE_S` (1800 s, the Cloud Tasks maximum) |
 | `fact_review` (janitor enqueue, the review's own deferral) | `src/domain/fact_review_task_keys.py::REVIEW_DEADLINE_S`; the `next` send released by an answer sets none (it takes no lease and makes no model call); the review's own deferral is delayed by `LEASE_BUSY_RETRY_DELAY_S` |
 | `consolidation` deferral, `geo_mark_turn` | `src/services/consolidation_service.py::_DEFERRAL_DEADLINE_S`, `src/services/geo_mark_service.py::TURN_DEADLINE_S` |
@@ -286,6 +288,20 @@ Answers (`src/services/coaching/plan_run_task.py`): 200 `skipped` with `no_coach
 "sitting_open"}`; 503 `still_due`, delivered again; the third delivery (`MAX_RUN_DELIVERIES`) marks the need `failed` and
 answers 200 `{"failed": 3}`; 500 `store_failed`, delivered again and counted among the three. One of the first three deliveries
 makes one Smart run on the project's own execution setting; a later one (after a 500) only reads what came of them.
+
+### Coaching Talk Read
+
+`coaching_talk_read` (no Scheduler job; COACHING_PLATFORM_RFC §5.7, hook 10) reads a folded talk once more.
+`src/services/coaching/talk_read_queue.py` enqueues it at the fold, before the cut, under the dedup key
+`coaching_talk_read:<user>:<slug>:<key>` (`:<look>` from the second look on; `key` is the generation the fold cuts). That a talk is read
+once is the mark's doing (`coaching_current/_talk_read`), never the name's.
+
+Answers (`src/services/coaching/talk_read_task.py`): 200 `waits` with its next look queued: the fold is not cut (60 s, five looks), a
+reading is under way (when its 30 minutes are over), no answer or a failing store (15 minutes,
+1, 4 and 12 hours after the first, five readings); 200 `{"read", "written", "already",
+"refused"}`; 200 `skipped` with `no_such_programme`, `no_cut` or `nothing_waits`; 200 `{"failed": <tries>}`, the turns deleted unread;
+500 `store_failed`, delivered again, before a model is called or when the next look cannot be queued. A task that is lost is made
+good by `coaching_day_tick`: it deletes the turns within two days, for closed, unbound and locked programmes too.
 
 ### Coaching Kept Text
 

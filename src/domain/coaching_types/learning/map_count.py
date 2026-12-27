@@ -11,8 +11,8 @@ and refuses nothing, for only the coach knows what is left out on purpose:
   the course leaves for later (`LATER_SKILLS`) are left out: a map takes none of their can-dos, as its text says.
 - **A place** is the id in the `items` or `can_dos` of any unit. **With no place, but not missing**: a grammar point, phrase
   or sound whose label in any skill says known in use, too early or excused; a can-do done alone or excused.
-- **New to a unit** is a grammar point, phrase or sound that no unit before it names and no label calls known, shaky or
-  assumed. It stands beside the unit's size in lessons, for a load is the work, and only the coach can weigh it.
+- **New to a unit** is a grammar point, phrase or sound that no unit before it names and no label calls known, held in
+  part, shaky or assumed. It stands beside the unit's size in lessons, for a load is the work, and only the coach can weigh it.
 
 With no copy of a pack only the second is told, over the ids the map itself names.
 
@@ -29,7 +29,7 @@ from .pack_records import said, standing_at, taken
 from .vocabulary import ASKED_SKILLS, CAN_DO, ITEM_LABEL, LEVEL
 
 _NEEDS_NO_PLACE = frozenset({"known_use", "too_early"})
-_KNOWN = frozenset({"known_use", "known_paper", "shaky", "assumed"})
+_KNOWN = frozenset({"known_use", "known_paper", "in_part", "shaky", "assumed"})
 _KINDS = ("grammar", "phrases", "sounds")
 
 Outline = Sequence[Mapping[str, Any]]

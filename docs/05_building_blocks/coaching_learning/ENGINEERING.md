@@ -101,6 +101,19 @@ except for their import paths, but for the first group (P16a):
   reason for leaving a gap is a value of `learning:gap_answer` under the gap's key; a label's key holds its newest miss, so another miss
   asks anew. Both read `Shelf`, which `coaching_setup._shelf` reads for each item. A new kind is a function in `_JUDGES` and a line of
   the block's text; one that sets a value also needs its attribute in `FOLD_SETS`.
+- **A finished sitting read for its bricks**, the forms and phrase blocks of the pack. The pure half: `talk_list.py` parts the list a
+  reader is asked about into calls (in an assessment every half-level, without what is whole in writing; a line brings the earlier mark,
+  words and corner); `talk_answer.py` reads the answer and makes one item of the kind `brick` a quote; `fold_bricks.py` judges
+  it (registered with `fold_writes.py`, and not among `KINDS`, which `FOLD.md` offers the fold); `brick_label.py` sets the label
+  by rule from the mark and all answers on record. Its docstring is the table: a right answer never lowers a label. The
+  label value `in_part` says right in their own words with a main corner not seen yet, and `check` holds that corner. It is
+  not among `KNOWN`; the map's count takes it for not new and still in need of a place. What the judges share is
+  `fold_judging.py`. The records count for the cards as any answer does: a brick read as right in writing and missed in
+  one call brings `mistake-only-in-the-transcript`, in an assessment too. The path over the store is `test_assessment_read.py`.
+  `LearningFold` joins it to the kernel (`ReadsTalk`; `coaching/ENGINEERING.md`, "A talk read once more"): it reads the sittings of the
+  intake alone (`TRIAL_LINE`), sends each call the same talk (`talk_shown.py`: a message and its answer share the turn's number, what was not
+  typed or is not of the sitting says so, the day's words out of the archive are not shown) and takes the labels from every call's answer. From the
+  fold to the labels: `test_assessment_read_whole_path.py`.
 - **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last
   lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
   answered by `lesson_end`: `why` is what stopped it, `homework_message` the learner's task for the call, and

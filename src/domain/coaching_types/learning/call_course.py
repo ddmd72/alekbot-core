@@ -158,6 +158,11 @@ def _language(facts: Facts, attribute: str) -> str:
     return name if code == OTHER else LANGUAGE_NAMES.get(code, code)
 
 
+def course_language(facts: Facts) -> str:
+    """The language learned, by its English name ("" while none is set)."""
+    return _language(facts, LANGUAGE)
+
+
 def _own_pace(facts: Facts) -> Optional[VoicePace]:
     """A pace asked for holds until the learner asks for another one, whichever level they reach meanwhile."""
     asked = facts.latest_evidence.get(CALL_PACE)
