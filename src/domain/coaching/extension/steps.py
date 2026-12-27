@@ -81,7 +81,8 @@ class ChecklistItem:
 class Rests:
     """What of the type's own is left out while the programme is bound for a step, since it would call for work the step is
     not there for: `sections`, the ids of summary sections, and, with `practice`, the practice of the day's message. That
-    text stands in its place on a day that has a line of its own (an invitation, a question); on any other it says nothing."""
+    text stands in its place on a day that speaks without it (an invitation, a question, a welcome, a comeback); on any other it
+    says nothing."""
 
     sections: Tuple[str, ...] = ()
     practice: str = ""

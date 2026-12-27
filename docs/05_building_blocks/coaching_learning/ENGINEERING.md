@@ -742,8 +742,8 @@ ladder and in `word_leech.py`.
   skill is on record, `not_shown` always. A beginner ends by the same rule.
 - **While a course is in its intake, practice rests** (`StepUse.rests`, declared in `steps.py`): the state shows no words due, no
   checks of forms and no phrases on hold (`learning:words`, `learning:words_due`, `learning:forms`, `learning:lesson_forms`,
-  `learning:on_hold`), and the morning message holds no practice: on a day with an invitation or a question
-  `practice.ASSESSMENT_LINE` says so above it, on any other no message goes out.
+  `learning:on_hold`), and the morning message holds no practice: on a day with an invitation or a question,
+  and on a welcome or a comeback, `practice.ASSESSMENT_LINE` says so and the message goes out; on any other none does.
 - **The domain folder is domain code.** Its modules import only stdlib and `src/domain/` (`make typecheck` runs
   mypy strict over them). The services folder keeps the services' rules (domain and ports; another service only by
   constructor injection, typed under `TYPE_CHECKING`); the tool folder imports no service, as all of
