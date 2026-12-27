@@ -538,7 +538,7 @@ client's in both: `SummaryInput.zone` is the run's (`value_words.clock_words`; w
 **The run line** (`coaching.run`): `docs/07_deployment/LOGGING.md` § The coaching run line.
 
 **Bounds.** The summary stays under 6,000 characters (what it says of an older block comes on top), a progress section
-at most 800. The anchor lines, the header, the line at hand (the next one, or the open sitting's), the open sitting's plan (3,000 characters at most at the opening, 3,600 with its changes, measured as shown: more is refused, saying by how much), how that plan stands (a part's name cut at 60 characters there, four of the ids it lacks named), today, the ids, the
+at most 1,000. The anchor lines, the header, the line at hand (the next one, or the open sitting's), the open sitting's plan (3,000 characters at most at the opening, 3,600 with its changes, measured as shown: more is refused, saying by how much), how that plan stands (a part's name cut at 60 characters there, four of the ids it lacks named), today, the ids, the
 policies and the skipped count are never cut; every other section
 (the re-run note, each progress section, the open re-plan triggers, each strand, the type's sections) is cut
 by the type sections' rule, in order, at its own budget or the room left (room is reserved first for every cut line):
