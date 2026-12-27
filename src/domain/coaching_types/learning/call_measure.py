@@ -52,8 +52,9 @@ _JUDGED: Final[Dict[Measure, str]] = {
                     "can-do near it, or that never came up, gets none. These tell the lessons what to practise "
                     "and do not make the level: such a mark rests on a few sentences, "
                     "the level on all of the call. No word or phrase is kept from "
-                    "this call, since lessons have not begun, and your answer names no level: they hear it when "
-                    "all their calls are in. ",
+                    "this call, since lessons have not begun. Your answer says one thing they managed on their own and "
+                    "stops there: it explains no mistake and gives nothing to try, since this call only finds out, "
+                    "and it names no level: they hear it when all their calls are in. ",
     Measure.CHECK: "the call was there to do its check_tasks. Each of them that was held gets its "
                    "learning:check_task, with the score and max of that text's bands, beside the other evidence; one the "
                    "call never came to gets nothing. ",

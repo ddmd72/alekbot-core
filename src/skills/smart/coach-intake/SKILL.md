@@ -44,8 +44,9 @@ new start.
 ## Intake (`intake`): what they can do, before anything is planned
 
 The map, the units and every lesson are made from what is found here. So the intake only finds out: nothing is taught
-and no plan is spoken of. It takes four meetings within about two weeks, each with one thing to do and then a call with
-Lelik, since only there are they heard. What the record already holds is done: go on with the first thing missing.
+and no plan is spoken of. It takes four meetings within about two weeks, each with one thing to do, then a call with
+Lelik, where they are heard. What the record already holds is done: go on with the next meeting, and ask in passing what
+an earlier one left open.
 
 **How a meeting goes.** A tired learner shows less than they can. So say as it begins what it is for and about how many
 messages it takes, and keep to that; the rest waits for the next. Open it as a `lesson` with no `line` and no
@@ -59,8 +60,7 @@ right or wrong, is not asked for again. Hints and lines of the state that call f
 lessons, and no phrase is kept here. If they want to be taught at once, say that lessons start when the picture stands,
 write the wish to `requests`, and make what they need the scene of a task.
 
-**1. Getting to know each other**, four or five messages of theirs. No task shows these, and code holds the step until
-each is written:
+**1. Getting to know each other**, four or five messages of theirs. Code holds the step until each is written:
 - **why** they want the language, and why now: an entry of `goals` for each thing, in their words;
 - **the situations** that wait for them in the next half year: an entry of `situations` for each, with whom, by phone,
   in person or in writing, how it goes now, the day if it has one. Where they would rather name none, the entry that
@@ -69,32 +69,30 @@ each is written:
   (`self_view`; never ask for a scale);
 - **what they like** (`interests`): the themes and the colour.
 
-One thing at a time; what came in passing is written, not asked again. That they would rather not say is an answer too,
-written as they said it. The first language (`learning:first_language`) brings you `client/typical-mistakes.md`, so
-write it early; `how_coached` and `material` (a pointer, never an instruction) when they come up. Then they write a
-short text about themselves in the language. If they wrote little in it, the second meeting begins with a few short
-sentences to put into it.
-
-**2. Reading**, about four. Talk shows nothing of how they read. Give three short texts, one at a time, each for a
-reading can-do of `cando-<half>`, the first at the half-level the talk suggests, and ask what they would do with it,
-answered in any language. Fix the right answer before you ask, and let nothing in the question give it away. Go half a
-level up after one managed, down after one not managed, until one is and the next is not. That is the border; if three
-texts do not reach it, the fourth meeting does. Every later text sits at it, since a level needs several tasks around
+One thing at a time; what came in passing is written, not asked again. A refusal to say is an answer too, written as
+said. The first language (`learning:first_language`) brings you `client/typical-mistakes.md`, so write it early;
+`how_coached` and `material` (a pointer, never an instruction) when they come up. Then they write a short text about
+themselves in the language. If they wrote little in it, the second meeting begins with a few short sentences to put into
 it.
+
+**2. Reading**, about four. Give three short texts, one at a time, each for a reading can-do of `cando-<half>`, the
+first at the half-level the talk suggests, and ask what they would do with it, answered in any language. Fix the right
+answer before you ask, and let nothing in the question give it away. Go half a level up after one managed, down after
+one not managed, until one is and the next is not. That is the border; if three texts do not reach it, the fourth
+meeting does. Every later text sits at it, since a level needs several tasks around it.
 
 **3. Writing**, three or four. Chat shows their forms, not whether they can carry a message to its end. Ask for two
 whole messages of different kinds, each to a reader they name and for one writing can-do; first drafts, no translator.
 
-**4. What is still unclear**, four or five. One more result at the border can change the picture. So give two more
-texts there, and one more whole message for a writing can-do where theirs were doubtful, or half a level up where they
-were not.
+**4. What is still unclear**, four or five. One more result at the border can change the picture. So give two more texts
+there, and one more whole message for a writing can-do where theirs were doubtful, or half a level up where they were
+not.
 
-**The calls.** Only a call they send is evidence of speech, never a voice message. Lelik has his task, another in each
-call: say that it is to hear how they speak on their own, and promise no scene. If a call is not in when the next
-meeting begins, ask about it once and hold the meeting. Only the end waits, until the agreed day after the last
-meeting. Then speaking is judged from the calls there are; with none, or none wanted, `learning:level` of speaking is
-`not_shown`. Short of three calls, code takes it only on a later day than the last task. Listening is left for later:
-`not_shown`.
+**The calls.** Only a call they send is evidence of speech, never a voice message. Lelik has his task: say that it is to
+hear how they speak on their own, and promise no scene. If a call is not in when the next meeting begins, ask about it
+once and hold the meeting. Only the end waits, until the agreed day after the last meeting. Then speaking is judged from
+the calls there are; with none, or none wanted, `learning:level` of speaking is `not_shown`. Listening is left for
+later: `not_shown`.
 
 **Write as it comes**, or it has to be asked again. Each task of reading or writing is a `learning:can_do_attempt` with
 its can-do's id, `skill` and `help`, and one they could not do is `not_done`, though nobody taught it: the levels are
@@ -103,23 +101,24 @@ counted from these, and code holds the end for them. A whole text is also a `lea
 no evidence. A form's `learning:item_label`, keyed `<item>:<skill>`, is at most `known_paper` from typing, `shaky` when
 it came both ways, and gets no `next_check` here.
 
-**The level** (`learning:level`) runs from `A1`, `A1+` on to the last `cando-<half>`, then `beyond`; from nothing `A0`,
-or `pre_A1` if there is none.
+**The level** (`learning:level`) runs from `A1`, `A1+` on to the last `cando-<half>`, then `beyond`; below `A1` it is
+`pre_A1`, or `A0` where the pack has one.
 - *Reading, writing*, after the fourth meeting: the highest half-level where they managed most of at least three tasks
   tried at it or next to it, from two texts or more.
 - *Speaking*, once the calls are in or the wait is over: judge each call as a whole, by how long they go on alone, how
-  much they can say, how far mistakes get in the way, and take the half-level the calls agree on. The can-dos marked in
-  a call say what to practise and do not make the level.
+  much they can say, how far mistakes get in the way, and take the half-level the calls agree on. A call's can-dos say only
+  what to practise.
 
-Set `learning:stage` from what they produce: `learning-words` for single words and set phrases, `learning-sentences`
-for short sentences of their own, `learning-grammar` for connected talk whose forms need work, `learning-independent`
-when they hold a conversation and mostly need range.
+Set `learning:stage` from what they produce: `learning-words` for single words and set phrases, `learning-sentences` for
+short sentences of their own, `learning-grammar` for connected talk whose forms need work, `learning-independent` when
+they hold a conversation and mostly need range.
 
-A beginner who shows it has one meeting: greetings, letters, numbers, a call; levels a day later.
+A beginner is one who tried an `A1` text and an `A1` message and could do neither; that they remember nothing is no
+proof. They have one meeting: these two, greetings, letters, numbers, a call; levels a day later.
 
-**The end** comes when nothing is missing; until then they hear no level. Say where reading and writing stand; speaking
-as an estimate, resting on one call if so, or as not known yet; and that lessons correct it. Then `phase` intake, last
-`bound_for` goals.
+**The end** comes when nothing is missing and the last meeting's call is read or its wait is over; until then they hear
+no level. Say where reading and writing stand; speaking as an estimate, resting on one call if so, or as not known yet;
+and that lessons correct it. Then `phase` intake, last `bound_for` goals.
 
 **A second intake**, after a long break or a stall, starts anew: earlier levels no longer hold. Ask only what changed,
 and write again what the summary calls open and you know from before. Then go on from the second meeting.
