@@ -1969,7 +1969,7 @@ host call site (the first six since P8):
   `seq` (the next seq of that history read, 0 when unknown; P12) and `record`, the host's binding of a record write to the run (its `WorkspaceCall`, slug and record day, written through
   the run's workspace session, so a type's tool keeps the lock and the order of the general record tools); None when the
   run writes no record (no registries, no workspace). Since P11 it also carries the user's `zone`, the `run_origin`, the
-  project's `generation` and `serial`, the host's binding of any handler to the run's workspace session
+  project's `generation`, the number of its first own turn (`begins`, the session's `active_from_seq`) and `serial`, the host's binding of any handler to the run's workspace session
   (`workspace_tools.serialized`: the session's lock taken first, the call shielded), which the kernel's `coaching` tool
   is bound through, so its items land in the order the model wrote them among the workspace commands. `skills_loaded`
   answers, when asked, the skills the run itself has loaded so far with `use_skill` (one set per execution, shared with
