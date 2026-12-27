@@ -22,7 +22,7 @@ the kernel sets among its strands:
 | `learning:call_found` | the chat; what happened in its scene also in an ordinary day's message | what the last reviewed call left for the next lesson, until one took it up, and what its review noted of its story (`call_found.py`) |
 | `learning:call_unread` | every run that speaks to the learner, a small day's message and a reminder too | the sent calls nobody has read yet (`call_unread.py`), which also say so beside the plan line a call was held for |
 
-While the course is in its intake the words, the checks and the phrases on hold rest (`Rests`, `steps.py`).
+While the course is in its intake the words, the checks, the phrases on hold and the lessons' size rest (`Rests`, `steps.py`).
 
 The daily message's event already carries the day's words and the phrases of the last two lessons, so no section repeats
 them there; and on the way back or in a pause none but the first and the unread calls stand, since what waits is no part of that one small
