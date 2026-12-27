@@ -359,7 +359,7 @@ def test_the_cards_of_where_the_lesson_and_the_course_stand_name_the_list_placed
     files, _ = load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)
     moments = load_moment_playbook(files).tables["moments"]
     lesson = [m for m in moments if m.card_list == "lesson"]
-    assert all(m.tag.endswith("_for_learning") for m in lesson)
+    assert all(m.tag.removesuffix(ALSO).endswith("_for_learning") for m in lesson)
     assert Counter(value for m in lesson for value in m.name.input.values) == {
         "code-signal": 35, "lesson-state": 8, "owner-message": len(LISTED_MOMENTS["lesson"].split())}
     assert {m.tag for m in moments if m.name.input.values == {"code-signal"}} <= {m.tag for m in lesson}

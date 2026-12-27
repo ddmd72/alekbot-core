@@ -17,7 +17,7 @@ from src.domain.coaching.switches import Switches
 from src.domain.coaching.validation import TypeAssets, descriptor_problems
 from src.domain.coaching_types.learning import boxes, steps, vocabulary
 from src.domain.coaching_types.learning.descriptor import PACK_PARTS, descriptor
-from src.domain.moment_vocabulary import MODES, ContourType
+from src.domain.moment_vocabulary import MODES, PROJECT_MODES, ContourType
 from src.domain.project_template import TemplateError
 from tests.support.invented_pack import replaced, under
 from tests.support.shipped_coaching_types import stored_name_lines
@@ -105,9 +105,11 @@ def test_a_level_is_concluded_by_the_early_check_the_skill_check_and_the_level_c
     assert not set(level.concluders) & {"intake", "learning:level_check"}
 
 
-def test_the_stage_is_one_of_the_hosts_modes_for_a_learning_project():
-    modes = {name for name, mode in MODES.items() if mode.type is ContourType.LEARNING}
-    assert set(V.attribute("learning:stage").fields[0].values) == modes
+def test_the_stage_is_one_of_the_modes_a_learning_project_is_kept_in_and_never_one_of_the_run_alone():
+    kept = {name for name, mode in PROJECT_MODES.items() if mode.type is ContourType.LEARNING}
+    stages = set(V.attribute("learning:stage").fields[0].values)
+    assert stages == kept
+    assert {name for name, mode in MODES.items() if mode.type is ContourType.LEARNING} - stages == {"learning-assessment"}
 
 
 def test_a_lesson_is_between_ten_minutes_and_four_hours_long():
