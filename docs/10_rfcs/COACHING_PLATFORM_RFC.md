@@ -46,7 +46,7 @@ and phrase is invented. Code paths are alekbot-core at `0483c37`.
 6. **Order of work.** First the shared files are cleaned, so new code never lands where the old mess was. Then the
    kernel and Learning are built in their own folders, dark. Then one small switch turns the new Learning on.
    **24 pull requests**: 20 before the first programme (10 of them the cleanup), 2 before day 14 of a programme, 2 later.
-7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, gives a trial lesson,
+7. **What the client sees after the switch.** The client creates a Learning project; the tutor takes the client in, holds the meetings of the intake,
    agrees goals and a plan, has it checked, and teaches on the plan's lines. Every lesson leaves a record of what it
    taught. During a step that takes several messages (the intake, a check, a review) the tutor sees on every message
    which step it is in, what is done and what is left, and the name of the step's instructions to reread when they
@@ -946,9 +946,9 @@ it fresh mid-step): a text for each of its twenty-one steps: the kernel's `commo
 `start` (the rhythm, the sittings and window of `availability`, `learning:lesson_length`, `learning:language`) and for
 `intake` (told: `goals`, `situations`, `self_view`, `interests`; `learning:level` for each of the four skills, `learning:first_language`, a sample for each skill from the
 sources the vocabulary allows, but for listening, which every step text leaves for later: `LATER_SKILLS`); the lesson box held; the sent-call and daily-practice boxes not held (each is one run).
-The intake-complete fact is still owed: the design ends the intake with the trial lesson too, which the exit row
-does not see (it refuses only while a placed belief is missing). P16e declares it, a yes or no computed from the trial
-sitting; the kernel shows it and does not refuse on it.
+Learning names no intake-complete fact in its steps: an intake is several meetings that find out what the learner can do and
+teach nothing, so that one of them was held says nothing of whether it is done. The fact is still computed under its stored
+name (`intake_complete`); no summary shows it and no step ends by it. A meeting of the intake is stored as the line `trial`.
 
 **Next, not in the launch: code delivers the text.** The same need covers every procedure at unit level and above.
 Delivery would come from hook 1, not the playbook pilot (which is behind a switch). The cheapest reliable form is the

@@ -201,8 +201,7 @@ def progress(step: str, descriptor: TypeDescriptor, facts: Facts, epoch: Optiona
         items.append(ProgressItem("placed beliefs", ProgressState.YES if settled else ProgressState.NO, exit=True))
         fact = descriptor.steps.intake_complete
         if fact:
-            items.append(ProgressItem(fact, _fact_state(facts, fact), exit=True,
-                                      words=descriptor.steps.intake_complete_words))
+            items.append(ProgressItem(fact, _fact_state(facts, fact), exit=True))
     use = descriptor.steps.use(step)
     checklist = use.checklist if use is not None else ()
     for item in checklist:

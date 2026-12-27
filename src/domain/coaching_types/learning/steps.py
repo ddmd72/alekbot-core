@@ -21,11 +21,11 @@ homework step inside a unit's planning, the text each step of a course is run by
   start ends with the whole week, since without its days and hour no daily message ever goes out.
 - **The offer of a call** is on record by the level of speaking: `not_shown` once it was offered, a level once one was sent;
   until then the checklist says so.
-- **The trial lesson was held** (`intake_complete`, a type fact) once one was held to its end: a course is
-  planned after the learner has been taught once, not only asked. It is computed from the sittings since the course was
-  last bound for the intake, so a second intake never counts the first one's trial. The recent sittings reach two weeks
+- **A meeting of the intake was held** (`intake_complete`, a type fact) once one was held to its end. It is computed from the sittings since the course was
+  last bound for the intake, so a second intake never counts the first one's. The recent sittings reach two weeks
   back: past that, with none found, the fact is left out ("not computed"), never a no the records do not show. It says
-  nothing of a course that is not in its intake. The tutor reads it; it refuses nothing.
+  nothing of a course that is not in its intake. No step ends by it and no summary shows it: one meeting of several says
+  nothing of whether the intake is done.
 - **The checker's input** is one list for every milestone: what the course is for (the goals, their dates, the
   situations), what the week holds (the rhythm, the availability, the agreed dates, the study outside, how long a lesson
   is, the homework agreed, the slower pace after a break), what the learner can do (the levels, the item labels, the
@@ -163,7 +163,7 @@ def half_level_moved(facts: Facts) -> bool:
 
 
 def intake_complete(facts: Facts) -> Optional[bool]:
-    """Whether this intake's trial lesson was held to its end; None when the facts do not tell (module docstring)."""
+    """Whether a meeting of this intake was held to its end; None when the facts do not tell (module docstring)."""
     bound = facts.value("bound_for")
     if bound is None or bound.fields.get("value") != "intake":
         return None
@@ -195,6 +195,4 @@ STEPS = StepsSpec(
     checker_inputs={milestone: CHECKER_INPUT for milestone in (
         "first_plan", "after_reintake", "setting_change", "plateau_option")},
     client_waits=(ClientWait("intake", SAMPLE), ClientWait(LEVEL_CHANGE, CALL_RESULT)),
-    intake_complete=INTAKE_COMPLETE,
-    intake_complete_words="a trial lesson is held",
 )

@@ -329,10 +329,6 @@ def progress_exit_fact(fact: str, state: str) -> str:
     return f"- exit: `{fact}`: {state}"
 
 
-def progress_exit_words(words: str, state: str) -> str:
-    return f"- exit: {words}: {state}"
-
-
 def progress_untold(items: Sequence[Tuple[str, str]]) -> str:
     """What only the client can say and has not been written: each by its attribute and in words."""
     return f"- exit: only they can say, not written yet: {'; '.join(f'{words} (`{name}`)' for name, words in items)}"

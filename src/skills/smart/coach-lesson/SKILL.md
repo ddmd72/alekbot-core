@@ -1,19 +1,19 @@
 ---
 name: coach-lesson
-description: "Use in a Learning project to hold a lesson, the trial lesson included: load it before you open one, when the learner wants a lesson, goes on with one begun, or tells of one held earlier."
+description: "Use in a Learning project to hold a lesson: load it before you open one, when the learner wants a lesson, goes on with one begun, or tells of one held earlier. The meetings of the intake go by coach-intake."
 project_types: [learning]
 programme: true
 ---
 # A lesson
 
 A lesson takes one line of the unit's plan and has two parts: this chat, and a call with Lelik, its homework. It counts
-only once that call is read. The trial has no line and no call.
+only once that call is read. A meeting of the intake is no lesson: it goes by `coach-intake`.
 
 ## Its plan
 
 Read two pages in one step before you plan, unless they stand whole above:
 - **the unit's plan**, on the page the summary names beside the unit: where tonight's line leads, what counts as
-  success, what is left to a later line. The trial has none;
+  success, what is left to a later line;
 - **`client/typical-mistakes.md`**: what is a habit of their first language, and how loudly each is met. If it is
   missing, correct from what you know.
 
@@ -128,7 +128,7 @@ the language, and work on what sounds natural to whom.
 
 ## The end
 
-**The task for the call** ends every lesson; the trial has one small thing for homework, or none. The goodbye gives it,
+**The task for the call** ends every lesson. The goodbye gives it,
 since they may ring at once, and `homework` keeps it as you said it. It is the call's sheet seen from their side
 (`coach-call-brief`).
 
@@ -153,7 +153,7 @@ again with it.
   tonight's points, `engagement` for how they answer, when the next lesson should be made for it. A typical mistake is
   a `learning:error` in practice too, with its id on that page as `mistake`; on one of tonight's points
   give the `mistake` and no `item`, or it counts as the item's answer.
-- A unit has one `block`, added at its first lesson, and the trial its own, named in the learner's words. When the
+- A unit has one `block`, added at its first lesson, named in the learner's words. When the
   unit's theme changes, `update` its `topic` and `name` before the sheet goes out: they are its heading. A phrase that
   mends a mistake goes without one. What the other side says and they must understand is added with `use` recognise; a
   sum or a name of the scene is no phrase. It passes when an answer, in any language, shows they understood it, its

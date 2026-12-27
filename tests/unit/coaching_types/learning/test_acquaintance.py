@@ -164,3 +164,8 @@ async def test_a_belief_whose_sample_is_in_says_so_and_the_call_stands_open_unti
 async def test_a_trial_lesson_held_is_called_that_and_not_the_end_of_the_intake(course):  # noqa: F811
     text = "\n".join(await _progress(course))
     assert "exit: a trial lesson is held: " in text and "intake_complete" not in text
+
+
+async def test_that_one_meeting_was_held_says_nothing_of_the_intakes_end(course):  # noqa: F811
+    text = "\n".join(await _progress(course))
+    assert "trial" not in text and "intake_complete" not in text and "every placed belief has a value" in text

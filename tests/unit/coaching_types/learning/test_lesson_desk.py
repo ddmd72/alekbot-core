@@ -963,3 +963,13 @@ async def test_the_close_says_what_the_next_line_is_about_whole_and_quoted(world
     await world.call_in()
     last = await world.wrote(turn.lesson("close", line_ran="yes"))
     assert last.result_str.endswith("The next line is u1:l3.")          # a line without a `what`
+
+
+async def test_a_meeting_of_the_intake_is_called_that_in_the_texts_and_trial_where_it_is_stored(kit_db):
+    world = await LessonWorld(kit_db).begin((), bound_for="intake")
+    turn = await world.turn()
+    opened = await turn.lesson("open")
+    assert "The meeting of the intake is open." in opened.result_str and world.lessons()[0]["line"] == "trial"
+    recorded = await turn.lesson("record", evidence=[verdict("G01")])
+    assert "the meeting of the intake" in recorded.result_str.casefold()
+    assert "trial lesson" not in opened.result_str + recorded.result_str + turn.note

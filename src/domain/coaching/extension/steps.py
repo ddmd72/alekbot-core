@@ -4,7 +4,7 @@ A type's own steps (a check kind, a sub-step inside a kernel step, or a decision
 run by, what it concludes, its role, whether it takes the phase and how its result maps to `check_progress`; the
 kernel milestones it turns off and its own milestones (a `when` predicate named by data, what is checked, the checker
 input by attribute key); a checker input for each kernel milestone it keeps; its client waits (a step, and the
-evidence kind whose arrival ends it); the intake-complete fact, with what the summary calls it. Per step it runs (each kernel step and each of its
+evidence kind whose arrival ends it); the intake-complete fact. Per step it runs (each kernel step and each of its
 own): its `skill` (a system skill scoped to the type, or `common`), a type step's exit write, and an optional
 checklist (§5.3.7). Validated at startup as the one step list (`validation.py`).
 
@@ -97,7 +97,6 @@ class StepsSpec:
     checker_inputs: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)   # kernel milestone -> attributes
     client_waits: Tuple[ClientWait, ...] = ()
     intake_complete: Optional[str] = None       # a type fact
-    intake_complete_words: str = ""             # what it says, in the summary's words; its name when empty
 
     def use(self, step: str) -> Optional[StepUse]:
         return next((u for u in self.uses if u.step == step), None)

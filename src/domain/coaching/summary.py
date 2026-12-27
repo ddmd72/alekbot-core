@@ -260,8 +260,7 @@ def _progress_lines(inp: SummaryInput, step: str) -> List[str]:
             lines.append(texts.progress_exit_beliefs(item.state is ProgressState.YES))
         elif item.exit:
             words = {ProgressState.YES: texts.YES, ProgressState.NO: texts.NO}.get(item.state, texts.NOT_COMPUTED)
-            lines.append(texts.progress_exit_words(item.words, words) if item.words else
-                         texts.progress_exit_fact(item.name, words))
+            lines.append(texts.progress_exit_fact(item.name, words))
         elif item.state is ProgressState.UNTOLD:            # said above, all of them on one line
             continue
         elif item.state is ProgressState.DONE:

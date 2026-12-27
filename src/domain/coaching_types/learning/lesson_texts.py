@@ -56,20 +56,21 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
     ),
     "call_sheet": (
         "lesson with open, and written anew with close; with a record it takes the place of the one before, or comes to a "
-        "lesson that has none yet. "
+        "lesson that has none yet. A meeting of the intake takes none: Lelik has the task of its call already. "
     ),
     "line": (
-        "lesson: the line of the unit's plan the lesson runs, by its id. Left out, open takes the next line of the plan, "
-        "or during the intake the trial lesson, which is written trial, and the other actions take the day's latest "
-        "lesson. Named, a report is of that line alone, beside whatever else was held that day."
+        "lesson: the line of the unit's plan the lesson runs, by its id. Left out, open takes the next line of the plan. "
+        "During the intake there is no plan yet: it opens a meeting of the intake, which is written trial, finds out what "
+        "they can do and teaches nothing. The other actions take the day's latest lesson. Named, a report is of that line "
+        "alone, beside whatever else was held that day."
     ),
     "evidence": (
         "lesson, with any action: what the learner did in this turn, one item per answer, written as the coaching "
         "tool's observe writes it, so an answer sent here is not sent there again. It goes in the call that opens or "
         "closes the lesson as well, so an evening needs no call of its own for it. Each item is written on its own, "
         "whatever becomes of the rest of the call. The line's end rests on what was tried, so record a wrong answer as "
-        "you record a right one; only a miss on something never taught is not recorded, since it says nothing yet of "
-        "what was learnt."
+        "you record a right one. In a lesson a miss on something never taught is not recorded, since it says nothing yet of "
+        "what was learnt; in a meeting of the intake it is, since what they cannot do yet is what the meeting is to find."
     ),
     "evidence.kind": "The evidence kind, by its stored name.",
     "evidence.fields": (
@@ -102,8 +103,9 @@ LESSON_PARAMS: Final[Dict[str, str]] = {
         "For a lesson of the unit's plan it is the task of its call with Lelik, and your goodbye gives it, since they "
         f"may ring at once. {CALL_TASK_SAYS}. It agrees "
         "with the sheet of the same close in every fact, and says nothing of whether the lesson counts with the call: that is "
-        "judged as it closes, so the answer to your close says it, and your goodbye promises that and no more. The trial lesson has no call: there it is one small task out "
-        "of the evening, or none, when they want none."
+        "judged as it closes, so the answer to your close says it, and your goodbye promises that and no more. A meeting of the intake has "
+        "no sheet: its homework is to ring Lelik so that he hears how they speak on their own, with how to ring and to send "
+        "and no word of what he will ask, or none when they want no calls."
     ),
     "asked_once": (
         "lesson, with any action, and also with no lesson today: the one-time question of a plan's line, ask_once, "
@@ -169,7 +171,7 @@ REASON_NO_PLAN: Final[str] = ("there is no unit plan in force yet, and a lesson 
                               "first, then open the lesson")
 REASON_NO_LINE: Final[str] = ("every line of the unit's plan has been taught: the unit's end comes next, written by step "
                               "`unit_end`. To go over a line again first, name it in line")
-REASON_NO_TRIAL: Final[str] = "the trial lesson belongs to the intake; leave line out for the next line of the plan"
+REASON_NO_TRIAL: Final[str] = "a meeting without a line belongs to the intake; leave line out for the next line of the plan"
 REASON_SAY_LINE_RAN: Final[str] = "say line_ran, whether the line was run to its end that day"
 REASON_STORE: Final[str] = ("the lesson's record could not be written right now; send the same call once more, without its "
                             "evidence")
@@ -267,7 +269,7 @@ def evidence_written(text: str, spoken: bool) -> str:
 
 
 def lesson_named(line: str, day: str) -> str:
-    return f"{'the trial lesson' if line == 'trial' else 'the lesson on ' + line} of {day}"
+    return f"{'the meeting of the intake' if line == 'trial' else 'the lesson on ' + line} of {day}"
 
 
 def beside_line(ids: Sequence[str], elsewhere: Mapping[str, str]) -> str:
@@ -339,7 +341,7 @@ def question_unmarked(reason: str) -> str:
 def opened(line: str, again: bool, parts: Sequence[str] = ()) -> str:
     """The lesson opened, or open already (`again`). `parts`: the ids of its plan's, which the reply that opens it says
     how they stand by, before any message has shown the plan."""
-    named = "The trial lesson" if line == "trial" else f"The lesson on {line}"
+    named = "The meeting of the intake" if line == "trial" else f"The lesson on {line}"
     shown = f" Its parts: {', '.join(parts)}." if parts else ""
     return f"{named} is {'open already' if again else 'open'}.{shown}"
 
@@ -357,7 +359,8 @@ SHEET_FOR_PRACTICE: Final[str] = (" The call_sheet is on the lesson's record, bu
                                   "no lesson waits for it.")
 SHEET_NEEDS_LESSON: Final[str] = (" The call_sheet was not kept: it is of a lesson, and none was opened today; it comes with "
                                   "the opening, or with a report of the lesson it is of.")
-SHEET_NOT_OWED: Final[str] = " The call_sheet was not kept: this lesson has no call of its own."
+SHEET_NOT_OWED: Final[str] = (" The call_sheet was not kept: a meeting of the intake has none, and Lelik has the task of its "
+                                "call already.")
 NO_SHEET_YET: Final[str] = (" Its call has no sheet yet, so Lelik knows nothing of it: send call_sheet with action record.")
 REASON_SHEET_UNWRITTEN: Final[str] = "it could not be written right now"
 
@@ -381,7 +384,7 @@ def plan_refused(reason: str) -> str:
 
 def recorded(line: str, counts: bool) -> str:
     """`counts`: something of what was written is work on the open lesson's line."""
-    named = "the trial lesson" if line == "trial" else f"the lesson on {line}"
+    named = "the meeting of the intake" if line == "trial" else f"the lesson on {line}"
     return f"It counts for {named}, which is open." if counts else f"{named[0].upper()}{named[1:]} is open."
 
 
@@ -456,7 +459,7 @@ NOTHING_TO_ADD: Final[str] = "Today's lesson was closed already and nothing new 
 
 
 def phrase_opened(line: str) -> str:
-    return (f"No lesson was open today, so code opened {'the trial lesson' if line == 'trial' else 'one on ' + line} with "
+    return (f"No lesson was open today, so code opened {'a meeting of the intake' if line == 'trial' else 'one on ' + line} with "
             "this phrase; close it when it ends." + NO_PLAN_YET + ("" if line == "trial" else NO_SHEET_YET))
 
 
