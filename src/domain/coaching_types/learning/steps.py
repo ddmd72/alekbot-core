@@ -118,7 +118,9 @@ _INTAKE = (_TOLD + (ChecklistItem(ChecklistKind.ENTRIES, ITEM_LABEL),)
               _held(CALL_RESULT, None, CALLS_READ, "calls with Lelik that were read", "speaking")))
 
 # An intake finds out what they can do: practising it, or a check of what waits, would change what is being looked at.
-_NO_PRACTICE = Rests(sections=("learning:words", "learning:words_due", "learning:forms", "learning:lesson_forms", "learning:on_hold"),
+# How much a lesson holds, new phrases with it, is for planning lessons: a meeting's own text says how long it is.
+_NO_PRACTICE = Rests(sections=("learning:words", "learning:words_due", "learning:forms", "learning:lesson_forms", "learning:on_hold",
+                               "learning:size"),
                      practice=ASSESSMENT_LINE)
 
 USES: Tuple[StepUse, ...] = (
