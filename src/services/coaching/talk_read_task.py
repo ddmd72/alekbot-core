@@ -91,7 +91,10 @@ class TalkReadTask:
 
     async def __call__(self, payload: Dict[str, Any], headers: Mapping[str, Any]) -> Answer:
         try:
-            look = TalkLook.of(payload)
+            look = TalkLook(str(payload["user_id"]), str(payload["slug"]), int(payload["generation"]), str(payload["key"]),
+                            int(payload.get("look") or 1), int(payload.get("tries") or 0), str(payload.get("since") or ""))
+            if look.since:
+                datetime.fromisoformat(look.since)
         except (KeyError, ValueError, TypeError) as e:
             logger.error("[CoachingTalk] malformed payload: %s: %s", type(e).__name__, e)
             return {"error": "malformed payload"}, 400

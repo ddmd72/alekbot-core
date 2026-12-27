@@ -13,7 +13,7 @@ again, having died before its cut: the numbers are a set, and the task's name is
 
 Public interface:
     TALK_READ_TASK, TALK_READ_DEADLINE_S, talk_dedup_key(user_id, slug, key, look)
-    TalkLook(user_id, slug, generation, key, look, tries, since)      one task's payload; .payload(), .of(payload), .next(tries)
+    TalkLook(user_id, slug, generation, key, look, tries, since)      one task's payload; .next(tries)
     TalkReadQueue(dispatch, store, registry, folds, on, clock)
     talk_leaves(user_id, project, moment, numbers) -> bool      the hook (`TalkLeavesHook`)
     look(TalkLook, delay_seconds)                               raises when the queue refuses
@@ -22,9 +22,9 @@ Public interface:
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...domain.coaching.client_day import client_day
 from ...domain.coaching.extension.fold import ReadsTalk, TypeFold
@@ -60,18 +60,6 @@ class TalkLook:
     look: int = 1
     tries: int = 0
     since: str = ""
-
-    def payload(self) -> Dict[str, Any]:
-        return asdict(self)
-
-    @classmethod
-    def of(cls, payload: Mapping[str, Any]) -> "TalkLook":
-        """Raises KeyError or ValueError for a payload that is none."""
-        since = str(payload.get("since") or "")
-        if since:
-            datetime.fromisoformat(since)
-        return cls(str(payload["user_id"]), str(payload["slug"]), int(payload["generation"]), str(payload["key"]),
-                   int(payload.get("look") or 1), int(payload.get("tries") or 0), since)
 
     def next(self, tries: int) -> "TalkLook":
         return replace(self, look=self.look + 1, tries=tries)
@@ -144,7 +132,10 @@ class TalkReadQueue:
     async def look(self, look: TalkLook, delay_seconds: int = 0) -> None:
         """A name the queue holds already is this very look, queued by a delivery before this one."""
         name = await self._dispatch.enqueue_worker_task(
-            "coaching_talk_read", look.payload(), delay_seconds=delay_seconds, deadline_seconds=TALK_READ_DEADLINE_S,
+            "coaching_talk_read",
+            {"user_id": look.user_id, "slug": look.slug, "generation": look.generation, "key": look.key, "look": look.look,
+             "tries": look.tries, "since": look.since},
+            delay_seconds=delay_seconds, deadline_seconds=TALK_READ_DEADLINE_S,
             dedup_key=talk_dedup_key(look.user_id, look.slug, look.key, look.look))
         logger.info("[CoachingTalk] %s:%s fold %s look %d %s", look.user_id[:8], look.slug, look.key, look.look,
                     "queued" if name else "already queued")
