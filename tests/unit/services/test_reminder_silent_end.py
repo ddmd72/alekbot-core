@@ -11,7 +11,7 @@ from src.domain.notification_kind import NotificationKind
 from src.domain.notify_result import EMPTY_ANSWER_ERROR, TURN_CAP_ERROR, NotifyResult
 from src.domain.ui_messages import UIMessage
 from src.services.execute_reminder_task import REMINDER_FRAMING_SUFFIX
-from tests.support.redelivery_world import ACCOUNT, T0, USER, RedeliveryWorld, ok
+from tests.support.redelivery_world import ACCOUNT, T0, USER, RedeliveryWorld, failed, ok
 from tests.unit.services.test_execute_reminder_task import EMPTY, Rig
 
 TURN_CAP = NotifyResult(delivered=False, agent_status=AgentStatus.FAILED, error=TURN_CAP_ERROR, turn_started=True)
@@ -88,3 +88,21 @@ async def test_only_the_reminder_kind_carries_silence_allowed_to_the_agent():
 
     assert world.router.messages[0].context["silence_allowed"] is True
     assert "silence_allowed" not in world.router.messages[1].context
+
+
+@pytest.mark.parametrize("error,allowed,warned", [
+    (EMPTY_ANSWER_ERROR, {"kind": NotificationKind.REMINDER}, False),
+    (EMPTY_ANSWER_ERROR, {"kind": NotificationKind.EXTERNAL_TASK, "post": False}, False),
+    (EMPTY_ANSWER_ERROR, {"kind": NotificationKind.EXTERNAL_TASK}, True),
+    ("provider down", {"kind": NotificationKind.EXTERNAL_TASK, "post": False}, True),
+])
+async def test_a_warning_is_logged_for_a_failure_and_for_a_silence_nobody_allowed(caplog, error, allowed, warned):
+    world = RedeliveryWorld()
+    await world.set_primary_channel()
+    world.router.always(failed(error))
+
+    with caplog.at_level(logging.INFO):
+        result = await world.notifier.notify(USER, ACCOUNT, "alert", **allowed)
+
+    assert result.error == error and not result.delivered
+    assert any(r.levelno >= logging.WARNING for r in caplog.records) is warned

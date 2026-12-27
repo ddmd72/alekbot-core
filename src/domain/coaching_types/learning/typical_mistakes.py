@@ -31,8 +31,10 @@ Public interface:
     Cover = (pack code, first language, layer)
     TYPICAL_MISTAKES                     the value set `mistake` of an error draws from
     TYPICAL_MISTAKES_PAGE
-    index_level(facts) -> str            the level up to which the fold is shown the course's items (`fold_gaps.py`) and this list
-    for_the_fold(page) -> Page           the page as the fold is given it: up to that level, and without the way to a record's
+    index_level(facts, answered) -> str  the level up to which the fold is shown the course's items (`fold_gaps.py`) and this
+                                         list; `answered`: the highest level an answer on record is of
+                                         (`CourseThings.level_answered`)
+    for_the_fold(page, answered) -> Page the page as the fold is given it: up to that level, and without the way to a record's
                                          page, which it cannot open
     mistakes_page(covers, halves) -> Page    `covers`: for each pack of the record layout, each first language it covers and
                                          the layer that does; `halves`: the half-levels the packs have
@@ -87,11 +89,12 @@ def _said(facts: Facts, attribute: str, key: Optional[str] = None) -> str:
     return str(value.fields.get("value") or "") if value is not None else ""
 
 
-def index_level(facts: Facts) -> str:
-    """The whole level up to which the learner has met items: the one they produce at or, when it is higher, the one the
-    course aims at, since its lessons teach that one's items."""
+def index_level(facts: Facts, answered: str = LEVELS[0]) -> str:
+    """The whole level up to which the learner has met items: the highest of the one they produce at, the one the course
+    aims at, since its lessons teach that one's items, and the one of what they have answered already, which may be above
+    both while no level is placed."""
     aimed = level_of(_said(facts, "frame"))
-    return max((_level(facts), *([aimed] if aimed in LEVELS else [])), key=LEVELS.index)
+    return max((_level(facts), answered, *([aimed] if aimed in LEVELS else [])), key=LEVELS.index)
 
 
 def _level(facts: Facts) -> str:
@@ -158,13 +161,14 @@ class _Mistakes:
 
     covers: Tuple[Cover, ...]
     at_fold: bool = False
+    answered: str = LEVELS[0]
 
     def __call__(self, facts: Facts, extra: PageExtra) -> str:
         pair, level = (_said(facts, LANGUAGE), _said(facts, FIRST_LANGUAGE)), _level(facts)
         layer = next((layer for code, language, layer in self.covers if (code, language) == pair), None)
         names = [_page(layer, half) for half in HALVES] if layer is not None else []
         pages = {str(r["id"]): name for name in names for r in extra.parts.get(name, ())}
-        up_to = index_level(facts) if self.at_fold else level
+        up_to = index_level(facts, self.answered) if self.at_fold else level
         shown = _shown((r for name in names for r in extra.parts.get(name, ())), pair[1], up_to)
         if not shown:
             return NO_LIST + "\n"
@@ -180,8 +184,8 @@ class _Mistakes:
         return "\n".join((_TITLE, "", _ABOUT, "", *lines, whole)) + "\n"
 
 
-def for_the_fold(page: Page) -> Page:
-    return replace(page, render=replace(page.render, at_fold=True)) if isinstance(page.render, _Mistakes) else page
+def for_the_fold(page: Page, answered: str = LEVELS[0]) -> Page:
+    return replace(page, render=replace(page.render, at_fold=True, answered=answered)) if isinstance(page.render, _Mistakes) else page
 
 
 def mistakes_page(covers: Iterable[Cover], halves: Iterable[str] = HALVES) -> Page:

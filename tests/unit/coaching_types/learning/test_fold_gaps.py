@@ -258,3 +258,15 @@ def test_a_spelling_rule_goes_with_the_level_that_places_it_and_a_long_line_ends
     assert "OR1 toy one" in said and "OR2" not in said
     [long] = [line for line in said.splitlines() if line.startswith("T3 ")]
     assert long.endswith("long \u2026")
+
+
+def test_the_items_go_to_the_level_of_the_highest_one_on_record_while_no_level_is_placed():
+    b1 = CourseThings((SimpleNamespace(**{**vars(THINGS.packs[0]), "items": (*THINGS.packs[0].items, _entry("T5", "A2+", "toy form five")),
+                                          "errors": (SimpleNamespace(id="TX4", item="T4", retired=""),)}),))
+    assert "T5 " not in amend_text(_talk(_e("ev-1", item="T1")), b1, Shelf())
+    half = amend_text(_talk(_e("ev-1", item="T5", on=BEFORE - timedelta(days=40)), _e("ev-2", item="T1")), b1, Shelf())
+    assert "UP TO A2," in half and "T5 toy form five" in half and "T4 " not in half
+    for on_record in ({"item": "T4"}, {"mistake": "TX4"}):
+        assert "T4 toy form four" in amend_text(_talk(_e("ev-1", **on_record)), b1, Shelf())
+    unknown = amend_text(_talk(_e("ev-1", item="Z9")), b1, Shelf())
+    assert "UP TO A1," in unknown

@@ -5,11 +5,13 @@ and the checker are scripted and the test delivers the tasks (`plan_run_world.py
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
+from src.domain.agent import AgentStatus
 from src.domain.coaching import coaching_tool_texts as texts
 from src.domain.coaching import plan_run_texts, summary_texts
 from src.domain.coaching.facts import Facts
@@ -18,6 +20,7 @@ from src.domain.coaching.plan_run import RUNNING_FOR, WAITING_FOR
 from src.domain.coaching.still_to_tell import still_to_tell
 from src.domain.coaching_hooks import RunEnd
 from src.domain.llm import ToolCall
+from src.domain.notify_result import NotifyResult
 from src.domain.project import ProjectArchive
 from src.services.coaching.plan_run_queue import LOOK_WAIT_S
 from src.services.coaching.plan_run_task import MAX_LOOKS, MAX_RUN_DELIVERIES
@@ -547,3 +550,17 @@ async def test_a_reply_beside_a_check_with_no_result_costs_no_run_of_the_coach(w
     assert len(world.coach.calls) == runs and await world.state() == "done"
     await world.findings("toy finding")
     assert len(world.tasks()) == 3 and await world.state() == "waiting"
+
+
+@pytest.mark.parametrize("error,ended", [("empty_answer", "silent"), ("provider down", "failed provider down")])
+async def test_a_run_that_said_nothing_is_logged_as_silent_and_a_failed_one_as_failed(world, monkeypatch, caplog, error, ended):
+    async def notify(**kwargs):
+        await world.coach(**kwargs)
+        return NotifyResult(delivered=False, agent_status=AgentStatus.FAILED, error=error, turn_started=True)
+
+    await world.chat(BOUND_PLAN)
+    world.coach.runs = [[MAP, UNIT]]
+    monkeypatch.setattr(world.task, "_notify", notify)
+    with caplog.at_level(logging.INFO):
+        assert await world.deliver() == ({"planned": "map"}, 200)
+    assert [m.rsplit("the run ended ", 1)[1] for m in caplog.messages if "the run ended" in m] == [ended]

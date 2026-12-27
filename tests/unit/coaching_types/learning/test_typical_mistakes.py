@@ -164,3 +164,10 @@ def test_the_fold_is_given_the_list_up_to_the_level_its_items_go_to_and_no_page_
     assert tm.for_the_fold(PAGE).render(_facts(first="other"), extra) == tm.NO_LIST + "\n"
     other = next(p for p in LEARNING.views.pages if p.name != tm.TYPICAL_MISTAKES_PAGE)
     assert tm.for_the_fold(other) is other
+
+
+def test_the_folds_list_goes_to_the_level_answered_and_the_tutors_page_does_not():
+    facts, extra = _facts(), PageExtra(parts={read.name: PARTS[read.name] for read in PAGE.reads})
+    given = tm.for_the_fold(PAGE, "A2").render(facts, extra)
+    assert set(re.findall(r"^- (\S+)", given, re.M)) == set(_listed(_facts(writing="A2"))[0]) and "up to A2," in given
+    assert tm.index_level(_facts(writing="B1"), "A2") == "B1" and _page(facts) == _page(_facts(writing="A1"))

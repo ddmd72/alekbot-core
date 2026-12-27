@@ -4,7 +4,8 @@ The weekly workflow (.github/workflows/mutation.yml) runs the driver once per en
 The tests of a module are computed (tests_for), never listed by hand: the unit tests whose imports reach it through
 tests/ helpers. A new `*_equivalent_mutants.txt` under tests/unit must be registered here (a unit test enforces it).
 
-    python -m tests.support.mutation_targets --matrix [--module X]
+    python -m tests.support.mutation_targets --matrix [--module X]   # names the jobs only (module, slug)
+    python -m tests.support.mutation_targets --driver-args MODULE   # a registered module's driver arguments, one per line
     python -m tests.support.mutation_targets --tests-for MODULE   # the computed test list, space-separated
     python -m tests.support.mutation_targets --summarize DIR --out-md PATH --out-json PATH
     python -m tests.support.mutation_targets --annotations JSON_PATH   # GitHub annotations from the --out-json file
@@ -312,13 +313,15 @@ TARGETS: tuple[MutationTarget, ...] = (
 
 
 def matrix(module: Optional[str] = None) -> Dict[str, List[Dict[str, str]]]:
-    targets = [t for t in TARGETS if not module or t.module == module]
-    return {
-        "include": [
-            {"module": t.module, "slug": t.slug, "tests": " ".join(t.tests), "equivalent": t.equivalent or "", "operators": t.operators}
-            for t in targets
-        ]
-    }
+    """The jobs, by name only: a job output holds at most 1,048,576 bytes at two bytes a character, which the test lists of
+    every module exceed. A job asks for the rest itself (`driver_args`)."""
+    return {"include": [{"module": t.module, "slug": t.slug} for t in TARGETS if not module or t.module == module]}
+
+
+def driver_args(target: MutationTarget) -> List[str]:
+    """The arguments of `python -m tests.support.semantic_mutants` that the registry decides, one list item per argument."""
+    equivalent = ["--equivalent", target.equivalent] if target.equivalent else []
+    return ["--module", target.module, "--operators", target.operators, *equivalent, "--tests", *target.tests]
 
 
 MISSING = "missing (no report: baseline failed, timed out or not run)"
@@ -414,10 +417,11 @@ def annotations(combined: Dict[str, Any]) -> List[str]:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m tests.support.mutation_targets",
-        usage="%(prog)s (--matrix [--module X] | --summarize DIR [--module X] --out-md PATH --out-json PATH | --annotations JSON | --tests-for MODULE)",
+        usage="%(prog)s (--matrix [--module X] | --driver-args MODULE | --summarize DIR [--module X] --out-md PATH --out-json PATH | --annotations JSON | --tests-for MODULE)",
     )
     ap.add_argument("--matrix", action="store_true", help="print the GitHub matrix JSON")
     ap.add_argument("--module", default="", help="restrict --matrix to one module")
+    ap.add_argument("--driver-args", metavar="MODULE", help="print the driver's arguments for a registered MODULE, one per line")
     ap.add_argument("--summarize", metavar="DIR", help="summarize every *.json report under DIR")
     ap.add_argument("--tests-for", metavar="MODULE", help="print the computed test list of MODULE, space-separated")
     ap.add_argument("--annotations", metavar="JSON_PATH", help="print GitHub annotations for the --out-json file of --summarize")
@@ -431,6 +435,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"no unit test reaches {args.tests_for}", file=sys.stderr)
             return 2
         print(" ".join(found))
+        return 0
+    if args.driver_args:
+        target = next((t for t in TARGETS if t.module == args.driver_args), None)
+        if target is None:
+            print(f"unknown module {args.driver_args!r}", file=sys.stderr)
+            return 2
+        print("\n".join(driver_args(target)))
         return 0
     if args.matrix:
         data = matrix(args.module)
@@ -451,7 +462,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         for line in annotations(json.loads(Path(args.annotations).read_text(encoding="utf-8"))):
             print(line)
         return 0
-    ap.error("one of --matrix, --summarize, --annotations or --tests-for is required")
+    ap.error("one of --matrix, --driver-args, --summarize, --annotations or --tests-for is required")
     return 2
 
 

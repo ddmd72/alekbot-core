@@ -205,9 +205,10 @@ def _course_things(descriptor: TypeDescriptor) -> CourseThings:
 
 def _mistakes_text(records: CoachingStorePort, descriptor: TypeDescriptor) -> Mistakes:
     """The text of the course's typical mistakes page, for the fold, which has the facts and can open none."""
-    page = for_the_fold(next(p for p in descriptor.views.pages if p.name == TYPICAL_MISTAKES_PAGE))
+    listed = next(p for p in descriptor.views.pages if p.name == TYPICAL_MISTAKES_PAGE)
 
-    async def text(programme: ProgrammeRef, facts: Facts) -> str:
+    async def text(programme: ProgrammeRef, facts: Facts, answered: str) -> str:
+        page = for_the_fold(listed, answered)
         return page.render(facts, await read_page_extra(records, None, programme, page.reads, facts, facts.day, Once()))
     return text
 

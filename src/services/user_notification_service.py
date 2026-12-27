@@ -34,7 +34,7 @@ from ..domain.literal_notice import LiteralNotice
 from ..domain.llm import Message, MessagePart
 from ..domain.messaging import MEDIA_CONTENT_TYPES, RichContent, SmartResponse, session_id_for
 from ..domain.notification_kind import NotificationKind
-from ..domain.notify_result import NotifyResult
+from ..domain.notify_result import EMPTY_ANSWER_ERROR, NotifyResult
 from ..domain.turn_event import TURN_EVENT_KEY, TurnEvent
 from ..domain.turn_identity import TURN_ID_CONTEXT_KEY
 from ..domain.project_draft_receipt import SAVE_BUTTON_PLATFORMS as PROJECT_SAVE_BUTTON_PLATFORMS
@@ -924,15 +924,20 @@ class UserNotificationService:
                 turn_started = True
                 response = await self._coordinator.route_message(message)
             if response.status != AgentStatus.SUCCESS:
-                logger.warning(
-                    f"[Notification] Agent returned {response.status} for user {user_id[:8]}"
-                )
+                error = getattr(response, "error", None)
+                if error == EMPTY_ANSWER_ERROR and message.context.get("silence_allowed"):
+                    logger.info("[Notification] run of %s ended with no reply, as it may (%s)", user_id[:8],
+                                origin_detail or kind.value)
+                else:
+                    logger.warning(
+                        f"[Notification] Agent returned {response.status} for user {user_id[:8]}"
+                    )
                 if save_history:
                     await self._keep_silent_note(project, response, run_started_at)
                 return NotifyResult(
                     delivered=False,
                     agent_status=response.status,
-                    error=getattr(response, "error", None),
+                    error=error,
                     turn_started=True,
                 )
             if not post:
