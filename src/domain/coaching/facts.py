@@ -5,7 +5,8 @@ with their anchors, the latest evidence per kind, the sitting records within the
 and the pages' reader puts today's alone there) and those of the last two weeks (`recent_sittings`, from both readers:
 what was done lately, for a run that opens with it), the longer read of a chat and of the day's message (`standing`,
 `standing.py`: only the summary's reader fills it), the spans with their break kinds, the engine's marks, the inbound contact days, then the type facts from the type's provider, and, in the
-run of the day's message, what its event says of the day (`day_message`: the kernel's hook sets it). The kernel
+run of the day's message, what its event says of the day (`day_message`: the kernel's hook sets it). While an intake is at
+work the summary's and the pages' reader, which reads the epochs then, adds when the current one began (`epoch_began`). The kernel
 side is closed: a new kind of kernel read is a kernel change; a type's computed fact is declared in its vocabulary.
 A read that fails yields `Facts.unread(day, source)`, which renders "dues not computed".
 
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Tuple
 
-from .anchors import Anchors, exit_anchor
+from .anchors import Anchor, Anchors, exit_anchor
 from .breaks import PauseSpan
 from .extension.vocabulary import TypeFactKind, Vocabulary
 from .names import SITTING
@@ -68,6 +69,8 @@ class Facts:
     recent_sittings: Tuple[SittingRecord, ...] = ()        # of the last RECENT_DAYS days and today, oldest first
     standing: Optional["Standing"] = None                  # in a chat and the day's message
     day_message: Optional["DayMessage"] = None             # in the run of the day's message alone
+    # When the current epoch began; None too in a run with no intake at work, which does not read it.
+    epoch_began: Optional[Anchor] = None
     # The hint cards the talk still shows, by path, each with the instant of the newest turn it came with; empty where
     # the type's hints do not stay in the talk, and after a fold.
     hints_given: Mapping[str, datetime] = field(default_factory=dict)

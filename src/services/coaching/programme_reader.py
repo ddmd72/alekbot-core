@@ -7,7 +7,7 @@ keys a checklist names), the record-kind exits, the newest evidence per kind, th
 the client day's are `Facts.sittings`; the pause spans from `pauses`; the type facts
 from the type's provider (`TypeServices.facts`, checked by `type_facts_problems`; a failure or a refused answer marks
 `type_facts` unread, which renders "not computed"); while a unit is in progress, the unit plan in force (its versions
-of that unit) for the next line; while intake is at work, the epochs, for the current one, and the log of the beliefs that stand in for its
+of that unit) for the next line; while intake is at work, the epochs, for the current one (its beginning is `Facts.epoch_began`), and the log of the beliefs that stand in for its
 held evidence (`held_reads.py`); and, for the progress
 section, the evidence of the checklists' kinds since the earliest window of a step at work, and one entry of each
 attribute its checklist asks for any of (`ChecklistKind.ENTRIES`); while a plan check is in
@@ -46,7 +46,7 @@ from ...domain.coaching.extension.steps import ChecklistKind
 from ...domain.coaching.extension.views import PAGE_READ_LIMIT, PageExtra, PageRead, PageSource
 from ...domain.coaching.extension.vocabulary import KeyKind
 from ...domain.coaching.facts import LOOKBACK_DAYS, RECENT_DAYS, Facts, type_facts_problems
-from ...domain.coaching.anchors import Anchors, every_entry_path
+from ...domain.coaching.anchors import Anchor, Anchors, every_entry_path
 from ...domain.coaching.names import (BOUND_FOR, FINDING, INTAKE, PAUSES, PLAN_CHECK, PLAN_CHECK_ATTR, UNIT, RecordKind,
                                       SittingStatus)
 from ...domain.coaching.open_points import taught_things
@@ -168,6 +168,8 @@ class ProgrammeReader:
         at_work = steps_at_work(facts.anchors, facts.latest_evidence.values(),
                                 str(bound.fields.get("value")) if bound else None, d)
         epoch = await latest_epoch(self._store, user_id, slug, floor) if INTAKE in at_work else None
+        if epoch is not None:
+            facts = replace(facts, epoch_began=Anchor(epoch.envelope.id, epoch.envelope.on, epoch.envelope.at))
         evidence = await self._window_evidence(user_id, slug, d, facts, at_work, floor, epoch)
         intake = d.steps.use(INTAKE)
         held = await read_held(self._store, user_id, slug, intake.checklist if intake is not None else (), d, epoch, evidence)

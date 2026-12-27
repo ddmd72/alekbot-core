@@ -65,7 +65,7 @@ the engine (P13) and the plan checker (P15) follow.
 | `line_versions.py` | one line over the versions of a plan: by its id within one, by its words across them. The strands and the closing rule both ask here |
 | `sitting_interface.py` | `SittingInterface` (`open`, `close`, `report`, `settle`; `standing`, `look` and `feed`, P16f; `change_plan`; `amend`) and its `SittingAnswer` and `SittingStanding`, what a type's services call (exported by `api.py`) |
 | `client_day.py` | the one function every `on` comes from |
-| `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers), `TypeFacts`, and the provider's runtime check |
+| `facts.py` | the frozen `Facts` a run reads (`recent_sittings`: the last two weeks, from both readers; `epoch_began`: when the current epoch began, from the summary's reader while an intake is at work), `TypeFacts`, and the provider's runtime check |
 
 Composition (`src/composition/coaching_setup.py`): `COACHING_TYPES` (Learning, since the switch, P18) and
 `build_coaching_kernel`, which hands each type's factory its package's text, validates the descriptor against the skills

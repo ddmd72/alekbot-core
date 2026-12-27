@@ -776,6 +776,17 @@ ladder and in `word_leech.py`.
   The intake also ends with what they did, counted since it began: `READING_TASKS`, `WRITING_TASKS` and `CALLS_READ`. A skill short
   of its count is closed by its `learning:level` written on a later day than the last task of any skill: a level where any evidence of the
   skill is on record since the intake began (a sample or a verdict too, which are not counted), `not_shown` always. A beginner ends by the same rule.
+- **What the intake's tasks add up to is counted** (`level_count.py`, the section `learning:level_count`): of reading and of writing the
+  half-level the unaided attempts at can-dos since the intake began (`Facts.epoch_began`) give, or why they give none, and how many were managed
+  at each half-level. The rule is that of `coach-intake`, "The level"; a test holds the two together. One condition is added and said in
+  the section: one of the tasks managed lies at the half-level or higher, or who managed two and failed the only one a half-level up would be placed there.
+  A text is taken for a message, since an attempt names no text. One can-do on one message is one task however often it was recorded, and one
+  whose marks disagree is not managed; a can-do of another skill is none of this one's; the line tells what it leaves out. The tutor writes the level; the count stores nothing and refuses nothing.
+  It stands for the moment the levels are written: in the chat of an intake, once `READING_TASKS` and `WRITING_TASKS` are in and no
+  meeting is open, and by the same condition on `client/now.md` and in the fold, without the words on its use. Its limit: for a learner who will do no more
+  tasks nothing is counted, and the tutor judges by the tasks themselves. That the tasks are in goes by the checklist's number, which is of records: the summary
+  shows it, and a second number beside it would contradict it. Once both levels are written in this intake the section is gone. Out of an intake nobody would use it: a lesson
+  decides no level, and the checks move one by a rule of their own (`coach-block-check`), which it would contradict. A course with no pack has none.
 - **While a course is in its intake, practice rests** (`StepUse.rests`, declared in `steps.py`): the state shows no words due, no
   checks of forms and no phrases on hold (`learning:words`, `learning:words_due`, `learning:forms`, `learning:lesson_forms`,
   `learning:on_hold`), nor how much the last lessons held (`learning:size`, which speaks of a lesson's new phrases), and the
