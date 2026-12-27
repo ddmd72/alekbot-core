@@ -273,7 +273,7 @@ _CHATS_GEO = GuideSubsection(id="geo", title="Sharing where you are", blocks=(
         "**A call with Lelik** from the browser: press the geo button on the call page.",
         "Your home location does not change because of any of this.",
         "**From the iPhone app**: during a call press “Where am I”, or let the app send your position at the start "
-        "of every call (see iPhone app › Calling Lelik).",
+        "of a call (see iPhone app › Calling Lelik).",
     )),
 ))
 
@@ -291,9 +291,9 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Calls with Lelik", blocks=(
         "that evening or when it suits you. When you hang up, send the call to the course with one press; the lesson "
         "counts once the bot has read it. One button, “Tutor”, is for every language. If you have two courses or more, "
         "it first asks which lesson; tap the one you want, then tap it again, and the call starts.",
-        "**The text of the call**: in the browser, the interpreter and the tutor show the words on the screen. “Hide the "
-        "text” puts them away and “Show the text” brings them back, with all that was said meanwhile. In a lesson this lets "
-        "you understand by ear first.",
+        "**The text of the call**: in the browser and in the iPhone app, the interpreter and the tutor show the words on "
+        "the screen. “Hide the text” puts them away and “Show the text” brings them back, with all that was said "
+        "meanwhile. In a lesson this lets you understand by ear first.",
         "During the call Lelik checks your memory and quick facts on the web himself. An errand (“remind me…”, "
         "“send me the links”) he hands to the bot and goes on talking; the bot reports the result in chat.",
         "When you hang up, a short note lands in chat if you told Lelik something worth remembering: about your "
@@ -370,10 +370,16 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Calling Lelik", blocks=(
         "**Lelik**: tap him on the home screen. The call starts at once.",
         "**Interpreter** and **Tutor**: two taps, so that an accidental touch does not call. After the first "
         "tap the row says “Tap again to call”. Tap it again within three seconds.",
+        "**Tutor, if you have two language courses or more**: the first tap opens the page “Which lesson?” with your "
+        "courses. Tap the one you want, then tap it again within three seconds. The call goes to that course.",
         "**From the app's icon**: touch and hold the icon, then choose “Call Lelik”, “Interpreter” or “Tutor”. "
-        "The app opens and calls; no second tap is needed.",
+        "The app opens and calls; no second tap is needed. If you have two language courses or more, “Tutor” opens the "
+        "page “Which lesson?” first.",
         "**By voice**: ask Siri (see Siri phrases).",
-        "**Telling Lelik where you are**: press “Where am I” during the call.",
+        "**Telling Lelik where you are**: press “Where am I” during the call. On a call with the interpreter or the tutor, "
+        "press the button with three dots first.",
+        "**Listening without reading**: calls with the interpreter and the tutor show the words on the screen. “Hide the "
+        "text”, right under them, puts them away; “Show the text” brings them back, with all that was said meanwhile.",
     )),
     Paragraph("If you have not confirmed with Face ID in the last few minutes, the app asks for it before the call."),
 ), more=(

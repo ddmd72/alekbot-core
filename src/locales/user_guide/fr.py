@@ -241,7 +241,7 @@ _CHATS_GEO = GuideSubsection(id="geo", title="Partager où tu es", blocks=(
         "**Un appel avec Lelik** depuis le navigateur : appuie sur le bouton de position de la page d'appel.",
         "Ton lieu de domicile ne change pas pour autant.",
         "**Depuis l'app iPhone** : pendant un appel, appuie sur « Où suis-je », ou laisse l'app envoyer ta position "
-        "au début de chaque appel (voir L'app iPhone › Appeler Lelik).",
+        "au début d'un appel (voir L'app iPhone › Appeler Lelik).",
     )),
 ))
 
@@ -262,9 +262,9 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Les appels avec Lelik", blocks
         "touche ; la leçon compte une fois que le bot l'a lu. Un seul bouton, « Tuteur », sert pour toutes les "
         "langues. Si tu as deux cours ou plus, il demande d'abord quelle leçon ; touche celle que tu veux, puis encore "
         "une fois, et l'appel commence.",
-        "**Le texte de l'appel** : dans le navigateur, l'interprète et le tuteur affichent les mots à l'écran. « Masquer le "
-        "texte » les retire et « Afficher le texte » les ramène, avec tout ce qui s'est dit entre-temps. Pendant une leçon, "
-        "cela te permet de comprendre d'abord à l'oreille.",
+        "**Le texte de l'appel** : dans le navigateur et dans l'app iPhone, l'interprète et le tuteur affichent les mots "
+        "à l'écran. « Masquer le texte » les retire et « Afficher le texte » les ramène, avec tout ce qui s'est dit "
+        "entre-temps. Pendant une leçon, cela te permet de comprendre d'abord à l'oreille.",
         "Pendant l'appel, Lelik vérifie lui-même ta mémoire et des faits rapides sur internet. Une course (« rappelle-"
         "moi… », « envoie-moi les liens »), il la confie au bot et continue de parler ; le bot donne le résultat "
         "dans le chat.",
@@ -528,10 +528,16 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Appeler Lelik", blocks=(
         "**Lelik** : touche-le sur l'écran d'accueil. L'appel commence tout de suite.",
         "**Interprète** et **Tuteur** : deux touches, pour qu'un contact accidentel n'appelle pas. Après la "
         "première, la ligne affiche « Touchez encore pour appeler ». Touche-la encore dans les trois secondes.",
+        "**Tuteur, si tu as deux cours de langue ou plus** : la première touche ouvre la page « Quelle leçon ? » avec tes "
+        "cours. Touche celui que tu veux, puis encore une fois dans les trois secondes. L'appel va à ce cours.",
         "**Depuis l'icône de l'app** : garde le doigt sur l'icône, puis choisis « Appeler Lelik », « Interprète » ou "
-        "« Tuteur ». L'app s'ouvre et appelle ; pas besoin d'une deuxième touche.",
+        "« Tuteur ». L'app s'ouvre et appelle ; pas besoin d'une deuxième touche. Si tu as deux cours de langue ou "
+        "plus, « Tuteur » ouvre d'abord la page « Quelle leçon ? ».",
         "**À la voix** : demande à Siri (voir Les phrases pour Siri).",
-        "**Dire à Lelik où tu es** : appuie sur « Où suis-je » pendant l'appel.",
+        "**Dire à Lelik où tu es** : appuie sur « Où suis-je » pendant l'appel. Dans un appel avec l'interprète ou le "
+        "tuteur, appuie d'abord sur le bouton à trois points.",
+        "**Écouter sans lire** : les appels avec l'interprète et le tuteur affichent les mots à l'écran. « Masquer le "
+        "texte », juste en dessous, les retire ; « Afficher le texte » les ramène, avec tout ce qui s'est dit entre-temps.",
     )),
     Paragraph(
         "Si tu n'as pas confirmé avec Face ID ces dernières minutes, l'app te le demande avant l'appel."),
