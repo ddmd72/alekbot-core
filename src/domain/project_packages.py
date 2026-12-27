@@ -62,6 +62,7 @@ from .project_composition import (
     TypePack,
     compose_child_template,
     compose_template,
+    module_refused,
 )
 from .project import ProjectExecutionSetting
 from .project_catalogue_write import GENERAL_TOOL_ROLES
@@ -216,6 +217,13 @@ class ProjectPackages:
             raise TemplateError(f"type: no package for {project_type!r}; known: "
                                 f"{sorted(t.value for t in self.types)}")
         return package
+
+    def modules_for(self, project_type: Union[ProjectType, str, None]) -> Tuple[str, ...]:
+        """The names of the built modules a project of the type takes (`module_refused`, the rule `compose` refuses by),
+        sorted; every module for None or an unknown type."""
+        pack = self._pack(project_type) if project_type is not None else None
+        return tuple(name for name in sorted(self.modules)
+                     if pack is None or not module_refused(pack.project_type, name))
 
     def module_package(self, name: str) -> ModulePackage:
         """The package of a module; TemplateError naming the known modules when there is none."""

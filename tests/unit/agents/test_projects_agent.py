@@ -33,7 +33,9 @@ from src.domain.project_management_texts import (
 )
 from src.infrastructure.agent_coordinator import AgentCoordinator
 from src.infrastructure.agent_manifest import PROJECTS, VOICE_CALL_CHAIN
-from tests.support.project_management_world import DM, P1, P2, SLUG, U, ManagementWorld, new_args, unbound
+from tests.support.project_management_world import (
+    DM, MAIN, P1, P2, SLUG, U, ManagementWorld, new_args, project_binding, unbound,
+)
 from tests.support.scripted_llm import RoutedLLM, ScriptedLLM, execution_context, text, tool_results, tools
 from tests.support.tool_e2e import StubPromptBuilder
 from tests.support.tool_fields import unused
@@ -1153,3 +1155,17 @@ async def test_the_owners_named_model_is_stored_and_any_other_gives_way_to_the_t
     payload = world.stored_drafts()["u1:ab12"]["payload"]
     assert (tuple(payload["execution"][k] for k in ("provider", "tier", "thinking_effort")), payload["model_reason"]) == (
         runs_on, reason)
+
+
+@pytest.mark.parametrize("project_type,offered", [("goal", ["catalogue", "learning"]), ("learning", ["catalogue"])])
+async def test_a_projects_channel_offers_only_the_modules_its_type_takes(world, project_type, offered):
+    await world.sessions.create_project(U, SLUG, project_type, MAIN)
+    await world.adapter.save(project_binding(P2))
+    await world.store.set_bound_channel(U, SLUG, P2)
+    llm = ScriptedLLM([text("ok")])
+    await rig(llm, world).execute(message(channel=P2))
+    [request] = llm.requests
+    attach = next(t for t in request.tools if t["name"] == "propose_module_attach")
+    assert attach["parameters"]["properties"]["module"]["properties"]["name"]["enum"] == offered
+    state = request.system_instruction.split(PROMPT_CACHE_BOUNDARY)[1]
+    assert [name for name in ("catalogue", "learning") if f"- module {name}:" in state] == offered

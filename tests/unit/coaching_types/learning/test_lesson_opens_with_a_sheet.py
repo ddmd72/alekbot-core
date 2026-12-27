@@ -91,3 +91,9 @@ async def test_the_store_that_fails_costs_the_sheet_alone(world, monkeypatch, ca
     monkeypatch.setattr(world.kernel.sittings, "feed", broken)
     said = await turn.lesson("record", evidence=[verdict("G02", quote="Línea dos")], call_sheet=OTHER)
     assert texts.REASON_SHEET_UNWRITTEN in said.result_str and len(world.evidence()) == 1 and _sheet(world).ids == ("G01",)
+
+
+async def test_a_plan_sent_without_parts_is_not_called_missing(world):
+    refused = await (await world.turn()).lesson("open", lesson_plan={"why": "toy"}, call_sheet=None)
+    assert refused.failed and not world.lessons()
+    assert "lesson_plan has no parts, and call_sheet is missing" in refused.result_str

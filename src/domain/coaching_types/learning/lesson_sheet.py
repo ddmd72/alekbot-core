@@ -17,7 +17,8 @@ It stands on the lesson's record (`call_sheet`), so exactly one waits, and a cal
 | `manner`, `pace` | how he talks and how fast; what is left out `call_talk.py` fills in | 300; one of `PACES` |
 
 A sheet that breaks one of these is refused with what is wrong in it, all of it at once, and nothing of it is cut or
-repaired: a text cut in the middle would send him into half a scene. A sheet that names check tasks makes its call a measure
+repaired: a text cut in the middle would send him into half a scene. A part it needs, sent in another form than a
+text, is told as that and never as missing: it was sent. A sheet that names check tasks makes its call a measure
 (`call_measure.py`), and a measure teaches nothing.
 
 **Which sheet waits** (`sheet_waiting`) is one decision for everyone who asks: the voice block, the chat, the review.
@@ -138,6 +139,15 @@ def _said(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _unfit(what: str, value: Any) -> List[str]:
+    """A part that was sent, and is no text (module docstring)."""
+    return [f"{what} is a text"] if value and not isinstance(value, str) else []
+
+
+def _absent(value: Any) -> bool:
+    return not value or isinstance(value, str) and not value.strip()
+
+
 def _over(what: str, text: str, limit: int) -> List[str]:
     return [f"{what} has {len(text)} characters and may have {limit}"] if len(text) > limit else []
 
@@ -155,13 +165,15 @@ def _looked_for(raw: Any, known: Mapping[str, str], problems: List[str]) -> Tupl
             continue
         sent, moment = _said(entry.get(ID)), _said(entry.get(MOMENT))
         id_ = known.get(sent.casefold(), "")
-        if not sent:
+        problems += _unfit(f"the {ID} of {what}", entry.get(ID))
+        if _absent(entry.get(ID)):
             problems.append(f"{what} names nothing by its {ID}")
-        elif not id_:
+        elif sent and not id_:
             problems.append(f"{what} names {sent!r}, which is no id of a word, an item, a can-do or a check task")
         elif id_ in found:
             problems.append(f"{id_} stands in {LOOK_FOR} twice")
-        if not moment:
+        problems += _unfit(f"the {MOMENT} of {what}", entry.get(MOMENT))
+        if _absent(entry.get(MOMENT)):
             problems.append(f"{what} has no {MOMENT}")
         problems += _over(f"the {MOMENT} of {what}", moment, MOMENT_MAX)
         if id_ and moment:
@@ -176,13 +188,15 @@ def _looked_for(raw: Any, known: Mapping[str, str], problems: List[str]) -> Tupl
 def _taught(raw: Any, problems: List[str]) -> Tuple[Teach, ...]:
     found: List[Teach] = []
     for n, entry in enumerate(_entries(raw), start=1):
-        parts = {name: _said(entry.get(name)) for name in (POINT, MODEL, CUE)} if isinstance(entry, Mapping) else {}
-        absent = [name for name in (POINT, MODEL, CUE) if not parts.get(name)]
+        given = {name: entry.get(name) for name in (POINT, MODEL, CUE)} if isinstance(entry, Mapping) else {}
+        parts = {name: _said(value) for name, value in given.items()}
+        absent = [name for name in (POINT, MODEL, CUE) if _absent(given.get(name))]
         if absent:
             problems.append(f"{TEACH} {n} has no {', no '.join(absent)}")
         for name, text in parts.items():
+            problems += _unfit(f"the {name} of {TEACH} {n}", given[name])
             problems += _over(f"the {name} of {TEACH} {n}", text, TEACH_PART_MAX)
-        if not absent:
+        if parts and all(parts.values()):
             found.append(Teach(parts[POINT], parts[MODEL], parts[CUE]))
     if len(_entries(raw)) > TEACH_MAX:
         problems.append(f"{TEACH} has {len(_entries(raw))} entries and may have {TEACH_MAX}")
@@ -196,7 +210,8 @@ def parse_sheet(raw: Any, known: Collection[str]) -> Union[Sheet, str]:
         return f"a call's sheet is an object with {', '.join(_NEEDED)} and {LOOK_FOR}"
     problems: List[str] = []
     texts = {name: _said(raw.get(name)) for name in _TEXTS}
-    problems += [f"it has no {name}" for name in _NEEDED if not texts[name]]
+    for name in _NEEDED:
+        problems += [f"it has no {name}"] if _absent(raw.get(name)) else _unfit(name, raw.get(name))
     for name, limit in _TEXTS.items():
         problems += _over(name, texts[name], limit)
     look_for = _looked_for(raw.get(LOOK_FOR), {i.casefold(): i for i in known}, problems)

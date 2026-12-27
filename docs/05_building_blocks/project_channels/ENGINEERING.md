@@ -852,7 +852,9 @@ primary chat (`PRIMARY`). The agent repeats the gate and reads the place itself 
 
 - **What the model reads** (after `PROMPT_CACHE_BOUNDARY`): the place with its open proposal, if any
   (`open_proposal`, `render_open_proposal`: the place's current proposal, so a correction is built on it), the catalogue (`render_catalogue`: built types and
-  modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built),
+  modules only, purpose from `SKILL.md`/`AGENT.md`, parameters from `module.yaml`; Work and Case are named as not built;
+  in a project's channel the modules, here and in `propose_module_attach`, are those its type takes,
+  `ProjectPackages.modules_for`, read from the `REFUSED_MODULES` that `compose` refuses by),
   and the cost table (`build_cost_table`: Smart's providers × ECO..ULTRA from `ProviderCatalogue`, output price from
   `billing.output_price`, a class by fixed thresholds ≤3 / ≤12 / ≤30 / above, USD per million output tokens, and the
   ratio to the owner's main Smart setting; an unpriced model is "unknown", never free; a tier below the provider's
