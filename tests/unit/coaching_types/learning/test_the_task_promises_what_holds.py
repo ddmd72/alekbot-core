@@ -15,7 +15,7 @@ from src.domain.coaching_types.learning.lesson_sheet import sheet_of
 from src.services.coaching_types.learning.tutor_binding_service import TutorBindingService
 from tests.support.coaching_store_kit import SLUG
 from tests.unit.coaching.write_world import item
-from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LessonWorld, verdict
+from tests.unit.coaching_types.learning.lesson_world import ANY_SHEET, LINES, LessonWorld, verdict
 from tests.unit.coaching_types.learning.test_call_counts_for_its_sheet import evening, review, said, sheet_of_last, went
 from tests.unit.coaching_types.learning.test_call_desk import _Users
 from tests.unit.coaching_types.learning.test_fold_end import BOTH, MESSAGE, Course, _end
@@ -133,13 +133,15 @@ async def test_the_phrase_sheet_beside_a_close_that_came_back_does_not_say_the_l
     assert (held["status"], held["closed_by"], held["record"]["stopped"]) == ("closed", "tutor", "outside")
 
 
-async def test_the_phrase_sheet_beside_a_report_that_came_back_makes_no_lesson_of_its_own(world):
+async def test_the_phrase_sheet_beside_a_report_that_came_back_makes_no_lesson_of_its_own(kit_db):
+    world = await LessonWorld(kit_db).begin(lines=())
+    await world.wrote(world.phrase(await world.turn(), "Toy phrase one"))       # no unit plan yet: the phrase is on no lesson
+    await world.plan(LINES)
     turn = await world.turn()
     back = await turn.once(op="lesson", action="report", call_sheet=None, **ENDED)
     assert back.failed and not world.lessons()
-    await world.phrase(turn, "Toy phrase one", lesson=False)
     sent = await world.wrote(turn.tool(op="send_sheet", scope="lesson"))
-    assert texts.CLOSE_STILL_OWED in sent.result_str
+    assert texts.CLOSE_STILL_OWED in sent.result_str and not world.lessons()
 
 
 # ----------------------------------------------------------------------------- the ids that may be named
