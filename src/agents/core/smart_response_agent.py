@@ -751,7 +751,8 @@ class SmartResponseAgent(BaseAgent):
                 # The project pilot's turn: its code events and their pointers (U8); the owner's turn also selects.
                 pilot_trace = await pilot.begin(
                     user_id=prompt_user_id or "", slug=project.slug, project_type=project.project_type,
-                    generation=project.generation, title=project.title, description=project.description, mode=project.mode,
+                    generation=project.generation, title=project.title, description=project.description,
+                    mode=run_start.mode or project.mode,    # what is going on in the course goes before the stored stage
                     subprojects=project.subprojects,
                     run_origin=str(message.context.get("run_origin")
                                    or ("chat" if message.context.get("interactive_delivery") else "")),

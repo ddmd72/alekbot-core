@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from enum import Enum
 from types import MappingProxyType
-from typing import Final, Mapping, Optional, Sequence, Tuple
+from typing import Final, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from ... import code_signal as _general
 from ...code_signal import SIGNAL_VALUE_MAX, CodeSignal, signal_value
@@ -96,8 +96,12 @@ class SignalKind(str, Enum):
 # the lines in the `CODE SIGNALS` block, and of two kinds whose facts began on one day the first here goes first when only
 # a few are handed over (`coaching/cards.foremost`): the news of a unit and of this evening, then what the answers show,
 # then what has been so for weeks.
+# The kinds whose card serves an assessment too, which its file name says (`learning-assessment`, `moment_vocabulary`).
+_IN_ASSESSMENT: Final[FrozenSet[SignalKind]] = frozenset({
+    SignalKind.TIME_TO_JUDGE, SignalKind.CAME_OUT_WORSE, SignalKind.NO_GAIN, SignalKind.ONLY_IN_TRANSCRIPT})
 SIGNAL_CARDS: Mapping[SignalKind, str] = MappingProxyType({
-    kind: f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning.md" for kind in SignalKind})
+    kind: f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning"
+          f"{'-or-learning-assessment' if kind in _IN_ASSESSMENT else ''}.md" for kind in SignalKind})
 
 
 def card_kind(path: str, cards: Mapping[SignalKind, str] = SIGNAL_CARDS) -> Optional[SignalKind]:

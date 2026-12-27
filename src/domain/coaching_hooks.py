@@ -35,7 +35,7 @@ Public interface:
     ProjectRun(user_id, owner_present, context, skill_names, record, zone, run_origin, generation, serial, seq,
                skills_loaded, programme, hints_given)
                                                   the run hook 1 starts (hook 1)
-    RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events, sitting_open)        hook 1's answer
+    RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events, sitting_open, mode)  hook 1's answer
     RunEnd(skills_loaded, answers)                what the host tells `RunStart.finish` when the run ends
     ProjectRunHooks(run_start, project_tools, answer_fields)
                                                   the pair Smart carries (hooks 1 and 2) and the types' answer keys
@@ -182,7 +182,8 @@ class RunStart:
     was started for, in the playbook's words (`PlaybookEvent`): the host knows a day's message and a call's report only
     as runs without the owner, and which entry an event brings is the playbook's table, never said here. `sitting_open`:
     a sitting stood open when the run began, so the summary shows it with its plan; the ranker asks for the cards of a
-    lesson's state only then."""
+    lesson's state only then. `mode`: the mode the run has in place of the project's stored one, by what is going on in the
+    programme (`TypeDescriptor.mode_now`); None: the stored one."""
 
     summary: Tuple[str, ...] = ()
     cards: Tuple[CodeSignal, ...] = ()
@@ -193,6 +194,7 @@ class RunStart:
     summary_for: Optional[SummaryFor] = None
     events: Tuple[PlaybookEvent, ...] = ()
     sitting_open: bool = False
+    mode: Optional[str] = None
 
     def summary_beside(self, holds: Tuple[str, ...]) -> Tuple[str, ...]:
         return self.summary if self.summary_for is None else self.summary_for(holds)
@@ -263,7 +265,8 @@ def joined_run_hooks(first: ProjectRunHooks, second: ProjectRunHooks) -> Project
                         return_gap_days=a.return_gap_days if a.return_gap_days is not None else b.return_gap_days,
                         handlers={**b.handlers, **a.handlers}, finish=finish, programme=a.programme,
                         summary_for=lambda holds: a.summary_beside(holds) + b.summary_beside(holds),
-                        events=a.events + b.events, sitting_open=a.sitting_open or b.sitting_open)
+                        events=a.events + b.events, sitting_open=a.sitting_open or b.sitting_open,
+                        mode=a.mode or b.mode)
 
     types = dict.fromkeys((*first.answer_fields, *second.answer_fields))
     fields = {t: (*first.answer_fields.get(t, ()), *second.answer_fields.get(t, ())) for t in types}

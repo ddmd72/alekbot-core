@@ -99,3 +99,10 @@ def test_modes_problem(project_type, history, problem):
     """The mode-history rule a project's record and a subproject's entry share."""
     entries = [ProjectModeEntry(mode=mode, since=T0, generation=generation) for mode, generation in history]
     assert modes_problem(project_type, entries) == problem
+
+
+def test_no_project_is_kept_in_a_mode_of_the_run_alone():
+    assert modes_of("learning") == LEARNING_MODES
+    assert mode_problem("learning", "learning-assessment").startswith("'learning-assessment' is not a mode; one of ")
+    with pytest.raises(ValidationError):
+        ProjectModeEntry(mode="learning-assessment", since=T0, generation=1)

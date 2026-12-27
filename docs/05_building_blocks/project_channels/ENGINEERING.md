@@ -1870,6 +1870,15 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     (`RunStart.sitting_open`). A card of the day's message alone has no title. With no sitting open the role, the guide
     and the lesson's question speak of where the course stands, not of a plan and its turns. The context opens with how to judge; the talk carries the bot's own note under each reply that has one
     (`note_kept_in`; a reply from before the fold has none). The facts handed over stand in the context too.
+  - **In an assessment only the cards marked for one are asked.** While what the learner can do is being found out, a run
+    has the mode `learning-assessment` in place of the stage (`RunStart.mode`, taken by Smart before the project's stored
+    mode). It is held by the one fence every path passes, `mode_allows`: the learner's message, the lesson's state, a
+    counted fact, a tool's result and the tree the run is served. `learning` in a card's name stands for the four stages and
+    not for this mode (`ModeValue.of_run`, `MODE_DIMENSION.groups`), so a card is silent there until its name says
+    `_for_learning-or-learning-assessment`; 28 do, and the four texts of the runs a course starts itself. The mode is of the
+    run alone: no project is kept in it (`PROJECT_MODES`), and a call has the stage. When none of the cards fits, none comes. The
+    kinds counted at a run's start are cut to `MOST_KINDS` before this fence, so in a later intake, with a course's records
+    behind it, newer facts of silent kinds can take the place of an older one that would be asked.
   - **One cut over the four lists** (`_TITLE_CUTOFF`, the owner's rule). The best card of each list, ordered by share: the
     first is kept at 0.70 or more, else none is; each next one while it lies at most 0.15 below the one before it
     (`ListCutoff.across`). The second engine gives points and no shares: the best of each list at point 2.0 or more.
@@ -1930,7 +1939,7 @@ host call site (the first six since P8):
 
 | # | Hook | Host | Today |
 |---|---|---|---|
-| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
+| 1 | `run_start(ProjectView, ProjectRun) -> RunStart(summary, cards, return_gap_days, handlers, finish, programme, summary_for, events, sitting_open, mode)` | Smart, after the history read and before the pilot's turn (`ProjectRunHooks.run_start`); `finish(RunEnd)` awaited once when the run ends | the kernel's part (`coaching_setup.coaching_run_hooks`, P11, P12) joined before Learning's (`coaching_setup.learning_run_hooks`, `coaching_hooks.joined_run_hooks`): the kernel binds the `coaching` tool's handler for a registered type's project, gives the turn summary and logs the run line at `finish`; Learning gives a spoken owner turn's note as the summary and `learner_record`'s handler bound to the run, with the course's lesson when the kernel bound a programme (`programme`, handed on as `ProjectRun.programme`, P16f) |
 | 2 | `project_tools(ProjectView) -> (declaration, ...)` | Smart, after the general record tools (`ProjectRunHooks.project_tools`) | the kernel's `coaching` declaration for a registered type's project, then Learning's `learner_record` for a project with Learning's registries |
 | 3 | `read_roots() -> (ReadRoot(folder, tree, pages), ...)` | `WorkspaceService(read_roots=)`, in place of `playbook`; `with_root` adds one | the pilot's `playbook/` root (§ 13), added by `with_playbook`; the kernel's `client/` (`ReadRoot.pages`: `ClientPages` read, listing, history, for the run's project only; `coaching_setup.with_client_root`, P12), added only when a type is registered |
 | 4 | `reminder_fire(note, now) -> GateAnswer` (`run` · `hold`) | `ExecuteReminderTask(reminder_fire=)`, a project's reminder only (Flow 1 step 7) | the default runs every fire |

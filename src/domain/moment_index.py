@@ -68,6 +68,7 @@ INDEX_MODE_PHRASES: Mapping[str, str] = MappingProxyType({
     "learning-sentences": "for a learning project at the stage of building sentences",
     "learning-grammar": "for a learning project at the stage of working on grammar",
     "learning-independent": "for a learning project at the stage of independent use",
+    "learning-assessment": "for a learning project while what the learner can do is being found out",
 })
 TABLE_LINES: Mapping[str, str] = MappingProxyType({
     "moments": (
@@ -90,14 +91,16 @@ MOMENT_EVENT_POINTERS: Mapping[PlaybookEvent, tuple[str, ...]] = MappingProxyTyp
     PlaybookEvent.MANY_ITEMS: (PLAYBOOK_ROOT + "events/many-items.md",),
 })
 def _own(*names: str) -> Mapping[ContourType, tuple[str, ...]]:
-    return MappingProxyType({ContourType.LEARNING: tuple(f"{PLAYBOOK_ROOT}events/{n}_for_learning.md" for n in names)})
+    return MappingProxyType({ContourType.LEARNING: tuple(
+        f"{PLAYBOOK_ROOT}events/{n}_for_learning-or-learning-assessment.md" for n in names)})
 
 
 # A project type's own variant of an event, placed instead of the general entries (`event_paths`). A row names
 # `ContourType` -> paths under its event; no path means that the event brings that type no text at all.
 # Learning's: the general texts of a new project, an owner's return, a worker's result and the first turn after a fold
 # speak to the manager of a project, and a course meets those moments with its own steps, its summary, its hints on the
-# learner's message and what the result's alert says. The last four events are the runs a course itself starts, one hint each.
+# learner's message and what the result's alert says. The last four events are the runs a course itself starts, one hint each,
+# in an assessment too.
 MOMENT_EVENT_OVERRIDES: Mapping[PlaybookEvent, Mapping[ContourType, tuple[str, ...]]] = MappingProxyType({
     PlaybookEvent.WORKER_RESULT: _own(),
     PlaybookEvent.PROJECT_OPENED: _own(),

@@ -15,10 +15,11 @@ GOAL_MODES = frozenset({"goal-dispatcher", "goal-engineer", "goal-shaping", "goa
 AREA_MODES = frozenset({"area-standard", "area-topic"})
 # Every input value in vocabulary order, read from the vocabulary so a new value keeps the "every value" names whole.
 EVERY_INPUT = "-or-".join(INPUTS)
-# Every mode value as a list of the types that hold modes, in vocabulary order (a type sits where its first mode would),
-# read from the vocabulary so a new type keeps the "every mode value" names whole.
-EVERY_MODE_TYPE = "-or-".join(sorted(MODE_DIMENSION.groups,
-                                     key=lambda t: MODE_DIMENSION.values.index(MODE_DIMENSION.groups[t][0])))
+LEARNING_STAGES = frozenset({"learning-words", "learning-sentences", "learning-grammar", "learning-independent"})
+# Every mode value as a list of the types that hold modes and of the modes no type's name stands for, in vocabulary order (a
+# type sits where its first mode would), read from the vocabulary so a new value keeps the "every mode value" names whole.
+EVERY_MODE = "-or-".join(dict.fromkeys(
+    next((t for t, modes in MODE_DIMENSION.groups.items() if value in modes), value) for value in MODE_DIMENSION.values))
 
 
 def only(*values: str) -> Restriction:
@@ -51,6 +52,13 @@ ACCEPTED = [
     # Goal and area no longer cover every mode (Learning has its own): naming both is a real restriction.
     ("step-reported_for_goal-or-area.md", MomentName("step-reported", mode=only(*GOAL_MODES, *AREA_MODES))),
     ("step-reported_not-for_goal-or-area.md", MomentName("step-reported", mode=not_(*GOAL_MODES, *AREA_MODES))),
+    # Nor do the three types: a learning project's name stands for its stages, and an assessment is named beside it.
+    ("step-reported_for_goal-or-area-or-learning.md",
+     MomentName("step-reported", mode=only(*GOAL_MODES, *AREA_MODES, *LEARNING_STAGES))),
+    ("step-reported_not-for_goal-or-area-or-learning.md",
+     MomentName("step-reported", mode=not_(*GOAL_MODES, *AREA_MODES, *LEARNING_STAGES))),
+    ("step-reported_for_learning-or-learning-assessment.md",
+     MomentName("step-reported", mode=only(*LEARNING_STAGES, "learning-assessment"))),
 ]
 
 
@@ -87,11 +95,12 @@ class TestParse:
         ("step-reported_not-for_goal-dispatcher-or-goal-engineer-or-goal-shaping-or-goal-mapping.md",
          "every goal mode is listed: write 'goal'"),
         ("step-reported_for_goal-or-goal-shaping.md", "a goal mode is listed beside 'goal'"),
-        (f"step-reported_not-for_{EVERY_MODE_TYPE}.md",
+        ("step-reported_for_learning-assessment-or-learning.md", "out of vocabulary order"),
+        (f"step-reported_not-for_{EVERY_MODE}.md",
          "the not list excludes every mode value: the moment never applies"),
         (f"step-reported_not-by_{EVERY_INPUT}.md",
          "the not list excludes every input value"),
-        (f"step-reported_for_{EVERY_MODE_TYPE}.md", "the only list names every mode value: leave the mode out"),
+        (f"step-reported_for_{EVERY_MODE}.md", "the only list names every mode value: leave the mode out"),
         (f"step-reported_by_{EVERY_INPUT}.md",
          "the only list names every input value"),
         ("step-reported_by_.md", "'by': the value list is empty"),

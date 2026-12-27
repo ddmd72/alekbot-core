@@ -577,6 +577,9 @@ facts began last (`RankedCard.since`; a card that names no day began today), in 
 are found again in the next run, for as long as they hold. A day run's event is read back first (`day_message.day_message_of`), so
 `Facts.day_message` tells a card or a section which row and which day lines the message was given; the day is planned once.
 
+**The mode of a run** (`TypeDescriptor.mode_now`, `RunStart.mode`). A type may say, from the facts just read, that a run has another
+of the host's modes than the project's stored one; the kernel passes it on and knows none by name. None: the stored one.
+
 **What the run was started for** (`cards.events_of`). A run the kernel starts for one moment names it to the host in
 `RunStart.events`: the comeback, a pause's note, the welcome back (from the row of the day's event) and the report of a call
 the client spoke in (from the run's file; a call without their words names none). An ordinary day, a pause's practice, a
