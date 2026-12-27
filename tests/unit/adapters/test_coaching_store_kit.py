@@ -25,6 +25,7 @@ from src.domain.coaching.store_schema import StoreSchema
 from tests.fixtures.coaching_types import toy
 from tests.support.coaching_store_kit import (CLIENT_DAYS, DAY, REC, SCHEMA, SLUG, USER, CoachingStoreKit, at, closed, drill, env,
                                               kernel_values, note, plan, sitting, three_years, value)
+from tests.support.firestore_eval import EvalDb
 
 ROOT = ProgrammeRoot(package="toy", form_version=1, created_at=at(DAY), start_on=DAY)
 ADAPTER = Path(__file__).resolve().parents[3] / "src" / "adapters" / "firestore_coaching_store.py"
@@ -606,17 +607,22 @@ async def test_a_part_that_cannot_name_a_document_is_refused(kit):
 
 
 async def test_two_copies_at_once_are_two_whole_copies(kit):
-    """The body that lost the race runs again from fresh reads and allocates the next id: each copy has its own parts."""
+    """The body that lost the race runs again from fresh reads and allocates the next id: each copy has its own parts.
+    The fake always interleaves the two commits, so there the lost race itself is pinned; a real database may as well
+    run them one after the other, so there only what holds in any order is."""
     attempts = []
 
     def apply(reads):
         number = reads.allocate("pack_copy")
         attempts.append(number)
-        return CommitWrites(records=(_copy(f"pc-{number}"),), pack_parts=(LEFT, RIGHT))
+        return CommitWrites(records=(_copy(f"pc-{number}"),), pack_parts=(LEFT, RIGHT), answer=number)
 
     names = CommitNames(counters=("pack_copy",))
-    await asyncio.gather(*(kit.store.commit(USER, SLUG, names, apply) for _ in range(2)))
-    assert sorted(attempts) == [1, 1, 2] and set(kit.raw("coaching_code_pack_copies")) == {"pc-1", "pc-2"}
+    done = await asyncio.gather(*(kit.store.commit(USER, SLUG, names, apply) for _ in range(2)))
+    if isinstance(kit.db, EvalDb):
+        assert sorted(attempts) == [1, 1, 2]
+    assert sorted(d.answer for d in done) == [1, 2]    # what each commit kept: no id allocated twice
+    assert set(kit.raw("coaching_code_pack_copies")) == {"pc-1", "pc-2"}
     for id_ in ("pc-1", "pc-2"):
         assert set(kit.raw(f"coaching_code_pack_copies/{id_}/parts")) == {"drills-left", "drills-right"}
 

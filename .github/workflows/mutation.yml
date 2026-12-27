@@ -70,18 +70,14 @@ jobs:
         # --no-fail: the exit code is 0 whatever survived; the report carries the verdict.
         env:
           MODULE: ${{ matrix.module }}
-          TESTS: ${{ matrix.tests }}
-          EQUIVALENT: ${{ matrix.equivalent }}
-          OPERATORS: ${{ matrix.operators }}
           SLUG: ${{ matrix.slug }}
         run: |
           mkdir -p reports
-          EQ=()
-          if [ -n "$EQUIVALENT" ]; then EQ=(--equivalent "$EQUIVALENT"); fi
-          # TESTS is a space-separated list of repository paths: split it on purpose.
-          # shellcheck disable=SC2086
-          python -m tests.support.semantic_mutants --module "$MODULE" --operators "$OPERATORS" "${EQ[@]}" \
-            --report "reports/$SLUG.json" --no-fail --tests $TESTS
+          # The matrix only names the job (a job output is capped at 1 MiB); its tests, operators and equivalents come from
+          # the registry, one argument per line. Assigned first, so a failed lookup stops the step.
+          args=$(python -m tests.support.mutation_targets --driver-args "$MODULE")
+          mapfile -t ARGS <<< "$args"
+          python -m tests.support.semantic_mutants --report "reports/$SLUG.json" --no-fail "${ARGS[@]}"
 
       - name: Upload the report
         if: always()

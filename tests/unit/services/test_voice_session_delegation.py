@@ -21,8 +21,8 @@ def _tool_call(call_id="c1", intent="search_web", query="weather"):
                                         "arguments": json.dumps({"intent": intent, "query": query})})
 
 
-async def _call(events, delegate, seconds=0.3, timeout_s=90.0):
-    session = AsyncMock()
+async def _call(events, delegate, seconds=0.3, timeout_s=90.0, session=None):
+    session = session or AsyncMock()
     session.receive_events = MagicMock(return_value=events())
     control = AsyncMock()
     control.fetch_session_config.return_value = {
@@ -210,8 +210,14 @@ async def test_call_end_cancels_in_flight_delegation_and_discards_answer():
 
 @pytest.mark.asyncio
 async def test_answer_arriving_while_caller_speaks_defers_the_reply_to_their_turn():
-    async def slow(**_):
-        await asyncio.sleep(0.05)
+    dispatched, release = asyncio.Event(), asyncio.Event()
+    session = AsyncMock()
+    delegations, replies_while_speaking = [], []
+
+    async def held(**_):
+        delegations.append(asyncio.current_task())
+        dispatched.set()
+        await release.wait()
         return "sunny"
 
     async def events():
@@ -219,13 +225,16 @@ async def test_answer_arriving_while_caller_speaks_defers_the_reply_to_their_tur
             yield e
         yield E(type="speech_started", payload={})
         yield _tool_call()  # dispatched after the speech started: not "interrupted"
-        await asyncio.sleep(0.1)  # answer lands while still speaking
+        await dispatched.wait()
+        release.set()
+        await asyncio.wait(delegations)  # the answer is in, and its reply decided, while they still speak
+        replies_while_speaking.append(session.request_response.await_count)
         yield E(type="speech_stopped", payload={})
         yield E(type="turn_committed", payload={"item_id": "u1"})
-        await _hold()
-        yield  # pragma: no cover
+        # The stream ends here, and the call with it: no clock decides whether the turn was handled in time.
 
-    session, _ = await _call(events, slow)
+    await _call(events, held, seconds=10, session=session)  # only a cap: the event stream ends the call first
+    assert replies_while_speaking == [1]  # the opening only: the total below is 2 for a reply started over them too
     session.submit_tool_result.assert_awaited_once_with("c1", "sunny")
     assert session.request_response.await_count == 2  # opening + the committed turn, no extra
 
