@@ -69,6 +69,7 @@ HOLD_BUDGET: Final[int] = 900
 SHEET_BUDGET: Final[int] = 2000             # what a call is for and six things, in an alphabet of two bytes
 ASK_BUDGET: Final[int] = 900
 _CHAT, _CALL_REVIEW, _DAY = RunKind.CHAT.value, RunKind.CALL_REVIEW.value, RunKind.DAY_MESSAGE.value
+_NOW: Final[str] = "the course now:"
 _PLANNING = RunKind.PLANNING.value          # decides what comes next as a chat does, and reads the same
 
 
@@ -85,11 +86,6 @@ class _In:
                 facts.day_message is None or facts.day_message.row is not DayRow.PRACTICE)):
             return ""
         return self.render(facts)
-
-
-def _words_due(facts: Facts) -> str:
-    due = facts.type_facts.typed.get("words_due")
-    return f"- words due today: {'not computed' if due is None else due}"
 
 
 def _now(facts: Facts, run_kind: str) -> str:
@@ -110,7 +106,15 @@ def _now(facts: Facts, run_kind: str) -> str:
                          f"{asked.envelope.on.isoformat()})")
         if pace is not None and pace.fields.get("value") == "on":
             lines.append(f"- return pace: on since {pace.envelope.on.isoformat()}")
-    return "\n".join(["the course now:", *lines]) if lines else ""
+    return "\n".join([_NOW, *lines]) if lines else ""
+
+
+def _words_due(facts: Facts) -> str:
+    """The last line of `_now` in a call's review, a section of its own since it rests in an intake; with the heading when
+    `_now` has nothing to put one over."""
+    due = facts.type_facts.typed.get("words_due")
+    line = f"- words due today: {'not computed' if due is None else due}"
+    return line if _now(facts, _CALL_REVIEW) else f"{_NOW}\n{line}"
 
 
 SECTIONS: Final[Tuple[SummarySection, ...]] = (

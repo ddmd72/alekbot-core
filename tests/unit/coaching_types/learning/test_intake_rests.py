@@ -69,3 +69,12 @@ def test_a_step_that_lets_an_unknown_section_rest_is_refused_at_startup():
     uses = tuple(replace(u, rests=Rests(("toy:gone",))) if u.step == "intake" else u for u in clean.steps.uses)
     problems = descriptor_problems(replace(clean, steps=replace(clean.steps, uses=uses)), TypeAssets(toy.SKILLS, toy.TEXTS))
     assert any("undeclared section 'toy:gone' rests" in p for p in problems)
+
+
+@pytest.mark.parametrize("stage", [(), (value("val-2", "learning:stage", {"value": "learning-words"}),)])
+def test_the_words_due_of_a_calls_review_stand_under_their_heading_with_a_stage_on_record_or_none(stage):
+    course = _course("unit_plan")
+    lines = _summary(replace(course, values={**course.values, **({"learning:stage": stage} if stage else {})}), RunKind.CALL_REVIEW).split("\n")
+    at = lines.index("the course now:")
+    assert lines.count("the course now:") == 1 and lines[at + 1 + len(stage)] == "- words due today: 1"
+    assert "the course now:" not in _summary(_course("intake"), RunKind.CALL_REVIEW)
