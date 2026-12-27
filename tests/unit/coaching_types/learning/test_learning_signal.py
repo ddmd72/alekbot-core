@@ -31,7 +31,9 @@ def test_every_code_signal_card_has_a_kind_and_every_kind_has_its_card_in_the_tr
     shipped = {PLAYBOOK_ROOT + path for path in files if path.startswith("moments/") and "_by_code-signal_" in path}
     assert shipped == set(SIGNAL_CARDS.values())                       # no dead card, no kind without its card
     for kind, card in SIGNAL_CARDS.items():
-        assert card == f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning.md"
+        also = "-or-learning-assessment" if kind in (
+            SignalKind.TIME_TO_JUDGE, SignalKind.CAME_OUT_WORSE, SignalKind.NO_GAIN, SignalKind.ONLY_IN_TRANSCRIPT) else ""
+        assert card == f"{PLAYBOOK_ROOT}moments/{kind.value}_by_code-signal_for_learning{also}.md"
 
 
 
@@ -86,7 +88,7 @@ def test_the_cards_of_the_days_message_alone_have_no_title_and_every_other_has_o
     from src.domain.coaching_types.learning.cards import CARDS
     from src.domain.moment_playbook import load_moment_playbook
     moments = load_moment_playbook(load_moment_files(MOMENT_PLAYBOOK_PACKAGE_ROOT)[0]).tables["moments"]
-    learning = [m for m in moments if m.tag.endswith("_for_learning")]
+    learning = [m for m in moments if m.tag.removesuffix("-or-learning-assessment").endswith("_for_learning")]
     of_the_day = {kind.card_file for kind in CARDS if set(kind.runs) == {RunKind.DAY_MESSAGE}} | {
         m.path for m in learning if m.name.input.values == {"day-message"}}
     assert len(of_the_day) == 5 and {m.path for m in learning if m.title is None} == of_the_day

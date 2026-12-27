@@ -149,7 +149,7 @@ async def test_a_week_of_silence_brings_its_one_hint_and_no_ranking(open_chats, 
     assert (await chats.work(day))["row"] == "comeback"
     [(given, trace)], [request] = begun, chats.requests
     assert given["events"] == (PlaybookEvent.COMEBACK,) and trace.start_settled and judge.calls == []
-    assert trace.event_pointers == ["playbook/events/week-of-silence_for_learning.md"]
+    assert trace.event_pointers == ["playbook/events/week-of-silence_for_learning-or-learning-assessment.md"]
     assert "The reason cannot be seen from here" in _said(request)
 
 
@@ -219,7 +219,7 @@ async def test_the_report_of_a_call_brings_its_one_hint_and_the_scale_of_what_it
     assert await chats.work(review) == {"status": "reviewed"}
     [(started, trace)], request = begun, chats.requests[0]
     assert started["events"] == (PlaybookEvent.CALL_REPORT,)
-    assert trace.event_pointers == ["playbook/events/call-report-in_for_learning.md"]
+    assert trace.event_pointers == ["playbook/events/call-report-in_for_learning-or-learning-assessment.md"]
     assert "This call's task was a measure" in _said(request) and "load the coach-intake skill too" in _said(request)
     kinds = [record.evidence_kind for record in (await chats.programmes.evidence_since(USER_ID, SLUG, date.min)).records]
     assert "learning:sample" in kinds and "learning:call_unread" not in kinds

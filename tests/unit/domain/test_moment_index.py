@@ -217,7 +217,7 @@ def test_learning_has_its_own_entry_for_its_own_runs_none_for_a_managers_events_
         **{event: GENERAL_EVENT_PATHS[event] for event in (PlaybookEvent.DELEGATED_RESULT, PlaybookEvent.MANY_ITEMS)},
         **{event: () for event in (PlaybookEvent.WORKER_RESULT, PlaybookEvent.PROJECT_OPENED,
                                    PlaybookEvent.OWNER_RETURNS, PlaybookEvent.FOLD)},
-        **{event: (f"playbook/events/{name}_for_learning.md",) for event, name in own.items()}}
+        **{event: (f"playbook/events/{name}_for_learning-or-learning-assessment.md",) for event, name in own.items()}}
 
 
 def test_a_type_without_a_variant_or_outside_the_types_gets_the_general_entries():
