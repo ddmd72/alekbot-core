@@ -1875,7 +1875,7 @@ parts. What lives where in it: [Learning's engineering map](../coaching_learning
     mode). It is held by the one fence every path passes, `mode_allows`: the learner's message, the lesson's state, a
     counted fact, a tool's result and the tree the run is served. `learning` in a card's name stands for the four stages and
     not for this mode (`ModeValue.of_run`, `MODE_DIMENSION.groups`), so a card is silent there until its name says
-    `_for_learning-or-learning-assessment`; 28 do, and the four texts of the runs a course starts itself. The mode is of the
+    `_for_learning-or-learning-assessment`; 27 do, and the four texts of the runs a course starts itself. The mode is of the
     run alone: no project is kept in it (`PROJECT_MODES`), and a call has the stage. When none of the cards fits, none comes. The
     kinds counted at a run's start are cut to `MOST_KINDS` before this fence, so in a later intake, with a course's records
     behind it, newer facts of silent kinds can take the place of an older one that would be asked.

@@ -175,7 +175,7 @@ OF_THE_DAY = {UNFINISHED_TALK, *(f"{kind}_by_code-signal_for_learning" for kind 
 # How the name of a card goes on that serves an assessment too, and those of the learner's message that do.
 ALSO = "-or-learning-assessment"
 SAID_IN_ASSESSMENT = frozenset("""
-    freezes-at-the-samples asks-if-right-during-a-check does-not-want-to-be-tested first-message wants-to-start-at-once
+    freezes-at-the-samples asks-if-right-during-a-check does-not-want-to-be-tested first-message
     started-before says-and-shows-differ goal-too-vague asks-their-level outside-result-differs puts-off-speaking
     spoke-a-lot-meanwhile sudden-leap unclear-meaning misread part-left-out went-round ready-made-phrase
     right-where-two-answers-were-possible answers-by-voice slips-of-typing-and-accents broke-down-on-something-harder

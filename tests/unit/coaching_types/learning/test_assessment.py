@@ -22,13 +22,15 @@ from tests.unit.coaching_types.learning.test_learning_day import _Judge, _pilot
 STAGE = "learning-words"
 IN_ASSESSMENT = {
     "learner": """freezes-at-the-samples asks-if-right-during-a-check does-not-want-to-be-tested first-message
-        wants-to-start-at-once started-before says-and-shows-differ goal-too-vague asks-their-level outside-result-differs
+        started-before says-and-shows-differ goal-too-vague asks-their-level outside-result-differs
         puts-off-speaking spoke-a-lot-meanwhile sudden-leap""",
     "answer": """unclear-meaning misread part-left-out went-round ready-made-phrase right-where-two-answers-were-possible
         answers-by-voice slips-of-typing-and-accents""",
     "tutor": "broke-down-on-something-harder claims-more-than-shown",
     "lesson": "placed-wrong time-to-judge check-came-out-worse no-gain-for-weeks mistake-only-in-the-transcript",
 }
+# Speaks for an early lesson, and none comes before the assessment is over: it waits for the lessons.
+EARLY_LESSON = "wants-to-start-at-once"
 OWN_RUNS = {PlaybookEvent.COMEBACK: "week-of-silence", PlaybookEvent.PAUSE_NOTE: "long-pause-note",
             PlaybookEvent.WELCOME_BACK: "the-agreed-day-back", PlaybookEvent.CALL_REPORT: "call-report-in"}
 JUDGE_DUE, WORD_FAILS = (CodeSignal(f"learning:{kind.value}", f"Toy fact of {kind.value}.")
@@ -52,7 +54,9 @@ def test_the_shipped_cards_of_an_assessment_are_these_and_each_exists():
     marked = [m for m in _shipped("moments") if ASSESSMENT in m.name.mode.values]
     assert {(m.card_list, m.name.moment) for m in marked} == {
         (card_list, name) for card_list, names in IN_ASSESSMENT.items() for name in names.split()}
-    assert len(marked) == 28
+    assert len(marked) == 27
+    [early] = [m for m in _shipped("moments") if m.name.moment == EARLY_LESSON]
+    assert early.card_list == "learner" and early not in marked
     assert {m.name.moment for m in _shipped("events") if ASSESSMENT in m.name.mode.values} == set(OWN_RUNS.values())
 
 
@@ -96,10 +100,10 @@ async def _start(world, *, is_open=False, cards=()):
 async def test_in_an_intake_only_its_cards_are_asked_whatever_brings_them(in_intake, monkeypatch):
     said = {m.name.moment for m in _shipped("moments")
             if ASSESSMENT in m.name.mode.values and "owner-message" in m.name.input.values}
-    assert len(said) == 24
+    assert len(said) == 23 and EARLY_LESSON not in said
     for is_open, cards, more in ((False, (), set()), (True, (), set()), (True, (WORD_FAILS,), set()),
                                  (True, (WORD_FAILS, JUDGE_DUE), {"time-to-judge"})):
-        got = await Asked(monkeypatch, "form-wrong", "main-thing-untried", "word-keeps-failing")(
+        got = await Asked(monkeypatch, "form-wrong", "main-thing-untried", "word-keeps-failing", EARLY_LESSON)(
             await _start(in_intake, is_open=is_open, cards=cards))
         assert got.names == said | more
         assert got.trace.placed == [] and got.text == "" and got.trace.selector_failures == []     # none fits: none comes
