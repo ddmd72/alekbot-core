@@ -439,7 +439,7 @@ that fails, or that the host cancels at its limit of time, takes the numbers bac
 - **The day's earlier words** come from the archive when an earlier fold of the day took them: no id, not typed, so they count
   as said and can carry no quote. An archive lies under the month of its fold, so the task carries when the fold before its own
   was (`TalkLook.since`), and the months looked in begin 31 days before that. When the archive does not reach back to the day's beginning, `sees_day_before` is false.
-- **The switch** `COACHING_TALK_READ`: `assessments` by default; `lessons` has Learning's lessons read too
+- **The switch** `COACHING_TALK_READ`: `assessments` when unset; `lessons`, which the deploy sets, has Learning's lessons read too
   (`coaching_learning/ENGINEERING.md`, "Lessons read too"); `off` keeps no talk, and one kept already is deleted unread.
 - Tests: `tests/unit/coaching/test_coaching_talk_read.py`, the host's side `tests/unit/services/test_project_fold_task_writes.py`.
 
