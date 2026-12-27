@@ -60,7 +60,7 @@ async def test_the_counts_end_it_the_same_evening_and_the_refusal_names_only_wha
     refused, shown = await intake.ends()
     for named in ("reading, 0 of 5", "writing, 0 of 3", "calls with Lelik that were read, 0 of 3"):
         assert named in refused and named in shown
-    assert CLOSED_BY in refused and "the course stays bound for intake" in refused
+    assert CLOSED_BY in refused and "Until they are in, `bound_for` is left as it is." in refused
     await intake.tried("reading", 5, "not_done")                    # one they could not do counts like any other
     await intake.tried("writing", 2)
     await intake.called(3)
@@ -193,8 +193,7 @@ async def test_evidence_of_another_skill_or_of_an_earlier_intake_supports_no_lev
     await intake.tried("writing", 3)
     await intake.called(3)
     assert (await intake.ends())[0] == ""
-    intake.world.night()
-    await intake.wrote(item("set", attribute=BOUND_FOR, value="intake"))
+    await intake.wrote(item("set", attribute=BOUND_FOR, value="intake", why="correction: toy"))      # that very evening
     await intake.wrote(*PLACED)
     await intake.tried("reading", 5)
     await intake.called(3)

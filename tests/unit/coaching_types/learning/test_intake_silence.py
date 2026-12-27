@@ -23,14 +23,14 @@ async def _quiet(kit_db, bound_for):
 
 async def test_three_weeks_of_silence_in_the_intake_bring_one_comeback_with_no_word_in_it(kit_db):
     sent = await _weeks(await _quiet(kit_db, "intake"), 1)
-    [(day, comeback)] = sent.items()
+    [comeback] = sent.values()
     assert comeback.lines == ("row: comeback", ASSESSMENT_LINE) and "W1" not in comeback.whole
 
 
 async def test_the_comeback_comes_on_the_day_it_would_outside_the_intake(kit_db):
-    outside = await _weeks(await _quiet(kit_db, "unit_plan"), 1)
-    days = [n for n, run in outside.items() if run.lines[0] == "row: comeback"]
-    assert days == [7] and any("W1" in line for line in outside[7].lines)
+    outside, inside = [await _weeks(await _quiet(kit_db, bound), 1) for bound in ("unit_plan", "intake")]
+    days = [[n for n, run in sent.items() if run.lines[0] == "row: comeback"] for sent in (outside, inside)]
+    assert days == [[7], [7]] and any("W1" in line for line in outside[7].lines)
 
 
 async def test_a_day_of_the_intake_with_nothing_to_say_is_silent_and_an_agreed_one_invites(kit_db):

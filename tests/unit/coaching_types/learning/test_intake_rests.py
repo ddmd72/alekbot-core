@@ -56,7 +56,14 @@ def test_the_days_message_of_an_intake_holds_no_practice_and_keeps_its_own_lines
     assert lines == (ASSESSMENT_LINE,)
     _, event = day_event(invited, lines, SittingDay())
     assert not any("W1" in line for line in event) and day_message_of(event).lines == (DayLine.SITTING_OFFER,)
-    assert composed(LEARNING, _course("intake"), DayPlan(row)) == ()                 # nothing to offer: no message
+    # With no line of its own a practice day is silent, while a welcome or a comeback is said, and names no word or phrase.
+    alone = composed(LEARNING, _course("intake"), DayPlan(row))
+    greets = row in (DayRow.WELCOME, DayRow.COMEBACK)
+    assert alone == ((ASSESSMENT_LINE,) if greets else ())
+    _, event = day_event(DayPlan(row), alone, SittingDay())
+    assert not any(said in line for line in event for said in ("W1", "toy W1", "phrases of the lesson", "small start"))
+    if row is DayRow.WELCOME:                        # outside the intake it names one; the comeback's: test_intake_silence.py
+        assert any("W1" in line for line in composed(LEARNING, _course("unit_plan"), DayPlan(row)))
 
 
 def test_outside_the_intake_the_practice_is_what_it_was():
