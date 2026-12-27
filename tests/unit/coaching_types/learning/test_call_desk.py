@@ -394,8 +394,8 @@ async def test_the_line_on_the_voice_partner_says_what_is_known_of_calls_and_the
         [found] = [part for part in (await world.turn()).start.summary if part.startswith("Lelik")]
         return found.removeprefix("Lelik, the voice tutor: ")
 
-    unbound = ("not bound to this project; a call still comes here when the learner picks this course on the call "
-               "screen")
+    unbound = ("not bound to this project; a call still comes here when this is their only open course or they "
+               "pick it on the call screen")
     binds(None)
     turn = await world.turn()
     for text, days, extra in (("Toy later", 9, {}), ("Toy counter", 4, {}), ("Toy done", 2, {"outcome": "Toy end"})):
