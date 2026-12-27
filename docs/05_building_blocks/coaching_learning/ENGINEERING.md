@@ -637,8 +637,8 @@ repeated in the nine: it is the kernel's common text, `src/skills/projects/coach
 coaching type's procedure carries (RFC §5.5.6). **The nine are marked `programme: true`**: were Learning not registered,
 no list of skills would hold them, since they name a tool no run would have. **Can-dos of listening are left for
 later**: the texts were written when the call page printed every word Lelik says, so nothing showed that a learner
-understood by ear. A tutor call can now keep a listening text off the screen (VOICE_CALL_LIVE_TEXT_RFC §4.12), but that
-is switched off and no step text uses it yet: the map, the unit plan, the intake and the checks each still say in one
+understood by ear. The learner can now put a call's text away (VOICE_CALL_LIVE_TEXT_RFC §4.13), which can show that one
+passage was understood by ear but no level: the map, the unit plan, the intake and the checks each still say in one
 sentence that listening stays `not_shown`, its can-dos stay open, and no level is certified whole; the learner hears it
 once, with the length of the course, in the first lesson after the map is in force (nothing records that it was said).
 The code says the same in one place, `vocabulary.LATER_SKILLS`: the chat's kinds of work never name such a skill as left

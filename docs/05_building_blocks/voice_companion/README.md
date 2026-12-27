@@ -184,16 +184,6 @@ as done and sends nothing again. A call never sent is dropped after the week, si
 own record of the call, never the lines the page or the app holds, so a reply the caller cut off shows only what was
 heard up to the cut.
 
-**A text for the ear.** The page of a tutor call prints what Lelik says, which would turn a listening task into a
-reading one. So before he reads such a text Lelik closes it: the page shows a "Listen" mark where the words would stand,
-his questions on the text are printed as usual, and when the learner has answered he opens it and the text appears in
-that place; if that place is out of view, a small button leads there and the page itself does not jump. He closes the
-text again before every further reading. If he forgets, the relay, which knows the words, still keeps back a repeat of
-several sentences, but one long sentence said again is printed. A text he forgets to open opens when the call ends. The
-call's record holds it all along. Only a tutor call with text on its page has this; an app or page that does not know the
-mark shows nothing there until the text opens. It is switched off until the lesson texts tell
-Lelik how to use it. The details are in the live text RFC, §4.12.
-
 **Listening without the text.** A button under the text of a call hides it and brings it back, on the tutor's and on the
 interpreter's page. It is the learner's own switch, so that something can be heard and not read. Whatever is said meanwhile
 stands in its place when the text is back, and copying and saving always have all of it. In a tutor call the page tells
