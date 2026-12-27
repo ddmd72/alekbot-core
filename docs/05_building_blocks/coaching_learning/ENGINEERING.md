@@ -97,7 +97,7 @@ except for their import paths, but for the first group (P16a):
 - **What the fold must put right** (`decisions/fold_puts_the_record_right.md`). `fold_gaps.py` counts what is wrong or unfinished
   (mistakes without an id of any day, a known label with a miss that was recorded or got its id since, items of a finished part with no answer of that day) and
   writes the block behind the places: the forms of the objects, the gaps, the answers of the talk's days, the labels, the
-  items up to `typical_mistakes.index_level`, where the list of typical mistakes ends for the fold too (`for_the_fold`). `fold_amends.py` judges `correct`, `split`, `withdraw`, `label`, `leave` and `fact`. A
+  items up to `typical_mistakes.index_level` (never below the level of an item already on record), where the list of typical mistakes ends for the fold too (`for_the_fold`). `fold_amends.py` judges `correct`, `split`, `withdraw`, `label`, `leave` and `fact`. A
   reason for leaving a gap is a value of `learning:gap_answer` under the gap's key; a label's key holds its newest miss, so another miss
   asks anew. Both read `Shelf`, which `coaching_setup._shelf` reads for each item. A new kind is a function in `_JUDGES` and a line of
   the block's text; one that sets a value also needs its attribute in `FOLD_SETS`.

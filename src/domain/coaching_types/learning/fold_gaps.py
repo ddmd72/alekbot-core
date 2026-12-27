@@ -20,7 +20,8 @@ A label with such a miss may still be right: whether later answers outweigh it i
 as it was is newer than the miss, so it is asked no more.
 
 Beside the gaps stand what the record holds of the talk's days, each answer by its id, since the tutor's may be wrong too; how
-those items and all the known ones are held; and every course item up to the learner's level, a short line each
+those items and all the known ones are held; and every course item up to the learner's level, or to
+that of the highest item on record when it is higher (`index_level`), a short line each
 (`ITEM_WORDS` characters): for a pack of 180 items about five thousand tokens by estimate. An index by half-levels would lose the
 item a mistake is a case of, which is as a rule an old one.
 
@@ -224,7 +225,7 @@ def _recorded(talk: FoldTalk, things: CourseThings, shelf: Shelf, asked: Set[str
 
 
 def _items(talk: FoldTalk, things: CourseThings) -> List[str]:
-    level = index_level(talk.facts)
+    level = index_level(talk.facts, things.level_answered(talk.facts, talk.evidence))
     index = things.index(talk.facts, level)
     return ["", _ITEMS.format(level=level), *(f"{id_} {_short(text)}" for id_, text in index)] if index else []
 

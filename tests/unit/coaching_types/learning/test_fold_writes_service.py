@@ -1,5 +1,6 @@
 """Learning's half of the fold over the course's real ledger and record (`services/coaching_types/learning/fold_writes.py`,
 COACHING_PLATFORM_RFC §5.7): what is written, on which day, and that a fold applied again writes nothing twice."""
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -11,7 +12,7 @@ from src.domain.coaching_types.learning.fold_writes import Refusal
 from src.domain.coaching_types.learning.lesson_rule import CourseThings
 from src.services.coaching_types.learning.fold_writes import LearningFold
 from tests.support.coaching_store_kit import SLUG, USER, value
-from tests.support.fold_talk_kit import item, talk
+from tests.support.fold_talk_kit import evidence, item, talk
 from tests.support.learning_kit import PACKAGES, facts
 from tests.unit.coaching.write_world import DAY, ZONE
 from tests.unit.coaching_types.learning.lesson_world import EVENING, LessonWorld
@@ -97,3 +98,18 @@ async def test_the_typical_mistakes_with_their_ids_stand_before_the_places_and_c
     assert listed == "# Toy page\n- XL001 G01 · toy error one" and places == await _fold(world).places(of)
     assert asked == [(SLUG, of.facts)]
     assert await fold.places(_talk(("", "Vale.", DAY))) == "" and len(asked) == 1
+
+
+async def test_the_page_of_mistakes_is_asked_for_with_the_level_of_what_is_on_record(world):
+    asked = []
+
+    async def page(programme, given, answered):
+        asked.append(answered)
+        return "# Toy page"
+
+    things = CourseThings(learning_packs(PACKAGES))
+    of = _talk(("uno", "Vale.", DAY))
+    higher = next(r.id for pack in things._taught(of.facts) for r in pack.items if r.half == "B1")
+    for held in ((), (evidence("ev-1", "verdict", "uno", item=higher, verdict="right"),)):
+        await LearningFold(world.words.learner_record, None, things, page).places(replace(of, evidence=held))
+    assert asked == ["A1", "B1"]

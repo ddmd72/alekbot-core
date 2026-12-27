@@ -50,7 +50,8 @@ Public interface:
                                      `OpenPoints.rests_on`; `.ids`, everything they teach; `.mistakes`,
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
                                      own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
-                                     that language's packs alone; `.index(facts, level)`, its items up to a level with their words
+                                     that language's packs alone; `.index(facts, level)`, its items up to a level with their words;
+                                     `.level_answered(facts, evidence)`, the highest level of an item the evidence names
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
                                      holds the course's language
     worked(view) -> bool             whether the lesson holds any work of the learner's
@@ -62,9 +63,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Collection, Dict, Final, Mapping, Tuple
+from typing import Any, Collection, Dict, Final, Iterable, Mapping, Tuple
 
-from ...coaching.api import (RAN, Answer, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, PartStands,
+from ...coaching.api import (RAN, Answer, EvidenceRecord, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, PartStands,
                              SittingRecord, SittingView)
 from .pack import LEVELS, Pack, level_of
 from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
@@ -150,6 +151,13 @@ class CourseThings:
         return (*((r.id, r.text) for pack in taught for r in pack.items if not r.retired and level_of(r.half) in up_to),
                 *((e.id, e.text) for pack in taught for e in pack.lists if e.half is None and e.id.startswith(_SPELLING)
                   and (e.id not in placed or level_of(placed[e.id]) in up_to)))
+
+    def level_answered(self, facts: Facts, evidence: Iterable[EvidenceRecord]) -> str:
+        """The highest whole level of the course items `evidence` names, by themselves or by a typical mistake of theirs;
+        the first when it names none."""
+        half, of = {r.id: r.half for pack in self._taught(facts) for r in pack.items}, self.mistaken_items(facts)
+        named = {i for e in evidence for i in (e.fields.get("item"), of.get(str(e.fields.get("mistake"))))}
+        return max((level_of(half[i]) for i in named if i in half), key=LEVELS.index, default=LEVELS[0])
 
     def mistaken_items(self, facts: Facts) -> Mapping[str, str]:
         """The course item each typical mistake of the course's language belongs to, of those that belong to one. Two

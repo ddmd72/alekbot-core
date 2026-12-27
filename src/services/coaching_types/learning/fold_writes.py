@@ -22,8 +22,8 @@ A refusal, the write's own among them, is a reason in the kernel's log line and 
 
 Public interface:
     LearningFold(record_word, ledger, things, mistakes=None, shelf=None)      the kernel's `TypeFold` and `KeepsGaps`;
-                                                                  `mistakes`: the text of the page for a programme and its
-                                                                  facts (None: no list); `shelf`: see above
+                                                                  `mistakes`: the text of the page for a programme, its
+                                                                  facts and the level answered (None: no list); `shelf`: see above
         .answer_kinds
         .gaps(talk) -> tuple of Gap              awaitable
         .places(talk) -> str                     awaitable
@@ -52,7 +52,8 @@ _WORDS_REFUSED, _EVIDENCE_REFUSED = "the words file did not take it", "the recor
 
 RecordWord = Callable[..., Awaitable[WorkspaceResult]]              # `WordsLedgerService.learner_record`
 Ledger = Callable[[ProgrammeRef, str, int], Awaitable[Tuple[Mapping[str, Any], ...]]]  # `LearningServices.ledger`
-Mistakes = Callable[[ProgrammeRef, Facts], Awaitable[str]]          # the page `typical-mistakes.md` (`typical_mistakes.py`)
+# the page `typical-mistakes.md` (`typical_mistakes.py`), by the highest level an answer on record is of
+Mistakes = Callable[[ProgrammeRef, Facts, str], Awaitable[str]]
 ReadShelf = Callable[[ProgrammeRef], Awaitable[Shelf]]
 
 
@@ -75,7 +76,8 @@ class LearningFold:
             places = f"{places}\n\n{amend_text(talk, self._things, await self._shelf(talk.programme))}"
         if not places or self._mistakes is None:
             return places
-        return f"{(await self._mistakes(talk.programme, talk.facts)).strip()}\n\n{places}"
+        answered = self._things.level_answered(talk.facts, talk.evidence)
+        return f"{(await self._mistakes(talk.programme, talk.facts, answered)).strip()}\n\n{places}"
 
     async def gaps(self, talk: FoldTalk) -> Tuple[Gap, ...]:
         if self._shelf is None:
