@@ -56,9 +56,9 @@ async def _enqueued(monkeypatch, env, prompt_tokens):
 
 
 async def test_without_the_knobs_the_scheduler_gets_the_defaults(monkeypatch):
-    tasks = await _enqueued(monkeypatch, {}, prompt_tokens=150_001)
+    tasks = await _enqueued(monkeypatch, {}, prompt_tokens=250_001)
     assert [t for t, _ in tasks] == ["idle", "ceiling"] and 7490 < tasks[0][1] <= 7500
-    assert [t for t, _ in await _enqueued(monkeypatch, {}, prompt_tokens=150_000)] == ["idle"]
+    assert [t for t, _ in await _enqueued(monkeypatch, {}, prompt_tokens=250_000)] == ["idle"]
 
 
 async def test_the_knobs_reach_the_scheduler(monkeypatch):

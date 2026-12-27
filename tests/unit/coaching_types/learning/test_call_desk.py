@@ -394,19 +394,21 @@ async def test_the_line_on_the_voice_partner_says_what_is_known_of_calls_and_the
         [found] = [part for part in (await world.turn()).start.summary if part.startswith("Lelik")]
         return found.removeprefix("Lelik, the voice tutor: ")
 
+    unbound = ("not bound to this project; a call still comes here when the learner picks this course on the call "
+               "screen")
     binds(None)
     turn = await world.turn()
     for text, days, extra in (("Toy later", 9, {}), ("Toy counter", 4, {}), ("Toy done", 2, {"outcome": "Toy end"})):
         await world.wrote(turn.coaching("start", item("add", attribute="situations", fields={
             "text": text, "date": (DAY + timedelta(days=days)).isoformat(), **extra})))
-    assert await said_of_him() == "not bound to this project"                        # before the first lesson, as it was
+    assert await said_of_him() == unbound                                            # before the first lesson, as it was
     await world.wrote(turn.lesson("open"))
-    assert await said_of_him() == "not bound to this project"
+    assert await said_of_him() == unbound
     await world.wrote(turn.lesson("close", line_ran="cut_short"))
     ahead = "the nearest dated situation is on Fri 2027-03-12, in"
     owed = "the call of the lesson of Mon 2027-03-08: nobody has rung for it yet, and the lesson counts once it is held, sent and read"
     owed += ", but the call alone does not make it count: its line was not run to its end or still lacks an answer"
-    assert await said_of_him() == f"not bound to this project; {owed}; no call reviewed yet, 1 lesson held; {ahead} 4 days"
+    assert await said_of_him() == f"{unbound}; {owed}; no call reviewed yet, 1 lesson held; {ahead} 4 days"
     world.night(3)
     binds(SLUG)
     assert await said_of_him() == f"bound to this project; {owed}; no call reviewed yet, 1 lesson held; {ahead} 1 day"
