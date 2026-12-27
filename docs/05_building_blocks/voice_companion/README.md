@@ -194,6 +194,14 @@ call's record holds it all along. Only a tutor call with text on its page has th
 mark shows nothing there until the text opens. It is switched off until the lesson texts tell
 Lelik how to use it. The details are in the live text RFC, §4.12.
 
+**Listening without the text.** A button under the text of a call hides it and brings it back, on the tutor's and on the
+interpreter's page. It is the learner's own switch, so that something can be heard and not read. Whatever is said meanwhile
+stands in its place when the text is back, and copying and saving always have all of it. In a tutor call the page tells
+the relay, and Lelik knows it without saying anything to it. In a lesson he may ask the learner to put the text away before a passage
+for the ear, and they are free to refuse. The call's record says where the text was away, so the review can tell what was
+understood by ear from what may have been read. Nothing else depends on it
+([decision](../../04_solution_strategy/decisions/call_text_put_away.md)).
+
 **The tutor's lesson notes — switched off.** The owner switched the notebook off: the notes Lelik wrote were few and
 terse and added nothing to the project's review, so a tutor call no longer offers the tool. The path below stays in place
 should a richer note come back. The notebook was Lelik's private tool, where he wrote in a sentence or two what he
