@@ -34,7 +34,7 @@ that calls it is built.
 import asyncio
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from typing import (Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Mapping, NamedTuple, NoReturn, Optional,
                     Sequence, Tuple)
@@ -84,7 +84,8 @@ from ..domain.coaching_hooks import (
     no_prompt_parts,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
-from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
+from ..domain.coaching_types.learning.call_course import (CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course,
+                                                      in_intake)
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.descriptor import descriptor as learning_descriptor
 from ..domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_from
@@ -101,7 +102,7 @@ from ..domain.coaching_types.learning.strands import voice_tutor
 from ..domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from ..domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD
 from ..domain.coaching_types.learning.typical_mistakes import TYPICAL_MISTAKES_PAGE, for_the_fold
-from ..domain.coaching_types.learning.vocabulary import GAP_ANSWER, ITEM_LABEL, LANGUAGE
+from ..domain.coaching_types.learning.vocabulary import CALL_RESULT, GAP_ANSWER, ITEM_LABEL, LANGUAGE
 from ..domain.project import Project, ProjectExecutionSetting
 from ..domain.project_packages import ProjectPackages
 from ..domain.project_turn_keys import RUN_FILE_KEY, run_file_of
@@ -566,6 +567,21 @@ async def _nothing() -> Tuple[Any, ...]:
     return ()
 
 
+async def _intake_calls(store: CoachingStorePort, user_id: str, slug: str) -> int:
+    """How many calls of the intake under way were read: their results since the latest epoch began, which an intake opens.
+    A call that is still being read is not among them."""
+    epochs = (await store.records_on(user_id, slug, RecordKind.EPOCH, date.min)).records
+    if not epochs:
+        return 0
+    began = max((r.envelope.on, r.envelope.at) for r in epochs)
+    results = (await store.evidence_since(user_id, slug, began[0], (CALL_RESULT,))).records
+    return sum((r.envelope.on, r.envelope.at) > began for r in results)
+
+
+async def _no_calls() -> int:
+    return 0
+
+
 def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
                          calls: Optional[CallsOf] = None) -> Optional[CourseOf]:
     """What a tutor call takes from its course, once Learning is a registered coaching type; None before (a call then
@@ -582,12 +598,14 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
         if now is None:
             return None
         coming = (now.coming.at, now.coming.fields) if now.coming is not None else None
-        phrases, held = await asyncio.gather(
+        phrases, held, intake_calls = await asyncio.gather(
             reader.part(user_id, slug, now.facts, PHRASES_PART) if coming is not None and coming[1].get("items") else _nothing(),
-            calls(user_id, slug) if calls is not None else _nothing())
+            calls(user_id, slug) if calls is not None else _nothing(),
+            _intake_calls(store, user_id, slug) if in_intake(now.facts) else _no_calls())
         return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
                            spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
-                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions)
+                           named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions,
+                           intake_calls=intake_calls)
 
     return course
 

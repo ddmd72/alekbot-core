@@ -27,7 +27,7 @@ unit that has no result: what it finds holds at once, and still holds on the way
 
 | The course | The call | Opens with |
 |---|---|---|
-| in the intake, the first or a later one, and not paused | how they speak: the samples `coach-intake` asks a call for, with a situation of theirs when one is recorded | `task`, a measure `intake` |
+| in the intake, the first or a later one, and not paused | how they speak: three things to do, others in each call of this intake (`INTAKE_TASKS`), the second with a situation of theirs, the third with what they like, when these are recorded | `task`, a measure `intake` |
 | the lesson whose sheet waits owes its call, or a call broken off goes on; in a pause too | its sheet | `sheet` |
 | the unit's lines are all run, its result not written yet, and no call is to come but a debt of an earlier lesson | the unit's final task as the course's map words it; without a map, the next rows | `task`, a measure `unit` |
 | a sheet, but its call is in, or was sent and is being read | the same situation once more | `task` of no line, `repeat` |
@@ -45,9 +45,12 @@ Public interface:
                next_about, repeat, named)
         .mode(mirrored) -> the learner's stage for the call; `mirrored`: the project's mode
         .way(mirrored) -> CallTalk, never without words and a pace
+    INTAKE_TASKS, INTAKE_TASK                            the tasks of an intake's calls in turn, and the first of them
+    in_intake(facts) -> bool                             whether the course is bound for its intake
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
-    call_course(facts, active, coming, sittings, calls, *, spent, running, phrase_records, named) -> CallCourse
+    call_course(facts, active, coming, sittings, calls, *, spent, running, phrase_records, named, versions,
+                intake_calls) -> CallCourse
 """
 from __future__ import annotations
 
@@ -77,9 +80,40 @@ CALL_ATTRIBUTES: Final[Tuple[str, ...]] = (LANGUAGE, FIRST_LANGUAGE, _WISHES, _B
 _BY_EAR_AND_MOUTH: Final[Tuple[str, ...]] = ("listening", "speaking")
 PHRASES_PART: Final[str] = "phrases"
 _NONE_NAMED: Final[Mapping[str, str]] = MappingProxyType({})
-INTAKE_TASK: Final[str] = (
-    "a first sample, before the course is planned. A personal exchange, a role play of a situation of theirs, then a minute "
-    "or two of talk of their own, with two questions a level above what they manage.")
+# The calls of an intake: what stands before every task, and the task of each call in turn, the last one for any after it.
+INTAKE_CALL: Final[str] = (
+    "a call of a meeting before the course is planned. Three things follow, each in a situation of its own; take "
+    "them in this order. As one begins, tell them in a sentence who you are now and what they want from you. Let "
+    "them do it as far as they get alone: when it comes easily, ask for more of the same; when little comes, "
+    "take it in its simplest form. Then go on to the next, and stop when they have had enough. ")
+_FIRST: Final[str] = (
+    "1. They say who they are. You are somebody they have just met and want to know whom you are talking to. 2. "
+    "They tell what they did on their last free day, in the order it happened. You are a friend who was away. 3. "
+    "They settle a time to meet. You are an acquaintance with little time, and the first day they name does not "
+    "suit you.")
+_SECOND: Final[str] = (
+    "1. They explain what is wrong with something they bought. You are the seller, you know nothing of it yet, "
+    "and you ask until it is clear to you. {refused} 3. They tell of a day that went otherwise than planned, to "
+    "its end. You are yourself, and you listen.")
+_REFUSED: Final[str] = (
+    "2. They hold to what they need when it is refused. You are the other side of this situation of theirs, and "
+    "you object once, with a reason: {situation}")
+_REFUSED_BY_A_CLERK: Final[str] = (
+    "2. They hold to what they need when it is refused. You are a clerk who wants to send them away until next "
+    "week, and you object once, with a reason.")
+_THIRD: Final[str] = (
+    "1. They stand up for an opinion of theirs. You are a friend who thinks the opposite. {about} 2. They "
+    "explain how to do something they know well, step by step. You are new to it and have to do it tomorrow. 3. "
+    "They pass on what somebody else told or asked them lately. You are a relative who was not there.")
+_LIKED_ONES: Final[str] = "It is about one of these: {liked}."
+_ANYTHING: Final[str] = "Let them name the thing."
+_FOURTH: Final[str] = (
+    "1. They find out what they need to know. You work at the desk of a course they may join, and you answer "
+    "only what is asked. 2. They compare two things. You are a friend who has to choose between a flat in the "
+    "centre and a cheaper one far out, and you ask what speaks for each. 3. They say what they mean to change in "
+    "the coming year. You are yourself, and you ask on.")
+INTAKE_TASKS: Final[Tuple[str, ...]] = tuple(INTAKE_CALL + task for task in (_FIRST, _SECOND, _THIRD, _FOURTH))
+INTAKE_TASK: Final[str] = INTAKE_TASKS[0]
 WAITING_TALK: Final[str] = "a talk of their own; nothing is tested. A personal exchange, then "
 _OF_A_SITUATION: Final[str] = "a role play of a situation of theirs. The situation: "
 _OF_WHAT_THEY_LIKE: Final[str] = "something they like: they tell, you ask. "
@@ -165,9 +199,20 @@ def _situation(facts: Facts) -> str:
     return _said(ahead[0]) if ahead else ""
 
 
-def _intake_task(facts: Facts) -> CallTask:
-    situation = _situation(facts)
-    return CallTask(_cut(INTAKE_TASK + (f" The situation: {situation}" if situation else "")), None, Measure.INTAKE)
+def _liked(facts: Facts) -> str:
+    """What they said they like, the newest first."""
+    return "; ".join(w for v in sorted(facts.values.get(INTERESTS, ()), key=lambda v: (v.envelope.on, v.envelope.at), reverse=True)
+                     if v.status != EntryStatus.ENDED.value and (w := _said(v)))
+
+
+def _intake_task(facts: Facts, before: int) -> CallTask:
+    """`before`: the calls of this intake that were read. Each call has them do other things, so that together they show
+    more than any one could."""
+    situation, liked = _situation(facts), _liked(facts)
+    task = INTAKE_TASKS[min(before, len(INTAKE_TASKS) - 1)]
+    task = task.replace("{refused}", _REFUSED.replace("{situation}", situation) if situation else _REFUSED_BY_A_CLERK)
+    task = task.replace("{about}", _LIKED_ONES.replace("{liked}", liked) if liked else _ANYTHING)
+    return CallTask(_cut(task), None, Measure.INTAKE)
 
 
 def _waiting_talk(facts: Facts) -> Optional[CallTask]:
@@ -176,11 +221,9 @@ def _waiting_talk(facts: Facts) -> Optional[CallTask]:
     bound = facts.value(_BOUND_FOR)
     if bound is None or bound.fields.get("value") == _START:
         return None
-    situation = _situation(facts)
-    liked = [w for v in sorted(facts.values.get(INTERESTS, ()), key=lambda v: (v.envelope.on, v.envelope.at), reverse=True)
-             if v.status != EntryStatus.ENDED.value and (w := _said(v))]
+    situation, liked = _situation(facts), _liked(facts)
     about = (_OF_A_SITUATION + situation if situation else
-             _OF_WHAT_THEY_LIKE + (_LIKED + "; ".join(liked) if liked else ""))
+             _OF_WHAT_THEY_LIKE + (_LIKED + liked if liked else ""))
     return CallTask(_cut(WAITING_TALK + about.strip()), None)
 
 
@@ -195,7 +238,7 @@ def _played(call: Optional[HeldCall], next_: OpenedSheet) -> bool:
     return call is not None and call.stands not in (CallStands.NOT_UP, CallStands.READ) and call.played in (None, next_.sheet)
 
 
-def _in_intake(facts: Facts) -> bool:
+def in_intake(facts: Facts) -> bool:
     bound = facts.value(_BOUND_FOR)
     return bound is not None and bound.fields.get("value") == _INTAKE
 
@@ -223,16 +266,16 @@ def _task(facts: Facts, active: bool, waits: Optional[Waiting]) -> Optional[Call
 def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittings: Sequence[SittingRecord],
                 calls: Sequence[HeldCall], *, spent: Optional[SpentUnit] = None, running: bool = False,
                 phrase_records: Iterable[Mapping[str, Any]] = (), named: Mapping[str, str] = _NONE_NAMED,
-                versions: Sequence[PlanRecord] = ()) -> CallCourse:
+                versions: Sequence[PlanRecord] = (), intake_calls: int = 0) -> CallCourse:
     """The course as a call takes it. `active`: neither paused nor stopped; `coming`: the line whose lesson comes next;
     `sittings`: the lessons of the look-back, in a pause too; `calls`: how the calls stand that no review has brought in;
     `spent`: the unit in progress when none of its lines is left; `running`: whether a unit is in progress; `phrase_records`:
     the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for; `versions`: the saved plans of the
-    lessons' units."""
-    stage, sampled = facts.value(STAGE), active and _in_intake(facts)
-    of_intake = _in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
+    lessons' units; `intake_calls`: the calls of the intake under way that were read."""
+    stage, sampled = facts.value(STAGE), active and in_intake(facts)
+    of_intake = in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
     waits = None if sampled else sheet_waiting(sittings, calls, versions)
-    task = _intake_task(facts) if sampled else _final(waits, sittings, spent) if active else None
+    task = _intake_task(facts, intake_calls) if sampled else _final(waits, sittings, spent) if active else None
     sheet = waits.opened if task is None and waits is not None and waits.of_lesson else None
     if task is None and sheet is None:
         task = _task(facts, active, waits)

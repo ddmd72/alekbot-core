@@ -304,7 +304,7 @@ the project has a programme; before that a call, its file and its review are wha
 
   | The course | The call |
   |---|---|
-  | in the intake | a first sample of their speech, in code's words |
+  | in the intake | how they speak, in code's words: three things to do, others in each call of this intake (`INTAKE_TASKS`), counted by the calls' results since the intake began; a call still being read is not counted |
   | a lesson owes its call, or a call broke off within the last 25 minutes | that lesson's sheet, in a pause too |
   | the unit's lines are run and its last lesson owes no call | the unit's final task, as the course's map words it; of no lesson |
   | the call of the last sheet is in, or on its way | the same situation once more with one thing changed; practice, of no lesson |
