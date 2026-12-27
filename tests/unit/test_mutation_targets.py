@@ -1,6 +1,8 @@
 """tests/support/mutation_targets: the registry is complete and on disk; the matrix and the summary have their shape."""
 
+import argparse
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 from tests.support import mutation_targets
 from tests.support.mutation_targets import TARGETS, matrix, summarize
 from tests.support.mutation_targets import tests_for as computed_tests_for
+from tests.support.semantic_mutants import driver
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,10 +52,16 @@ def test_matrix_shape():
     data = matrix()
     assert list(data) == ["include"] and len(data["include"]) == len(TARGETS)
     for row in data["include"]:
-        assert set(row) == {"module", "slug", "tests", "equivalent", "operators"}
+        assert set(row) == {"module", "slug"}
         assert all(isinstance(v, str) for v in row.values())
-    first = data["include"][0]
-    assert first["tests"].split() == list(TARGETS[0].tests) == sorted(set(first["tests"].split()))
+    # the rest of a job (operators, equivalents, tests) is in its driver arguments
+    for target in TARGETS:
+        args = mutation_targets.driver_args(target)
+        assert {"--operators", "--tests"} <= set(args) and ("--equivalent" in args) == bool(target.equivalent)
+        assert all(isinstance(a, str) for a in args)
+    first = mutation_targets.driver_args(TARGETS[0])
+    tests = first[first.index("--tests") + 1:]
+    assert tests == list(TARGETS[0].tests) == sorted(set(tests))
 
 
 def test_matrix_can_be_restricted_to_one_module():
@@ -70,6 +79,50 @@ def test_matrix_cli_prints_one_json_line(capsys):
 
 def test_matrix_cli_refuses_an_unknown_module(capsys):
     assert mutation_targets.main(["--matrix", "--module", "no.such.module"]) == 2
+
+
+def test_the_matrix_only_names_the_jobs_and_fits_a_job_output_many_times_over():
+    rows = matrix()["include"]
+    assert rows == [{"module": t.module, "slug": t.slug} for t in TARGETS]
+    assert 2 * len(json.dumps(matrix())) < 1_048_576 / 10    # GitHub counts two bytes a character
+
+
+def test_driver_args_cli_gives_the_driver_everything_the_registry_knows(capsys, monkeypatch):
+    """Each registered module's printed lines, parsed by the driver's own parser behind the workflow's own arguments."""
+    seen = []
+    parse = argparse.ArgumentParser.parse_args
+
+    class Parsed(Exception):
+        pass
+
+    def stop_after_parsing(self, args=None, namespace=None):
+        parsed = parse(self, args, namespace)
+        if self.prog != "python -m tests.support.semantic_mutants":
+            return parsed
+        seen.append(parsed)
+        raise Parsed
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", stop_after_parsing)
+    for target in TARGETS:
+        assert mutation_targets.main(["--driver-args", target.module]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        with pytest.raises(Parsed):
+            driver.main(["--report", "r.json", "--no-fail", *lines])
+        got = seen.pop()
+        assert (got.module, got.operators, got.equivalent, tuple(got.tests), got.report, got.no_fail) == (
+            target.module, target.operators, target.equivalent, target.tests, "r.json", True)
+
+
+def test_driver_args_cli_refuses_an_unregistered_module(capsys):
+    assert mutation_targets.main(["--driver-args", "no.such.module"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "no.such.module" in captured.err
+
+
+def test_the_workflow_reads_only_what_the_matrix_carries_and_asks_for_the_rest():
+    text = (REPO_ROOT / ".github/workflows/mutation.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r"\{\{\s*matrix\.(\w+)", text)) == set(matrix()["include"][0])
+    assert 'mutation_targets --driver-args "$MODULE"' in text    # the rest, asked for by the job itself
 
 
 def test_firestore_repo_tests_include_the_kits_reached_through_tests_support():
