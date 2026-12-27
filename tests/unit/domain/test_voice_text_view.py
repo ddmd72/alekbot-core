@@ -8,7 +8,7 @@ from src.domain.call_text_file import entries_from_turns
 from src.domain.call_text_markdown import render_call_text_file
 from src.domain.coaching_types.learning.kept_call import learner_lines
 from src.domain.voice_text_view import (
-    CALL_PAGE_LINE, TextMark, mark_line, marks_from_record, marks_joined, marks_to_record, without_mark_lines,
+    CALL_PAGE_LINE, TextMark, Words, line_without_words, mark_line, marks_from_record, marks_joined, marks_to_record, without_mark_lines,
 )
 
 STARTED = datetime(2026, 3, 2, 10, 0)
@@ -71,3 +71,51 @@ def test_a_call_dialled_again_begins_with_its_text_shown():
     assert marks_joined((AWAY,), 3, (AWAY,)) == (AWAY, TextMark(3, False, False), TextMark(4, False, True))
     assert marks_joined((AWAY, BACK), 3, ()) == (AWAY, BACK)
     assert marks_joined((), 3, (AWAY,)) == (TextMark(4, False, True),)
+
+
+BACK_AFTER, BACK_WITHIN = TextMark(2, False, False, Words.AFTER), TextMark(2, False, False, Words.WITHIN)
+AWAY_WITHIN = TextMark(2, False, True, Words.WITHIN)
+
+
+def test_a_mark_placed_by_the_learners_words_keeps_its_place_in_the_record_and_an_older_one_has_none():
+    marks = (AWAY, BACK_AFTER, AWAY_WITHIN)
+    record = marks_to_record(marks)
+    assert marks_from_record(record) == marks
+    assert record[0] == {"turn": 1, "during": False, "away": True} and record[1]["words"] == "after"
+
+
+@pytest.mark.parametrize("change", [{"words": "before"}, {"words": None}, {"words": []}, {"words": "after", "during": True}])
+def test_a_place_nobody_knows_gives_no_mark_at_all(change):
+    assert marks_from_record([*marks_to_record((AWAY,)), {"turn": 2, "during": False, "away": False, **change}]) == ()
+
+
+def test_a_text_back_after_the_answer_stands_under_the_answer_and_above_the_reply():
+    assert _said(_file(TURNS, (AWAY, BACK_AFTER))) == [
+        "Toy greeting", mark_line(AWAY), "> Toy ready", "Toy passage", "> Toy answer", mark_line(BACK), "Toy reply"]
+
+
+def test_a_change_while_they_speak_is_told_as_that_and_never_as_one_after_their_words():
+    assert _said(_file(TURNS, (AWAY, BACK_WITHIN, AWAY_WITHIN)))[4:] == [
+        "> Toy answer", mark_line(BACK_WITHIN), mark_line(AWAY_WITHIN), "Toy reply"]
+    lines = {mark_line(m) for m in (AWAY, BACK, BACK_WITHIN, AWAY_WITHIN, TextMark(1, True, True), TextMark(1, True, False))}
+    assert len(lines) == 6 and all(line.startswith(CALL_PAGE_LINE) for line in lines)
+
+
+@pytest.mark.parametrize("mark", [BACK_AFTER, BACK_WITHIN])
+def test_with_no_words_in_its_turn_the_mark_stands_before_whatever_comes_next(mark):
+    late = [*TURNS[:2], {"request_text": " ", "response_text": "Toy reply"},
+            {"request_text": "Toy answer", "response_text": "Toy end"}]
+    assert _said(_file(late, (mark,)))[3:] == [line_without_words(mark), "Toy reply", "> Toy answer", "Toy end"]
+    assert line_without_words(mark) == mark_line(BACK)
+    assert _said(_file(TURNS[:2], (mark,)))[-1] == mark_line(BACK)
+
+
+def test_the_copy_without_codes_lines_drops_those_by_the_learners_words_too():
+    marked = _file(TURNS, (AWAY, BACK_AFTER, AWAY_WITHIN, BACK_WITHIN))
+    assert without_mark_lines(marked) == _file(TURNS) and learner_lines(marked) == learner_lines(_file(TURNS))
+
+
+def test_a_change_after_the_last_words_of_a_call_that_broke_off_does_not_move_into_the_call_that_went_on():
+    away = TextMark(3, False, True, Words.AFTER)
+    joined = marks_joined((BACK_AFTER, away), 3, (TextMark(0, False, True, Words.AFTER),))
+    assert joined == (BACK_AFTER, TextMark(3, False, True), TextMark(3, False, False), TextMark(3, False, True, Words.AFTER))

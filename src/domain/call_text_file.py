@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from .call_opening import CallOpening
 from .voice_call_buffer import FINISH_INTERRUPTED
 from .voice_mode import VOICE_MODES_WITH_CALL_FILE, VoiceMode
-from .voice_text_view import TextMark, mark_line
+from .voice_text_view import TextMark, line_without_words, mark_line
 
 MAX_CALL_TEXT_BODY_BYTES = 512 * 1024
 MAX_CALL_TEXT_ENTRIES = 2000
@@ -48,13 +48,15 @@ TURN_KIND_ASK = "ask"
 @dataclass(frozen=True)
 class CallTextEntry:
     """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block.
-    `above`, `below`: lines of code's own that stand before what was said and after the reply (`voice_text_view.mark_line`)."""
+    `above`, `between`, `below`: lines of code's own that stand before what was said, between it and the reply, and after the
+    reply (`voice_text_view.mark_line`)."""
 
     source: str
     text: str
     interrupted: bool = False
     lelik: bool = False
     above: Tuple[str, ...] = ()
+    between: Tuple[str, ...] = ()
     below: Tuple[str, ...] = ()
 
 
@@ -159,7 +161,8 @@ def entries_from_turns(turns: Any, marks: Sequence[TextMark] = ()) -> Tuple[Call
     `finish_reason` says the caller interrupted it. A turn with neither text (a response that only called a tool) is
     left out. Strict: a list of turns of that shape or `ValueError`, never repaired; `CallTextTooLarge` past the cap.
     `marks`: where the call's text left the screen and came back, each a line at its place; one of a turn left out
-    stands before the next entry, and one after the last turn at the end."""
+    stands before the next entry, one after the last turn at the end, and one placed by the learner's words above the reply
+    when the turn has none."""
     if not isinstance(turns, Sequence) or isinstance(turns, (str, bytes)):
         raise ValueError("turns must be a list")
     if len(turns) > MAX_CALL_TEXT_ENTRIES:
@@ -168,14 +171,17 @@ def entries_from_turns(turns: Any, marks: Sequence[TextMark] = ()) -> Tuple[Call
     waiting: List[str] = []
     for number, raw in enumerate(turns):
         entry = _turn_entry(raw)
-        waiting += [mark_line(mark) for mark in marks if mark.turn == number and not mark.during]
-        during = [mark_line(mark) for mark in marks if mark.turn == number and mark.during]
+        here = [mark for mark in marks if mark.turn == number]
+        between = [mark for mark in here if mark.words is not None and entry.source.strip()]
+        waiting += [line_without_words(mark) for mark in here if not mark.during and mark not in between]
+        during = [mark_line(mark) for mark in here if mark.during]
         if entry.source or entry.text:
-            entries.append(replace(entry, above=tuple(waiting), below=tuple(during)))
+            entries.append(replace(entry, above=tuple(waiting), between=tuple(mark_line(mark) for mark in between),
+                                   below=tuple(during)))
             waiting = []
         else:
             waiting += during
-    waiting += [mark_line(mark) for mark in marks if mark.turn >= len(turns)]
+    waiting += [line_without_words(mark) for mark in marks if mark.turn >= len(turns)]
     if entries and waiting:
         entries[-1] = replace(entries[-1], below=(*entries[-1].below, *waiting))
     return tuple(entries)

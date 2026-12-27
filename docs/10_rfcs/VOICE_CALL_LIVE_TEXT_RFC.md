@@ -418,11 +418,16 @@ translation could be taken for something to translate. Where it is not offered t
 and none cut. The first frame also says that this page has the button, and the note says so; without it Lelik never speaks of
 a button. It waits for the end of the first reply, so that nothing comes between the opening and the greeting. After that, one note
 for each change. What the text does to listening, and how he may ask for it, stands in the lesson block
-(`tutor_call_block.py`), which hangs its words on that first note.
+(`tutor_call_block.py`), which hangs its words on that first note. Since a note gives Lelik no turn to speak, he asks the
+learner to tell him when the text is away; if they only press and wait, the relay's usual silence prompt gives him the turn,
+and the block says that he then goes on with what they are to hear.
 
 **What is kept.** Each change is a `TextMark` (`src/domain/voice_text_view.py`): the turn, whether its reply was being heard,
 and the new state. The place goes by the bytes played and not by what was generated, since a reply is made long before it has
-been heard. The marks go in the end report as `text_view`, beside `turns` and never inside a turn, since an older main service
+been heard. A change made once the learner has spoken and before the reply is heard stands after their words, by when they were
+heard to speak and to stop (`Words`), since the text of their words may come after the press; one made while they speak, or
+between two parts of one answer, says so. Where the order cannot be known the mark stands above the words, and the review
+then says that it cannot be told. The marks go in the end report as `text_view`, beside `turns` and never inside a turn, since an older main service
 refuses a turn with a field it does not know. They are kept with the call (`LessonCall`), and the call's file gets a line of
 its own at each place, beginning `[Call page:`; a reply that begins so is escaped, so nobody can say one. The copy posted in the
 learner's channel goes without these lines. A call gone on with after it broke off starts with its text shown.

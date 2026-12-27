@@ -20,7 +20,8 @@ from src.domain.coaching_types.learning.lesson_sheet import (CallStands, HeldCal
                                                              sheet_block, sheet_text)
 from src.domain.coaching_types.learning.tutor_call_block import (COURSE_BLOCK_FRAMING, COURSE_MEASURE_FRAMING,
                                                                  TUTOR_BLOCK_NAME, MustSayWord, render_course_block)
-from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_HEADING, CallKind, course_event_header
+from src.domain.coaching_types.learning.tutor_call_review_texts import (MUST_SAY_HEADING, CallKind,
+                                                                        course_event_header, event_header)
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.word_lists import NextUp
 from src.domain.call_local_tool import serve
@@ -316,3 +317,10 @@ def test_every_block_ties_the_learners_button_to_the_note_that_tells_of_it(sheet
 def test_the_review_is_told_what_the_lines_of_the_calls_text_mean_and_what_their_absence_does(kind):
     header = course_event_header("toy.md", kind=kind)
     assert CALL_PAGE_LINE.strip() in header and "in a call with no such line, it cannot be told" in header
+
+
+def test_the_review_of_a_project_that_is_no_course_is_told_the_same_of_those_lines():
+    said = "While Lelik speaks, his words stand as text", "as no fault of theirs. "
+    parts = [header[header.index(said[0]):header.index(said[1])]
+             for header in (event_header("toy.md"), course_event_header("toy.md"))]
+    assert parts[0] == parts[1] and CALL_PAGE_LINE.strip() in parts[0]

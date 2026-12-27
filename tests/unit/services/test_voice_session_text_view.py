@@ -4,7 +4,7 @@ from typing import Any, List, Tuple
 
 import pytest
 
-from src.domain.voice_text_view import TextMark
+from src.domain.voice_text_view import TextMark, Words
 from tests.support.control_socket_fake import FakeControlSocket
 from tests.unit.services.test_voice_session_live_text import _Call
 
@@ -46,6 +46,13 @@ class _TextCall(_Call):
         await self.says("response_done")
         if played:
             await self.play(self.playback.sent_bytes)
+
+    async def passage(self) -> None:
+        """A passage heard with the text away, as turn 1."""
+        await self.view(False)
+        await self.reply("Toy greeting", "a1")
+        await self.view(True)
+        await self.reply("Toy passage", "a2", asked="Toy ready")
 
     def notes(self) -> List[str]:
         return [text for role, text in self.conversation if role == "system" and "text" in text and "nothing to say" in text]
@@ -167,3 +174,61 @@ async def test_only_a_tutor_call_takes_the_frame(mode):
     await call.end()
     assert "text_view" not in call.page.frames()[0]["features"]
     assert call.notes() == [] and "text_marks" not in call.report
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late", [False, True])
+async def test_a_press_right_after_the_answer_stands_after_it_whenever_its_text_comes(late):
+    call = await _TextCall().start()
+    await call.passage()
+    await call.says("speech_started", item_id="u3")
+    await call.says("speech_stopped", item_id="u3")
+    if not late:
+        await call.says("user_transcript", text="Toy answer", item_id="u3")
+    await call.view(False)
+    await call.reply("Toy reply", "a3", asked="Toy answer" if late else "")
+    await call.end()
+    assert call.report["buffer"].turns[2].request_text == "Toy answer"
+    assert call.marks() == (TextMark(1, False, True), TextMark(2, False, False, Words.AFTER))
+
+
+@pytest.mark.asyncio
+async def test_a_press_when_the_reply_is_made_and_not_yet_heard_stands_after_the_answer_too():
+    call = await _TextCall().start()
+    await call.passage()
+    await call.says("speech_started", item_id="u3")
+    await call.says("speech_stopped", item_id="u3")
+    await call.reply("Toy reply", "a3", played=False, asked="Toy answer")
+    await call.view(False)
+    await call.end()
+    assert call.marks()[1:] == (TextMark(2, False, False, Words.AFTER),)
+
+
+@pytest.mark.asyncio
+async def test_a_press_while_they_speak_and_one_they_speak_on_after_are_within_their_words():
+    call = await _TextCall().start()
+    await call.passage()
+    await call.says("speech_started", item_id="u3")
+    await call.view(False)                         # still speaking
+    await call.says("speech_stopped", item_id="u3")
+    await call.view(True)                          # said, as it seems
+    await call.says("speech_started", item_id="u4")
+    await call.says("speech_stopped", item_id="u4")
+    await call.reply("Toy reply", "a3", asked="Toy answer")
+    await call.end()
+    assert call.marks()[1:] == (TextMark(2, False, False, Words.WITHIN), TextMark(2, False, True, Words.WITHIN))
+
+
+@pytest.mark.asyncio
+async def test_the_words_of_an_earlier_turn_place_nothing_in_the_next_one():
+    call = await _TextCall().start()
+    await call.passage()
+    await call.says("speech_started", item_id="u3")
+    await call.says("speech_stopped", item_id="u3")
+    await call.reply("Toy passage two", "a3", asked="Toy answer")
+    await call.view(False)                         # heard, and not answered yet
+    await call.says("speech_started", item_id="u4")
+    await call.says("speech_stopped", item_id="u4")
+    await call.reply("Toy reply", "a4", asked="Toy answer two")
+    await call.end()
+    assert call.marks()[1:] == (TextMark(3, False, False),)

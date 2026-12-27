@@ -114,8 +114,10 @@ _TEXT_AWAY = (
     "call pages have a button that puts this text away and brings it back; a note in this call tells you when theirs has one, "
     "and without that note there is none to speak of. With it, before something they are to understand by ear you may ask them, "
     "as yourself, to put the text away and to tell you when they have; say only that something to listen to comes, and "
-    "nothing of what it is. Once it is away, by a note or by their word, say it. When they have answered or acted on it, they "
-    "may bring the text back. The button is theirs: if they would rather go on with the text there, say the thing all the same "
+    "nothing of what it is. When they tell you, say it; a note that the text is away confirms their word, but gives you no "
+    "turn to speak. Some only press the button and wait for you: when you are then told that they have gone quiet and a note "
+    "has said that the text is away, it is you they are waiting for, so go on with what they are to hear instead of checking "
+    "whether they are there. When they have answered or acted on it, they may bring the text back. The button is theirs: if they would rather go on with the text there, say the thing all the same "
     "and ask no more, and if they keep it away for the whole call, let them. What you have said before their own try is said, "
     "whether they could read it or not.")
 _LOOK_TOGETHER = "With the text back, you can look together at what they did not catch."      # help, so never in a measure

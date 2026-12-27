@@ -3,7 +3,7 @@ import base64
 import json
 import random
 from datetime import datetime, timezone
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 from src.domain.llm import build_persona_anchor
@@ -53,7 +53,7 @@ from src.domain.voice_provider_profile import LEGACY_VOICE_SESSION
 from src.domain.voice_relay_call_options import VoiceRelayCallOptions
 from src.domain.voice_resume import RESUME_CONFIG_FIELD
 from src.domain.voice_session_spec import VoiceSessionSpec
-from src.domain.voice_text_view import TextMark
+from src.domain.voice_text_view import TextMark, Words
 from src.domain.voice_tools_in_translation import WISH_IN_TRANSLATION, with_translation
 from src.domain.voice_turn_ownership import TurnOwnership
 from src.ports.alert_sink import AlertSinkPort
@@ -312,6 +312,10 @@ class _CallState:
     text_marks: List[TextMark] = field(default_factory=list)
     # (turn, byte) per reply that has audio: the number of its turn in the buffer and where it starts in the outbound stream.
     reply_starts: List[Tuple[int, int]] = field(default_factory=list)
+    # The turn the learner's latest speech belongs to (None: none yet), and whether they have stopped: a mark's place by
+    # their words, whose text may come later. Kept apart from `caller_speaking`, which a longer waiting pause also holds.
+    words_turn: Optional[int] = None
+    words_ended: bool = False
     # The provider's conversation id (xAI), reported with the transcript so a re-dial can resume.
     resume_handle: Optional[str] = None
     # The notes the call's `collect` tools took (a tutor call's `lesson_note`), in call order: answered at once, kept
@@ -977,13 +981,28 @@ class VoiceSessionService:
     @staticmethod
     def _text_mark(state: _CallState, away: bool) -> TextMark:
         """The change's place among the call's turns by what was heard: a reply is made long before it has been played,
-        so the turn is the last one whose audio has begun."""
+        so the turn is the last one whose audio has begun, or the one after it when that audio is over. There the place is
+        after the learner's words when they have been heard to say them, whether or not their text has come."""
         turns = len(state.buffer.turns) if state.buffer is not None else 0
         speaking = state.response_active and state.response_audible or not state.playback.caught_up
-        heard = [turn for turn, start in state.reply_starts if start < state.playback.played_bytes]
-        if speaking and heard:
+        played = state.playback.played_bytes
+        heard = [turn for turn, start in state.reply_starts if start < played]
+        ahead = [(turn, start) for turn, start in state.reply_starts if start >= played]
+        if speaking and heard and not (ahead and ahead[0][1] == played):
             return TextMark(heard[-1], True, away)
-        return TextMark(state.reply_starts[0][0] if speaking and state.reply_starts else turns, False, away)
+        turn = ahead[0][0] if speaking and ahead else turns
+        if state.words_turn != turn:
+            return TextMark(turn, False, away)
+        return TextMark(turn, False, away, Words.AFTER if state.words_ended else Words.WITHIN)
+
+    @staticmethod
+    def _words_begin(state: _CallState) -> None:
+        """The learner starts to speak: their words belong to the turn after the one a reply is being made for. More words
+        may join those of a turn not closed yet, so a change after its first ones is now between two parts of them."""
+        turns = len(state.buffer.turns) if state.buffer is not None else 0
+        state.words_turn, state.words_ended = turns + (1 if state.response_active else 0), False
+        state.text_marks = [replace(mark, words=Words.WITHIN) if mark.words is Words.AFTER and mark.turn >= turns else mark
+                            for mark in state.text_marks]
 
     async def _run_live_text(self, link: "CallControlLink", state: _CallState) -> None:
         """The live text task of a mode call: each beat sends the frames of the text whose audio has been played.
@@ -1618,6 +1637,7 @@ class VoiceSessionService:
                         stretched=state.voice_pace is not VoicePace.NATURAL)
             elif event.type == "speech_started":
                 state.active_at = self._now()  # anyone on the line: the caller, or another person in the room
+                self._words_begin(state)
                 self._debug(state, f"speech_started {event.payload.get('item_id')}")
                 if state.ask is not None:
                     # First, before anything else is sent: a note created now lands right before the caller's turn
@@ -1664,6 +1684,7 @@ class VoiceSessionService:
                     item = event.payload.get("item_id")
                     state.text.caller_turn(item, ask=self._ask_marked(state, item))
                 state.caller_speaking = False
+                state.words_ended = True
                 if state.speech_in_greeting_guard:
                     state.speech_in_greeting_guard = False
                     state.speech_dismissed = True

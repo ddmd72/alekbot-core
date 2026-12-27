@@ -119,7 +119,7 @@ _WORDS_DUE = (
     f"After the call's lines, a last part under {MUST_SAY_HEADING} lists the words due today that Lelik was given "
     "when the call began, each as its record id in words.md and the word; "
     f"{_NONE_DUE} there means nothing was due. ")
-_LAYOUT = _LINES + _WORDS_DUE + "A file without that part was sent when that list could not be recovered. "
+_LAYOUT = _LINES + _TEXT_VIEW + _WORDS_DUE + "A file without that part was sent when that list could not be recovered. "
 _WORK = (
     f"Load the {CALL_REVIEW_SKILL} skill with use_skill and work by it. The learner reads your answer in this "
     "channel.")
