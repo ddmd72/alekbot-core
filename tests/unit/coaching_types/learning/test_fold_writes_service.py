@@ -88,7 +88,7 @@ async def test_the_places_come_from_the_talk(world):
 async def test_the_typical_mistakes_with_their_ids_stand_before_the_places_and_cost_nothing_without_any(world):
     asked = []
 
-    async def page(programme, given):
+    async def page(programme, given, answered):
         asked.append((programme.slug, given))
         return "# Toy page\n- XL001 G01 · toy error one\n"
 
