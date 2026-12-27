@@ -958,14 +958,14 @@ deploy key unless stated; set one by hand only for a test, a lasting value goes 
   a fold wrote before stays. No deploy key: a value set by hand is gone after the next `make deploy`, so a lasting off is a
   change of the deploy or of the default.
 - **A folded talk read once more.** `COACHING_TALK_READ` (main service; read at each fold and each reading in
-  `project_flags.talk_read_enabled`, no deploy key): `assessments`, the default when unset, has the finished assessment meetings of a
+  `project_flags.talk_read_enabled`, no deploy key): the deploy sets it to `lessons` (`cloudbuild-dev.yaml`). `assessments`, the default when unset, has the finished assessment meetings of a
   course read by a model after their fold (`decisions/fold_writes_type_records.md`, "Amendment"); `lessons` has its ordinary
   lessons read too, and the tutor and the fold then leave the marks of forms and phrases in writing to that reading; `off`: no talk is kept past its fold,
   and one kept already is deleted unread. The fold is the same with the first and the last; `lessons` is also read when the process builds
   the type, which a new value does by itself on Cloud Run. Any other word counts as the default. The two tokens of the reader
   (`COGNITIVE_PROCESS_COACHING_TALK_READER`, `OUTPUT_FORMAT_COACHING_TALK_READER`), its profile and its blueprint are uploaded before
   the first deploy with this switch: without them a reading fails, and after five, in twelve hours, the meeting goes unread. A value set by hand is
-  gone after the next `make deploy`.
+  gone after the next `make deploy`, which sets `lessons` again: a lasting change is a change of that line.
 - **Memory telemetry.** `MEMORY_TELEMETRY=off` and `MEMORY_SAMPLE_INTERVAL_S` (§ Memory telemetry sink above).
 
 **Drive indexing.**
