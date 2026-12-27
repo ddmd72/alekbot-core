@@ -17,8 +17,8 @@ Public interface:
     TalkReadQueue(dispatch, store, registry, folds, on, clock)
     talk_leaves(user_id, project, moment, numbers) -> bool      the hook (`TalkLeavesHook`)
     look(TalkLook, delay_seconds)                               raises when the queue refuses
-    unread(user_id, slug, package, generation, day, begins) -> bool     whether a sitting the type reads is still to be read
-                                                                (`talk_read.unread`); a failed read raises
+    unread(user_id, slug, package, generation, day, begins) -> bool     whether a sitting the plan waits for is still to be read
+                                                                (`talk_read.unread`, `plan_awaits`); a failed read raises
     read_sittings(store, half, programme, turns, zone, cutoff) -> (sittings, numbers)
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ...domain.coaching.client_day import client_day
-from ...domain.coaching.extension.fold import ReadsTalk, TypeFold
+from ...domain.coaching.extension.fold import ReadsTalk, TypeFold, plan_awaits
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.records import SittingRecord
 from ...domain.coaching.registry import CoachingRegistry
@@ -138,7 +138,7 @@ class TalkReadQueue:
             return False
         mark, page = await asyncio.gather(self._store.talk_read(user_id, slug),
                                           self._store.sittings_since(user_id, slug, day - AWAITED_FOR))
-        return unread(filter(half.reads_sitting, page.records), mark, generation, day, begins)
+        return unread((s for s in page.records if plan_awaits(half, s)), mark, generation, day, begins)
 
     async def look(self, look: TalkLook, delay_seconds: int = 0) -> None:
         """A name the queue holds already is this very look, queued by a delivery before this one."""

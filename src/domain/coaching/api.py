@@ -43,6 +43,7 @@ from .sitting_interface import SittingAnswer, SittingInterface, SittingStanding
 from .sitting_plan import Planned, PlanPart, SittingPlan, plan_schema
 from .standing import Standing
 from .stored_pack import PackPassport, StoredPack
+from .talk_read import sitting_numbers
 from .type_data import TypeData
 from .vocabulary_parse import parse_vocabulary
 from .write_call import WriteAnswer
@@ -61,5 +62,5 @@ __all__ = [
     "StateView", "StepUse", "StepsSpec", "StoredPack",
     "SummarySection", "TRIAL_LINE", "TalkReading", "TalkRequest", "TypeData", "TypeDescriptor", "TypeFact", "TypeFactKind", "TypeFacts", "TypeFold",
     "TypeServices", "TypeStep", "TypeStepKind", "ValueRecord", "ValueRule", "Verdict", "Views", "Vocabulary", "WriteAnswer",
-    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "span_end", "type_page", "with_line_rule",
+    "agreed_days", "agreed_on", "covers", "missing_things", "modality_refusals", "nameable", "owes", "owes_alone", "page_lines", "parse_vocabulary", "plan_schema", "result_of", "same_line", "silence", "sitting_numbers", "span_end", "type_page", "with_line_rule",
 ]

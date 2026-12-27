@@ -12,7 +12,7 @@ has nothing else to do, and what it finds written to the programme's records. Qu
    most of the task's time; if one has no answer, nothing of the others is written, and all of it is read again. So it is when an
    item was not written because the store failed: a rule's refusal is an end, a failure is none. An item that rests on a turn not read now is dropped.
 4. **The end**: the numbers go to `read`, the plan that waited for the reading is asked for, and the turns are deleted
-   (`talk_keeper.py`). A delivery that finds nothing left to read asks too: the one before it may have died in between.
+   (`talk_keeper.py`). When none of the sittings read is one a plan waits for (`plan_awaits`), none is asked for. A delivery that finds nothing left to read asks too: the one before it may have died in between.
 
 **What fails.** Until the mark is taken, a store that does not answer is a 500 and the queue delivers again. From there on
 nothing is: the live queue's five deliveries are over within seconds, and each could pay for a reading. Whatever stops the
@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Tuple
 
 from ...domain.coaching.client_day import client_day
-from ...domain.coaching.extension.fold import ReadsTalk, TalkReading, TalkRequest, TypeFold
+from ...domain.coaching.extension.fold import ReadsTalk, TalkReading, TalkRequest, TypeFold, plan_awaits
 from ...domain.coaching.extension.services import ProgrammeRef
 from ...domain.coaching.registry import CoachingRegistry
 from ...domain.coaching.talk_read import (RUNNING_FOR, TalkReadMark, TalkState, looks_again, settled, sitting_numbers, taken, uncut)
@@ -132,14 +132,14 @@ class TalkReadTask:
             logger.error("[CoachingTalk] %s not read: %s: %s", who, type(e).__name__, e, exc_info=True)
             return {"error": "store_failed"}, 500
         try:
-            done = await self._reading(look, user, project, half, mark)
+            done, awaited = await self._reading(look, user, project, half, mark)
             await self._store.move_talk_read(look.user_id, look.slug, lambda m: settled(
                 m, self._clock(), look.key, mark.waiting, TalkState.DONE))
         except Exception as e:
             logger.error("[CoachingTalk] %s reading %d of %d came to nothing: %s: %s", who, look.tries + 1, MAX_TRIES,
                          type(e).__name__, e, exc_info=True)
             return await self._after_a_failure(look, project, mark.waiting)
-        await self._over(look, project)
+        await self._over(look, project, awaited)
         return {"read": len(mark.waiting), "written": done.written, "already": done.already, "refused": done.refused}, 200
 
     # ------------------------------------------------------------------------- the looks
@@ -180,8 +180,9 @@ class TalkReadTask:
                          type(e).__name__, e, exc_info=True)
             return {"error": "store_failed"}, 500
 
-    async def _over(self, look: TalkLook, project: Project) -> None:
-        await self._keeper.over(look.user_id, look.slug, look.key)
+    async def _over(self, look: TalkLook, project: Project, awaited: bool = True) -> None:
+        if awaited:
+            await self._keeper.over(look.user_id, look.slug, look.key)
         try:
             await self._keeper.clean(look.user_id, project)
         except Exception as e:          # they stand in `read`: the tick deletes them
@@ -190,8 +191,9 @@ class TalkReadTask:
     # ------------------------------------------------------------------------- the reading
 
     async def _reading(self, look: TalkLook, user: UserProfile, project: Project, half: ReadsTalk,
-                       mark: TalkReadMark) -> FoldWritten:
-        """The calls and what was written. Raises for whatever stopped it, the model's silence included."""
+                       mark: TalkReadMark) -> Tuple[FoldWritten, bool]:
+        """The calls and what was written, and whether a plan may have waited for it (so it is said of a talk nothing was read of
+        too). Raises for whatever stopped it, the model's silence included."""
         user_id, slug, zone, now = look.user_id, look.slug, user.config.timezone, self._clock()
         nothing = FoldWritten()
         cutoff = self._registry.entry(project.template).switches.day_cutoff_hour
@@ -201,7 +203,7 @@ class TalkReadTask:
         first = min((turn.at for turn in talk_turns if turn.number in waiting), default=None)
         root = await self._store.read_root(user_id, slug)
         if first is None or root is None:
-            return nothing
+            return nothing, True
         earlier, since = await earlier_words(self._archive, user_id, slug, look.generation, talk_turns,
                                              {turn.seq for turn in stored}, first, zone, cutoff, now,
                                              datetime.fromisoformat(look.since) if look.since else None)
@@ -211,16 +213,17 @@ class TalkReadTask:
         sittings, held = await read_sittings(self._store, half, programme, talk_turns, zone, cutoff)
         numbers = held & waiting
         if not numbers:
-            return nothing
+            return nothing, True
         own = tuple(s for s in sittings if sitting_numbers(s, talk_turns) & numbers)
         reading = TalkReading(own, frozenset(numbers))
+        awaited = any(plan_awaits(half, s) for s in own)
         moment = FoldMoment(now, since, zone, turns)
         facts = (await self._read(user_id, slug, project.template, client_day(now, zone, cutoff), root.start_on,
                                   state=True)).facts
         talk = await read_talk(self._store, programme, facts, moment, cutoff)
         requests = await half.requests(talk, reading)
         if not requests:
-            return nothing
+            return nothing, awaited
         answers = await self._answers(user_id, user.account_id or "", project, requests)
         items: List[FoldWrite] = []
         for request, answer in zip(requests, answers):
@@ -241,7 +244,7 @@ class TalkReadTask:
                     len(items), first_half.written, first_half.already, first_half.refused, len(labels), second.written,
                     second.already, second.refused)
         return FoldWritten(first_half.written + second.written, first_half.already + second.already,
-                           first_half.refused + second.refused)
+                           first_half.refused + second.refused), awaited
 
     async def _stored(self, user_id: str, project: Project, moment: FoldMoment, items: Tuple[FoldWrite, ...]) -> FoldWritten:
         """An item a rule refuses is done with. One that was not written because something failed is not: the talk stays."""

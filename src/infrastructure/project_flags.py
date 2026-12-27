@@ -17,9 +17,16 @@ def fold_type_writes_enabled() -> bool:
 
 
 def talk_read_enabled() -> bool:
-    """`COACHING_TALK_READ` (`assessments`, the default: the finished assessment meetings of a course; `off`, or 0/false/no), read at each fold and at each reading: off, a folded talk is not
+    """`COACHING_TALK_READ` (`assessments`, the default: the finished assessment meetings of a course; `lessons`: its ordinary lessons
+    too, `lessons_read_enabled`; `off`, or 0/false/no), read at each fold and at each reading: off, a folded talk is not
     kept to be read once more, and one kept already is deleted unread (`services/coaching/talk_read_task.py`)."""
     return os.getenv("COACHING_TALK_READ", "").strip().lower() not in ("0", "false", "no", "off")
+
+
+def lessons_read_enabled() -> bool:
+    """Whether `COACHING_TALK_READ` is `lessons`. Read by composition when it builds a coaching type, since the same word decides what
+    the type's summary, its cards and its fold say (`coaching_setup.py`); a new value on Cloud Run is a new process anyway."""
+    return os.getenv("COACHING_TALK_READ", "").strip().lower() == "lessons"
 
 
 def playbook_pilot_enabled() -> bool:

@@ -1,9 +1,20 @@
-"""Which bricks the reader of a finished assessment meeting is asked about, and how each stands in its list
+"""Which bricks the reader of a finished sitting is asked about, and how each stands in its list
 (COACHING_PLATFORM_RFC §5.7; `docs/05_building_blocks/coaching_learning/ENGINEERING.md`). Pure.
 
 A brick is a form or a phrase block of the course's pack. In an assessment nobody knows the learner's border yet, so all of them
 are asked about, at every half-level the pack has. One held whole in writing is left out: another right answer tells nothing, and a
-slip reaches the record as the tutor's or the fold's mistake, which puts it back here once its label is lowered.
+slip reaches the record as the tutor's or the fold's mistake, which puts it back here once its label is lowered. While lessons are
+read too nobody but this reading lowers it or takes the day of its check away (`Shelf.read_apart`), so there one missed since its label, or whose check is due, stays on the list.
+
+**After a lesson** the border is known, and most of the pack says nothing of an evening. Asked about are
+
+- the half-level writing is placed at and the next one, of those the pack teaches; past the last one, none;
+- every brick below them whose label says that something is still to come: `unknown`, `shaky`, `in_part`, or a check that is due;
+- every other brick with an answer on record in these turns: the tutor leaves its label to this reading, so one taught from an
+  earlier or a later level would have none at all.
+
+With no level placed the course's frame says where the skill stands (`pack_records.standing_at`). With neither no border is guessed,
+and the list is an assessment's.
 
 One call is not asked about every brick at once: a long list invites a model to pass some over. So the list is parted into calls
 of about `BRICKS_A_CALL`, between half-levels and as evenly as these allow: a call then holds what is near in level.
@@ -15,25 +26,32 @@ messages under reading have on record already is not told: it is the same words.
 Public interface:
     BRICKS_A_CALL
     BrickCall(ids, text)                          the bricks of one call, and the block of the request that lists them
-    brick_calls(talk, things, shelf, numbers) -> tuple of BrickCall       `numbers`: the turns under reading; none: nothing to ask
+    brick_calls(talk, things, shelf, numbers, lesson=False) -> tuple of BrickCall       `numbers`: the turns under reading; `lesson`: they
+                                                  are of lessons alone; none: nothing to ask
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from itertools import combinations
-from typing import Collection, Dict, Final, List, Sequence, Tuple
+from typing import Collection, Dict, Final, List, Mapping, Sequence, Set, Tuple
 
 from ...code_signal import signal_value
-from ...coaching.api import EvidenceRecord, FoldTalk
+from ...coaching.api import EvidenceRecord, FoldTalk, ValueRecord
 from .brick_label import CORNER, label_key
-from .fold_gaps import Shelf, failed
-from .lesson_rule import KNOWN, CourseThings, LabelOf
+from .fold_gaps import Shelf, failed, misses_since, named_by
+from .fold_judging import SKILL
+from .lesson_rule import IN_PART, KNOWN, CourseThings, LabelOf
 from .pack import HALVES, PackItem
-from .vocabulary import ERROR, VERDICT
+from .pack_records import said, standing_at
+from .vocabulary import ERROR, LEVEL, VERDICT
 
 BRICKS_A_CALL: Final[int] = 120
 _WORDS_SHOWN: Final[int] = 2
 _WORD_CAP: Final[int] = 160
+_STILL_TO_COME: Final[Tuple[str, ...]] = ("unknown", "shaky", IN_PART)
+_HALVES_AHEAD: Final[int] = 2                # the one writing stands at, and the next
+_FRAME, _BEYOND = "frame", "beyond"
 
 
 @dataclass(frozen=True)
@@ -63,13 +81,44 @@ def _earlier(talk: FoldTalk, brick: PackItem, things: CourseThings, shelf: Shelf
     return " · ".join(p for p in (f"  earlier: {value}", words, corner if corner.startswith(CORNER) else "") if p)
 
 
-def brick_calls(talk: FoldTalk, things: CourseThings, shelf: Shelf, numbers: Collection[int]) -> Tuple[BrickCall, ...]:
-    whole = {str(v.key) for v in shelf.labels if v.fields.get("value") in KNOWN}
+def _whole(talk: FoldTalk, things: CourseThings, shelf: Shelf) -> Set[str]:
+    of = LabelOf(things)
+    return {str(v.key) for v in shelf.labels if v.fields.get("value") in KNOWN
+            and not (shelf.read_apart and (_due(talk, v) or misses_since(talk, of, v)))}
+
+
+def _due(talk: FoldTalk, label: ValueRecord) -> bool:
+    day = label.fields.get("next_check")
+    return isinstance(day, date) and day <= talk.facts.day
+
+
+def _of_a_lesson(talk: FoldTalk, things: CourseThings, shelf: Shelf, numbers: Collection[int],
+                 halves: Mapping[str, List[PackItem]]) -> Dict[str, List[PackItem]]:
+    """Those of `halves` a lesson's reader is asked about (module docstring)."""
+    level = said(talk.facts, LEVEL, SKILL)
+    now = standing_at(level, said(talk.facts, _FRAME))
+    if now is None and level != _BEYOND:
+        return dict(halves)
+    ahead = [half for half in HALVES[HALVES.index(now):] if halves[half]][:_HALVES_AHEAD] if now is not None else []
+    below = HALVES[:HALVES.index(now)] if now is not None else HALVES
+    open_ = {str(v.key) for v in shelf.labels if not v.fields.get("excused")
+             and (v.fields.get("value") in _STILL_TO_COME or _due(talk, v))}
+    mistaken = things.mistaken_items(talk.facts)
+    answered = {i for number in numbers for e in talk.on_record.get(number, ()) if e.evidence_kind in (VERDICT, ERROR)
+                and e.fields.get("skill") in (None, "", SKILL) for i in named_by(e, mistaken)}
+    return {half: [b for b in bricks if half in ahead or b.id in answered or half in below and label_key(b.id) in open_]
+            for half, bricks in halves.items()}
+
+
+def brick_calls(talk: FoldTalk, things: CourseThings, shelf: Shelf, numbers: Collection[int],
+                lesson: bool = False) -> Tuple[BrickCall, ...]:
     halves: Dict[str, List[PackItem]] = {half: [] for half in HALVES}
     for brick in things.bricks_of(talk.facts):
-        if label_key(brick.id) not in whole:
-            halves[brick.half].append(brick)
-    asked = [(half, bricks) for half, bricks in halves.items() if bricks]
+        halves[brick.half].append(brick)
+    if lesson:
+        halves = _of_a_lesson(talk, things, shelf, numbers, halves)
+    whole = _whole(talk, things, shelf)
+    asked = [(half, left) for half, bricks in halves.items() if (left := [b for b in bricks if label_key(b.id) not in whole])]
     if not asked:
         return ()
     now = {e.envelope.id for number in numbers for e in talk.on_record.get(number, ())}

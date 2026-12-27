@@ -27,7 +27,8 @@ for its own idea of "the same thing", whoever wrote it, and guards its own ledge
 **A talk read once more, after the fold** (`ReadsTalk`, hook 10): the fold keeps the project's files and notes a record only
 beside that, so a type may have a finished sitting read by a model that has nothing else to do. The kernel holds the turns,
 makes the calls and writes; the type says which sittings it reads, what the model is asked, which items an answer comes to
-and, once these stand on record, which values follow. Its items go through the same checks as the fold's.
+and, once these stand on record, which values follow. Its items go through the same checks as the fold's. The programme plan
+waits for every sitting that is read, unless the type says for which it does (`PlanAwaitsReading`).
 
 Public interface:
     FoldTurn, FoldWrite                       the hooks' shapes (`domain/coaching_hooks.py`)
@@ -41,6 +42,7 @@ Public interface:
     KeepsGaps                                 what one that counts gaps implements beside it
     TalkReading(sittings, numbers), TalkRequest(text, name, given)
     ReadsTalk                                 what one that has a finished talk read by a model implements beside it
+    PlanAwaitsReading, plan_awaits(half, sitting)      which of the sittings read the programme plan waits for
 """
 from __future__ import annotations
 
@@ -216,3 +218,15 @@ class ReadsTalk(Protocol):
         """The values that follow, once every item has been written or refused (`answers` in the order of `requests`): `talk` is read anew, so its `evidence` and
         `on_record` hold what the items came to. Items that name what is on record (`FoldWrite.record`), written like the
         others; the same input gives the same items."""
+
+
+@runtime_checkable
+class PlanAwaitsReading(Protocol):
+    """A type that reads more sittings than its programme plan rests on implements it beside `ReadsTalk`."""
+
+    def plan_awaits(self, sitting: SittingRecord) -> bool:
+        """Whether the programme plan waits until this sitting, one the type reads, has been read."""
+
+
+def plan_awaits(half: ReadsTalk, sitting: SittingRecord) -> bool:
+    return half.reads_sitting(sitting) and (not isinstance(half, PlanAwaitsReading) or half.plan_awaits(sitting))

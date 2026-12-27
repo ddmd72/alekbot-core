@@ -114,9 +114,29 @@ except for their import paths, but for the first group (P16a):
   `fold_judging.py`. The records count for the cards as any answer does: a brick read as right in writing and missed in
   one call brings `mistake-only-in-the-transcript`, in an assessment too. The path over the store is `test_assessment_read.py`.
   `LearningFold` joins it to the kernel (`ReadsTalk`; `coaching/ENGINEERING.md`, "A talk read once more"): it reads the sittings of the
-  intake alone (`TRIAL_LINE`), sends each call the same talk (`talk_shown.py`: a message and its answer share the turn's number, what was not
+  intake (`TRIAL_LINE`), and with the switch at `lessons` the lessons too (next point), sends each call the same talk (`talk_shown.py`: a message and its answer share the turn's number, what was not
   typed or is not of the sitting says so, the day's words out of the archive are not shown) and takes the labels from every call's answer. From the
   fold to the labels: `test_assessment_read_whole_path.py`.
+- **Lessons read too** (`COACHING_TALK_READ=lessons`; not the default). Every lesson somebody held is then read after its fold, not one that
+  code alone opened to keep a phrase. Its list is shorter (`talk_list.py`): the half-level writing is placed at and the next, what
+  is held below them as `unknown`, `shaky` or `in_part` or has a check that is due, and what has an answer on record in these turns, whatever its level. What was
+  missed gets a `next_check` four days after the lesson (`brick_label.CHECK_AFTER`), or the day after a reading that came later; the sitting the words are
+  from decides, so a lesson read together with an assessment has it too. A right answer takes away a check that was due, of a known brick as well. The request names the messages that
+  are of a lesson and says that an exercise followed is no evidence for `right` (`talk_shown.of_lessons`); in an assessment it is, so the prompt token does not say it. No plan
+  waits for a lesson's reading (`plan_awaits`), since what one lesson shows changes no map.
+  **The labels of forms and phrases in writing have one writer then**, the reading, so all who else would write one are told, each where
+  it works: the tutor by the line MARKS of the summary, which holds the whole rule, since code prints it only while it is true and the step
+  texts know nothing of it (`views.MARKS` in the chat, before and in a sitting alike; `MARKS_PLANNING` in a planning run, which records no answers and may
+  excuse an item; none in a call's review, which is asked for no label); the line is never cut (`SummarySection.kept`). The fold by a paragraph of its block, while a reading follows it.
+  **What a fold leaves to that reading** is one rule (`fold_gaps.ToRead`, found by `LearningFold._to_read` from the records and the turns): a gap
+  of a brick in writing whose answer, or whose lesson, stands on turns the reading gets, when the brick is on its list. Every other gap is named, and as the
+  fold's own to fill: of a miss outside a sitting, of a form the lesson worked on that the list has not, of a talk whose reading said nothing of it. A brick missed since the lesson
+  before with no label at all is such a gap too, since the tutor writes none. A turn kept from the fold before is taken for one still to be read, so a gap on it may come one fold late.
+  Such a reading puts on record what a learner writes right without ever having worked on it, so the card `long-unseen` then comes only for what a unit's
+  plan names (`answer_cards.planned_unseen`).
+  Composition reads the switch when it builds the type (`coaching_setup._learning_type`, `learning_fold`); with any other value none of
+  this is there. Tests: `test_lesson_read_list_and_dates.py`, `test_writing_has_one_marker.py`, `test_writing_marker_leaves_nobody_out.py`,
+  `test_what_is_left_to_the_reading.py`, `test_lesson_read_whole_path.py`.
 - **The end nobody made** (`fold_end.py`; `decisions/homework_written_at_the_close.md`). At a quiet fold the last
   lesson, still open, or over and owing its call without a task or a sheet written at its end, is the first gap,
   answered by `lesson_end`: `why` is what stopped it, `homework_message` the learner's task for the call, and
@@ -708,7 +728,7 @@ counted ones (`*_by_day-message_for_learning.md`); same section, "The runs a cou
 | `answer_cards.CHECK_FALL` | 0.3 of the points | a check task's fall | `check-came-out-worse` |
 | `answer_cards.WORSE_TONIGHT` | 3 things | right last time and missed today | `check-came-out-worse` |
 | `answer_cards.HELP_WEEKS` | 14 days | between not managed even with help and managed with it | `needs-less-help-than-before` |
-| `answer_cards.UNSEEN` | 42 days | without an answer | `long-unseen` |
+| `answer_cards.UNSEEN` | 42 days | without an answer (while lessons are read once more, of what a unit's plan names) | `long-unseen` |
 | `answer_cards.SILENT`, `WRITTEN_DAYS` | 21 days, 3 days | with nothing spoken, and the days with writing in them | `writes-but-does-not-speak` |
 | `course_cards.LESSONS_GO_ON` | 2 lessons in 2 weeks | that lessons go on | `life-goes-quiet` |
 | `course_cards.PARTS_TO_END`, `PARTS_LEFT` | 2 parts, 1 left | a plan's least size, and what may be left | `lesson-ends`; the second, `new-form-begins`, `new-words-begin` |
