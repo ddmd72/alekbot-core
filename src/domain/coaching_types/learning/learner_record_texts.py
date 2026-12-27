@@ -262,8 +262,8 @@ def records_outcome(outcomes: Sequence[Tuple[bool, str]]) -> str:
 def tutor_binding_line(bound: bool, *known: str) -> str:
     """The summary's line of a course: whether the voice tutor's calls reach it, and what is known beside that
     (`strands.voice_tutor`)."""
-    where = "bound to this project" if bound else ("not bound to this project; a call still comes here when the learner "
-                                                   "picks this course on the call screen")
+    where = "bound to this project" if bound else ("not bound to this project; a call still comes here when this is their "
+                                                   "only open course or they pick it on the call screen")
     return "; ".join([f"Lelik, the voice tutor: {where}", *known])
 
 
