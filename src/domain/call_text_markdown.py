@@ -5,7 +5,9 @@ Layout: `# <title>`, the call's local time span, the summary paragraph if there 
 quoted `> <source>` line and the reply under it (` …` after an interrupted one); a Lelik block is preceded by a
 `**Lelik**` line. Whitespace inside a text collapses, so a quote stays one line. A line that opens with `> ` is always
 the caller's: a reply that itself begins with `>` is written with a backslash before it, which reads the same, so what
-the companion said can never pass for the caller's words (a call review quotes those lines alone).
+the companion said can never pass for the caller's words (a call review quotes those lines alone). An entry's
+`above`, `between` and `below` are code's own lines, each a paragraph that begins with `CALL_PAGE_LINE`; a reply that begins so is
+written with the same backslash.
 
 A call sent to its project (`call_project_filename`) is named by its start minute and a digest of its entries, in the
 form a workspace path takes (lowercase, no spaces), because the same name is the Slack file's, the project folder's
@@ -20,6 +22,7 @@ from typing import Optional, Sequence
 
 from .call_text_file import CallTextEntry
 from .user_drive import stamped_drive_filename
+from .voice_text_view import CALL_PAGE_LINE
 
 CALL_FILE_EXTENSION = ".md"
 CALL_FILE_CONTENT_TYPE = "text/markdown; charset=utf-8"
@@ -80,13 +83,19 @@ def render_call_text_file(title: str, started: datetime, duration_s: float, summ
         parts += [_line(summary), ""]
     parts += ["---", ""]
     for entry in entries:
+        for line in entry.above:
+            parts += [line, ""]
         if entry.lelik:
             parts += ["**Lelik**", ""]
         if _line(entry.source):
             parts += [f"> {_line(entry.source)}", ""]
+        for line in entry.between:
+            parts += [line, ""]
         reply = _line(entry.text)
         if entry.interrupted:
             reply = f"{reply} …" if reply else "…"
         if reply:
-            parts += [f"\\{reply}" if reply.startswith(">") else reply, ""]
+            parts += [f"\\{reply}" if reply.startswith((">", CALL_PAGE_LINE)) else reply, ""]
+        for line in entry.below:
+            parts += [line, ""]
     return "\n".join(parts)

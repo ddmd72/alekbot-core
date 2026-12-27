@@ -30,7 +30,7 @@ empty one: no results.
 **What they said besides.** The best of it came unhelped and whole: a sample of their speech. A mistake is an error,
 with the right form in its `note` and, when the page of typical mistakes has it, its id there as `mistake`. Lelik
 hears what this text does not show, so where he asked for a word again or mended a sound, the `note` names the word
-and the sound: his remark, never a result. What they understood by ear stands there too, with no level. You alone
+and the sound: his remark, never a result. What they surely understood by ear goes there, with no level. You alone
 tell the next lesson the call's story: the `note` of one sample also says who Lelik was, by name, what was settled,
 and what the learner told of their life.
 

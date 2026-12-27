@@ -180,7 +180,7 @@ async def test_a_geo_frame_inserts_one_note_with_the_rendered_mark_and_answers_g
 
 @pytest.mark.asyncio
 async def test_every_web_call_with_a_link_offers_geo():
-    for mode, features in [(None, ["geo"]), ("tutor", ["geo", "text"]), ("interpreter", ["ask", "geo", "text"])]:
+    for mode, features in [(None, ["geo"]), ("tutor", ["geo", "text", "text_view"]), ("interpreter", ["ask", "geo", "text"])]:
         call = await _Call(mode, None).start()
         assert call.page.frames()[0]["features"] == features
         await call.end()

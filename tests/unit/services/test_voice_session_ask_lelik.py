@@ -267,7 +267,7 @@ async def test_only_the_interpreter_call_offers_ask():
 @pytest.mark.asyncio
 # reviewer edit, geo marks v1 (GEO_MARKS_RFC §4.7): `geo` is offered on every web call; still no `ask` here.
 @pytest.mark.parametrize(("mode", "features"), [pytest.param("lelik", ["geo"], id="lelik"),
-                                               pytest.param("tutor", ["geo", "text"], id="tutor")])
+                                               pytest.param("tutor", ["geo", "text", "text_view"], id="tutor")])
 async def test_other_modes_offer_no_ask_and_ignore_a_press(mode, features):
     call = await _Call(mode).start()
     await call.page_says({"type": "ask_arm", "seq": 1})

@@ -7,6 +7,7 @@ from src.domain.voice_call_buffer import VoiceCallBuffer
 from src.domain.voice_manner import Manner, MannerSlots, MannerTexts, MannerTurn
 from src.domain.voice_call_pace import PACE_REPORT_FIELD, CallPace
 from src.domain.voice_pause import PAUSE_FIELD, WaitingPause
+from src.domain.voice_text_view import TEXT_VIEW_FIELD, TextMark, marks_to_record
 from src.ports.call_control_plane_port import CallControlPlanePort
 from src.domain.secret_digest import fingerprint
 from src.utils.logger import logger
@@ -47,7 +48,8 @@ class HttpCallControlPlaneAdapter(CallControlPlanePort):
                                 resume_handle: Optional[str] = None, resume_provider: Optional[str] = None,
                                 provider: Optional[str] = None, call_place: Optional[str] = None,
                                 send_to_project: bool = False, pace: Optional[CallPace] = None,
-                                pause: Optional[WaitingPause] = None) -> None:
+                                pause: Optional[WaitingPause] = None,
+                                text_marks: Sequence[TextMark] = ()) -> None:
         payload = {
             "call_id": call_id,
             "user_id": user_id,
@@ -78,6 +80,8 @@ class HttpCallControlPlaneAdapter(CallControlPlanePort):
             payload[PACE_REPORT_FIELD] = pace.to_record()
         if pause is not None:
             payload[PAUSE_FIELD] = pause.value
+        if text_marks:
+            payload[TEXT_VIEW_FIELD] = marks_to_record(text_marks)
         response = await self._client.post(
             f"{self._base_url}/voice/submit-transcript", json=payload, headers=await self._headers(),
             timeout=_SUBMIT_TRANSCRIPT_TIMEOUT_S,

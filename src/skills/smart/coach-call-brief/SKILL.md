@@ -55,8 +55,8 @@ point, the model, and one cue. Whether it stayed, a later lesson finds out. By k
 - *A phrase*: one moment that needs it. Taught: the model, then a sentence of their own, once more in the second run.
 - *A task done, or asking again*: the whole scene, in which he is too fast once, on purpose. Taught: two ways to ask,
   used at once.
-- *Understood by ear*: `by_ear`, one passage; whether they act rightly on it shows it, and no level is claimed. Then
-  they ask, he says it slower, in parts, and once more whole. Its facts are those of the situation.
+- *Understood by ear*: `by_ear`, one passage; acting rightly on it with the call's text put away shows it, but no level.
+  Then they ask, he says it slower, in parts, and once more whole. Its facts are the situation's.
 - *A form*: whether they reach for it. Taught: the model and the cue, short.
 - *Pronunciation*: nothing is looked for, since the review has only the text. Taught: a word or two in which the sound
   changes the meaning or hides it.

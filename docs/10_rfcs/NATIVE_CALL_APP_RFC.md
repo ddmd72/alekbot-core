@@ -206,7 +206,9 @@ stays enabled, so the screen goes off as usual and the call goes on.
   (`AVRoutePickerView`), Share my location (CoreLocation when-in-use, sent as the `geo` frame);
 - interpreter: Ask Lelik (arm/disarm over `/ctl`), Show and Flip (large text for the other person; keeps the screen on
   while open);
-- tutor: To project, and the name of the course the call is of (§5.8);
+- tutor: To project, the name of the course the call is of (§5.8), and (delta 2026-12-27, not built in the app) a button that
+  puts the text away and brings it back, told to the relay as `text_view {away}` after every `welcome` that offers the feature
+  and at each press (VOICE_CALL_LIVE_TEXT_RFC §4.13); an app without the button sends nothing;
 - after the call (all modes): the Save menu (copy text, file to chat, file to drive; To project for the tutor).
 
 **Languages.** The app's UI languages are the call page's four (uk, en, fr, es), chosen by the same

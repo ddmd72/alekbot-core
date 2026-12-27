@@ -79,6 +79,7 @@ from src.domain.voice_manner import Manner, MannerSlots, MannerTurn
 from src.domain.voice_pause import PAUSE_FIELD, pause_of
 from src.domain.voice_course import CALL_PROJECT_FIELD
 from src.domain.voice_mode import VOICE_MODES_WITH_CALL_SUMMARY, VoiceMode
+from src.domain.voice_text_view import TEXT_VIEW_FIELD, marks_from_record
 from src.domain.voice_delegation_outcome import VoiceDelegationOutcome
 from src.domain.voice_mcp_servers import VOICE_MCP_TOKENS_FIELD
 from src.domain.voice_mcp_token import voice_mcp_eligible
@@ -563,10 +564,12 @@ def create_voice_control_plane_blueprint(
         """`call_ended`; a failure is alerted (the learner's call would otherwise never reach the project, with nothing
         said) and never raised."""
         pace = CallPace.from_record(body.get(PACE_REPORT_FIELD))
+        marks = marks_from_record(body.get(TEXT_VIEW_FIELD))
         try:
             await tutor_handoff.call_ended(user_id, account_id, call_id, kind_record, body.get("turns", []),
                                            body.get("send_to_project") is True,
-                                           **({"pace": pace} if pace is not None else {}))
+                                           **({"pace": pace} if pace is not None else {}),
+                                           **({"text_marks": marks} if marks else {}))
         except Exception as exc:
             logger.error(f"voice call {fingerprint(call_id)}: the tutor call's handoff failed", exc_info=True)
             try:

@@ -5,6 +5,7 @@ from src.domain.voice_call_buffer import VoiceCallBuffer
 from src.domain.voice_manner import Manner, MannerSlots, MannerTexts, MannerTurn
 from src.domain.voice_call_pace import CallPace
 from src.domain.voice_pause import WaitingPause
+from src.domain.voice_text_view import TextMark
 
 
 class CallControlPlanePort(ABC):
@@ -21,7 +22,8 @@ class CallControlPlanePort(ABC):
                                 resume_handle: Optional[str] = None, resume_provider: Optional[str] = None,
                                 provider: Optional[str] = None, call_place: Optional[str] = None,
                                 send_to_project: bool = False, pace: Optional[CallPace] = None,
-                                pause: Optional[WaitingPause] = None) -> None:
+                                pause: Optional[WaitingPause] = None,
+                                text_marks: Sequence[TextMark] = ()) -> None:
         """Flush the call-scoped buffer at call end. No retry on failure
         (RFC §4.7 corner-case table: transport failure fails loudly, does
         not re-run).
@@ -41,6 +43,7 @@ class CallControlPlanePort(ABC):
         `pace`: how fast Lelik spoke and every change asked for (`domain/voice_call_pace.py`); None: the usual pace, and
         nobody asked for another.
         `pause`: how long Lelik waited at the call's end, for a re-dial that continues it; None: as usual.
+        `text_marks`: where a tutor call's text left the learner's screen and came back (`domain/voice_text_view.py`).
         """
 
     @abstractmethod

@@ -16,17 +16,21 @@ the call opened with (`domain.call_opening.CallOpening`, the type's own value: L
 This module holds the request's small value objects together (the one-public-class rule is waived on purpose:
 the entry, the request, the outcome and the two errors are one concept).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from .call_opening import CallOpening
 from .voice_call_buffer import FINISH_INTERRUPTED
 from .voice_mode import VOICE_MODES_WITH_CALL_FILE, VoiceMode
+from .voice_text_view import TextMark, line_without_words, mark_line
 
 MAX_CALL_TEXT_BODY_BYTES = 512 * 1024
 MAX_CALL_TEXT_ENTRIES = 2000
 MAX_CALL_DURATION_S = 6 * 3600
+
+# A mark's place in its turn, in the file's order: before what was said, between it and the reply, after the reply.
+_ABOVE, _BETWEEN, _BELOW = range(3)
 
 TARGET_PROJECT = "project"
 CALL_TEXT_TARGETS = frozenset({"drive", "chat", TARGET_PROJECT})
@@ -46,12 +50,17 @@ TURN_KIND_ASK = "ask"
 
 @dataclass(frozen=True)
 class CallTextEntry:
-    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block."""
+    """One line of the file: what was said (`source`) and the reply (`text`); `lelik` marks a question/answer block.
+    `above`, `between`, `below`: lines of code's own that stand before what was said, between it and the reply, and after the
+    reply (`voice_text_view.mark_line`)."""
 
     source: str
     text: str
     interrupted: bool = False
     lelik: bool = False
+    above: Tuple[str, ...] = ()
+    between: Tuple[str, ...] = ()
+    below: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -149,17 +158,57 @@ def _turn_entry(raw: Any) -> CallTextEntry:
     return CallTextEntry(source=request_text, text=response_text, interrupted=finish_reason == FINISH_INTERRUPTED)
 
 
-def entries_from_turns(turns: Any) -> Tuple[CallTextEntry, ...]:
+def _mark_lines(marks: Sequence[TextMark], said: Sequence[CallTextEntry]) -> Dict[Tuple[int, int], List[str]]:
+    """The marks' lines by (turn, place in it), in the order the marks were made: the last line a reader meets is always how
+    the text was left. What the relay heard can place a mark before an earlier one (the learner speaks on while a reply is
+    being made); such a mark stands right after that one. No reply was heard whole between the two then, so none is told as
+    heard with the text away that was not."""
+    lines: Dict[Tuple[int, int], List[str]] = {}
+    last = (0, _ABOVE)
+    for mark in marks:
+        if mark.turn >= len(said):
+            own = (len(said), _ABOVE)
+        elif mark.during:
+            own = (mark.turn, _BELOW)
+        else:
+            own = (mark.turn, _BETWEEN if mark.words is not None and said[mark.turn].source.strip() else _ABOVE)
+        if own < last:
+            line = mark_line(TextMark(mark.turn, False, mark.away))
+        else:
+            line = line_without_words(mark) if own[1] == _ABOVE else mark_line(mark)
+            last = own
+        lines.setdefault(last, []).append(line)
+    return lines
+
+
+def entries_from_turns(turns: Any, marks: Sequence[TextMark] = ()) -> Tuple[CallTextEntry, ...]:
     """The call's file entries from the turns the relay reported at its end (`VoiceTurnSegment` as sent by
     `submit_transcript`): one exchange per turn, what was said then Lelik's reply, cut off when the turn's
     `finish_reason` says the caller interrupted it. A turn with neither text (a response that only called a tool) is
-    left out. Strict: a list of turns of that shape or `ValueError`, never repaired; `CallTextTooLarge` past the cap."""
+    left out. Strict: a list of turns of that shape or `ValueError`, never repaired; `CallTextTooLarge` past the cap.
+    `marks`: where the call's text left the screen and came back, each a line at its place; one of a turn left out
+    stands before the next entry, one after the last turn at the end, and one placed by the learner's words above the reply
+    when the turn has none. Their lines keep the order the marks were made in (`_mark_lines`)."""
     if not isinstance(turns, Sequence) or isinstance(turns, (str, bytes)):
         raise ValueError("turns must be a list")
     if len(turns) > MAX_CALL_TEXT_ENTRIES:
         raise CallTextTooLarge(f"{len(turns)} turns")
-    entries = (_turn_entry(raw) for raw in turns)
-    return tuple(entry for entry in entries if entry.source or entry.text)
+    said = [_turn_entry(raw) for raw in turns]
+    lines = _mark_lines(marks, said)
+    entries: List[CallTextEntry] = []
+    waiting: List[str] = []
+    for number, entry in enumerate(said):
+        above, between, below = (lines.get((number, place), []) for place in (_ABOVE, _BETWEEN, _BELOW))
+        waiting += above
+        if entry.source or entry.text:
+            entries.append(replace(entry, above=tuple(waiting), between=tuple(between), below=tuple(below)))
+            waiting = []
+        else:
+            waiting += below
+    waiting += lines.get((len(said), _ABOVE), [])
+    if entries and waiting:
+        entries[-1] = replace(entries[-1], below=(*entries[-1].below, *waiting))
+    return tuple(entries)
 
 
 def summarizer_turns(entries: Tuple[CallTextEntry, ...]) -> List[Dict[str, Union[str, bool]]]:

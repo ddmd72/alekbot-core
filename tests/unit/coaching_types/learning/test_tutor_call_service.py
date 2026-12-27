@@ -29,6 +29,7 @@ from src.domain.coaching_types.learning.tutor_call_review_texts import MUST_SAY_
 from src.domain.coaching_types.learning.tutor_lesson_opening import OPENING_FIELD, LessonOpening
 from src.domain.coaching_types.learning.call_word_lists import LEARNT_PHRASES
 from src.domain.coaching_types.learning.word_lists import NextUp
+from src.domain.voice_text_view import TextMark, mark_line
 from src.services.coaching_types.learning.tutor_call_service import CallDelivery, TutorCallService
 from src.composition.coaching_setup import learning_feed
 from src.services.voice_call_setup_service import VoiceCallSetupService
@@ -597,3 +598,12 @@ async def test_a_sent_call_is_kept_with_the_task_it_was_given():
 
     kept = w.store.live_text("u1", KEPT)
     assert task_of(kept) == TASK and kept.startswith(CALL_TEXT.rstrip("\n"))
+
+
+async def test_the_kept_file_says_where_the_calls_text_was_away_and_the_learners_copy_does_not():
+    w = sending_world()
+    line = mark_line(TextMark(0, False, True))
+    await w.service.send_call("u1", "a1", CALL_TEXT.replace("> Hallo", f"{line}\n\n> Hallo"), NAME, "Toy call",
+                              opening=LessonOpening("vokabeln", ()))
+    assert line in w.store.live_text("u1", KEPT)
+    assert w.notes.files[0]["data"].decode("utf-8") == CALL_TEXT

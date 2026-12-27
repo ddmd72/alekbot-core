@@ -375,6 +375,12 @@ the project has a programme; before that a call, its file and its review are wha
   own. The copy posted in the channel has neither it nor the pace's part: the learner never reads the scene, and may
   play it again. A call with no sheet keeps its `task` there. A file from before may hold a list of phrases
   (`must_say`); it is still read by it.
+- **Whether a passage was heard or read** (`decisions/call_text_put_away.md`): the learner may put the call's text away.
+  Every block says what the text on the screen does to listening and how Lelik may ask for it, tied to the relay's note that
+  this page has the button. The marks of where it went away and came back are kept with the call (`lesson_call.py`,
+  `text_view`) and stand in the kept file as lines beginning `[Call page:`, not in the channel's copy. The header of
+  every call review, in a course or not, says what they mean: "understood by ear" only where the text was away from before
+  the passage until the answer, else that it cannot be told. Nothing is computed from them.
 - **A call may measure** (`call_measure.py`'s table): the intake's, one whose sheet names check tasks, and the unit's
   final task. In the block it is a field `measure` beside `task`, the task opens with the words that this call is to
   hear how the learner speaks, and the framing says why no help is given; the block of any other call is as it was. The

@@ -1,6 +1,6 @@
 # RFC: Live call text on the web call screen
 
-**Status:** Accepted (owner decisions recorded 2026-11-08, §8), amended 2026-11-16 (§8). Built: S1 (relay pacer, adapter deltas, barge-in cut, line/snapshot frames, `text` feature; text panel on both mode pages), S2 (interpreter Show view), S2a (save as file), the closed listening text of a tutor call (§4.12). Probe P1 not run: the barge-in cut is the relay's alone (§4.3). P2 (ear lag) at the first UAT call. Not built: S3–S5.
+**Status:** Accepted (owner decisions recorded 2026-11-08, §8), amended 2026-11-16 (§8). Built: S1 (relay pacer, adapter deltas, barge-in cut, line/snapshot frames, `text` feature; text panel on both mode pages), S2 (interpreter Show view), S2a (save as file), the closed listening text of a tutor call (§4.12, switched off), the learner's button that puts the text away (§4.13, 2026-12-27). Probe P1 not run: the barge-in cut is the relay's alone (§4.3). P2 (ear lag) at the first UAT call. Not built: S3–S5.
 **Date:** 2026-11-08
 **Owner:** Dmytro
 **Milestone:** Voice — modes, next
@@ -180,7 +180,7 @@ build B as a stopgap.
   is `active`. Absent on every other line; snapshot lines carry it too.
 - `closed_text` and the snapshot's `closed_texts` (tutor calls only) mark a listening text whose words are kept back
   (§4.12).
-- Nothing goes page → relay for this feature.
+- Nothing goes page → relay for this feature. Whether the text is on the screen is a feature of its own, `text_view` (§4.13).
 
 ### 4.8 The page
 
@@ -395,6 +395,48 @@ connection before the end misses the text, as it misses any last line.
 - When another reply starts while the reading still plays, the questions of the first stand below the first lines of the
   second.
 - A call that is dialled again is a new call: it starts with nothing closed.
+
+### 4.13 The learner puts the text away (delta 2026-12-27)
+
+`decisions/call_text_put_away.md`. A button under the text panel hides the text and shows it again, on both mode pages, so
+that listening can be practised without reading. The page keeps applying frames while the text is hidden: the words come
+back in their places, and copying and saving never miss them. A call starts with the text shown. A lost connection and the
+end of the call leave it as the learner has it.
+
+**The wire.** A tutor call offers the feature `text_view` in `welcome`; its one frame goes page → relay:
+
+```json
+{"type":"text_view","away":true}
+```
+
+The page sends its state after every `welcome` that offers the feature, the first one included, and at each press. The page
+is the one that knows, so nothing answers the frame and `welcome` carries no state. A repeat changes nothing; a frame
+without a boolean `away` is ignored. An interpreter call does not offer it: nothing there depends on it, and a note before a
+translation could be taken for something to translate. Where it is not offered the button works on the page alone.
+
+**What Lelik is told.** Notes of the kind `geo` uses (`_mid_call_note`): an item in the conversation, with no reply asked for
+and none cut. The first frame also says that this page has the button, and the note says so; without it Lelik never speaks of
+a button. It waits for the end of the first reply, so that nothing comes between the opening and the greeting. After that, one note
+for each change. What the text does to listening, and how he may ask for it, stands in the lesson block
+(`tutor_call_block.py`), which hangs its words on that first note. Since a note gives Lelik no turn to speak, he asks the
+learner to tell him when the text is away and makes plain that he waits for their word. A learner who only presses and waits
+hears nothing until they speak: the provider owns the turns of a tutor call, and the relay's silence prompt exists only
+where the relay owns them.
+
+**What is kept.** Each change is a `TextMark` (`src/domain/voice_text_view.py`): the turn, whether its reply was being heard,
+and the new state. The place goes by the bytes played and not by what was generated, since a reply is made long before it has
+been heard. A change made once the learner has spoken and before the reply is heard stands after their words, by when they were
+heard to speak and to stop (`Words`), since the text of their words may come after the press; one made while they speak, or
+between two parts of one answer, says so. Where the order cannot be known the mark stands above the words, and the review
+then says that it cannot be told. In the file the lines stand in the order in which the changes were made: one whose place
+would be before an earlier one's stands right after it (`call_text_file.py`), so the last line is always how the text was
+left. The marks go in the end report as `text_view`, beside `turns` and never inside a turn, since an older main service
+refuses a turn with a field it does not know. They are kept with the call (`LessonCall`), and the call's file gets a line of
+its own at each place, beginning `[Call page:`; a reply that begins so is escaped, so nobody can say one. The copy posted in the
+learner's channel goes without these lines. A call gone on with after it broke off starts with its text shown.
+
+**Beside §4.12.** The two do not meet: a closed text's mark lies in the panel and is hidden with it. That mechanism is still
+switched off; before it goes on, the lesson's words must say which of the two ways Lelik takes.
 
 ## 5. Cost and load
 
