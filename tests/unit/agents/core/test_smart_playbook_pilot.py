@@ -912,3 +912,14 @@ class TestRunStartReachesThePilot:
         for is_open in (True, False):
             kwargs, trace = await self._begin_kwargs(hooks(is_open))
             assert kwargs["sitting_open"] is trace.sitting_open is is_open
+
+    async def test_the_mode_of_a_runs_start_goes_before_the_projects_own_which_stands_without_one(self):
+        from src.domain.coaching_hooks import ProjectRunHooks, RunStart
+
+        def hooks(mode):
+            async def run_start(project, run):
+                return RunStart(mode=mode)
+            return lambda signal: ProjectRunHooks(run_start=run_start)
+        own = (await self._begin_kwargs())[0]["mode"]
+        given = [(await self._begin_kwargs(hooks(mode)))[0]["mode"] for mode in ("goal-mapping", None)]
+        assert own != "goal-mapping" and given == ["goal-mapping", own]

@@ -533,3 +533,46 @@ async def test_the_words_to_judge_by_speak_of_a_plan_and_its_turns_in_an_open_le
     # what is said of the answer, the tutor and the learner is one text but for the lesson's own point
     rest = [r.context[1].text.split("THE ANSWER.")[1] for r in (in_lesson, outside)]
     assert rest[0].replace("tonight's own point", "the point of the task") == rest[1]
+
+
+# --------------------------------------------------------------------------- an assessment: the same fence, another value
+
+from src.domain.run_inputs import day_task_input  # noqa: E402
+
+_ALSO = "_for_learning-or-learning-assessment"
+_BY_MODE = {
+    f"moments/{name}{mark}.md": f"Title: The {name.split('-')[0]} is {name.split('_')[0]}.\nWhen: x\nRank: y\n"
+                                f"List: {name.split('-')[0]}\n\nText."
+    for name, mark in (("learner-tense_by_owner-message", _ALSO), ("answer-wrong_by_owner-message", "_for_learning"),
+                       ("lesson-due_by_code-signal", _ALSO), ("lesson-word_by_code-signal", "_for_learning"),
+                       ("lesson-plan_by_lesson-state", "_for_learning"))}
+_BOTH_PENDING = (CodeSignal("lesson-due", "A toy fact.", "S1"), CodeSignal("lesson-word", "A toy fact.", "S2"))
+
+
+async def _of_mode(mode, pieces, signals=_BOTH_PENDING, files=_BY_MODE):
+    ranker = FakeRanker()
+    playbook = load_moment_playbook(files)
+    cards = SignalCards([(m.name.moment, m.path) for m in playbook.tables["moments"] if "_by_code-signal_" in m.path])
+    service = ChainRankingService(ranker, playbook, _TURN_START_CUTOFF, list_cutoff=_LIST_CUTOFF,
+                                  title_cutoff=_TITLE_CUTOFF, signal_cards=cards)
+    selection = await service.rank_run_start(
+        user_id="user-12345678", account_id="acc", contours=(Contour(_LEARNING.path, ContourType.LEARNING, mode),),
+        purposes={}, history=(), pieces=pieces, sitting_open=True, signals=signals)
+    return {i.key.split(":")[1].split("_")[0] for _, _, r in ranker.calls for i in r.tables[0].items}, selection
+
+
+@pytest.mark.parametrize("mode, by_message, by_signal", [
+    ("learning-assessment", {"learner-tense", "lesson-due"}, {"lesson-due"}),
+    ("learning-words", {"learner-tense", "answer-wrong", "lesson-due", "lesson-word", "lesson-plan"},
+     {"lesson-due", "lesson-word"}),
+])
+async def test_message_state_and_signal_cards_pass_one_fence_in_and_out_of_an_assessment(mode, by_message, by_signal):
+    assert (await _of_mode(mode, [owner_text_input("Shall we go on?")]))[0] == by_message
+    assert (await _of_mode(mode, [day_task_input(["row: practice"])]))[0] == by_signal          # a run without the learner
+
+
+async def test_an_assessment_for_which_no_card_is_marked_asks_nothing_and_fails_nothing():
+    unmarked = {path: text for path, text in _BY_MODE.items() if _ALSO not in path}
+    asked, selection = await _of_mode("learning-assessment", [owner_text_input("Shall we go on?")],
+                                      _BOTH_PENDING[1:], unmarked)
+    assert asked == set() and (selection.chains, selection.added, selection.unavailable) == ((), (), None)
