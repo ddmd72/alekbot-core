@@ -429,6 +429,13 @@ def test_a_plan_no_opening_could_go_by_stops_the_start():
     assert idle == ("box toy:checkin: plan: a box that makes no sittings plans none",)
 
 
+def test_a_change_whose_part_does_not_read_is_refused_for_that_alone():
+    unread = "the plan of the practice is not taken: part 1 is no object: send its name, text and ids"
+    assert changed_plan(PLAN, {"why": "late", "parts": ["short stand"]}, KNOWN, AT, T2, "practice") == unread
+    every = [p.id for p in PLAN.parts_now]
+    assert changed_plan(PLAN, {"why": "late", "parts": ["short stand"], "leave_out": every}, KNOWN, AT, T2, "practice") == unread
+
+
 def test_only_a_read_of_what_falls_due_goes_by_the_plans_ids():
     read = PageRead(PageSource.ATTRIBUTE, "toy:skill_label", plan_keys=lambda ids: ids)
     said = descriptor_problems(replace(D, views=replace(D.views, state=replace(D.views.state, reads=(read,)))), ASSETS)

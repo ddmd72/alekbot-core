@@ -236,7 +236,7 @@ _CHATS_GEO = GuideSubsection(id="geo", title="Compartir dónde estás", blocks=(
         "**Una llamada con Lelik** desde el navegador: pulsa el botón de ubicación de la página de la llamada.",
         "Tu ubicación de casa no cambia por nada de esto.",
         "**Desde la app del iPhone**: durante una llamada pulsa «Dónde estoy», o deja que la app envíe tu ubicación "
-        "al empezar cada llamada (ver La app del iPhone › Llamar a Lelik).",
+        "al empezar una llamada (ver La app del iPhone › Llamar a Lelik).",
     )),
 ))
 
@@ -255,9 +255,9 @@ _CHATS_CALLS = GuideSubsection(id="calls", title="Llamadas con Lelik", blocks=(
         "minutos, esa misma tarde o cuando te venga bien. Al colgar, envía la llamada al curso con un solo toque; la "
         "lección cuenta cuando el bot la ha leído. Un solo botón, «Tutor», sirve para todos los idiomas. Si tienes dos "
         "cursos o más, primero pregunta qué lección; toca la que quieras, luego otra vez, y la llamada empieza.",
-        "**El texto de la llamada**: en el navegador, el intérprete y el tutor muestran las palabras en la pantalla. "
-        "«Ocultar el texto» las quita y «Mostrar el texto» las devuelve, con todo lo que se ha dicho mientras tanto. En una "
-        "lección, así puedes entender primero de oído.",
+        "**El texto de la llamada**: en el navegador y en la app del iPhone, el intérprete y el tutor muestran las palabras "
+        "en la pantalla. «Ocultar el texto» las quita y «Mostrar el texto» las devuelve, con todo lo que se ha dicho "
+        "mientras tanto. En una lección, así puedes entender primero de oído.",
         "Durante la llamada Lelik consulta él mismo tu memoria y datos rápidos en internet. Un encargo («recuérdame…», "
         "«mándame los enlaces») se lo pasa al bot y sigue hablando; el bot te da el resultado en el chat.",
         "Cuando cuelgas, llega al chat una nota breve si le contaste a Lelik algo que vale la pena recordar: sobre tu "
@@ -511,10 +511,16 @@ _IPHONE_CALLS = GuideSubsection(id="calls", title="Llamar a Lelik", blocks=(
         "**Lelik**: tócalo en la pantalla de inicio. La llamada empieza enseguida.",
         "**Intérprete** y **Tutor**: dos toques, para que un roce accidental no llame. Tras el primero, la fila "
         "dice «Toca otra vez para llamar». Tócala otra vez antes de tres segundos.",
+        "**Tutor, si tienes dos cursos de idiomas o más**: el primer toque abre la página «¿Qué lección?» con tus cursos. "
+        "Toca el que quieras y tócalo otra vez antes de tres segundos. La llamada va a ese curso.",
         "**Desde el icono de la app**: mantén el dedo sobre el icono y elige «Llamar a Lelik», «Intérprete» o "
-        "«Tutor». La app se abre y llama; no hace falta un segundo toque.",
+        "«Tutor de idiomas». La app se abre y llama; no hace falta un segundo toque. Si tienes dos cursos de idiomas o "
+        "más, «Tutor de idiomas» abre primero la página «¿Qué lección?».",
         "**Con la voz**: pídeselo a Siri (ver Frases para Siri).",
-        "**Decirle a Lelik dónde estás**: pulsa «Dónde estoy» durante la llamada.",
+        "**Decirle a Lelik dónde estás**: pulsa «Dónde estoy» durante la llamada. En una llamada con el intérprete o el "
+        "tutor, pulsa primero el botón de tres puntos.",
+        "**Escuchar sin leer**: las llamadas con el intérprete y el tutor muestran las palabras en la pantalla. «Ocultar el "
+        "texto», justo debajo, las quita; «Mostrar el texto» las devuelve, con todo lo que se ha dicho mientras tanto.",
     )),
     Paragraph("Si no has confirmado con Face ID en los últimos minutos, la app te lo pide antes de la llamada."),
 ), more=(

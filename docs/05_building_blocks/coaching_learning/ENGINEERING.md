@@ -358,8 +358,9 @@ the project has a programme; before that a call, its file and its review are wha
   it (`strands.beside_line`).
 - **What a sheet holds** is the table of `lesson_sheet.py`'s docstring: what the call is for (`call_gives`), the
   situation, when it is settled, what to look for by id with the moment that needs it, what may be taught, one passage
-  to understand by ear, and how he talks. A sheet over a limit is refused with everything that is wrong in it, and
-  nothing is cut: half a text would send him into half a scene. How to write one is `coach-call-brief`, the one text for
+  to understand by ear, and how he talks. A sheet over a limit is refused with everything that is wrong in it (a
+  required part sent in a wrong form is named for its form, not as missing), and nothing is cut: half a text would send him
+  into half a scene. How to write one is `coach-call-brief`, the one text for
   all who do: the coach planning an evening or ending it, the quiet fold, and the review writing a smaller sheet for
   what is missing.
 - **In the block the sheet is the `task`**, the name the role text has always gone by. Of what is looked for he gets the

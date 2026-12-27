@@ -90,6 +90,19 @@ def test_all_that_is_wrong_is_said_at_once():
     assert parse_sheet("ring them", KNOWN) == ("a call's sheet is an object with call_gives, situation, settled and look_for")
 
 
+@pytest.mark.parametrize("change, said", [
+    ({"situation": {"who": "w"}}, "situation is a text"),
+    ({"settled": ["when the ticket is bought"]}, "settled is a text"),
+    ({"look_for": [{"id": 41, "moment": "m"}]}, "the id of look_for 1 is a text"),
+    ({"look_for": [{"id": "W41", "moment": ["m"]}]}, "the moment of look_for 1 is a text"),
+    ({"look_for": [{"id": "W41", "moment": "m" * 301}]}, "the moment of look_for 1 has 301 characters and may have 300"),
+    ({"situation": "s" * 2001}, "situation has 2001 characters and may have 2000"),
+    ({"teach": [{"point": "p", "model": ["m"], "cue": "c"}]}, "the model of teach 1 is a text"),
+])
+def test_a_part_refused_by_its_form_is_told_as_that_alone_and_not_as_missing_too(change, said):
+    assert parse_sheet({**RAW, **change}, KNOWN) == said
+
+
 def test_a_sheet_that_looks_for_a_check_task_measures():
     sheet = parse_sheet({**BARE, "look_for": [{"id": "CHK2", "moment": "at the start"}, *RAW["look_for"]]}, KNOWN)
     assert (sheet.checks, sheet.measure) == (("CHK2",), Measure.CHECK)
