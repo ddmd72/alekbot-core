@@ -46,7 +46,6 @@ Public interface:
         .mode(mirrored) -> the learner's stage for the call; `mirrored`: the project's mode
         .way(mirrored) -> CallTalk, never without words and a pace
     INTAKE_TASKS, INTAKE_TASK                            the tasks of an intake's calls in turn, and the first of them
-    in_intake(facts) -> bool                             whether the course is bound for its intake
     CALL_ATTRIBUTES                                      the attributes it reads
     PHRASES_PART                                         the part of the pack copy that holds its phrases
     call_course(facts, active, coming, sittings, calls, *, spent, running, phrase_records, named, versions,
@@ -62,6 +61,7 @@ from ...code_signal import cut_at_word
 from ...coaching.api import EntryStatus, Facts, PlanRecord, SittingLine, SittingRecord, ValueRecord
 from ...voice_language_pair import LANGUAGE_NAMES
 from ...voice_pace import VoicePace
+from .assessment import assessment_going_on
 from .call_measure import Measure
 from .call_talk import CallTalk, call_talk, level_pace, pace_of
 from .kept_call import TASK_MAX, CallTask
@@ -254,11 +254,6 @@ def _played(call: Optional[HeldCall], next_: OpenedSheet) -> bool:
     return call is not None and call.stands not in (CallStands.NOT_UP, CallStands.READ) and call.played in (None, next_.sheet)
 
 
-def in_intake(facts: Facts) -> bool:
-    bound = facts.value(_BOUND_FOR)
-    return bound is not None and bound.fields.get("value") == _INTAKE
-
-
 def _last_owes(sittings: Sequence[SittingRecord]) -> bool:
     """Whether the latest lesson with a sheet has a call to come still, one that was sent and is being read among them."""
     last = max((s for s in sittings if s.record.get(SHEET_FIELD)), key=lambda s: (s.performed_on, s.seq), default=None)
@@ -288,8 +283,8 @@ def call_course(facts: Facts, active: bool, coming: Optional[CourseLine], sittin
     `spent`: the unit in progress when none of its lines is left; `running`: whether a unit is in progress; `phrase_records`:
     the phrases of the course's own copy of its pack; `named`: what an id of a sheet stands for; `versions`: the saved plans of the
     lessons' units; `intake_calls`: the calls of the intake under way that were read."""
-    stage, sampled = facts.value(STAGE), active and in_intake(facts)
-    of_intake = in_intake(facts) or (stage is not None and stage.envelope.by == _INTAKE)
+    stage, sampled = facts.value(STAGE), active and assessment_going_on(facts)
+    of_intake = assessment_going_on(facts) or (stage is not None and stage.envelope.by == _INTAKE)
     waits = None if sampled else sheet_waiting(sittings, calls, versions)
     task = _intake_task(facts, intake_calls) if sampled else _final(waits, sittings, spent) if active else None
     sheet = waits.opened if task is None and waits is not None and waits.of_lesson else None

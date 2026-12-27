@@ -51,6 +51,7 @@ from typing import Callable, Final, Mapping, Optional, Tuple
 
 from ...coaching.api import (COMMON_TEXT, RECENT_DAYS, TRIAL_LINE, CheckProgress, ChecklistItem, ChecklistKind, ClientWait, ExitWrite, Facts,
                              Held, Milestone, Outcome, Rests, StepsSpec, StepUse, TypeStep, TypeStepKind)
+from .assessment import assessment_going_on
 from .practice import ASSESSMENT_LINE
 from .vocabulary import (ASKED_SKILLS, CALL_RESULT, CAN_DO, CAN_DO_ATTEMPT, FIRST_LANGUAGE, HOMEWORK, ITEM_LABEL, LANGUAGE, LESSON_LENGTH,
                          LEVEL, LEVEL_CERTIFIED, RETURN_PACE, SAMPLE, SKILLS, STAGE)
@@ -184,7 +185,7 @@ def half_level_moved(facts: Facts) -> bool:
 def intake_complete(facts: Facts) -> Optional[bool]:
     """Whether a meeting of this intake was held to its end; None when the facts do not tell (module docstring)."""
     bound = facts.value("bound_for")
-    if bound is None or bound.fields.get("value") != "intake":
+    if bound is None or not assessment_going_on(facts):
         return None
     since = (bound.envelope.on, bound.envelope.at)
     if any(s.line == TRIAL_LINE and s.outcome is Outcome.DONE and (s.performed_on, s.opened_at) >= since

@@ -84,8 +84,8 @@ from ..domain.coaching_hooks import (
     no_prompt_parts,
 )
 from ..domain.coaching_types.learning.boxes import LESSON
-from ..domain.coaching_types.learning.call_course import (CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course,
-                                                      in_intake)
+from ..domain.coaching_types.learning.assessment import assessment_going_on
+from ..domain.coaching_types.learning.call_course import CALL_ATTRIBUTES, PHRASES_PART, CallCourse, call_course
 from ..domain.coaching_types.learning.call_evidence import RECORDED_FIELD, held_pieces
 from ..domain.coaching_types.learning.descriptor import descriptor as learning_descriptor
 from ..domain.coaching_types.learning.kept_call import SHEET_OPENED, TASK_FIELD, CallTask, opened_from
@@ -602,7 +602,7 @@ def learning_call_course(registry: CoachingRegistry, store: CoachingStorePort,
         phrases, held, intake_calls = await asyncio.gather(
             reader.part(user_id, slug, now.facts, PHRASES_PART) if coming is not None and coming[1].get("items") else _nothing(),
             calls(user_id, slug) if calls is not None else _nothing(),
-            _intake_calls(store, user_id, slug) if in_intake(now.facts) else _no_calls())
+            _intake_calls(store, user_id, slug) if assessment_going_on(now.facts) else _no_calls())
         return call_course(now.facts, now.active, coming, now.sittings, held, running=now.running, phrase_records=phrases,
                            spent=(now.spent.entry, now.spent.outline) if now.spent is not None else None,
                            named={**dict(things.index(now.facts, LEVELS[-1])), **things.tasks(now.facts)}, versions=now.versions,
