@@ -21,6 +21,7 @@ from dataclasses import replace
 from typing import Any, Mapping, Tuple
 
 from ...coaching.api import Box, DuesSpec, KnownMark, StoredPack, TypeData, TypeDescriptor, Vocabulary
+from .assessment import mode_now
 from .boxes import BOXES
 from .cards import cards
 from .course_pack import AnyPack, parse_packs
@@ -79,4 +80,4 @@ def _over(vocabulary: Vocabulary, packs: Tuple[AnyPack, ...], *, every_value: bo
                           views=views(dict.fromkeys(layer for _, _, layer in covers), covers, things), policies=POLICY_OVERRIDES, pack=pack_spec(packs),
                           predicates=PREDICATES, value_sets={TYPICAL_MISTAKES: things.mistakes},
                           hints_stay=True, writes_at_fold=True, fold_sets=FOLD_SETS, own_room=True,
-                          value_rule=value_rule(things.packs))
+                          value_rule=value_rule(things.packs), mode_now=mode_now)

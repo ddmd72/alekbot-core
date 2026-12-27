@@ -5,7 +5,7 @@ project keeps of the mode it was run in; the last entry is the current mode), an
 creation, the set-mode change and the `$project` command all share, so a mode is checked in one place.
 
 A mode says how the work on a project is run now and which playbook moments (`_for_<mode>`) the leading model gets. It
-belongs to a type (`MODES` of `moment_vocabulary`; each value starts with its type's name), so the type word and the
+belongs to a type (`PROJECT_MODES` of `moment_vocabulary`; each value starts with its type's name), so the type word and the
 mode can arrive as one word (`split_type_word`). A type that has modes requires one; a type without modes takes none.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from .moment_vocabulary import MODE_DIMENSION, MODES
+from .moment_vocabulary import MODE_DIMENSION, PROJECT_MODES
 
 
 class ProjectModeEntry(BaseModel):
@@ -30,7 +30,7 @@ class ProjectModeEntry(BaseModel):
     @field_validator("mode")
     @classmethod
     def _mode(cls, value: str) -> str:
-        if value not in MODES:
+        if value not in PROJECT_MODES:
             raise ValueError(f"{value!r} is not a mode")
         return value
 
@@ -55,15 +55,15 @@ def _a(word: str) -> str:
 def mode_problem(project_type: str, mode: Optional[str]) -> Optional[str]:
     """The one-line refusal of a type and mode pair, or None when the pair is valid."""
     own = modes_of(project_type)
-    listed = ", ".join(own or tuple(MODES))
+    listed = ", ".join(own or tuple(PROJECT_MODES))
     if mode is None:
         return f"{_a(project_type)} needs its mode: one of {listed}" if own else None
-    if mode not in MODES:
+    if mode not in PROJECT_MODES:
         return f"{mode!r} is not a mode; one of {listed}"
     if not own:
         return f"{_a(project_type)} has no modes"
     if mode not in own:
-        return f"{mode} is a mode of {_a(MODES[mode].type.value)}, not of {_a(project_type)}"
+        return f"{mode} is a mode of {_a(PROJECT_MODES[mode].type.value)}, not of {_a(project_type)}"
     return None
 
 
@@ -71,7 +71,7 @@ def modes_problem(project_type: str, modes: Sequence[ProjectModeEntry]) -> Optio
     """The one-line refusal of a mode history for a type, or None: every entry is a mode of the type, and the
     generations never decrease. A project's record and a subproject's entry both call it."""
     for entry in modes:
-        if MODES[entry.mode].type.value != project_type:
+        if PROJECT_MODES[entry.mode].type.value != project_type:
             return f"mode {entry.mode} is not a mode of a {project_type}"
     generations = [entry.generation for entry in modes]
     if generations != sorted(generations):
@@ -81,8 +81,8 @@ def modes_problem(project_type: str, modes: Sequence[ProjectModeEntry]) -> Optio
 
 def split_type_word(word: str) -> tuple[str, Optional[str]]:
     """A `$project` type-position word: a mode value carries its type too, anything else is a type word alone."""
-    if word in MODES:
-        return MODES[word].type.value, word
+    if word in PROJECT_MODES:
+        return PROJECT_MODES[word].type.value, word
     return word, None
 
 

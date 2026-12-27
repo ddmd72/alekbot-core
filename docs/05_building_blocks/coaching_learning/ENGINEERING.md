@@ -646,7 +646,9 @@ learner's message by their titles, and kept in the talk beside that message unti
 `_for_learning` keeps them to this type. How they are ranked, cut and introduced:
 [project channels](../project_channels/ENGINEERING.md) § 16, "Learning's hints". Among those of the list
 `lesson` are the ones whose moment code counts (`*_by_code-signal_for_learning.md`): they are ranked
-only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
+only while their fact stands and is handed over: by their conditions in a run without a message of the learner's, by their titles on such a message (those of the day's message alone have no title). The ones on the state of the open lesson (`*_by_lesson-state_for_learning.md`) are asked while a lesson is open. While an assessment goes on only those named `_for_learning-or-learning-assessment` are asked;
+what counts as one is said in `assessment.assessment_going_on` alone (today the intake, its sittings included), and `mode_now`
+gives a run the mode (`TypeDescriptor.mode_now`). 35 kinds, on the unit and what is to be planned, the lesson, the checks, the
 learner's own days, what the answers show over weeks, and the daily message. The table in `cards.py` says of each in which
 runs it is counted, when it begins, how long it stands and when it is over; `course_cards.py` counts those of the
 course's own records, `answer_cards.py` those of the evidence, and `card_facts.py` holds the rule of how long a fact

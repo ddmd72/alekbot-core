@@ -36,6 +36,10 @@ class ValueRule:
     problem: Callable[[str, Mapping[str, Any], Facts], str]
 
 
+def _stored_mode(facts: Facts) -> Optional[str]:
+    return None
+
+
 @dataclass(frozen=True)
 class TypeDescriptor:
     package: str
@@ -61,6 +65,9 @@ class TypeDescriptor:
     # type, in which nothing of the ordinary project's stands (`ProjectRunHooks.own_room`). False: Smart's as for any project.
     own_room: bool = False
     value_rule: Optional[ValueRule] = None
+    # The host's mode a run has by what is going on at its start, in place of the project's stored one (`RunStart.mode`);
+    # None: the stored one.
+    mode_now: Callable[[Facts], Optional[str]] = _stored_mode
 
     def box(self, box_id: str) -> Box:
         found = next((b for b in self.boxes if b.id == box_id), None)

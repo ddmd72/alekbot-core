@@ -46,6 +46,8 @@ the return (P21).
 - **The event** (`cards.events_of`): a run that is one moment and no other (the comeback, a pause's note, the welcome
   back, the report of a call the client spoke in) is named to the host (`RunStart.events`), which places the type's own
   entry for it.
+- **The run's mode** (`RunStart.mode`): the one the type says a run has now (`TypeDescriptor.mode_now`), which the host takes
+  in place of the project's stored one; the kernel knows none by name.
 - **The day's message** (`domain/coaching/day_message.py`): the day run's event says which row the day has and which day
   lines; they are read back from it into `Facts.day_message`, for the type's sections and cards. The day is planned once.
 - **The note on an unread step** (§5.3.7 item 4): a call that wrote by a step whose skill's text is in neither the
@@ -290,7 +292,8 @@ class KernelRunHooks:
 
         return RunStart(summary=(summary.text,), cards=cards, handlers={texts.COACHING_TOOL: self._bound(run, self._handler(write))},
                         finish=finish, programme=BoundProgramme(coaching, write, inp.facts),
-                        events=events_of(kind, inp.facts, bool(coaching.file_text)), sitting_open=bool(inp.open_sittings))
+                        events=events_of(kind, inp.facts, bool(coaching.file_text)), sitting_open=bool(inp.open_sittings),
+                        mode=self._registry.entry(package).descriptor.mode_now(inp.facts))
 
     def _plan_waits(self, due: PlanDue, mark: Optional[PlanRunMark]) -> bool:
         """Whether a run stands ready to do what is due once the sitting that is open has ended (module docstring)."""
