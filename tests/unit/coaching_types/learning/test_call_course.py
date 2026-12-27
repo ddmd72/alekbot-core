@@ -71,8 +71,10 @@ def test_no_task_is_cut_inside_a_word():
     assert _whole_words(talk.text, f"{WAITING_TALK}a role play of a situation of theirs. The situation: {long}")
     assert _whole_words(unit.text, UNIT_TASK + long)
     before, after = INTAKE_TASKS[1].split("{refused}")
-    assert _whole_words(intake.text, f"{before}2. They hold to what they need when it is refused. You are the other side of "
-                                     f"this situation of theirs, and you object once, with a reason: {long}{after}")
+    before += ("2. They hold to what they need when it is refused. You are the other side of this situation of theirs, and you "
+               "object once, with a reason: ")
+    assert intake.text.startswith(before) and intake.text.endswith(after)               # the task's own words all stand
+    assert _whole_words(intake.text[len(before):-len(after)], long)
     assert all(TASK_MAX - 15 < len(task.text) <= TASK_MAX for task in (talk, unit, intake))
 
 

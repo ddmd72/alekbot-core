@@ -3,11 +3,6 @@
 import pytest
 
 from src.domain.coaching.names import BOUND_FOR
-from src.domain.coaching_types.learning.call_measure import Measure
-from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
-from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
-from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, RunFile
-from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from tests.unit.coaching.write_world import item
 from tests.unit.coaching_types.learning.lesson_world import PLACED, TOLD, LessonWorld
 
@@ -31,7 +26,7 @@ class Intake:
     """An intake that lacks only what the learner has to do: what they can say is told and every belief is placed."""
 
     def __init__(self, world):
-        self.world, self.calls = world, 0
+        self.world = world
 
     @classmethod
     async def begun(cls, kit_db):
@@ -43,20 +38,10 @@ class Intake:
         await self.world.wrote((await self.world.turn()).coaching("intake", *records))
 
     async def tried(self, skill, times, help_="alone"):
-        await self.wrote(*(item("observe", kind="learning:can_do_attempt", quote="Línea uno",
-                                fields={"can_do": f"toy-can-do-{n}", "skill": skill, "help": help_}) for n in range(times)))
+        await self.world.tried(skill, times, help_)
 
     async def called(self, times=1):
-        for _ in range(times):
-            self.calls += 1
-            name = f"toy-{self.calls}"
-            file = RunFile(f"projects/toy/calls/{name}.md", "Line marker one\nLine marker number two",
-                           {TASK_FIELD: CallTask("Toy task", None, Measure.INTAKE).to_record()}, self.world.today())
-            review = await self.world.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
-                TURN_ID_CONTEXT_KEY: f"call:{name}", RECORD_DAY_KEY: self.world.today().isoformat(),
-                RUN_FILE_KEY: file.to_context()})
-            await self.world.wrote(review.lesson("record", evidence=[
-                {"kind": "sample", "fields": {"skill": "speaking", "help": "alone"}, "quote": "marker number two"}]))
+        await self.world.called(times)
 
     async def ends(self):
         """The refusal of the end, or "" when the intake ended; and the summary's line of the same turn."""

@@ -274,11 +274,11 @@ def _long_intake(inp):
     return replace(inp, descriptor=replace(d, steps=replace(d.steps, uses=uses)))
 
 
-async def test_a_long_progress_section_alone_is_cut_at_800_with_its_cut_line(world):
+async def test_a_long_progress_section_alone_is_cut_at_1000_with_its_cut_line(world):
     await _bound_to_intake(world)
     summary = render_summary(_long_intake(await _input(world)), RunKind.CHAT)
     section = _section(summary.text, texts.progress_header("intake", True))
-    assert len(section) <= 800 and "progress of intake" in summary.cut
+    assert 900 < len(section) <= 1000 and "progress of intake" in summary.cut
     assert section.split("\n")[-1].startswith("section `progress of intake` was cut")
     whole = render_summary(_long_intake(await _input(world)), RunKind.CHAT, uncut=True).text
     assert "toy:kind_39_with_a_long_name" in whole and "toy:kind_39_with_a_long_name" not in section

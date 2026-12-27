@@ -10,7 +10,7 @@ from src.adapters.filesystem_project_template_loader import (PROJECT_PACKAGES_RO
                                                              load_yaml_text)
 from src.composition import coaching_setup
 from src.composition.coaching_setup import TypeEntry, build_coaching_kernel
-from src.domain.coaching.api import FieldKind, KeyKind, Layer, MergeRule, TypeData
+from src.domain.coaching.api import FieldKind, Held, KeyKind, Layer, MergeRule, TypeData
 from src.domain.coaching.evidence_sources import modality_taken, sources_for
 from src.domain.coaching.names import KERNEL_STEPS
 from src.domain.coaching.switches import Switches
@@ -272,7 +272,14 @@ def test_the_start_asks_the_week_the_length_and_the_language_and_the_intake_what
         ("entries", "learning:item_label", None)] + [
         ("attribute", "learning:level", s) for s in skills] + [
         ("attribute", "learning:first_language", None)] + [
-        ("evidence", "learning:sample", s) for s in skills if s != "listening"]                  # left for later (§5.6.1)
+        ("evidence", "learning:sample", s) for s in skills if s != "listening"] + [              # left for later (§5.6.1)
+        ("evidence", "learning:can_do_attempt", "reading"), ("evidence", "learning:can_do_attempt", "writing"),
+        ("evidence", "learning:call_result", None)]
+    # What the learner has to have done before the intake ends, and the belief that closes a skill short of it.
+    assert [(item.name, item.key, item.count, item.held) for item in LEARNING.steps.use("intake").checklist if item.held] == [
+        ("learning:can_do_attempt", "reading", 5, Held("learning:level", "reading")),
+        ("learning:can_do_attempt", "writing", 3, Held("learning:level", "writing")),
+        ("learning:call_result", None, 3, Held("learning:level", "speaking"))]
     assert {use.step for use in LEARNING.steps.uses if use.checklist} == {"start", "intake"}
 
 

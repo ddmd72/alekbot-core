@@ -87,6 +87,13 @@ async def test_the_intake_ends_by_the_list_the_summary_shows_and_a_word_of_not_s
         told = await course.write(_tell(name, **own))
         assert not told.failed, told.text
     assert not any("only they can say" in ln for ln in await _progress(course))
+    [counted] = [ln for ln in await _progress(course) if ln.startswith("- exit: done by them")]
+    refused = await course.write(_bind("goals"))
+    assert refused.failed and "only the client" not in refused.text
+    for short in ("reading, 0 of 5", "writing, 0 of 3", "calls with Lelik that were read, 0 of 3"):
+        assert short in counted and short in refused.text
+    await course.typed_tasks()
+    await course.calls_read()
     ended = await course.write(_bind("goals"))
     assert not ended.failed, ended.text
 
@@ -98,6 +105,8 @@ async def test_no_other_step_takes_the_course_past_an_open_intake_and_each_may_k
     assert "The course has not left intake: write what is missing by a call with step intake" in passed_by.text
     kept = await course.write(_bind("intake"), step=step)
     assert not kept.failed, kept.text
+    await course.typed_tasks()
+    await course.calls_read()
     ended = await course.write(*PLACED, *(_tell(name) for name in TOLD), _bind("goals"))
     assert not ended.failed, ended.text
     after = await course.write(_bind("plan"), step=step)
@@ -117,7 +126,10 @@ async def test_the_start_does_not_go_past_the_intake_nor_the_intake_past_the_sta
 
 
 async def test_after_an_intake_a_course_is_bound_anew_by_any_step_and_a_second_intake_asks_nothing_told(course):  # noqa: F811
-    await course.write(*PLACED, *(_tell(name) for name in TOLD), _bind("goals"))
+    await course.typed_tasks()
+    await course.calls_read()
+    first = await course.write(*PLACED, *(_tell(name) for name in TOLD), _bind("goals"))
+    assert not first.failed, first.text
     week = await course.write(*WEEK, _bind("unit_plan"), step="start")                   # a later change of the week
     assert not week.failed, week.text
     again = await course.write(_bind("intake"), step="return_entry")
@@ -149,10 +161,10 @@ async def test_what_ended_is_asked_anew_and_what_stands_is_not(course):  # noqa:
     assert re.findall(r"\(`(\w+)`\)", line) == ["situations"]
 
 
-async def test_a_belief_whose_sample_is_in_says_so_and_the_call_stands_open_until_it_is_offered(course):  # noqa: F811
+async def test_a_belief_whose_sample_is_in_says_so_and_speaking_stands_open_until_the_calls_are_read(course):  # noqa: F811
     first = await _progress(course)
     assert "- learning:level:writing: open" in first and "- learning:sample:writing: open" in first
-    assert "- learning:level:speaking: open until a call with Lelik is offered or sent" in first
+    assert "- learning:level:speaking: open until the calls with Lelik are read, or they want none" in first
     await course.write(_sample("writing"), _sample("reading"))
     then = await _progress(course)
     for skill in ("writing", "reading"):
@@ -173,8 +185,10 @@ async def test_a_meeting_held_to_its_end_is_not_the_end_of_the_intake(kit_db):
     [held] = world.lessons()
     assert (held["line"], held["status"], held["outcome"]) == ("trial", "closed", "done")
     turn = await world.turn()
-    untold, beliefs = [ln for ln in turn.note.split("\n") if ln.startswith("- exit: ")]          # no third one for the meeting
-    assert beliefs == "- exit: every placed belief has a value or not_shown: no" and "only they can say" in untold
+    exits = [ln for ln in turn.note.split("\n") if ln.startswith("- exit: ")]                    # none for the meeting
+    assert len(exits) == 3 and any(ln.startswith("- exit: only they can say") for ln in exits)
+    assert "- exit: every placed belief has a value or not_shown: no" in exits
+    assert "- exit: done by them and on record: reading, 0 of 5; writing, 0 of 3; calls with Lelik that were read, 0 of 3" in exits
     assert "trial lesson" not in turn.note and "intake_complete" not in turn.note
     ended = await turn.coaching("intake", _bind("goals"))
     assert ended.failed and "intake does not conclude yet" in ended.result_str

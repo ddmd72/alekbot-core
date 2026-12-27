@@ -17,11 +17,15 @@ from src.domain.coaching.names import Modality
 from src.domain.coaching.records import ProgrammeRoot
 from src.domain.coaching.run import CoachingRun
 from src.domain.coaching_types.learning.boxes import LESSON
+from src.domain.coaching_types.learning.call_measure import Measure
+from src.domain.coaching_types.learning.kept_call import TASK_FIELD, CallTask
+from src.domain.coaching_types.learning.steps import CALLS_READ, READING_TASKS, WRITING_TASKS
+from src.domain.coaching_types.learning.tutor_call_review_texts import TUTOR_CALL_RUN_ORIGIN
 from src.domain.coaching_types.learning.vocabulary import SKILLS
 from src.domain.coaching_hooks import ProjectRun, ProjectView, RunStart, joined_run_hooks
 from src.domain.llm import ToolCall
 from src.domain.local_time import local_date
-from src.domain.project_turn_keys import SPOKEN_TURN_KEY
+from src.domain.project_turn_keys import RECORD_DAY_KEY, RUN_FILE_KEY, SPOKEN_TURN_KEY, RunFile
 from src.domain.turn_identity import TURN_ID_CONTEXT_KEY
 from src.infrastructure.delegation_engine import ToolResult
 from src.infrastructure.project_catalogue_tools import make_record_handler
@@ -127,7 +131,7 @@ class LessonWorld:
             self.words, None, learning_lessons(REGISTRY, self.kernel.sittings)))
         self.session = WorkspaceSession()
         self.view: Optional[ProjectView] = None
-        self.turns = 0
+        self.turns = self.calls = 0
 
     async def begin(self, lines: Sequence[Mapping[str, Any]] = LINES, *, bound_for: str = "unit_plan") -> "LessonWorld":
         """The course begun, with a unit plan of `lines` in force (none: no unit plan yet). Its start and its intake are
@@ -145,8 +149,30 @@ class LessonWorld:
         return self
 
     async def acquainted(self) -> None:
-        """What an intake ends with, written by it: nothing shown of any skill, and each thing only the learner can say."""
+        """What an intake ends with, on record the way it comes there in one evening: every task tried and every call read, each
+        belief placed, and each thing only the learner can say. The end itself is the test's to write."""
+        await self.tried("reading", READING_TASKS)
+        await self.tried("writing", WRITING_TASKS)
+        await self.called(CALLS_READ)
         await self.wrote((await self.turn()).coaching("intake", *PLACED, *TOLD))
+
+    async def tried(self, skill: str, times: int, help_: str = "alone") -> None:
+        """So many tasks of the intake, one attempt at a can-do each."""
+        await self.wrote((await self.turn()).coaching("intake", *(
+            item("observe", kind="learning:can_do_attempt", quote="Línea uno",
+                 fields={"can_do": f"toy-can-do-{n}", "skill": skill, "help": help_}) for n in range(times))))
+
+    async def called(self, times: int = 1) -> None:
+        """So many calls of the intake, each sent and read by its review, which found the learner's speech in it."""
+        for _ in range(times):
+            self.calls += 1
+            name = f"toy-{self.calls}"
+            file = RunFile(f"projects/toy/calls/{name}.md", "Line marker one\nLine marker number two",
+                           {TASK_FIELD: CallTask("Toy task", None, Measure.INTAKE).to_record()}, self.today())
+            review = await self.turn(learner=False, origin=TUTOR_CALL_RUN_ORIGIN, context={
+                TURN_ID_CONTEXT_KEY: f"call:{name}", RECORD_DAY_KEY: self.today().isoformat(), RUN_FILE_KEY: file.to_context()})
+            await self.wrote(review.lesson("record", evidence=[
+                {"kind": "sample", "fields": {"skill": "speaking", "help": "alone"}, "quote": "marker number two"}]))
 
     async def plan(self, lines: Sequence[Mapping[str, Any]], unit: str = "u1") -> None:
         turn = await self.turn()
