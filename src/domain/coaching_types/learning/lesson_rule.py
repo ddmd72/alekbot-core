@@ -51,6 +51,7 @@ Public interface:
                                      the typical mistakes; `.mistaken_items(facts)`, the item each of the course's
                                      own language belongs to; `.items_of(facts)`, `.mistakes_of(facts)`, the ids of
                                      that language's packs alone; `.bricks_of(facts)`, its forms and phrase blocks;
+                                     `.can_dos_of(facts)`, its can-dos;
                                      `.index(facts, level)`, its items up to a level with their words;
                                      `.level_answered(facts, evidence)`, the highest level of an item the evidence names
     LabelOf(things)(key, fields, facts)     whether evidence is of what a label's key names, `<item>:<skill>`; `facts`
@@ -68,7 +69,7 @@ from typing import Any, Collection, Dict, Final, Iterable, Mapping, Tuple
 
 from ...coaching.api import (RAN, Answer, EvidenceRecord, Facts, LineRule, NamedThings, NamelessLine, Opener, OpenPoints, PartStands,
                              SittingRecord, SittingView)
-from .pack import GRAMMAR, LEVELS, PHRASE, Pack, PackItem, level_of
+from .pack import GRAMMAR, LEVELS, PHRASE, CanDo, Pack, PackItem, level_of
 from .pages import CAN_DOS_PAGE, ITEMS_FOLDER
 from .vocabulary import (CAN_DO_ATTEMPT, CHECK_TASK, ERROR, HOMEWORK_DONE, ITEM_LABEL, LANGUAGE, SENT_CALL_ORIGIN, SKILLS,
                          TASK_STEP, VERDICT)
@@ -143,6 +144,10 @@ class CourseThings:
     def bricks_of(self, facts: Facts) -> Tuple[PackItem, ...]:
         """The forms and phrase blocks still taught in the packs of the course's language: what words alone can show whole."""
         return tuple(r for pack in self._taught(facts) for r in pack.items if r.part in (GRAMMAR, PHRASE) and not r.retired)
+
+    def can_dos_of(self, facts: Facts) -> Tuple[CanDo, ...]:
+        """The can-dos of the packs of the course's language: what an attempt may name."""
+        return tuple(c for pack in self._taught(facts) for c in pack.can_dos)
 
     def mistakes_of(self, facts: Facts) -> Tuple[str, ...]:
         """The typical mistakes of the packs of the course's language."""

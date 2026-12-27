@@ -9,6 +9,7 @@ the kernel sets among its strands:
 |---|---|---|
 | `learning:now` | the chat, the day's message, a call's review | the stage; in the chat the levels held, the pace the learner last asked for in a call, and the slower pace after a break, the two paces alone with a lesson open |
 | `learning:marks` | the chat, and in fewer words a planning run; only while lessons are read once more after their fold, in a course whose pack has forms and phrases | that the reading says how these stand in writing, so the tutor labels none, whatever a step's text asks; what stays the tutor's. Without the instruction on `client/now.md` and in the fold, which has its own. A call's review is asked for no label, so it has no such line |
+| `learning:level_count` | the chat of an intake, once its tasks of reading and of writing are in and no meeting is open, until both levels are written | what they add up to, for the moment the levels are written (`level_count.py`); on `client/now.md` and in the fold without the words on its use |
 | `learning:words_due` | a call's review | how many words are due today, or that it was not computed |
 | `learning:words`, `learning:kinds` | the chat, no lesson open | the words, the kinds of work (`strands.py`) |
 | `learning:forms` | the same, and an ordinary day's message | the checks of forms |
@@ -56,6 +57,7 @@ from .call_found import CALL_FOUND
 from .call_unread import UNREAD_CALL
 from .lesson_rule import CourseThings
 from .lesson_size import lesson_size
+from .level_count import LevelSection
 from .pack import HALVES
 from .pages import pages
 from .typical_mistakes import Cover, mistakes_page
@@ -68,6 +70,7 @@ LESSON_BUDGET: Final[int] = 1200
 TASKS_BUDGET: Final[int] = 1000             # six tasks of the common length
 HOMEWORK_BUDGET: Final[int] = 1500      # a message still to be given stands whole
 NOW_BUDGET: Final[int] = 800
+LEVEL_BUDGET: Final[int] = 2000             # its rule, and a line of either skill at its fullest
 SIZE_BUDGET: Final[int] = 1200
 HOLD_BUDGET: Final[int] = 900
 SHEET_BUDGET: Final[int] = 2000             # what a call is for and six things, in an alphabet of two bytes
@@ -179,8 +182,10 @@ def _beside_line(facts: Facts, line: SittingLine) -> str:
 def views(layers: Iterable[str], covers: Iterable[Cover] = (), things: CourseThings = CourseThings(()),
           lessons_read: bool = False) -> Views:
     tasks = SummarySection("learning:tasks", TASKS_BUDGET, _In(strands.Tasks(things)), outside=False, inside=True)
+    level = SummarySection("learning:level_count", LEVEL_BUDGET, _In(LevelSection(things), (_CHAT,)),
+                           whole=_In(LevelSection(things, whole=True), (_CHAT,)))
     held = {half for pack in things.packs for half in pack.halves}
     halves = tuple(half for half in HALVES if half in held)
     return Views(pages=(mistakes_page(covers, halves), *pages(layers, halves, AnswersSince(things))), sections=(
-        *SECTIONS[:1], *([_marks_section(things)] if lessons_read else []), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
+        *SECTIONS[:1], level, *([_marks_section(things)] if lessons_read else []), *SECTIONS[1:], tasks, CALL_FOUND, UNREAD_CALL, SHEET_SECTION),
                  page_by="skill", state=StateView(reads=strands.READS), beside_line=_beside_line)
